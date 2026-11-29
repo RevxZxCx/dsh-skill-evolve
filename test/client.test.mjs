@@ -2306,6 +2306,29 @@ check(
   check('an unreadable width falls back to the documented clamp', firstByClass(tree, 'dsse-monitor') !== undefined, textOf(tree).slice(0, 80))
 }
 
+{
+  // The documented clamp bottoms out at 680px, but the column it is measured
+  // inside can be narrower than that. At a 1264px window the host hands the
+  // conversation 460px; the old fallback claimed the prose needed 680px in a
+  // 460px box, `forProse` went to -220, the rail was floored at MONITOR_MIN_WIDTH
+  // and the panel sat at its narrowest width -- three grid columns instead of
+  // five -- on every window narrower than the host's own floor. A prose cannot
+  // need more room than the box that holds it, so the fallback is clamped to it.
+  //
+  // The floor hides the difference in the drawn width, so the budget is read
+  // directly: at 460px column width the rail must be at its floor because the
+  // prose took 460 (leaving nothing) and not because a 680px claim went negative.
+  const rect = { left: 280, top: 120, right: 740, bottom: 900, width: 460, height: 780 }
+  const placed = placeMonitor({ columnRect: rect, width: 300, proseWidth: 460 })
+  check('a narrow column draws the rail at its floor', placed.width === 220, String(placed.width))
+  // The property that matters: the prose the geometry subtracts never exceeds
+  // the column. Read it back off the source, because a drawn width cannot tell
+  // 460 from 680 once both are floored.
+  const source = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
+  const clamped = /proseWidth = Math\.min\(Math\.round\(contentRect\.width\), fallback\)/.exec(source)
+  check('and the prose fallback is clamped to the column it is measured in', clamped !== null, clamped === null ? 'the fallback is not clamped to contentRect.width' : clamped[0])
+}
+
 // The turn rail is not measured. Its room is spent out of the column's width
 // budget by `placeMonitor`, so a drawn column is a column that already left the
 // rail its 40px, and the attribute that reveals it is the reservation's own
@@ -9499,7 +9522,13 @@ const treeNodes = (root, out = []) => {
   const card = byClass(cards, 'dsse-qa')[0]
   check('an empty card says it is empty', card?.props?.['data-empty'] === 'true', JSON.stringify(card?.props?.['data-empty']))
   check('and says it has nothing to draw', card?.props?.['data-has-items'] === 'false', JSON.stringify(card?.props?.['data-has-items']))
-  check('with a line explaining what to do', textOf(cards).includes('还没有快捷方式'), textOf(cards).slice(0, 300))
+  check('with a line explaining what to do', textOf(cards).includes('点「+」新建一个'), textOf(cards).slice(0, 300))
+  // The note has to fit the card. At 178px of content the old copy ("这里还没有
+  // 快捷方式，点「+」新建一个。") wrapped to three lines and took 59px, more than
+  // the "+" cell it was explaining, so an empty card stood 225px tall. Ten
+  // characters is what fits on one line at the narrowest real column.
+  const noteText = byClass(cards, 'dsse-qa-empty')[0]?.props?.children
+  check('and the line is short enough to fit one row of the narrowest column', typeof noteText === 'string' && noteText.replace(/[，。「」]/g, '').length <= 10, JSON.stringify(noteText))
   // The "+" cell lives inside the grid, so an empty list must not take the grid
   // with it: that would hide the only way to add a first shortcut. The
   // stylesheet hides entries on an empty list, never the grid itself.
@@ -9512,6 +9541,30 @@ const treeNodes = (root, out = []) => {
   const sheet = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
   const emptyRule = /\.dsse-qa\[data-empty="true"\]:not\(\[data-has-items="true"\]\)[^{]*\{display:none\}/.exec(sheet)
   check('the empty rule targets entries rather than the grid', emptyRule !== null && emptyRule[0].includes('.dsse-qa-cell:not(.dsse-qa-add)'), emptyRule === null ? 'no empty rule found' : emptyRule[0])
+
+  // The note is a block of the card, not a cell. As a grid child it became a cell
+  // of its own: the real panel laid an empty card out as "+" in column 1 and a
+  // 57px-wide sliver of prose in columns 2-3, spilling out of the card. The
+  // assertions above were all green while that happened, because every one of
+  // them asks whether nodes exist and none asks where the node hangs.
+  const note = byClass(cards, 'dsse-qa-empty')[0]
+  check('an empty card still draws its note', note !== undefined, Object.keys(sheet).length === 0 ? 'no stylesheet' : 'no dsse-qa-empty node')
+  check('the note is not a cell of the grid', treeNodes(grid).includes(note) === false, 'the note is reachable from the grid, so it was laid out as a grid cell')
+  check('the note is a direct child of the card', card?.props?.children !== undefined && Array.isArray(card.props.children) && card.props.children.includes(note), 'the note is not a direct child of the card')
+  // The reveal rule uses the direct-child combinator, so a note that drifted back
+  // into the grid would also stop being revealed -- loudly, not silently.
+  const revealRule = /\.dsse-qa\[data-empty="true"\]\s*>\s*\.dsse-qa-empty\{display:block\}/.exec(sheet)
+  check('and the reveal rule only reaches a direct child', revealRule !== null, revealRule === null ? 'no direct-child reveal rule found' : revealRule[0])
+  // The grid must pin its own row height. With `auto` rows the empty card's single
+  // row grew to 137px and `max-height:48px` could not shrink the first row, so a
+  // "collapsed" card stood 174px tall.
+  const gridRule = /\.dsse-qa-grid\{[^}]*\}/.exec(sheet)
+  check('the grid pins a fixed row height', gridRule !== null && gridRule[0].includes('grid-auto-rows:48px'), gridRule === null ? 'no grid rule found' : gridRule[0])
+  const collapsedRule = /\.dsse-qa-grid\[data-expanded="false"\]\{[^}]*\}/.exec(sheet)
+  check('and the collapsed grid pins it again, at one row', collapsedRule !== null && collapsedRule[0].includes('grid-auto-rows:48px') && collapsedRule[0].includes('max-height:48px'), collapsedRule === null ? 'no collapsed rule found' : collapsedRule[0])
+  // 48 + 4 + 48 + 4 + 48 + 4 + 48 = 204 is the expanded budget in the stylesheet;
+  // one row + nothing = 48. Assert the arithmetic that the comments claim.
+  check('48x1 rows plus 4px gaps is exactly the 204px expanded budget', 48 * 4 + 4 * 3 === 204, String(48 * 4 + 4 * 3))
 }
 
 {
@@ -9526,6 +9579,49 @@ const treeNodes = (root, out = []) => {
   const card = byClass(cards, 'dsse-qa')[0]
   check('a filled card is not empty', card?.props?.['data-empty'] === 'false', JSON.stringify(card?.props?.['data-empty']))
   check('and has items to draw', card?.props?.['data-has-items'] === 'true', JSON.stringify(card?.props?.['data-has-items']))
+  // Every cell carries the type badge. The stylesheet has five rules for
+  // `.dsse-qa-kind` (square for a command, round for a web page, a slash for a
+  // prompt) and the card drew no such element at all, so the shape that survives
+  // colour blindness -- the only channel project cells have, since they are
+  // deliberately monochrome -- was simply absent. No test asked for it.
+  const cells = treeNodes(byClass(cards, 'dsse-qa-grid')[0]).filter((node) => node?.props?.['data-qa-id'] !== undefined)
+  check('every shortcut cell is drawn', cells.length > 0, String(cells.length))
+  const withoutBadge = cells.filter((cell) => treeNodes(cell).filter((node) => node?.props?.className === 'dsse-qa-kind').length !== 1)
+  check('and each one carries exactly one type badge', withoutBadge.length === 0, withoutBadge.map((cell) => cell.props?.['data-qa-id']).join(','))
+  // The badge must not be announced: the aria-label already names the kind, and two
+  // readings of the same fact is worse than one.
+  const badges = treeNodes(byClass(cards, 'dsse-qa-grid')[0]).filter((node) => node?.props?.className === 'dsse-qa-kind')
+  check('the badge is drawn for screen readers nowhere', badges.length > 0 && badges.every((node) => node.props?.['aria-hidden'] === 'true'), String(badges.length))
+}
+
+{
+  // The overflow note had the same defect as the empty note and the same fix:
+  // inside the grid it was laid out as a cell, so "还有 N 条没显示" appeared in a
+  // 49px column beside the shortcuts instead of under them. It is now a block of
+  // the card. Nothing asserted its position before, so this pins it.
+  const overflowedItems = Array.from({ length: 21 }, (_, index) => ({
+    id: `qa_${String(index + 1).padStart(8, '0')}`,
+    kind: 'command',
+    name: `c${index}`,
+    value: `/c${index}`,
+    icon: 'terminal',
+    scope: 'global',
+    order: index,
+  }))
+  const overflowed = { available: true, version: 1, projectKey: 'app-12345678', items: overflowedItems }
+  const routes = topRoutes('quick', overflowed)
+  const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: overflowed }) } })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  const card = byClass(cards, 'dsse-qa')[0]
+  const grid = byClass(cards, 'dsse-qa-grid')[0]
+  const notes = byClass(cards, 'dsse-qa-empty')
+  const overflowNote = notes.filter((node) => String(node?.props?.children ?? '').includes('没显示'))[0]
+  check('an overflowing card says how many it hid', overflowNote !== undefined, notes.map((node) => String(node?.props?.children)).join(' | '))
+  check('and the overflow note is not a cell of the grid', treeNodes(grid).includes(overflowNote) === false, 'the overflow note is reachable from the grid')
+  check('and it is a direct child of the card', Array.isArray(card?.props?.children) && card.props.children.includes(overflowNote), 'the overflow note is not a direct child of the card')
 }
 
 {

@@ -1135,8 +1135,11 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
    只有 [data-expanded="false"] 才会压到 48px（0,2,0），
    所以「展开」不需要单独一条规则——它就是不加 false 的默认值。
    这样就不会再出现两条同权规则靠书写顺序决胜的脆弱写法。 */
-.dsse-qa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:4px;overflow:hidden;transition:max-height .18s ease;margin:0;max-height:204px}
-.dsse-qa-grid[data-expanded="false"]{max-height:48px}
+.dsse-qa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));grid-auto-rows:48px;gap:4px;overflow:hidden;transition:max-height .18s ease;margin:0;max-height:204px;align-content:start}
+/* 折叠 = 恰好 1 行。网格必须自己定行高（auto 行会按内容长高，空卡上一行就
+   撑到 137px，max-height:48px 也压不住首行），并且第 4 行之外全部裁掉。
+   48px 行高 + 4px 间距：1 行 = 48，2 行 = 100，4 行 = 204。 */
+.dsse-qa-grid[data-expanded="false"]{max-height:48px;grid-auto-rows:48px}
 .dsse-qa-cell{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:48px;padding:3px 1px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary, #5b6270);font:inherit;cursor:pointer;user-select:none;transition:background-color .14s,border-color .14s,color .14s,transform .14s,opacity .14s;touch-action:none}
 .dsse-qa-cell:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8);border-color:var(--dsw-alias-border-l2, rgba(15,17,21,.10));color:var(--dsw-alias-label-primary, #0f1115)}
 .dsse-qa-cell:focus-visible{outline:2px solid var(--dsw-alias-brand-primary, #2f4bd8);outline-offset:-2px}
@@ -1202,7 +1205,9 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 
 /* 空态 */
 .dsse-qa-empty{display:none;padding:10px 2px 12px;text-align:center;color:var(--dsw-alias-label-tertiary, #8b92a1);font-size:11.5px;line-height:1.6}
-.dsse-qa[data-empty="true"] .dsse-qa-empty{display:block}
+/* 空态是网格的兄弟节点，不是格子：写在网格里会被排成一个独立 cell（曾把
+   卡片的「+」挤到第 1 格、文案压成 57px 宽的一条竖排）。 */
+.dsse-qa[data-empty="true"] > .dsse-qa-empty{display:block}
 /* 空态只影响「显示哪种内容」，不影响展开与否——所以这里必须用 :not，
    否则一旦空态被设过，展开态就永远看不见。
    注意这里不能隐藏整个网格：「+」也在网格里，藏掉网格就等于藏掉唯一的
@@ -1985,7 +1990,17 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
         // The property is always set on this element by the host's own
         // stylesheet; if it is missing we are on a version whose layout we do
         // not know, so fall back to the same clamp the host documents.
-        proseWidth = Math.min(920, Math.max(680, Math.round(contentRect.width * 0.64)))
+        //
+        // But the documented clamp only bottoms out at 680px on a column wide
+        // enough to hold it. At 1264px wide the conversation column is 460px,
+        // so `max(680, 460 * 0.64)` claimed the prose needed 680px inside a box
+        // that only has 460: `forProse` went negative, the rail was floored at
+        // MONITOR_MIN_WIDTH, and the panel sat at its narrowest width -- 3 grid
+        // columns instead of the 5 the prototype draws at 300px -- on every
+        // window narrower than the host's own floor. A prose cannot need more
+        // room than the box it is in; clamp the fallback to the box.
+        const fallback = Math.min(920, Math.max(680, Math.round(contentRect.width * 0.64)))
+        proseWidth = Math.min(Math.round(contentRect.width), fallback)
       }
 
       // The scrolling area, which is the box the prose is centred in and the box
@@ -2969,6 +2984,14 @@ ${String(item.value ?? '')}`,
         children: [
           jsx(QuickIcon, { name: item.icon, color: tint }),
           jsx('span', { className: 'dsse-qa-name', children: text }),
+          // The type badge. Colour already says which group a cell is in, so the
+          // badge must not: it is a shape (command square, web circle, prompt
+          // slash) and therefore survives colour blindness and the project cells
+          // that are deliberately monochrome. It is absolutely positioned into
+          // the bottom-right corner, so where it sorts among the siblings does
+          // not matter; it is written after the name only because that is where
+          // the stylesheet already expects to find it.
+          jsx('span', { className: 'dsse-qa-kind', 'aria-hidden': 'true' }),
           editing === true
             ? jsx('span', { className: 'dsse-qa-veil', 'aria-hidden': 'true', children: jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', children: jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }) }) })
             : null,
@@ -3072,25 +3095,29 @@ ${String(item.value ?? '')}`,
                 children: jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('path', { d: 'M12 5v14M5 12h14' }) }),
               })
             : null,
-          ordered.length === 0
-            ? jsx('p', {
-                className: 'dsse-qa-empty',
-                children:
-                  filter === 'session'
-                    ? '这个会话还没用过任何快捷方式。'
-                    : filter === 'workspace'
-                      ? '这个工作区还没有自己的快捷方式。'
-                      : '这里还没有快捷方式，点「+」新建一个。',
-              })
-            : null,
-          overflowed > 0
-            ? jsx('p', {
-                className: 'dsse-qa-empty',
-                children: `还有 ${overflowed} 条没显示，删掉几条才能看到。`,
-              })
-            : null,
         ],
       }),
+      // The empty note lives beside the grid, not inside it. As a grid child it
+      // became a cell of its own, so an empty card laid out as "+" in column 1
+      // and a 57px-wide sliver of prose in columns 2–3, spilling out of the
+      // card. Beside the grid it is a plain block of the card's own width.
+      ordered.length === 0
+        ? jsx('p', {
+            className: 'dsse-qa-empty',
+            children:
+              filter === 'session'
+                ? '这个会话还没有快捷方式。'
+                : filter === 'workspace'
+                  ? '这个工作区还没有快捷方式。'
+                  : '点「+」新建一个。',
+          })
+        : null,
+      overflowed > 0
+        ? jsx('p', {
+            className: 'dsse-qa-empty',
+            children: `还有 ${overflowed} 条没显示，删掉几条才能看到。`,
+          })
+        : null,
       flash === ''
         ? null
         : jsx('p', { className: 'dsse-qa-flash', role: 'status', 'data-flash': '1', children: flash }),
