@@ -1204,8 +1204,10 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-qa-empty{display:none;padding:10px 2px 12px;text-align:center;color:var(--dsw-alias-label-tertiary, #8b92a1);font-size:11.5px;line-height:1.6}
 .dsse-qa[data-empty="true"] .dsse-qa-empty{display:block}
 /* 空态只影响「显示哪种内容」，不影响展开与否——所以这里必须用 :not，
-   否则一旦空态被设过，展开态就永远看不见。 */
-.dsse-qa[data-empty="true"]:not([data-has-items="true"]) .dsse-qa-grid{display:none}
+   否则一旦空态被设过，展开态就永远看不见。
+   注意这里不能隐藏整个网格：「+」也在网格里，藏掉网格就等于藏掉唯一的
+   新增入口——列表为空时恰恰最需要它。只藏条目本身。 */
+.dsse-qa[data-empty="true"]:not([data-has-items="true"]) .dsse-qa-cell:not(.dsse-qa-add){display:none}
 /* 拖拽态 */
 .dsse-qa-cell[data-dragging="true"]{opacity:.35}
 .dsse-qa-cell[data-drop="true"]{background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12));border-color:var(--dsw-alias-brand-primary, #2f4bd8);color:var(--dsw-alias-brand-primary, #2f4bd8)}

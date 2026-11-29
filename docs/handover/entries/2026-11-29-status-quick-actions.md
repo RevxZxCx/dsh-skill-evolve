@@ -40,8 +40,8 @@ supersedes:
 | 全局条目永远存不进去 | `{ ...item, projectKey: undefined }` 展开后属性仍在，被「全局条目不该有 projectKey」的校验拒掉 | 同类断言先测了项目作用域 |
 | **`quickBridge` 与 `bridge` 是两个对象** | 卡片读 `quickBridge.actions`，而唯一的发布点只写 `bridge.actions`，于是提示词与命令类点击**一律**回「输入框未就绪」——功能整体失效，1116 条 client 断言全绿 | 断言测的是「点击后调用某函数」，没测「那条函数真的拿到了输入框」。修法是把 `quickBridge = bridge` 绑成同一个对象，并补一条从点格子到 `setDraft` 的端到端断言 |
 | `scripts/mutate-checklist-panel.mjs` 整文件 CRLF | 锚点里的 `\n` 在 CRLF 文件里永远匹配不上，55 条锚点检查整体报「missing | missing | …」 | 文件换行符由编辑器/工具写入时决定，门禁只比对内容不比对行尾。已把该脚本转成 LF（`.gitattributes` 本就声明 `eol=lf`） |
-| 工具数 8 → 9 / 变异锚点不再唯一 | 两条既有断言和一条变异靶点因新增代码失效 | 这是**应该**红的：门禁在提醒登记表要同步 | 两条既有断言和一条变异靶点因新增代码失效 | 这是**应该**红的：门禁在提醒登记表要同步 |
-| | `data-empty` / `data-moved` / `onFilter` 只接了一半 | 样式表只让 `.dsse-qa[data-empty="true"]` 下的空态与超限提示可见，而卡片根节点从不设这个属性——两条提示永久 `display:none`；同理 `onClick` 读 `dataset.moved` 但没有任何代码写它，6px 微动仍会打开编辑框；`onFilter` 被传给 `QuickCard` 却没人读，父组件的 `quickFilter.current` 恒为 `all` | 这三处都是**读取端或写入端只改了一半**：断言写的是「字段被读了」，没写「字段真的会被写」。修法是补齐另一侧，并各补一条断言 |
+| 工具数 8 → 9 / 变异锚点不再唯一 | 两条既有断言和一条变异靶点因新增代码失效 | 这是**应该**红的：门禁在提醒登记表要同步 |
+| `data-empty` / `data-moved` / `onFilter` 只接了一半 | 样式表只让 `.dsse-qa[data-empty="true"]` 下的空态与超限提示可见，而卡片根节点从不设这个属性——两条提示永久 `display:none`；同理 `onClick` 读 `dataset.moved` 但没有任何代码写它，6px 微动仍会打开编辑框；`onFilter` 被传给 `QuickCard` 却没人读，父组件的 `quickFilter.current` 恒为 `all` | 这三处都是**读取端或写入端只改了一半**：断言写的是「字段被读了」，没写「字段真的会被写」。修法是补齐另一侧，并各补一条断言 |
 | | `||` 与 `|` 混淆让一行表格被拆成两行 | 上一版这张表里有一行 `... 报「missing | missing | …」`，表格因此错位 | Markdown 表格里的竖线必须转义。本轮已改成 `\|` |
 
 ## 门禁记录
@@ -51,6 +51,34 @@ supersedes:
 - 修的锚点：`mutate-panel.mjs` 的 `summarise run` 靶点参数表早已过期（`language` → `routeKey, agentId`）；`mutate-checklist-panel.mjs` 的 `sidebarRight` 锚点因新增浏览器 tab 注入而不再唯一，已改用带下一行的长锚点。
 - 本轮新增断言 9 条（client 1124 → 1133）：空卡片必须自报 `data-empty` 且网格自报 `data-has-items=false`；有内容时两者必须为 `false`/`true`；三个筛选范围按 `all / workspace / session` 顺序绘出；按筛选会真的换一次 state。**每一条都先跑红过一次**——测试用 `treeNodes` 一开始遍历的是 `node.children`，而 `deepRender` 的 `expand()` 把子节点放在 `props.children`，于是它只走到根节点、什么都没断言却「通过」了。这类「空断言」是本轮最该记住的教训。
 - 换行符：`client.js` / `quick-actions.js` / `client.test.mjs` 又被 Python 的 `read_text`/`write_text` 按平台默认写回 CRLF，导致 55 条多行锚点整体报 missing。已统一转 LF 并**复跑确认**（转完 `client.js` 的 CRLF 计数必须为 0，再跑 `gate:fast`）。注意 `npm run sync` 会重写 `client.js` 里的几何块，它之后要再查一次行尾。
+
+## 补充：空列表把「+」一起藏掉了（真机发现）
+
+真机上打开面板，快捷操作卡**只有一行说明文字，没有任何入口**——连「+」都没有，用户无法添加第一条快捷方式。
+
+| 项 | 内容 |
+| --- | --- |
+| 症状 | `/api/ui-evolve/quick-actions` 返回 `{"available":true,"version":1,"items":[]}`，卡片绘出空态文案，但网格与「+」格都不在第一屏 |
+| 根因 | 「+」格与条目同在 `dsse-qa-grid` 里，而空态规则 `[data-empty="true"]:not([data-has-items="true"]) .dsse-qa-grid{display:none}` 把**整个网格**藏掉；`data-has-items` 取 `grid.length > 0`，空列表即为 `false`，恰好命中 |
+| 性质 | **原型里就是错的**：`docs/prototypes/30-quick-actions.html` 的空态文案写着「点「+」新建一个」，而那条 CSS 让「+」不存在。我照抄了原型，没有验证「按文案操作是否真的可行」 |
+| 修法 | 空态只隐藏条目：`.dsse-qa-cell:not(.dsse-qa-add){display:none}`。网格本身永远保持显示，因为它是「+」的容器 |
+| 落点 | `packages/ui-evolve/lib/client.js:1210` 与 `docs/prototypes/30-quick-actions.html` 同步修改，注释写明「藏掉网格就等于藏掉唯一的新增入口」 |
+
+**为什么测试没抓到**：已有的空卡片断言只检查 `data-empty` / `data-has-items` 两个属性，这两个属性在修好之前**就是对的**——错的是样式表如何解读它们。组件树断言看不见 CSS，而样式表断言只覆盖了 `.dsse-monitor-body` 等旧规则，没有覆盖这条空态规则。
+
+新增 3 条断言（client 1133 → 1136）：
+
+1. 空卡片仍然绘出 `dsse-qa-grid`；
+2. 且该网格里仍有 `data-qa-add="1"` 的格子；
+3. 且空态规则的目标是条目而非网格（读 `client.js` 源码断言正则命中 `.dsse-qa-cell:not(.dsse-qa-add)`）。
+
+**反向验证**：把 CSS 改回 `.dsse-qa-grid{display:none}` 后跑 `node test/client.test.mjs`，得 `1135 passed, 1 failed`，失败项正是第 3 条并把那条旧规则原样打印出来；恢复后重新变绿。断言不是装饰品。
+
+**门禁**：`gate:fast` **4824 passed / 0 failed**（比上一轮 4821 多 3 条即本轮新增），perf-budget PASS，handover views ok。换行符本轮又出现一次（`client.js` 与原型都被写回 CRLF，导致 55 条多行锚点整体 missing、bundle 长度差 401），已用 `.tmp-test/lf.py` 统一转 LF 后再跑 `npm run sync`，并在转完后立刻复跑 `gate:fast`。
+
+::: note 换行符：第三次
+同一类问题第三次复发（编辑器写入、Python `write_text`、`npm run sync`）。`sync` 之后必须再查行尾，因为它会重写 `client.js` 的几何块。目前仍靠人工纪律，没有门禁自动拦截。
+:::
 
 ## 本机跑门禁的前置（否则会看到假失败）
 

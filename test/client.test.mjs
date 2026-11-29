@@ -9500,6 +9500,18 @@ const treeNodes = (root, out = []) => {
   check('an empty card says it is empty', card?.props?.['data-empty'] === 'true', JSON.stringify(card?.props?.['data-empty']))
   check('and says it has nothing to draw', card?.props?.['data-has-items'] === 'false', JSON.stringify(card?.props?.['data-has-items']))
   check('with a line explaining what to do', textOf(cards).includes('还没有快捷方式'), textOf(cards).slice(0, 300))
+  // The "+" cell lives inside the grid, so an empty list must not take the grid
+  // with it: that would hide the only way to add a first shortcut. The
+  // stylesheet hides entries on an empty list, never the grid itself.
+  const grid = byClass(cards, 'dsse-qa-grid')[0]
+  check('an empty card still draws its grid', grid !== undefined, Object.keys(grid ?? {}).join(','))
+  const addCell = treeNodes(grid).find((node) => node?.props?.['data-qa-add'] === '1')
+  check('and keeps its add cell, so a first shortcut can be added', addCell !== undefined, textOf(grid).slice(0, 200))
+  // A component assertion cannot see this: the tree is right either way, only
+  // the stylesheet decides what is painted. Assert the rule itself.
+  const sheet = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
+  const emptyRule = /\.dsse-qa\[data-empty="true"\]:not\(\[data-has-items="true"\]\)[^{]*\{display:none\}/.exec(sheet)
+  check('the empty rule targets entries rather than the grid', emptyRule !== null && emptyRule[0].includes('.dsse-qa-cell:not(.dsse-qa-add)'), emptyRule === null ? 'no empty rule found' : emptyRule[0])
 }
 
 {

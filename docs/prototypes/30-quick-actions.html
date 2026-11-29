@@ -235,8 +235,10 @@ html[data-theme="dark"] .tab[aria-selected="true"]{color:#16181d}
 .dsse-qa-empty{display:none;padding:10px 2px 12px;text-align:center;color:var(--label-tertiary);font-size:11.5px;line-height:1.6}
 .dsse-qa[data-empty="true"] .dsse-qa-empty{display:block}
 /* 空态只影响「显示哪种内容」，不影响展开与否——所以这里必须用 :not，
-   否则一旦空态被设过，展开态就永远看不见。 */
-.dsse-qa[data-empty="true"]:not([data-has-items="true"]) .dsse-qa-grid{display:none}
+   否则一旦空态被设过，展开态就永远看不见。
+   注意这里不能隐藏整个网格：「+」也在网格里，藏掉网格就等于藏掉唯一的
+   新增入口——列表为空时恰恰最需要它。只藏条目本身。 */
+.dsse-qa[data-empty="true"]:not([data-has-items="true"]) .dsse-qa-cell:not(.dsse-qa-add){display:none}
 
 /* 拖拽态 */
 .dsse-qa-cell[data-dragging="true"]{opacity:.35}
