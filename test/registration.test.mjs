@@ -19,7 +19,7 @@
  * 本文件只在「出现一整族新的注册面」时才需要改：`KINDS` 与 `FAMILIES` 各加一
  * 项、§7 加一块。`FAMILIES` 那组检查专门负责这种情况 —— 它扫的是信号而不是名
  * 字，所以「一个新文件开始订阅宿主事件」也跑不掉（写这一段时它就抓到了
- * `packages/ui-evolve/lib/report-tool.js` 里那个没人登记的工具）。
+ * `packages/ui-evolve/lib/report-tool.js` 或 `packages/ui-evolve/lib/quick-actions-tool.js` 里那个没人登记的工具）。
  *
  * ## 它不保证什么
  *
@@ -175,11 +175,11 @@ const KINDS = [
   {
     id: 'tools',
     label: '工具',
-    add: '在工具定义数组里加一项（`packages/skill-evolve/lib/tools.js` 或 `packages/ui-evolve/lib/report-tool.js`），写进对应包 README 的工具表，并在 §7 的 tools 块加一行。',
+    add: '在工具定义数组里加一项（`packages/skill-evolve/lib/tools.js`、`packages/ui-evolve/lib/report-tool.js` 或 `packages/ui-evolve/lib/quick-actions-tool.js`），写进对应包 README 的工具表，并在 §7 的 tools 块加一行。',
     find: () => ({
       mode: 'names',
       values: namesIn(
-        ['packages/skill-evolve/lib/tools.js', 'packages/ui-evolve/lib/report-tool.js'],
+        ['packages/skill-evolve/lib/tools.js', 'packages/ui-evolve/lib/report-tool.js', 'packages/ui-evolve/lib/quick-actions-tool.js'],
         TOOL_NAME,
       ),
     }),
@@ -271,7 +271,7 @@ const FAMILIES = [
     id: 'tools',
     label: '工具定义',
     signal: TOOL_NAME,
-    files: ['packages/skill-evolve/lib/tools.js', 'packages/ui-evolve/lib/report-tool.js'],
+    files: ['packages/skill-evolve/lib/tools.js', 'packages/ui-evolve/lib/report-tool.js', 'packages/ui-evolve/lib/quick-actions-tool.js'],
   },
   {
     id: 'commands',

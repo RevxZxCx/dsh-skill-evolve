@@ -34,6 +34,8 @@
 
 import { Config } from './config.js'
 import { createReportTool } from './report-tool.js'
+import { createShortcutTool } from './quick-actions-tool.js'
+import { createQuickActions } from './quick-actions.js'
 import { TranscriptStore, readToolCallBlock } from './transcript.js'
 import { Revisions } from './revision.js'
 import { Summariser } from './summarise.js'
@@ -144,7 +146,18 @@ export function apply(ctx, config, options) {
    * @returns {object} the effective config.
    */
   function liveConfig() {
-    return Object.keys(overrides).length === 0 ? config : { ...config, ...overrides }
+    const merged = Object.keys(overrides).length === 0 ? config : { ...config, ...overrides }
+    // The quick card owns the top slot, and the summary is the only thing in
+    // this plugin that spends money per turn. Hiding it on screen while still
+    // warming every turn is not "off"; the two paid paths (`warm()` in
+    // `lib/summarise.js` and the on-demand read in `lib/api.js`) both read
+    // `panelSummary`, so deriving it here switches both of them off at once.
+    //
+    // Done in `liveConfig` rather than only in `applyOverride`, because a config
+    // file that says `topCard: quick` never goes through `applyOverride` at all.
+    const wantsQuick = merged?.topCard === 'quick'
+    if (wantsQuick === true && merged.panelSummary !== false) return { ...merged, panelSummary: false }
+    return merged
   }
 
   /**
@@ -637,6 +650,14 @@ export function apply(ctx, config, options) {
   // The only part of this package that spends money: one small model call per
   // completed turn. Built here rather than handed in because it belongs to the
   // panel's config, not the detector's.
+  // --------------------------------------------------------- quick actions --
+  //
+  // No model call and no event handler: this is a file the person edits through
+  // the panel. Built above the summariser so `applyOverride` (handed to the api
+  // below) can reset both caches on a top-card switch without a temporal
+  // dead zone.
+  const quickActions = createQuickActions()
+
   const summariser = new Summariser({
     config: () => liveConfig(),
     llm: () => service('llm'),
@@ -778,6 +799,27 @@ export function apply(ctx, config, options) {
     const tools = toolCtx.tools
     if (tools === undefined || tools === null || typeof tools.register !== 'function') return
     ctx.effect(() => tools.register(createReportTool()), 'ui-evolve: report_output_files tool')
+    // The shortcut tool reads the same store the route writes, so a shortcut the
+    // model saves and one the person saves through the dialog are the same kind
+    // of entry afterwards. `cwdFor` is the same lookup `/panel` uses, which is
+    // what makes "project" mean the workspace the asking session is in.
+    ctx.effect(
+      () =>
+        tools.register(
+          createShortcutTool({
+            store: () => quickActions,
+            // `cwdFor` is a property of the api deps built later in this file, not a
+            // binding in this scope. Reading it eagerly threw `cwdFor is not
+            // defined` and took the whole `apply()` down with it, which on a real
+            // host would look like the plugin never loading at all.
+            cwdFor: (agent) => workspaceFor(agent),
+            onChange: (agentId) => {
+              if (typeof agentId === 'string' && agentId.length > 0) revisions.bump(agentId)
+            }
+          })
+        ),
+      'ui-evolve: create_shortcut tool'
+    )
   })
 
   // ----------------------------------------------------------- panel route --
@@ -884,7 +926,21 @@ export function apply(ctx, config, options) {
 
       /** Panel switches, honoured for this process only. */
       applyOverride(next) {
+        const wasQuick = liveConfig().topCard === 'quick'
         Object.assign(overrides, next)
+        const isQuick = liveConfig().topCard === 'quick'
+        // Keep the derived key in step with the source key. Without the delete,
+        // switching back to the summary would leave `panelSummary: false` in the
+        // overrides and the setting would look broken rather than derived.
+        if (isQuick === true) overrides.panelSummary = false
+        else if (wasQuick === true) delete overrides.panelSummary
+        // Anything cached was answered for the other card. Dropping it is not
+        // about the money (nothing is called here) but about not handing back a
+        // summary produced under settings the person has since changed.
+        if (wasQuick !== isQuick) {
+          summariser.reset()
+          suggestor.reset()
+        }
       },
 
       transcripts,
@@ -1022,6 +1078,17 @@ export function apply(ctx, config, options) {
       cwdFor(agentId) {
         return workspaceFor(service('agents')?.get?.(agentId))
       },
+
+      /**
+       * The shortcut list the panel's other top card draws.
+       *
+       * One instance for the whole host, not one per session or per workspace:
+       * the file is a person's own list of commands they keep reaching for, and
+       * a copy per workspace would mean the same shortcut has to be created
+       * again in every folder. Which entries a given view shows is decided by
+       * `inFilter` / `forScope`, not by which instance answered.
+       */
+      quickActions,
 
       /**
        * Whether the skill half wrote a skill.

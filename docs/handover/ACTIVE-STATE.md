@@ -5,9 +5,9 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-11-28-status-session-closed.md`](./entries/2026-11-28-status-session-closed.md)（2026-11-28）
-- **摘要**：下一轮建议这一阶段收尾：三项延期修复真机通过，文档审计修完，基线 4590/0
-- **记录基线**：4590 passed / 0 failed；mutate-suggest 141 killed / 0 survived / 0 crashed；docs 57/0；registration 56/0；gate:fast PASS
+- **最近状态条目**：[`2026-11-29-status-quick-actions.md`](./entries/2026-11-29-status-quick-actions.md)（2026-11-29）
+- **摘要**：快捷操作卡开发完成：顶部卡二选一、摘要真停不花钱、三显示域、94 图标、模型工具
+- **记录基线**：gate:fast PASS（**4812 通过 / 0 失败**）；gate:mutate --changed 7 套件 625 靶点全击杀；perf-budget 退出码 0
 
 ## 2. 进行中任务（`docs/tasks/`）
 
@@ -15,13 +15,14 @@
 
 ## 3. 待闭环真机验收 / 阻塞项
 
-当前无登记的待闭环真机验收项。
+- **2026-11-29** [`2026-11-29-status-quick-actions.md`](./entries/2026-11-29-status-quick-actions.md)：重启宿主后运行 npm run verify:live，并人工看一次顶部卡切换与拖拽
 
 ## 4. 最近分片记录（最多 15 条）
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
-| 2026-11-28 | status | S-20261128-closed / done | 下一轮建议这一阶段收尾：三项延期修复真机通过，文档审计修完，基线 4590/0 | [`2026-11-28-status-session-closed.md`](./entries/2026-11-28-status-session-closed.md) |
+| 2026-11-29 | status | S-20261129-quick-actions / pending_live_verify | 快捷操作卡开发完成：顶部卡二选一、摘要真停不花钱、三显示域、94 图标、模型工具 | [`2026-11-29-status-quick-actions.md`](./entries/2026-11-29-status-quick-actions.md) |
+| 2026-11-28 | status | S-20261128-closed / superseded | 下一轮建议这一阶段收尾：三项延期修复真机通过，文档审计修完，基线 4590/0 | [`2026-11-28-status-session-closed.md`](./entries/2026-11-28-status-session-closed.md) |
 | 2026-11-28 | status | S-20261128-budgets / superseded | 建议的提示词改成分区预算：规则不计入、数据三区、预测口径、允许弃权 | [`2026-11-28-status-region-budgets.md`](./entries/2026-11-28-status-region-budgets.md) |
 | 2026-11-28 | status | S-20261128-lifecycle / superseded | 建议的生存期 = 回合边界；过期只留幽灵；中断的回合什么都不画 | [`2026-11-28-status-lifecycle-and-gates.md`](./entries/2026-11-28-status-lifecycle-and-gates.md) |
 | 2026-11-28 | status | S-20261128-correction / active | 更正：11-27 之后的新记录被误追加进已冻结的 01–04，且 D-263/264/265 与 R-126 各被用了两次 | [`2026-11-28-status-ledger-correction.md`](./entries/2026-11-28-status-ledger-correction.md) |
@@ -35,7 +36,6 @@
 | 2026-11-27 | status | S-20261127-shape / superseded | 建议的措辞改成「一个人会打进输入框的形状」，并关掉推理模型的思考 | [`2026-11-27-status-suggestion-shape-rules.md`](./entries/2026-11-27-status-suggestion-shape-rules.md) |
 | 2026-11-27 | status | S-20261127-lifecycle / verified | 建议的生存期改成回合边界，过期只留幽灵，并把那一句话写进状态文件 | [`2026-11-27-status-offer-lifecycle.md`](./entries/2026-11-27-status-offer-lifecycle.md) |
 | 2026-11-27 | review | R-20261127-codex / applied | R-126 建议形状规则的评审——8 条全部成立，其中 4 条是真缺陷 | [`2026-11-27-review-126-suggestion-shape.md`](./entries/2026-11-27-review-126-suggestion-shape.md) |
-| 2026-11-27 | defect | D-20261127-efforts / superseded | 关思考的代码从未生效——宿主的 efforts 是数组，代码当对象查键 | [`2026-11-27-defect-reasoning-efforts-dead-code.md`](./entries/2026-11-27-defect-reasoning-efforts-dead-code.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

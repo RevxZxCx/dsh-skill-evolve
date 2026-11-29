@@ -449,8 +449,17 @@ const mutations = [
   {
     label: 'the panel never asks whether this host has a sidebar',
     file: 'packages/ui-evolve/lib/client.js',
-    from: '      ctx.inject(["sidebarRight"], (child) => {',
-    to: '      ctx.inject(["nothingAtAll"], (child) => {',
+    // Two `sidebarRight` injections now exist -- file preview and the browser tab
+    // -- so the anchor has to include the line that tells them apart. A bare
+    // `ctx.inject(["sidebarRight"]` matched both and the suite refused to run,
+    // which is the right failure: a mutation that silently hit the wrong block
+    // would report the feature as covered when it had been broken somewhere else.
+    from: `      ctx.inject(["sidebarRight"], (child) => {
+        const sidebar = child.sidebarRight
+        if (sidebar === undefined || typeof sidebar.openResource !== "function") return`,
+    to: `      ctx.inject(["nothingAtAll"], (child) => {
+        const sidebar = child.sidebarRight
+        if (sidebar === undefined || typeof sidebar.openResource !== "function") return`,
     suites: ['test/client.test.mjs'],
   },
   {
@@ -473,7 +482,8 @@ const mutations = [
     label: 'the sidebar effect gives back nothing on teardown',
     file: 'packages/ui-evolve/lib/client.js',
     from: `          () => () => {
-            if (openResource !== undefined) openResource = undefined
+            // See the preview injection above for why this is guarded.
+            if (openBrowserTab === mine) openBrowserTab = undefined
           },`,
     to: `          () => () => {},`,
     suites: ['test/client.test.mjs'],

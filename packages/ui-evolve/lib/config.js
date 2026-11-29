@@ -1,9 +1,10 @@
 /**
  * Validated configuration for `@revxz/dsh-ui-evolve`.
  *
- * These seven switches describe a card, not a candidate: how the previous-turn
+ * These switches describe a card, not a candidate: how the previous-turn
  * summary is produced, which gutter the cards float in, whether they start
- * collapsed, and whether a finished turn offers a next step. They lived in
+ * collapsed, whether a finished turn offers a next step, and which card owns
+ * the top slot. They lived in
  * `@revxz/dsh-skill-evolve` before the split, where a profile that only wanted
  * the panel still had to install the whole detector to change them.
  *
@@ -124,5 +125,29 @@ export const Config = z.object({
    * reason `monitorWidth` is clamped beside its arithmetic — the constraint and
    * the code that depends on it must not be able to drift apart.
    */
-  suggestionCount: z.number().default(3)
+  suggestionCount: z.number().default(3),
+
+  /**
+   * What occupies the top card of the panel: the previous-turn summary, or the
+   * quick actions a person arranged themselves.
+   *
+   * One key, two owners, because the two cards are the same slot: the top of a
+   * `position: sticky` column, where a second row costs the first screen of the
+   * answer rather than spare whitespace (`lib/client.js`, the sticky rule).
+   * Showing both is not a layout the column can afford, so this is a choice
+   * rather than a toggle per card.
+   *
+   * `'quick'` also turns the summary off at the source, not just on screen. The
+   * two paid paths — the per-turn warm in `lib/index.js` and the on-demand read
+   * in `lib/api.js` — both read `panelSummary`, so `lib/index.js` derives
+   * `panelSummary = false` while this key reads `'quick'` and re-derives it when
+   * it changes back. That is why there is no second switch here: two switches
+   * for one spend is two ways for them to disagree, and the disagreement would
+   * be a bill nobody can see.
+   *
+   * Declared last so a config file written before this key existed still loads:
+   * schemastery fills the default, and the default is the card that was there
+   * before.
+   */
+  topCard: z.union([z.const('recap'), z.const('quick')]).default('recap')
 })

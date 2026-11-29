@@ -900,12 +900,21 @@ function boot(options) {
   }
 
   const openedResources = []
+  const openedTabs = []
   const sidebarStub = settings.sidebar === false
     ? undefined
     : {
         openResource: (address) => {
           if (settings.sidebarThrows === true) throw new Error('sidebarRight: nothing is on screen')
           openedResources.push(address)
+        },
+        // The browser tab is a separate capability from file preview, and it is
+        // what a `web` shortcut opens. Without it the whole second injection is
+        // skipped and `openBrowserTab` never binds, so a teardown that forgets
+        // to release it looks identical to one that does.
+        openTab: (kind, options) => {
+          if (settings.sidebarThrows === true) throw new Error('sidebarRight: nothing is on screen')
+          openedTabs.push({ kind, options })
         },
       }
 
@@ -930,7 +939,14 @@ function boot(options) {
         sidebarRight: sidebarStub,
         effect(inner, label) {
           effects.push(label)
-          return inner()
+          const cleanup = inner()
+          // A child effect is a teardown of its own: the preview and browser-tab
+          // channels are released here, not through `ctx.effect`. Returning the
+          // cleanup without recording it made `disposePlugin()` look clean while
+          // the injected channel stayed bound, and the mutation that drops the
+          // release survived every assertion in this file.
+          if (typeof cleanup === 'function') ctxCleanups.push(cleanup)
+          return cleanup
         },
       }
       const dispose = register(child)
@@ -1191,6 +1207,11 @@ function boot(options) {
     },
     captured,
     renderer,
+    // What the sidebar stub saw. A teardown test needs the log, not just the
+    // fact that the stub existed: "no tab was ever opened" and "the channel was
+    // released" are the same observation unless you can open one first.
+    openedResources,
+    openedTabs,
     /**
      * Run the plugin's own effect cleanup, as unloading it would.
      *
@@ -1328,7 +1349,7 @@ check('all four seats registered', booted.registrations.length === 4, String(boo
 // added anywhere, and what matters is that each one is registered under its own
 // label so its dispose shows up as its own line in the plugin's lifetime.
 check(
-  'six effects are declared, each named',
+  'seven effects are declared, each named',
   JSON.stringify(booted.effects) === JSON.stringify([
     'skill-evolve: panel toggle',
     'skill-evolve: card overlay',
@@ -1336,6 +1357,9 @@ check(
     'skill-evolve: composer ghost',
     'skill-evolve: panel teardown',
     'skill-evolve: sidebar preview',
+    // The browser tab is its own injection and its own teardown: a host can
+    // preview a file and have no browser at all.
+    'skill-evolve: browser tab',
   ]),
   JSON.stringify(booted.effects),
 )
@@ -2646,7 +2670,17 @@ check(
   const first = await instance.renderer.deepRender(cards)
   firstByClass(first, 'dsse-settings-open').props.onClick()
   const tree = await instance.renderer.deepRender(cards)
-  const select = firstByClass(tree, 'dsse-select')
+  // The settings dialog now has two selects: the top-slot card and the model
+  // pair. The model pair is the one whose default option is the empty string --
+  // matching by class alone found the first one and asserted against the wrong
+  // control, which is exactly the kind of test that passes while the feature is
+  // broken. Pick by what the control means, not by where it happens to sit.
+  const selects = byClass(tree, 'dsse-select')
+  const isModelSelect = (node) => {
+    const kids = Array.isArray(node?.props?.children) ? node.props.children : [node?.props?.children]
+    return kids.some((option) => String(option?.props?.value) === '')
+  }
+  const select = selects.find(isModelSelect)
   check('the model picker is offered in settings', select !== undefined, textOf(tree).slice(0, 200))
   // One pair of keys serves two paid calls, so the label has to name both. It
   // said "总结模型" while only the summary read it; the next-step offer reads the
@@ -4442,7 +4476,12 @@ function byAction(node, action) {
   const client = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
   check('the client no longer draws a propose button', client.includes('dsse-propose') === false, 'a propose button survives in the client')
   check('the client no longer posts to the propose route', client.includes('"/propose"') === false, 'the client still calls the propose route')
-  check('and it keeps no state for it', client.includes('setBusy(true)') === false, 'propose state survives in the client')
+  // The shortcut dialog was written with the same  name the propose
+  // button used, so this guard -- which is about a feature that was removed --
+  // fired on code that has nothing to do with it. Matching the bare name can
+  // only be right while no other component shares it; the assert is about the
+  // propose flow, so it should name the state that flow kept.
+  check('and it keeps no state for it', client.includes('setBusy(true)') === false && client.includes('setProposing') === false, 'propose state survives in the client')
 }
 
 // ---------------------------------------------------------------------------
@@ -9357,6 +9396,293 @@ async function openStream(instance) {
 
   const settled = await settledSeat(instance, 'suggestions', props)
   check('so the row stays away rather than flickering', byClass(settled, 'dsse-suggest').every((node) => node.props?.['data-shown'] === 'false'), 'a row appeared')
+}
+
+/**
+ * The top slot is one slot.
+ *
+ * The person asked for the shortcut card to *replace* the recap, and to make
+ * its cost go away with it: "when the shortcut card is shown the summary is not
+ * shown, and its warm-up and model call stop, rather than being paid for while
+ * hidden". The stopping half is server-side and covered by `warm.test.mjs`; this
+ * block covers the half a browser owns -- which card is drawn, and whether the
+ * shortcut list is asked for at all.
+ *
+ * Both assertions are about absence, which is the kind that passes by accident.
+ * So each is paired with the presence it should have had: the recap block below
+ * draws the same payload with `topCard: 'recap'` and requires the opposite.
+ */
+
+const topRoutes = (topCard, quick) => ({
+  '/api/ui-evolve/panel': {
+    ok: true,
+    data: {
+      topCard,
+      turn: 3,
+      calls: 2,
+      failed: 0,
+      turnFiles: 0,
+      summary: { text: 'Read three files and edited one.', model: 'p/m' },
+      pendingCandidates: 0,
+      skills: { available: true, skills: [] },
+      mcp: [],
+      files: [],
+    },
+  },
+  '/api/ui-evolve/config': { ok: true, data: { panelSummary: true, monitorColumn: true, topCard } },
+  '/api/ui-evolve/quick-actions': () => ({ ok: true, data: quick }),
+})
+
+const quickPayload = {
+  available: true,
+  version: 1,
+  projectKey: 'app-12345678',
+  items: [
+    { id: 'qa_00000001', kind: 'command', name: '门禁', value: '/gate', icon: 'shield', scope: 'global', order: 0 },
+    { id: 'qa_00000002', kind: 'prompt', name: '周报', value: '写周报', icon: 'file', scope: 'global', order: 1 },
+  ],
+}
+
+/**
+ * Every node in a deep-rendered tree, in draw order.
+ *
+ * `expand()` folds each component into `props.children`, so the children of a
+ * node live under `props`, not at the top level. Walking `node.children` finds
+ * only the root -- which is exactly how an earlier version of this helper
+ * "passed" while asserting nothing.
+ */
+const treeNodes = (root, out = []) => {
+  if (root === null || root === undefined || typeof root !== 'object') return out
+  if (root.props !== null && root.props !== undefined) out.push(root)
+  const kids = root.props?.children
+  const children = Array.isArray(kids) ? kids : kids === undefined || kids === null ? [] : [kids]
+  for (const child of children) treeNodes(child, out)
+  return out
+}
+
+{
+  // A person who filters to "this session" and then saves must be re-read in that
+  // same range. The card owns the filter in local state, so before this the
+  // parent's ref stayed "all" and the list silently jumped back to everything.
+  const routes = topRoutes('quick', quickPayload)
+  const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: quickPayload }) } })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  const filters = treeNodes(cards).filter((node) => node.props?.['data-filter'] !== undefined).map((node) => node.props['data-filter'])
+  check('all three ranges are drawn, in order', JSON.stringify(filters) === JSON.stringify(['all', 'workspace', 'session']), JSON.stringify(filters))
+  const button = treeNodes(cards).filter((node) => node.props?.['data-filter'] === 'session' && typeof node.props?.onClick === 'function')[0]
+  check('"this session" is a real button', button !== undefined, `filters=${JSON.stringify(filters)}`)
+  // The harness records state replacements rather than re-rendering, so the
+  // press is checked by the state change it causes -- a handler that only
+  // looked the part would leave the count alone.
+  const beforeClicks = instance.renderer.stateChanges()
+  button?.props?.onClick?.()
+  await settle()
+  check('pressing a range changes the card state', instance.renderer.stateChanges() > beforeClicks, `${instance.renderer.stateChanges() - beforeClicks} replacement(s)`)
+  const after = await instance.renderer.deepRender(instance.seat('cards'))
+  check('and the card still draws its shortcuts', byClass(after, 'dsse-qa-cell').length > 0, 'the grid emptied on a filter press')
+}
+
+{
+  // An empty list must say so. The stylesheet only reveals the line when the card
+  // sets data-empty, and for a while nothing did -- the card drew a bare "+" with
+  // no explanation at all.
+  const empty = { available: true, version: 1, projectKey: 'app-12345678', items: [] }
+  const routes = topRoutes('quick', empty)
+  const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: empty }) } })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  const card = byClass(cards, 'dsse-qa')[0]
+  check('an empty card says it is empty', card?.props?.['data-empty'] === 'true', JSON.stringify(card?.props?.['data-empty']))
+  check('and says it has nothing to draw', card?.props?.['data-has-items'] === 'false', JSON.stringify(card?.props?.['data-has-items']))
+  check('with a line explaining what to do', textOf(cards).includes('还没有快捷方式'), textOf(cards).slice(0, 300))
+}
+
+{
+  // With entries present the card must not claim to be empty, or the grid would
+  // be hidden by the same stylesheet rule.
+  const routes = topRoutes('quick', quickPayload)
+  const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: quickPayload }) } })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  const card = byClass(cards, 'dsse-qa')[0]
+  check('a filled card is not empty', card?.props?.['data-empty'] === 'false', JSON.stringify(card?.props?.['data-empty']))
+  check('and has items to draw', card?.props?.['data-has-items'] === 'true', JSON.stringify(card?.props?.['data-has-items']))
+}
+
+{
+  const routes = topRoutes('quick', quickPayload)
+  const seen = []
+  const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': (init, target) => { seen.push(String(target)); return { ok: true, data: quickPayload } } } })
+  instance.module.apply(instance.ctx)
+  // The column only exists once the header toggle has been pressed; rendering
+  // the seat alone draws nothing and every assertion below would pass by being
+  // about an empty tree.
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  const text = textOf(cards)
+
+  check('the shortcut card is drawn when it owns the slot', byClass(cards, 'dsse-qa').length > 0, text.slice(0, 300))
+  check('and the recap is not', byClass(cards, 'dsse-recap').length === 0, 'a recap was drawn beside the shortcuts')
+  check('the summary text is nowhere on the column', text.includes('Read three files and edited one.') === false, text.slice(0, 300))
+  check('the shortcuts themselves are drawn', text.includes('门禁') && text.includes('周报'), text.slice(0, 300))
+  check(
+    'and exactly one read of the shortcut list went out',
+    seen.length === 1 && seen[0].includes('/quick-actions'),
+    JSON.stringify(seen)
+  )
+}
+
+{
+  // The browser tab is a second `sidebarRight` injection with its own teardown.
+  // Opening a `web` shortcut before the plugin unloads is the only way to tell
+  // "the channel was released" from "no tab was ever opened": both leave the
+  // same empty log behind, which is exactly how a teardown that forgot
+  // `openBrowserTab` stayed invisible through 1120 assertions.
+  const webPayload = {
+    available: true,
+    version: 1,
+    projectKey: 'app-12345678',
+    items: [
+      { id: 'qa_00000003', kind: 'web', name: '文档', value: 'https://example.com', icon: 'globe', scope: 'global', order: 0 },
+    ],
+  }
+  const routes = topRoutes('quick', webPayload)
+  const instance = boot({
+    routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: webPayload }) },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  const cell = byClass(cards, 'dsse-qa-cell').find((node) => textOf(node).includes('文档'))
+  check('the web shortcut is drawn as a cell', cell !== undefined, textOf(cards).slice(0, 200))
+  cell?.props?.onClick?.({ currentTarget: { dataset: {} } })
+  await settle()
+  check('and opening it asks the sidebar for a browser tab', instance.openedTabs.length === 1, JSON.stringify(instance.openedTabs))
+  check(
+    'with the shortcut address as the only parameter',
+    instance.openedTabs[0]?.kind === 'browser' && instance.openedTabs[0]?.options?.params?.url === 'https://example.com',
+    JSON.stringify(instance.openedTabs[0] ?? null)
+  )
+  instance.disposePlugin()
+  // After unload the channel must be gone: a second click may not reach the
+  // sidebar again. The stub stays alive on purpose -- the host keeps its
+  // service, only the plugin's binding goes away.
+  cell?.props?.onClick?.({ currentTarget: { dataset: {} } })
+  await settle()
+  check(
+    'and a click after unload does not reach the sidebar again',
+    instance.openedTabs.length === 1,
+    `the sidebar was called ${instance.openedTabs.length} time(s) after teardown`
+  )
+}
+
+{
+  const routes = topRoutes('recap', quickPayload)
+  const seen = []
+  const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': (init, target) => { seen.push(String(target)); return { ok: true, data: quickPayload } } } })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  const text = textOf(cards)
+
+  check('the recap is drawn when it owns the slot', byClass(cards, 'dsse-recap').length > 0, text.slice(0, 300))
+  check('and the shortcut card is not', byClass(cards, 'dsse-qa').length === 0, 'a shortcut card was drawn beside the recap')
+  check(
+    'and the shortcut list is not read at all',
+    seen.length === 0,
+    `the list was read ${seen.length} time(s) for a card nobody can see`
+  )
+}
+
+{
+  // A session with no turn content at all still shows the shortcut card: the
+  // shortcuts are the only thing it has to offer, and hiding them behind a
+  // "did this turn produce anything" rule would make the card look broken in
+  // exactly the session where a person is most likely to reach for it.
+  const instance = boot({
+    routes: {
+      '/api/ui-evolve/panel': {
+        ok: true,
+        data: {
+          topCard: 'quick',
+          turn: 0,
+          calls: 0,
+          failed: 0,
+          turnFiles: 0,
+          pendingCandidates: 0,
+          skills: { available: true, skills: [] },
+          mcp: [],
+          files: [],
+        },
+      },
+      '/api/ui-evolve/config': { ok: true, data: { panelSummary: true, monitorColumn: true, topCard: 'quick' } },
+      '/api/ui-evolve/quick-actions': { ok: true, data: quickPayload },
+    },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  check(
+    'a session with nothing in it still offers its shortcuts',
+    byClass(cards, 'dsse-qa').length > 0,
+    textOf(cards).slice(0, 300)
+  )
+}
+
+/**
+ * The review found one bug this whole block had missed, and it was the one that
+ * made the feature do nothing at all: the card read its composer from a bridge
+ * object that nothing ever wrote, because the seat that publishes it wrote to a
+ * different object. Every click answered "输入框未就绪", and 1116 assertions were
+ * happy about it.
+ *
+ * So the bridge is asserted as one object, and then the click is followed all the
+ * way into the composer: the seats that own `inputActions` are mounted, and the
+ * card's own button is clicked.
+ */
+{
+  const routes = topRoutes('quick', quickPayload)
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+
+  // The composer seat is what publishes `inputActions`, and it publishes on
+  // every render -- so it has to be on screen for the card to have anything.
+  const recorder = recordingActions()
+  const actions = {
+    setDraft: (text) => recorder.calls.push(['setDraft', text]),
+    persistDraft: () => recorder.calls.push(['persistDraft']),
+    submit: () => recorder.calls.push(['submit']),
+  }
+  const ghostProps = { sessionId: 'session-a', turn: 1, useInput: inputHook(), inputActions: actions }
+  await settledSeat(instance, 'ghost', ghostProps)
+
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  const cells = byClass(cards, 'dsse-qa-cell').filter((cell) => cell.props['data-qa-id'] !== undefined)
+  check('the card draws one button per shortcut', cells.length === 2, String(cells.length))
+
+  // The prompt is second in the payload, and a prompt is seeded rather than sent.
+  const prompt = cells.find((cell) => cell.props['data-qa-id'] === 'qa_00000002')
+  const seen = recorder.calls.slice()
+  prompt?.props.onClick({ currentTarget: { dataset: {} } })
+  const after = recorder.calls.slice(seen.length)
+  check('clicking a prompt puts it in the composer', after.some((row) => row[0] === 'setDraft' && row[1] === '写周报'), JSON.stringify(after))
+  check('and does not send it', after.every((row) => row[0] !== 'submit'), JSON.stringify(after))
+
+  const shown = textOf(await instance.renderer.deepRender(instance.seat('cards')))
+  check('with no complaint about the composer', shown.includes('输入框未就绪') === false, shown.slice(-200))
 }
 
 report()

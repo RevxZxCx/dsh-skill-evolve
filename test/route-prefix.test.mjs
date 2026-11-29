@@ -114,7 +114,10 @@ ok(
 // Endpoints are read from the `call('...')` sites, not from every string that
 // looks like a path: the bundle also names paths in prose comments, and a scan
 // that counted those would pass while a real call site was spelled differently.
-const endpoints = [...clientSource.matchAll(/\bcall\(\s*['`"](\/[a-z]+)/g)].map((match) => match[1])
+// The character class includes `-`: `/quick-actions` is one call site, and a
+// class of `[a-z]` truncates it to `/quick`, which asks about a route that does
+// not exist and can never be satisfied by the handler.
+const endpoints = [...clientSource.matchAll(/\bcall\(\s*['`"](\/[a-z-]+)/g)].map((match) => match[1])
 ok('the bundle names at least two endpoints', new Set(endpoints).size >= 2, `found ${[...new Set(endpoints)].join(', ') || 'none'}`)
 
 for (const endpoint of new Set(endpoints)) {

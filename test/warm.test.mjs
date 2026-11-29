@@ -204,6 +204,54 @@ async function openPanel(host, agentId) {
   return res
 }
 
+/** Open the panel and parse its envelope, for the settings-switch tests. */
+async function readPanelJson(host, agentId) {
+  const route = host.routes.find((candidate) => candidate.handler !== undefined)
+  const res = {
+    statusCode: undefined,
+    body: undefined,
+    writableEnded: false,
+    destroyed: false,
+    once() { return res },
+    writeHead(code) { res.statusCode = code; return res },
+    end(body) { res.writableEnded = true; res.body = body; return res }
+  }
+  await route.handler(
+    { url: `/api/ui-evolve/panel?agent=${encodeURIComponent(agentId)}`, method: 'GET', headers: { host: '127.0.0.1:19387' } },
+    res
+  )
+  return res.statusCode === 200 && typeof res.body === 'string' ? JSON.parse(res.body).data : undefined
+}
+
+/** Drive one `POST /config` through the real route and return its envelope. */
+async function postConfig(host, patch) {
+  const route = host.routes.find((candidate) => candidate.handler !== undefined)
+  const payload = Buffer.from(JSON.stringify(patch))
+  const res = {
+    statusCode: undefined,
+    body: undefined,
+    writableEnded: false,
+    once() { return res },
+    writeHead(code) { res.statusCode = code; return res },
+    end(body) { res.writableEnded = true; res.body = body; return res }
+  }
+  await route.handler(
+    {
+      url: '/api/ui-evolve/config',
+      method: 'POST',
+      headers: {
+        host: '127.0.0.1:19387',
+        origin: 'http://127.0.0.1:19387',
+        'content-type': 'application/json',
+        'content-length': String(payload.length)
+      },
+      async *[Symbol.asyncIterator]() { yield payload }
+    },
+    res
+  )
+  return res.statusCode === 200 && typeof res.body === 'string' ? JSON.parse(res.body) : undefined
+}
+
 /** Let the fire-and-forget warm-up finish before counting. */
 async function settle() {
   for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve))
@@ -465,6 +513,121 @@ console.log('warm.js — the summary is written when the turn ends, not when the
   // And a host that genuinely has no connection service still gets its panel.
   host.pending.delete('connection')
   check('a host without the service still has a panel', (await ask()) === 200, 'the optional dependency became required')
+}
+
+
+// ---------------------------------------------------------------------------
+// The shortcut card on top: not drawn is not the same as not paid for
+// ---------------------------------------------------------------------------
+
+{
+  // The user's own words for this: "its warm-up and its model call have to stop,
+  // not merely be hidden". Hidden-but-still-paid is the failure mode, so every
+  // assertion here counts `prepareCall`, not pixels.
+  await makeRoot('skill-evolve-warm-quick-')
+  const llm = countingLlm()
+  const host = fakeHost({ llm })
+  applyPanel(host.ctx, PanelConfig({ panelSummary: true, topCard: 'quick' }))
+  const agent = fakeAgent('session-quick', 'F:/proj')
+  host.agents.set(agent.id, agent)
+  await openPanel(host, agent.id)
+  const before = llm.log.prepared
+
+  // A watched session, a finished turn, the summary switch still on in the
+  // config file — and no call, because the card that would show it is not on top.
+  playTurn(host, agent, 2)
+  await settle()
+  check('the shortcut card on top stops the warm-up', llm.log.prepared === before, `${llm.log.prepared} vs ${before}`)
+
+  // Reading the panel must not resume it either: `/panel` short-circuits before
+  // the cache, so a cache hit cannot even be looked up.
+  const payload = await readPanelJson(host, agent.id)
+  await settle()
+  check('and reading the panel still spends nothing', llm.log.prepared === before, `${llm.log.prepared} vs ${before}`)
+  check('and the panel says why the summary is off', payload?.summary?.enabled === false && payload?.summary?.reason === 'quick card is on top', JSON.stringify(payload?.summary))
+  check('and the panel names the card that is on top', payload?.topCard === 'quick', String(payload?.topCard))
+}
+
+{
+  // Switching back must re-arm it. A switch that only ever turns the spend off
+  // would pass the block above and leave the user with a summary card that never
+  // fills in.
+  await makeRoot('skill-evolve-warm-switch-back-')
+  const llm = countingLlm()
+  const host = fakeHost({ llm })
+  applyPanel(host.ctx, PanelConfig({ panelSummary: true, topCard: 'quick' }))
+  const agent = fakeAgent('session-switch', 'F:/proj')
+  host.agents.set(agent.id, agent)
+  await openPanel(host, agent.id)
+  playTurn(host, agent, 1)
+  await settle()
+  const whileQuick = llm.log.prepared
+
+  const switched = await postConfig(host, { topCard: 'recap' })
+  check('the settings route accepts switching back to the summary', switched?.ok === true, JSON.stringify(switched))
+  await settle()
+  playTurn(host, agent, 2)
+  await settle()
+  check(
+    'and the next turn warms again',
+    llm.log.prepared === whileQuick + 1,
+    `${llm.log.prepared} after ${whileQuick}`
+  )
+}
+
+{
+  // And switching the other way stops it mid-session. This is the transition the
+  // user will actually perform on a running host, so the caches must be dropped
+  // rather than reused: a warm summary computed while the recap card was up would
+  // otherwise be waiting for the next panel read.
+  await makeRoot('skill-evolve-warm-switch-to-quick-')
+  const llm = countingLlm()
+  const host = fakeHost({ llm })
+  applyPanel(host.ctx, PanelConfig({ panelSummary: true, topCard: 'recap' }))
+  const agent = fakeAgent('session-switch-2', 'F:/proj')
+  host.agents.set(agent.id, agent)
+  await openPanel(host, agent.id)
+  playTurn(host, agent, 1)
+  await settle()
+  const whileRecap = llm.log.prepared
+  check('the summary card on top does warm', whileRecap > 0, `${whileRecap} call(s)`)
+
+  const switched = await postConfig(host, { topCard: 'quick' })
+  check('the settings route accepts switching to the shortcut card', switched?.ok === true, JSON.stringify(switched))
+  await settle()
+  playTurn(host, agent, 2)
+  await settle()
+  check('and from then on nothing is warmed', llm.log.prepared === whileRecap, `${llm.log.prepared} vs ${whileRecap}`)
+
+  const payload = await readPanelJson(host, agent.id)
+  check('and the summary that was already computed is not served', payload?.summary?.reason === 'quick card is on top', JSON.stringify(payload?.summary))
+}
+
+{
+  // The derived switch must not outlive the override that created it. If
+  // `applyOverride` wrote `panelSummary: false` and never removed it, a user who
+  // switched cards and then turned the summary back on would find the setting
+  // inert.
+  await makeRoot('skill-evolve-warm-derived-')
+  const llm = countingLlm()
+  const host = fakeHost({ llm })
+  applyPanel(host.ctx, PanelConfig({ panelSummary: true }))
+  const agent = fakeAgent('session-derived', 'F:/proj')
+  host.agents.set(agent.id, agent)
+  await openPanel(host, agent.id)
+
+  await postConfig(host, { topCard: 'quick' })
+  await settle()
+  await postConfig(host, { topCard: 'recap' })
+  await settle()
+  const before = llm.log.prepared
+  playTurn(host, agent, 2)
+  await settle()
+  check(
+    'switching away and back leaves a working summary',
+    llm.log.prepared === before + 1,
+    `${llm.log.prepared} after ${before}`
+  )
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

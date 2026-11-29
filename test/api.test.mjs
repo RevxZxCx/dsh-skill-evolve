@@ -13,6 +13,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
+import { createQuickActions } from '../packages/ui-evolve/lib/quick-actions.js'
+
 import {
   MAX_BODY_BYTES,
   ROUTE_PREFIX,
@@ -2624,6 +2626,228 @@ function heldBodyOf(res) {
   const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/panel?agent=a`, method: 'HEAD' }))
   check('a head request answers without reading the panel', res.statusCode === 200, String(res.statusCode))
   check('and it carries no payload a reader would have to read', res.body === undefined, String(res.body))
+}
+
+
+// ---------------------------------------------------------------------------
+// The quick-actions route
+// ---------------------------------------------------------------------------
+
+/** A store in a throwaway directory, plus a counter for its panel bumps. */
+function quickDeps(overrides = {}) {
+  const bumps = []
+  const dir = tempDir('dsh-quick-route-')
+  return {
+    bumps,
+    store: createQuickActions({ root: dir }),
+    deps: deps({
+      quickActions: createQuickActions({ root: dir }),
+      cwdFor: () => 'F:\\work\\app',
+      panelBump: (agentId) => bumps.push(agentId),
+      ...overrides,
+    }),
+  }
+}
+
+/** POST one op to the route and return the parsed envelope. */
+async function quickPost(depsObject, body, url = `${ROUTE_PREFIX}/quick-actions?agent=a`) {
+  // The route refuses a body that did not announce itself as JSON (that check is
+  // what stops a cross-site text/plain form post), so the header is part of a
+  // well-formed request rather than a detail of the fixture.
+  const payload = JSON.stringify(body)
+  const res = await route(depsObject, fakeReq({
+    url,
+    method: 'POST',
+    body: payload,
+    headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(payload)) },
+  }))
+  return { res, body: bodyOf(res) }
+}
+
+{
+  const site = quickDeps()
+  const res = await route(site.deps, fakeReq({ url: `${ROUTE_PREFIX}/quick-actions?agent=a` }))
+  const body = bodyOf(res)
+  check('the shortcut route answers 200', res.statusCode === 200, String(res.statusCode))
+  check('an empty store is still a wired store, not a missing one', body?.data?.available === true, String(res.body))
+  check('and it lists nothing yet', Array.isArray(body?.data?.items) && body.data.items.length === 0, String(res.body))
+  check('and it names the workspace it would write into', /^app-[0-9a-f]{8}$/.test(body?.data?.projectKey ?? ''), String(body?.data?.projectKey))
+}
+
+{
+  // The store is the only thing that knows what a shortcut is valid. If the
+  // route rewrote the error into a 200 the client would draw an entry the store
+  // refused, which is the one outcome worse than an error.
+  const site = quickDeps()
+  const { res, body } = await quickPost(site.deps, { op: 'add', item: { scope: 'project', kind: 'command', name: 'gate', value: 'nope', icon: 'terminal' } })
+  check('a command that is not a slash command is refused with 400', res.statusCode === 400, String(res.statusCode))
+  check('and the refusal carries the store code', body?.code === 'error.quickActions.refused', String(body?.code))
+  const after = await site.store.read()
+  check('and the store was not written to', after.items.length === 0, String(after.items.length))
+  check('and no panel bump was spent on a refusal', site.bumps.length === 0, JSON.stringify(site.bumps))
+}
+
+{
+  const site = quickDeps()
+  const added = await quickPost(site.deps, { op: 'add', item: { scope: 'project', kind: 'command', name: 'gate', value: '/gate', icon: 'terminal' } })
+  check('a valid shortcut is accepted', added.res.statusCode === 200, String(added.res.statusCode))
+  check('and it comes back in the same listing the GET would give', added.body?.data?.items?.length === 1, String(added.body))
+  // The bump names the session the write was made for, because `/events` is
+  // per-agent: a bump with no name would wake the streams of sessions that are
+  // not looking at this card.
+  check('and the write bumps the panel once, for that session', site.bumps.length === 1 && site.bumps[0] === 'a', JSON.stringify(site.bumps))
+  // The scope default is the workspace, never global: a shortcut made inside a
+  // project that silently lands in every other project is the mistake this
+  // default exists to make impossible.
+  const bare = await quickPost(site.deps, { op: 'add', item: { kind: 'prompt', name: 'plan', value: 'plan it', icon: 'list' } })
+  check('a shortcut posted without a scope lands in the workspace', bare.body?.data?.items?.some((row) => row.name === 'plan' && row.scope === 'project') === true, String(bare.body))
+  const moved = await quickPost(site.deps, { op: 'move', id: added.body.data.items[0].id, toIndex: 0 })
+  check('a move is accepted', moved.res.statusCode === 200, String(moved.res.statusCode))
+  check('and it reorders', moved.body?.data?.items?.[0]?.name === 'gate', JSON.stringify(moved.body?.data?.items?.map((row) => row.name)))
+  const removed = await quickPost(site.deps, { op: 'remove', id: added.body.data.items[0].id })
+  check('a remove is accepted', removed.res.statusCode === 200, String(removed.res.statusCode))
+  check('and one entry is left', removed.body?.data?.items?.length === 1, String(removed.body))
+}
+
+{
+  const site = quickDeps()
+  const { res, body } = await quickPost(site.deps, { op: 'rotate' })
+  check('an op this route does not have answers 400', res.statusCode === 400, String(res.statusCode))
+  check('and it says which ops there are', body?.code === 'error.quickActions.unknownOp' && String(body?.error).includes('move'), String(body?.error))
+}
+
+{
+  // No session, no workspace, no key: a project write has nowhere to land. It is
+  // refused rather than filed under the host's own starting directory, because
+  // from the project it was made in that entry would then be invisible.
+  const dir = tempDir('dsh-quick-nows-')
+  const res = await route(deps({ quickActions: createQuickActions({ root: dir }), cwdFor: () => '' }), fakeReq({
+    url: `${ROUTE_PREFIX}/quick-actions`,
+    method: 'POST',
+    body: JSON.stringify({ op: 'add', item: { scope: 'project', kind: 'prompt', name: 'plan', value: 'plan it', icon: 'list' } }),
+  }))
+  const body = bodyOf(res)
+  check('a workspace write with no workspace is refused', res.statusCode === 400, String(res.statusCode))
+  check('and the reason names the missing workspace', body?.code === 'error.quickActions.noWorkspace', String(body?.code))
+  // A global shortcut needs no workspace, so it must still go through: the guard
+  // is about the project, not about the session.
+  const global = await route(deps({ quickActions: createQuickActions({ root: dir }), cwdFor: () => '' }), fakeReq({
+    url: `${ROUTE_PREFIX}/quick-actions`,
+    method: 'POST',
+    body: JSON.stringify({ op: 'add', item: { scope: 'global', kind: 'prompt', name: 'plan', value: 'plan it', icon: 'list' } }),
+  }))
+  check('a global write still works with no workspace', global.statusCode === 200, String(global.statusCode))
+}
+
+{
+  const site = quickDeps()
+  await quickPost(site.deps, { op: 'add', item: { scope: 'project', kind: 'command', name: 'gate', value: '/gate', icon: 'terminal' } })
+  await quickPost(site.deps, { op: 'add', item: { scope: 'global', kind: 'web', name: 'docs', value: 'https://example.com/docs', icon: 'globe' } })
+  const all = bodyOf(await route(site.deps, fakeReq({ url: `${ROUTE_PREFIX}/quick-actions?agent=a&filter=all` })))
+  const workspace = bodyOf(await route(site.deps, fakeReq({ url: `${ROUTE_PREFIX}/quick-actions?agent=a&filter=workspace` })))
+  check('the all view carries the global entry', all?.data?.items?.some((row) => row.scope === 'global') === true, JSON.stringify(all?.data?.items?.map((row) => row.scope)))
+  // The filter runs in the store, and this route must not second-guess it. Two
+  // places deciding what "workspace" means is how the counts in the panel and the
+  // rows in the card drift apart.
+  check('the workspace view drops the global entry', workspace?.data?.items?.every((row) => row.scope !== 'global') === true, JSON.stringify(workspace?.data?.items?.map((row) => row.scope)))
+  check('and it keeps the workspace entry', workspace?.data?.items?.length === 1, String(workspace?.data?.items?.length))
+}
+
+{
+  const dir = tempDir('dsh-quick-unwired-')
+  const res = await route({ quickActions: undefined }, fakeReq({ url: `${ROUTE_PREFIX}/quick-actions?agent=a` }))
+  const body = bodyOf(res)
+  check('an unwired store still answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and says the store is missing rather than that the list is empty', body?.data?.available === false, String(res.body))
+  // A half-installed host still has a panel, so the panel itself must not fail
+  // because the other card cannot be built.
+  const panel = await readPanel(deps({ quickActions: undefined }), 'agent-1')
+  check('and the panel still answers with zero counters', panel.quickActions?.global === 0 && panel.quickActions?.project === 0, JSON.stringify(panel.quickActions))
+}
+
+{
+  const site = quickDeps()
+  const unsupported = await route(site.deps, fakeReq({ url: `${ROUTE_PREFIX}/quick-actions`, method: 'DELETE' }))
+  check('a verb the route does not serve answers 405', unsupported.statusCode === 405, String(unsupported.statusCode))
+}
+
+// ---------------------------------------------------------------------------
+// The top card, seen from the panel
+// ---------------------------------------------------------------------------
+
+{
+  // The load-bearing one. With the shortcut card on top the summary is not drawn,
+  // and "not drawn" must mean "not read": the dep below would record a call, and
+  // a cache hit would still be a lookup on every panel fetch.
+  const calls = []
+  const payload = await readPanel(deps({
+    config: () => ({ topCard: 'quick', panelSummary: true }),
+    summariser: { summarise: async () => { calls.push('summarise'); return { enabled: true } }, reset: () => {} },
+  }), 'agent-1')
+  check('the shortcut card on top reports itself', payload.topCard === 'quick', String(payload.topCard))
+  check('and the summary says why it is off', payload.summary?.enabled === false && /quick card/.test(payload.summary?.reason ?? ''), JSON.stringify(payload.summary))
+  check('and no summary call was made', calls.length === 0, JSON.stringify(calls))
+}
+
+{
+  const payload = await readPanel(deps({ config: () => ({ topCard: 'recap', panelSummary: true }) }), 'agent-1')
+  check('the summary card on top reports itself', payload.topCard === 'recap', String(payload.topCard))
+  check('and the summary is allowed to answer', payload.summary?.reason !== 'quick card is on top', JSON.stringify(payload.summary))
+}
+
+{
+  // Anything that is not the one other word is the summary. A config file from a
+  // future version, or a typo, must land on the card that cannot spend a call
+  // nobody asked for only after it has been read -- not on a card that hides a
+  // paid read.
+  const payload = await readPanel(deps({ config: () => ({ topCard: 'summary' }) }), 'agent-1')
+  check('an unknown top card falls back to the summary', payload.topCard === 'recap', String(payload.topCard))
+}
+
+{
+  const site = quickDeps()
+  await quickPost(site.deps, { op: 'add', item: { scope: 'project', kind: 'command', name: 'gate', value: '/gate', icon: 'terminal' } })
+  await quickPost(site.deps, { op: 'add', item: { scope: 'global', kind: 'web', name: 'docs', value: 'https://example.com/docs', icon: 'globe' } })
+  const payload = await readPanel(site.deps, 'agent-1')
+  check('the panel counts both scopes', payload.quickActions?.global === 1 && payload.quickActions?.project === 1, JSON.stringify(payload.quickActions))
+  // Counts only. The card fetches the list when it is drawn; carrying the rows
+  // here would put the size of a personal list into every panel poll.
+  check('and carries no rows', JSON.stringify(payload.quickActions).includes('terminal') === false, JSON.stringify(payload.quickActions))
+}
+
+{
+  // A corrupt store must not take the panel down: the panel is how the user gets
+  // to the card that would let them fix it.
+  const payload = await readPanel(deps({
+    quickActions: { counts() { throw new Error('disk on fire') } },
+  }), 'agent-1')
+  check('a store that throws leaves the panel standing', payload.agent === 'agent-1', String(payload.agent))
+  check('and the counters read zero', payload.quickActions?.global === 0 && payload.quickActions?.projectKey === '', JSON.stringify(payload.quickActions))
+}
+
+{
+  // The settings route is the other way in. It must pass the word through and
+  // drop anything else, because `applyOverride` merges whatever it is given.
+  const applied = []
+  const res = await route({ applyOverride: (patch) => applied.push(patch) }, fakeReq({
+    url: `${ROUTE_PREFIX}/config`,
+    method: 'POST',
+    body: JSON.stringify({ topCard: 'quick' }),
+  }))
+  check('the config route accepts the shortcut card', res.statusCode === 200, String(res.statusCode))
+  check('and forwards it as an override', applied[0]?.topCard === 'quick', JSON.stringify(applied))
+  const refused = []
+  const bad = await route({ applyOverride: (patch) => refused.push(patch) }, fakeReq({
+    url: `${ROUTE_PREFIX}/config`,
+    method: 'POST',
+    body: JSON.stringify({ topCard: 'both' }),
+  }))
+  check('a top card that is neither is not forwarded', refused.length === 0, JSON.stringify(refused))
+  // The envelope stays `ok: true` because the request was understood; the
+  // refusal is the inner `ok: false` -- the same shape `POST /config` already
+  // answers with for an empty patch.
+  const refusal = bodyOf(bad)?.data
+  check('and the route says there was nothing to change', refusal?.ok === false && refusal?.reason === 'nothing to change', String(bad.body))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

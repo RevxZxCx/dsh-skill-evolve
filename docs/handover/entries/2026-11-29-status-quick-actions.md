@@ -1,0 +1,74 @@
+---
+id: S-20261129-quick-actions
+date: 2026-11-29
+type: status
+status: pending_live_verify
+title: 快捷操作卡开发完成：顶部卡二选一、摘要真停不花钱、三显示域、94 图标、模型工具
+packages:
+  - ui-evolve
+baseline: gate:fast PASS（**4812 通过 / 0 失败**）；gate:mutate --changed 7 套件 625 靶点全击杀；perf-budget 退出码 0
+pending_verify: 重启宿主后运行 npm run verify:live，并人工看一次顶部卡切换与拖拽
+supersedes:
+  - 2026-11-28-status-session-closed.md
+---
+
+## 这一阶段做了什么
+
+`docs/30-快捷操作方案.md` 从五轮裁决定稿到落地：面板顶部那一格现在归两张卡竞争，不是新建第二张卡。
+
+| 能力 | 落点 | 验收 |
+| --- | --- | --- |
+| 顶部卡二选一（上一轮总结 / 快捷操作） | `lib/config.js` 新键 `topCard`；`lib/client.js` `showTurn` 与渲染点 | client **1124/0**；切到 quick 时 recap 节点数 0 |
+| **切到 quick 后摘要真的不花钱** | `lib/index.js` `liveConfig()` 硬闸 + `applyOverride()` 派生 `panelSummary=false`；`lib/api.js` `readPanel` 短路 | `test/warm.test.mjs` 25/0，四条断言：预热 prepareCall 不增、按需读不增、切回后恢复、中途切换即停 |
+| 三显示域 全部 / 当前工作区 / 当前会话 | `lib/quick-actions.js` `list(filter, cwd, agentId)` | store **110/0**；session 域是 workspace 的子集 |
+| 作用域 global / project | `projectKeyFor(cwd)` 归一化（先小写盘符再哈希，幂等） | 幂等与「F:\「与「f:/「同键」有断言 |
+| 19 条 + 第 20 格「+」 | `MAX_ITEMS = 19`（满了不画「+」） | client 断言满额无 add 格 |
+| 94 个线框图标、全局彩色按类型着色 | `QUICK_ICON_PATHS` + `QUICK_PALETTE` + CSS 变量 `--_ink/--_tint` | tokens 7/0；颜色走 computed style 断言 |
+| 编辑态（铅笔 + 蒙层 + 抖动）与拖拽排序 | `QuickCard` 的 `data-editing` / `data-dragging` / `data-drop` | 拖拽段内夹取，跨段拒绝 |
+| 三类点击：命令直接跑、提示词只填不发、网页开 tab | `seedDraft` / 守卫 `gates.idle && gates.empty` 后 submit / `openBrowserTab` | 命令类繁忙时不覆盖草稿，只闪提示 |
+| 模型工具 `create_shortcut` | `lib/quick-actions-tool.js` + `index.js` 注册 | tool 28/0；只保存从不执行 |
+
+规模：约 +1,970 行（产品约 +1,440、测试约 +540）；`client.js` 由 5838 行增至 6958 行，其中约 9.5 KB 是从 `docs/prototypes/30-quick-actions.html` 逐规则搬来的 CSS（样式以原型为准，不做自由发挥）。
+
+## 这一轮抓到的真缺陷（都是「单元各自绿、接起来就红」）
+
+| 缺陷 | 症状 | 为什么会漏掉 |
+| --- | --- | --- |
+| `cwdFor is not defined` | `index.js` 在 `apply()` 里注册工具时引用了一个后面才出现在 deps 对象里的标识符，整块 apply 抛错，真机上会表现为插件根本没加载 | 单元测试用的是自己拼的假 deps，没有跑真实 `apply()`；是 `test/warm.test.mjs` 先炸出来的 |
+| `Cannot access 'topCard' before initialization` | 读快捷列表的 `useEffect` 写在 `const topCard` 之前，第一帧就抛，整列卡片消失 | 组件级测试只渲染了一个座位，没有走到完整 `Cards` |
+| `projectKey` 二次哈希 | `segment()` 把已经是一把键的字符串又哈希了一遍，刚写入的条目读不回来 | store 单测直接用 cwd，没走「客户端回传键」的路径 |
+| 全局条目永远存不进去 | `{ ...item, projectKey: undefined }` 展开后属性仍在，被「全局条目不该有 projectKey」的校验拒掉 | 同类断言先测了项目作用域 |
+| **`quickBridge` 与 `bridge` 是两个对象** | 卡片读 `quickBridge.actions`，而唯一的发布点只写 `bridge.actions`，于是提示词与命令类点击**一律**回「输入框未就绪」——功能整体失效，1116 条 client 断言全绿 | 断言测的是「点击后调用某函数」，没测「那条函数真的拿到了输入框」。修法是把 `quickBridge = bridge` 绑成同一个对象，并补一条从点格子到 `setDraft` 的端到端断言 |
+| `scripts/mutate-checklist-panel.mjs` 整文件 CRLF | 锚点里的 `\n` 在 CRLF 文件里永远匹配不上，55 条锚点检查整体报「missing | missing | …」 | 文件换行符由编辑器/工具写入时决定，门禁只比对内容不比对行尾。已把该脚本转成 LF（`.gitattributes` 本就声明 `eol=lf`） |
+| 工具数 8 → 9 / 变异锚点不再唯一 | 两条既有断言和一条变异靶点因新增代码失效 | 这是**应该**红的：门禁在提醒登记表要同步 | 两条既有断言和一条变异靶点因新增代码失效 | 这是**应该**红的：门禁在提醒登记表要同步 |
+| | `data-empty` / `data-moved` / `onFilter` 只接了一半 | 样式表只让 `.dsse-qa[data-empty="true"]` 下的空态与超限提示可见，而卡片根节点从不设这个属性——两条提示永久 `display:none`；同理 `onClick` 读 `dataset.moved` 但没有任何代码写它，6px 微动仍会打开编辑框；`onFilter` 被传给 `QuickCard` 却没人读，父组件的 `quickFilter.current` 恒为 `all` | 这三处都是**读取端或写入端只改了一半**：断言写的是「字段被读了」，没写「字段真的会被写」。修法是补齐另一侧，并各补一条断言 |
+| | `||` 与 `|` 混淆让一行表格被拆成两行 | 上一版这张表里有一行 `... 报「missing | missing | …」`，表格因此错位 | Markdown 表格里的竖线必须转义。本轮已改成 `\|` |
+
+## 门禁记录
+
+- `gate:fast`：**4821 passed / 0 failed**，handover views ok，perf-budget PASS（payload-real-session 18075 B / 32768；elapsed 7.1 ms / 200；state-file-bytes 41941 / 65536）。
+- `gate:mutate --changed`：7 套件全部 PASS——language-and-files 187、checklist-panel **141**、persistence 70、speed 69、suggest 141、panel 14、bundle 3/4（1 个已知等效）——**靶点全部击杀，0 存活**。
+- 修的锚点：`mutate-panel.mjs` 的 `summarise run` 靶点参数表早已过期（`language` → `routeKey, agentId`）；`mutate-checklist-panel.mjs` 的 `sidebarRight` 锚点因新增浏览器 tab 注入而不再唯一，已改用带下一行的长锚点。
+- 本轮新增断言 9 条（client 1124 → 1133）：空卡片必须自报 `data-empty` 且网格自报 `data-has-items=false`；有内容时两者必须为 `false`/`true`；三个筛选范围按 `all / workspace / session` 顺序绘出；按筛选会真的换一次 state。**每一条都先跑红过一次**——测试用 `treeNodes` 一开始遍历的是 `node.children`，而 `deepRender` 的 `expand()` 把子节点放在 `props.children`，于是它只走到根节点、什么都没断言却「通过」了。这类「空断言」是本轮最该记住的教训。
+- 换行符：`client.js` / `quick-actions.js` / `client.test.mjs` 又被 Python 的 `read_text`/`write_text` 按平台默认写回 CRLF，导致 55 条多行锚点整体报 missing。已统一转 LF 并**复跑确认**（转完 `client.js` 的 CRLF 计数必须为 0，再跑 `gate:fast`）。注意 `npm run sync` 会重写 `client.js` 里的几何块，它之后要再查一次行尾。
+
+## 本机跑门禁的前置（否则会看到假失败）
+
+Windows 上 `os.tmpdir()` 只在 **`TMP` 与 `TEMP` 同时设定**时才认账（只设 `TMPDIR` 会被忽略），且路径必须用**正斜杠**——反斜杠形式会被 node 归一化掉变成「盘符根 + 整条路径」，`mkdtempSync` 于是报 `EPERM` 或拼出 `\c\Users\…` 的双重前缀，表现为 api / end-to-end / persistence / market 四个套件几十条「路径不对」的失败，与业务代码无关。
+
+```bash
+export TMPDIR="F:/dsh-plugin/dsh-skill-evolve/.tmp-test" \
+       TMP="F:/dsh-plugin/dsh-skill-evolve/.tmp-test" \
+       TEMP="F:/dsh-plugin/dsh-skill-evolve/.tmp-test"
+```
+
+## 仍然开着的
+
+1. **真机验收未做**：本轮所有证据都是 Node 与组装 DOM 读数。`ego_screenshot` 在本机长期 `CDP request timed out`，观感只能人工看一眼。
+2. **「当前会话」的使用记录存在浏览器 localStorage**（`dsse.quick.used.<sessionId>`，上限 200 条），不进状态文件——理由是它只影响 session 这一种筛选视图，丢了也不影响数据本身。
+3. **`liveConfig()` 硬闸是「补算」而不是「拒绝」**（见 `docs/30` §7.8.2.1）：配置文件里直写 `topCard: quick` 时它会把 `panelSummary` 补成 false，若用户随后手动勾上「每轮自动总结」会短暂花钱，直到下一次切换或重启。本轮不改。
+4. **未发布**：`package.json` 仍是 0.2.0，npm 未发布。
+
+## 冷启动该读什么
+
+先读 `ACTIVE-STATE.md`（本条目是最近一条），再读 `docs/30-快捷操作方案.md` 的 §7 与 §9；改任何与 `topCard` 有关的代码前先读 §7.8 与 `test/warm.test.mjs`，那里写清了「不展示」和「不花钱」是两件事。

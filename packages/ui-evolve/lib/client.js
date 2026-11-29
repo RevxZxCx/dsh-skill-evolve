@@ -1099,7 +1099,132 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
    above stays valid on every render. Visibility rather than display, and no
    !important: the box keeps its geometry, so the ghost can be re-measured
    without a frame where neither text is in the DOM. */
-[data-composer-placeholder][data-dsse-ghosted="true"]{visibility:hidden}
+[data-composer-placeholder][data-dsse-ghosted="true"]{visibility:hidden}/* ============================================================================
+   Quick actions: the card that can sit in the top slot instead of the recap.
+   Copied from docs/prototypes/30-quick-actions.html so the panel and the
+   prototype cannot drift; the variable names are the only translation --
+   the prototype is a standalone page with short names, the panel uses the
+   host tokens. Every token below was checked against test/host-tokens.txt.
+   ============================================================================ */
+/* 图标在别处都是 17px stroke 1.7；格子里只有 16px，线宽按比例收到 1.5，
+   否则小尺寸下 1.7 的线会和相邻笔画糊在一起。 */
+.dsse-qa-cell .dsse-icon{stroke-width:1.5}
+/* ===========================================================================
+   快捷操作卡 —— 本原型要审的就是这一段
+   =========================================================================== */
+.dsse-qa{position:relative;margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1, rgba(15,17,21,.06))}
+.dsse-qa-head{display:flex;align-items:center;gap:4px;margin:0 0 6px;min-height:22px}
+.dsse-qa-head .dsse-icon-btn{width:22px;height:22px;border-radius:6px}
+/* 编辑态下的铅笔：主色 + 淡底（特异性要高于上面的 .dsse-qa-head .dsse-icon-btn） */
+.dsse-qa-head .dsse-icon-btn[data-edittoggle][aria-pressed="true"]{color:var(--dsw-alias-brand-primary, #2f4bd8);background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12))}
+.dsse-qa-head .dsse-icon-btn[data-edittoggle][aria-pressed="true"]:hover{background:rgba(77,107,254,.18)}
+.dsse-qa-head .dsse-icon{width:14px;height:14px}
+/* 三个显示域是「筛选器」不是「段标题」：全部 / 当前工作区 / 当前会话。
+   只给文字，不加图标——折叠态头部只有 22px 高。 */
+.dsse-qa-filter{display:flex;align-items:center;gap:1px;min-width:0;overflow:hidden}
+.dsse-qa-filter button{padding:2px 5px;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary, #8b92a1);font:inherit;font-size:10px;line-height:1.5;letter-spacing:-0.01em;white-space:nowrap;cursor:pointer;transition:background-color .14s,color .14s}
+.dsse-qa-filter button:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8);color:var(--dsw-alias-label-secondary, #5b6270)}
+.dsse-qa-filter button[aria-pressed="true"]{background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12));color:var(--dsw-alias-label-primary, #0f1115);font-weight:600}
+.dsse-qa-head .dsse-qa-headend{margin-left:auto;display:flex;align-items:center;gap:2px}
+/* 网格：自适应一行几个，格高 48px、格子最窄 48px。
+   300px 列宽下网格实际只有 258px（卡片 300 − 边框 20 − 内边距 10+10 后再扣 2 边框），
+   5 个格子 + 4 个间距 = 5×48 + 4×4 = 256 ≤ 258，正好 5 个。
+   51px 会算成 5×51+16 = 271 > 258 → 只排出 4 个（实测确认过）。
+   折叠 1 行 = 48px，展开 4 行 = 4×48 + 3×4 = 204px。
+   两条规则的 specificity 必须拉开：基础规则不带属性选择器（0,1,0），
+   只有 [data-expanded="false"] 才会压到 48px（0,2,0），
+   所以「展开」不需要单独一条规则——它就是不加 false 的默认值。
+   这样就不会再出现两条同权规则靠书写顺序决胜的脆弱写法。 */
+.dsse-qa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:4px;overflow:hidden;transition:max-height .18s ease;margin:0;max-height:204px}
+.dsse-qa-grid[data-expanded="false"]{max-height:48px}
+.dsse-qa-cell{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:48px;padding:3px 1px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary, #5b6270);font:inherit;cursor:pointer;user-select:none;transition:background-color .14s,border-color .14s,color .14s,transform .14s,opacity .14s;touch-action:none}
+.dsse-qa-cell:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8);border-color:var(--dsw-alias-border-l2, rgba(15,17,21,.10));color:var(--dsw-alias-label-primary, #0f1115)}
+.dsse-qa-cell:focus-visible{outline:2px solid var(--dsw-alias-brand-primary, #2f4bd8);outline-offset:-2px}
+.dsse-qa-cell .dsse-icon{width:16px;height:16px;flex:0 0 auto}
+.dsse-qa-name{font-size:10px;line-height:1.15;letter-spacing:-0.01em;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+/* 类型标记：右下角一个小点，命令=方形，网页=圆形，提示词=斜杠。
+   不用颜色区分（深浅主题下都成立），用形状。 */
+.dsse-qa-kind{position:absolute;right:6px;bottom:5px;width:4px;height:4px;border-radius:1px;background:var(--dsw-alias-label-tertiary, #8b92a1);opacity:.55}
+.dsse-qa-cell[data-kind="web"] .dsse-qa-kind{border-radius:999px}
+.dsse-qa-cell[data-kind="prompt"] .dsse-qa-kind{width:5px;height:2px;border-radius:0;transform:rotate(-45deg)}
+.dsse-qa-cell[data-kind="command"] .dsse-qa-kind{border-radius:1px}
+/* 编辑蒙层：只在编辑态 + hover 时出现。它不是「第二个按钮」，
+   而是把整个格子临时变成「编辑这条」的按钮——点哪儿都进编辑。 */
+.dsse-qa-veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:9px;background:var(--dsw-alias-bg-base, #ffffff);opacity:0;pointer-events:none;transition:opacity .14s}
+.dsse-qa-veil .dsse-icon{width:16px;height:16px;color:var(--dsw-alias-brand-primary, #2f4bd8)}
+.dsse-qa[data-editing="true"] .dsse-qa-cell:hover .dsse-qa-veil{opacity:.92}
+.dsse-qa[data-editing="true"] .dsse-qa-cell:hover .dsse-qa-name,
+.dsse-qa[data-editing="true"] .dsse-qa-cell:hover .dsse-qa-kind{opacity:0;transition:opacity .14s}
+/* 编辑态：格子给一条虚线提示「可以拖」，但不动尺寸，避免拖动时整排重新排版 */
+.dsse-qa[data-editing="true"] .dsse-qa-cell{cursor:grab}
+/* 编辑态：图标轻微抖动，表示「这些现在可以编辑」。
+   - 只抖图标不抖整格：整格抖会让文字跟着晃，读不出名字。
+   - 振幅 0.9px、周期 1.6s，随机延迟错开，避免整屏同步点头。
+   - 拖拽中的格子停下来（data-dragging），否则目标位置对不准。
+   - 尊重 prefers-reduced-motion：关掉动画，改由蒙层与虚线框说明。 */
+@keyframes dsse-qa-jiggle{
+  0%,100%{transform:translate(0,0) rotate(0)}
+  20%{transform:translate(-.9px,.4px) rotate(-3deg)}
+  40%{transform:translate(.9px,-.4px) rotate(3deg)}
+  60%{transform:translate(-.6px,-.3px) rotate(-2deg)}
+  80%{transform:translate(.6px,.3px) rotate(2deg)}
+}
+.dsse-qa[data-editing="true"] .dsse-qa-cell .dsse-icon{
+  animation:dsse-qa-jiggle 1.6s ease-in-out infinite;
+  animation-delay:var(--jit,0s);
+  transform-origin:50% 50%;
+}
+.dsse-qa[data-editing="true"] .dsse-qa-cell:nth-child(3n+1) .dsse-icon{--jit:0s}
+.dsse-qa[data-editing="true"] .dsse-qa-cell:nth-child(3n+2) .dsse-icon{--jit:.25s}
+.dsse-qa[data-editing="true"] .dsse-qa-cell:nth-child(3n+3) .dsse-icon{--jit:.5s}
+.dsse-qa[data-editing="true"] .dsse-qa-cell:hover .dsse-icon{animation-play-state:paused}
+.dsse-qa[data-editing="true"] .dsse-qa-cell[data-dragging="true"] .dsse-icon{animation:none}
+.dsse-qa[data-editing="true"] .dsse-qa-add .dsse-icon{animation:none}
+.dsse-qa[data-editing="true"] .dsse-qa-cell::after{content:"";position:absolute;inset:0;border-radius:9px;border:1px dashed var(--dsw-alias-border-l2, rgba(15,17,21,.10));pointer-events:none}
+.dsse-qa[data-editing="true"] .dsse-qa-add::after{display:none}
+/* 彩色图标（全局作用域）：hover 时不改 ink，只提亮底色，
+   否则图标颜色会跟着文字色变，失去「全局」的视觉锚 */
+.dsse-qa-cell[data-scope="global"] svg.dsse-icon.dsse-icon-color{fill:var(--_ink);stroke:var(--_ink)}
+.dsse-qa-cell[data-scope="global"] svg.dsse-icon.dsse-icon-color path{fill:var(--_tint);stroke:var(--_ink)}
+.dsse-qa-cell[data-kind="command"] svg.dsse-icon-color{--_ink:#3B5BDB;--_tint:rgba(59,91,219,.18)}
+.dsse-qa-cell[data-kind="web"] svg.dsse-icon-color{--_ink:#0C8599;--_tint:rgba(12,133,153,.18)}
+.dsse-qa-cell[data-kind="prompt"] svg.dsse-icon-color{--_ink:#B4740E;--_tint:rgba(180,116,14,.18)}
+.dsse-qa-cell[data-scope="global"] .dsse-icon-color{filter:saturate(1.05)}
+.dsse-qa-cell[data-scope="global"]:hover .dsse-icon-color{filter:saturate(1.25) brightness(1.06)}
+/* 作用域角标：全局格子右上角一个极小的实心点，单色格没有。
+   彩色本身就是主信号，这个点是给色觉障碍用户的冗余通道。 */
+.dsse-qa-cell[data-scope="global"]::before{content:"";position:absolute;right:5px;top:5px;width:3px;height:3px;border-radius:999px;background:currentColor;opacity:.45}
+.dsse-qa-add{border:1px dashed var(--dsw-alias-border-l3, rgba(15,17,21,.14));color:var(--dsw-alias-label-tertiary, #8b92a1)}
+.dsse-qa-add:hover{border-color:var(--dsw-alias-brand-primary, #2f4bd8);color:var(--dsw-alias-brand-primary, #2f4bd8);background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12))}
+.dsse-qa-add .dsse-icon{width:15px;height:15px}
+/* 满 19 条时「+」格不出现（第 20 格就是它的位置），所以不能靠虚线区分；
+   用 aria-label 与 title 说明「已满」。 */
+
+/* 空态 */
+.dsse-qa-empty{display:none;padding:10px 2px 12px;text-align:center;color:var(--dsw-alias-label-tertiary, #8b92a1);font-size:11.5px;line-height:1.6}
+.dsse-qa[data-empty="true"] .dsse-qa-empty{display:block}
+/* 空态只影响「显示哪种内容」，不影响展开与否——所以这里必须用 :not，
+   否则一旦空态被设过，展开态就永远看不见。 */
+.dsse-qa[data-empty="true"]:not([data-has-items="true"]) .dsse-qa-grid{display:none}
+/* 拖拽态 */
+.dsse-qa-cell[data-dragging="true"]{opacity:.35}
+.dsse-qa-cell[data-drop="true"]{background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12));border-color:var(--dsw-alias-brand-primary, #2f4bd8);color:var(--dsw-alias-brand-primary, #2f4bd8)}
+.dsse-qa-cell[data-drop="after"]{box-shadow:3px 0 0 -1px var(--dsw-alias-brand-primary, #2f4bd8)}
+.dsse-qa-cell[data-drop="before"]{box-shadow:-3px 0 0 -1px var(--dsw-alias-brand-primary, #2f4bd8)}
+/* 拖拽中整张卡不允许文字被选中 */
+.dsse-qa[data-dragactive="true"]{user-select:none}
+.dsse-qa[data-dragactive="true"] .dsse-qa-cell{cursor:grabbing}
+/* 点击反馈：不可用时闪红，不做 toast（面板里没有 toast 通道） */
+.dsse-qa-cell[data-flash="no-composer"],.dsse-qa-cell[data-flash="refused"],.dsse-qa-cell[data-flash="no-browser"]{border-color:var(--dsw-alias-state-error-primary, #d92d20);color:var(--dsw-alias-state-error-primary, #d92d20);background:rgba(200,50,43,.08)}
+/* 编辑态的 ↑↓ 小按钮 */
+.dsse-qa-move{display:none;position:absolute;top:2px;right:2px;flex-direction:column;gap:1px;z-index:3}
+.dsse-qa[data-editing="true"] .dsse-qa-move{display:flex}
+/* 头部的「编辑」铅笔：常态灰，编辑态用主色 */
+.dsse-qa-move button{width:15px;height:13px;padding:0;border:0;border-radius:3px;background:var(--dsw-alias-bg-layer-3, #eceef2);color:var(--dsw-alias-label-secondary, #5b6270);display:grid;place-items:center;cursor:pointer;font-size:8px;line-height:1}
+.dsse-qa-move button:hover{background:var(--dsw-alias-brand-primary, #2f4bd8);color:#fff}
+.dsse-qa-move button:disabled{opacity:.3;cursor:default;background:var(--dsw-alias-bg-layer-3, #eceef2);color:var(--dsw-alias-label-secondary, #5b6270)}
+
+
 `
     let typographyObserver = null
     let typographyContent = null
@@ -1187,7 +1312,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
      * re-reads it on every fetch, and a stale id would only cost one discarded
      * response.
      */
-    const bridge = { sessionId: "", open: true, monitorWidth: 0, listeners: new Set() }
+    const bridge = { sessionId: "", open: true, monitorWidth: 0, listeners: new Set(), actions: undefined, gates: undefined, notify: undefined }
 
     /**
      * Where output-file rows ask for a preview.
@@ -1200,6 +1325,18 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
      * @type {((address: string) => void) | undefined}
      */
     let openResource = undefined
+
+    /**
+     * Where a shortcut of kind `web` asks the host to open a tab.
+     *
+     * Published the same way as {@link openResource}, because opening the in-app
+     * browser is a sidebar service and the card is in root scope. Stays
+     * `undefined` on a host without the service, which is what makes `web`
+     * shortcuts fall back to a plain tab.
+     *
+     * @type {((url: string) => void) | undefined}
+     */
+    let openBrowserTab = undefined
 
     /**
      * Publish a change to everything drawing the cards.
@@ -2081,6 +2218,961 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       return jsxs('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: [jsx('path', { d: 'M12 3l1.5 5.5L19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5L12 3z' }), jsx('path', { d: 'M18.5 15l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7.7-2.3z' })] })
     }
 
+/**
+ * The 94 icons a shortcut may choose from.
+ *
+ * The names are the same list the store validates against
+ * (`packages/ui-evolve/lib/quick-actions.js`), and the paths are lifted verbatim
+ * from the prototype in `docs/prototypes/30-quick-actions.html` -- the same source
+ * the store's name list came from, so a name cannot end up in one and not the
+ * other. A single `path` each, 24x24, stroke-only, so one helper draws them all.
+ */
+const QUICK_ICON_PATHS = Object.freeze({
+  'check': 'M20 6L9 17l-5-5', 'x': 'M18 6L6 18M6 6l12 12', 'plus': 'M12 5v14M5 12h14',
+  'minus': 'M5 12h14', 'search': 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5', 'refresh': 'M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6',
+  'settings': 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', 'copy': 'M9 9h10v10H9zM5 15V5h10', 'trash': 'M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13',
+  'edit': 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z', 'wand': 'M15 4l1.5 1.5M19 8l1.5 1.5M4 20l10-10M13 5l6 6', 'scissors': 'M6 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7.5 8.5L20 19M7.5 15.5L20 5',
+  'link': 'M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1', 'clipboard': 'M9 4h6v3H9zM6 5h3M15 5h3v15H6V5', 'clipboard-check': 'M9 4h6v3H9zM6 5h3M15 5h3v15H6V5M9 13l2 2 4-4',
+  'file': 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5', 'file-plus': 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 12v5M9.5 14.5h5', 'folder': 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  'folder-open': 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3zM3 10h18l-2 9H5z', 'book': 'M4 5a2 2 0 0 1 2-2h13v18H6a2 2 0 0 1-2-2zM8 7h7M8 11h7', 'notebook': 'M6 3h13v18H6zM9 3v18M4 7h2M4 12h2M4 17h2',
+  'save': 'M5 3h11l3 3v15H5zM8 3v6h7V3M8 15h8', 'download': 'M12 3v12M7 11l5 5 5-5M4 20h16', 'upload': 'M12 17V5M7 9l5-5 5 5M4 20h16',
+  'archive': 'M3 5h18v4H3zM5 9v10h14V9M10 13h4', 'terminal': 'M3 4h18v16H3zM7 9l3 3-3 3M13 15h4', 'code': 'M8 8l-4 4 4 4M16 8l4 4-4 4',
+  'braces': 'M9 4H7a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h2M15 4h2a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-2', 'git-branch': 'M6 4v10a4 4 0 0 0 4 4h6M6 20a2 2 0 1 0 0-.01M18 4a2 2 0 1 0 0 .01M16 18a2 2 0 1 0 0 .01M6 6a2 2 0 1 0 0-.01', 'git-merge': 'M6 21V3M6 12h5a5 5 0 0 0 5-5V4M18 21a2 2 0 1 0 0 .01M16 6a2 2 0 1 0 0 .01',
+  'commit': 'M12 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM3 7h6M15 7h6', 'bug': 'M8 8a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 11H5M8 14H5M16 11h3M16 14h3M9 5L7.5 3M15 5l1.5-2', 'test-tube': 'M9 3h6M10 3v13a2 2 0 0 0 4 0V3M8 11h8',
+  'package': 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5', 'rocket': 'M12 3c3 2 5 5.5 5 9l-5 5-5-5c0-3.5 2-7 5-9zM9 17l-2 4 4-1M15 17l2 4-4-1M12 10a1 1 0 1 0 0-.01', 'wrench': 'M15 3a5 5 0 0 0-4 8L4 18l2 2 7-7a5 5 0 0 0 8-4l-3 3-2-2z',
+  'hammer': 'M14 4l6 6-3 3-6-6zM11 7L3 15l6 6 8-8M9 13l2 2', 'database': 'M12 3c4 0 7 1.3 7 3s-3 3-7 3-7-1.3-7-3 3-3 7-3zM5 6v12c0 1.7 3 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3 3 7 3s7-1.3 7-3', 'server': 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
+  'cloud': 'M7 18a4 4 0 0 1 0-8 6 6 0 0 1 11.5 1.5A3.5 3.5 0 0 1 18 18z', 'cpu': 'M8 8h8v8H8zM5 5h14v14H5zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3', 'globe': 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18',
+  'compass': 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15.5 8.5l-2 5-5 2 2-5z', 'map': 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', 'location': 'M12 21s7-6 7-11a7 7 0 1 0-14 0c0 5 7 11 7 11zM12 10a1.5 1.5 0 1 0 0-.01',
+  'home': 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', 'building': 'M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M8 8h3M8 12h3M8 16h3M18 13h.01M18 17h.01', 'monitor': 'M3 5h18v11H3zM9 20h6M12 16v4',
+  'smartphone': 'M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 18h2', 'wifi': 'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 15.5a6 6 0 0 1 7 0M12 19h.01', 'shield': 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z',
+  'lock': 'M6 11h12v10H6zM9 11V7a3 3 0 0 1 6 0v4', 'key': 'M15 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12H3M6 12v3M9 12v2', 'mail': 'M3 6h18v12H3zM3 7l9 6 9-6',
+  'chat': 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5', 'users': 'M9 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM3 20v-1a5 5 0 0 1 5-4h2a5 5 0 0 1 5 4v1M16 5a3 3 0 0 1 0 6M18 20v-1a5 5 0 0 0-3-4', 'user': 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21v-1a6 6 0 0 1 6-5h4a6 6 0 0 1 6 5v1',
+  'bell': 'M6 9a6 6 0 0 1 12 0v6l2 3H4l2-3zM10 20a2 2 0 0 0 4 0', 'camera': 'M3 7h4l2-2h6l2 2h4v12H3zM12 9a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z', 'image': 'M3 5h18v14H3zM8 10a1.5 1.5 0 1 0 0-.01M3 16l5-4 4 3 3-2 6 4',
+  'music': 'M9 18V6l10-2v12M9 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM19 16a2 2 0 1 1-4 0 2 2 0 0 1 4 0z', 'video': 'M3 6h13v12H3zM16 10l5-3v10l-5-3', 'mic': 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
+  'speaker': 'M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6', 'mic-off': 'M9 9v3a3 3 0 0 0 5 2M12 3a3 3 0 0 1 3 3v1M5 11a7 7 0 0 0 11 5M12 18v3M4 4l16 16', 'chart-bar': 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  'chart-line': 'M4 17l5-5 4 3 7-8M2 20h20', 'chart-pie': 'M12 3a9 9 0 1 0 9 9h-9zM12 3v9h9', 'trending': 'M3 17l6-6 4 4 8-8M15 7h6v6',
+  'list': 'M8 6h13M8 12h13M8 18h13M4 6h.01M4 12h.01M4 18h.01', 'grid': 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', 'layout': 'M3 4h18v16H3zM3 10h18M10 10v10',
+  'table': 'M3 4h18v16H3zM3 9h18M9 9v11M15 9v11', 'tag': 'M3 12V4h8l9 9-8 8zM7.5 8a1 1 0 1 0 0-.01', 'bookmark': 'M6 3h12v18l-6-4-6 4z',
+  'flag': 'M5 21V3M5 4h11l-1.5 4L16 12H5', 'star': 'M12 3l2.6 5.6 6 .8-4.4 4.2 1.1 6-5.3-3-5.3 3 1.1-6L3.4 9.4l6-.8z', 'heart': 'M12 20s-7-4.5-7-9.5A3.5 3.5 0 0 1 12 7a3.5 3.5 0 0 1 7 3.5C19 15.5 12 20 12 20z',
+  'zap': 'M13 3L4 14h6l-1 7 9-11h-6z', 'flame': 'M12 21c4 0 6-2.6 6-6 0-4-6-12-6-12S6 11 6 15c0 3.4 2 6 6 6zM12 21c-1.7 0-2.6-1.3-2.6-2.6 0-1.6 2.6-4.4 2.6-4.4s2.6 2.8 2.6 4.4c0 1.3-.9 2.6-2.6 2.6z', 'bulb': 'M9 18h6M10 21h4M12 3a6 6 0 0 1 3.5 10.9V16h-7v-2.1A6 6 0 0 1 12 3z',
+  'target': 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z', 'info': 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 8h.01', 'help': 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4v.3M12 17h.01',
+  'warning': 'M12 3L2 20h20zM12 9v5M12 17h.01', 'clock': 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', 'calendar': 'M3 6h18v15H3zM3 11h18M8 3v4M16 3v4',
+  'play': 'M7 4l12 8-12 8z', 'pause': 'M8 4h3v16H8zM14 4h3v16h-3z', 'stop': 'M6 6h12v12H6z',
+  'send': 'M21 3L3 10l7 3 3 7zM21 3l-9 13', 'truck': 'M3 6h11v10H3zM14 9h4l3 3v4h-7zM6 20a1.5 1.5 0 1 0 0-.01M18 20a1.5 1.5 0 1 0 0-.01', 'box': 'M3 8l9-4 9 4v8l-9 4-9-4zM3 8l9 4 9-4M12 12v8',
+  'graduation': 'M2 9l10-5 10 5-10 5zM6 11.5V17c0 1.5 3 3 6 3s6-1.5 6-3v-5.5M22 9v6',
+})
+
+/** Which colour each kind of shortcut is drawn in, for global entries only. */
+const QUICK_PALETTE = Object.freeze({
+  command: { ink: '#3B5BDB', tint: 'rgba(59,91,219,.18)' },
+  web: { ink: '#0C8599', tint: 'rgba(12,133,153,.18)' },
+  prompt: { ink: '#B4740E', tint: 'rgba(180,116,14,.18)' },
+})
+
+const QUICK_KIND_LABELS = Object.freeze({ command: '命令', web: '网页', prompt: '提示词' })
+
+/**
+ * How many shortcuts the grid will draw.
+ *
+ * Nineteen rows plus the "new" cell, which is the twentieth position -- so a full
+ * card still has somewhere to add the next one, and the cell that would have held
+ * it is simply not drawn.
+ */
+const QUICK_LIMIT = 19
+
+/** The shape drawn before the first answer arrives. */
+const EMPTY_QUICK_MODEL = Object.freeze({ available: false, items: Object.freeze([]), projectKey: '', mutating: false })
+
+/**
+ * Where the root-scope card finds the composer.
+ *
+ * The card runs in `shell.overlay`, which is root scope and has no
+ * `inputActions`; the only two seats that do are session-scoped
+ * (`conversation.input.overlay` and `conversation.chat.turnTail`). So those seats
+ * publish what they hold here, on every render, and the card reads it when a
+ * shortcut is clicked.
+ *
+ * `gates` is published for the same reason and is not a copy of the host's state:
+ * it is computed from the same `suggestGates(input)` the suggestion chips use, so
+ * "the composer is idle and empty" means one thing in this plugin and not two.
+ */
+const quickBridge = bridge
+
+/**
+ * The shortcuts shown in the top card.
+ *
+ * Two facts decide how one is drawn: whether it is global or tied to this
+ * workspace, and whether it is on screen in a list that is allowed to hold only a
+ * fixed number of them. Nothing about the shortcut's content is decided here --
+ * the store owns what is legal, the route owns what is visible, and this owns how
+ * it looks.
+ *
+ * The card draws `items` and asks nothing else. Its filter, expansion and editing
+ * state live on the DOM node (`data-filter`, `data-expanded`, `data-editing`) the
+ * same way the prototype did, because those are three independent switches and
+ * keeping them in React state would mean three `useState` pairs threaded through
+ * every cell renderer for no gain.
+ */
+const QUICK_FILTERS = Object.freeze([
+  { id: 'all', label: '全部' },
+  { id: 'workspace', label: '当前工作区' },
+  { id: 'session', label: '当前会话' },
+])
+
+/** Longer than this and the name is cut; the grid cell is 48px wide. */
+const QUICK_NAME_MAX = 12
+
+/** How far the pointer must travel before a press becomes a drag. */
+const QUICK_DRAG_THRESHOLD = 6
+
+/**
+ * How long the "this gesture was a drag" flag survives a `pointerup`.
+ *
+ * The `click` that follows a drag is a separate event, so the flag has to outlive
+ * one macrotask boundary. It is a round number rather than 0 because a 0ms timer
+ * can fire before the click on a busy frame, which would let a drag open the
+ * editor instead of moving the shortcut.
+ */
+const QUICK_CLICK_DELAY = 60
+
+function readStoredFlag(name) {
+  try {
+    return window.localStorage.getItem(name)
+  } catch {
+    // A host that forbids storage (private mode, a sandboxed iframe) must not
+    // break the card: the flag is a convenience, and its absence costs one
+    // re-expansion per reload.
+    return null
+  }
+}
+
+function writeStoredFlag(name, value) {
+  try {
+    window.localStorage.setItem(name, value)
+  } catch {
+    // See `readStoredFlag`.
+  }
+}
+
+/**
+ * Per-session record of which shortcuts this conversation has used.
+ *
+ * Kept in `localStorage` rather than the plugin's state file on purpose: it is a
+ * fact about what this browser has clicked, not about the user's configuration,
+ * and writing it to `stateDir()` would mean a disk write per click for something
+ * that only ever gates one filter. It is also the only way the "session" filter can
+ * be honest on a host that has no notion of a session-scoped shortcut.
+ */
+const QUICK_USAGE_PREFIX = 'dsse.quick.used.'
+const QUICK_USAGE_SESSIONS = 20
+
+/**
+ * Forget the usage records of sessions that are no longer around.
+ *
+ * One key per session is the only way this filter can be honest, but nothing else
+ * ever deletes them: after enough conversations the storage quota fills and every
+ * later write fails silently, which would make the filter quietly stop working.
+ * The newest few are kept; the rest are facts nobody will ask for again.
+ */
+function pruneQuickUsage(keepKey) {
+  try {
+    const names = []
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const name = window.localStorage.key(index)
+      if (typeof name === 'string' && name.startsWith(QUICK_USAGE_PREFIX) && name !== keepKey) names.push(name)
+    }
+    for (const name of names.slice(0, Math.max(0, names.length - QUICK_USAGE_SESSIONS + 1))) {
+      try {
+        window.localStorage.removeItem(name)
+      } catch {
+        return
+      }
+    }
+  } catch {
+    // A host without enumerable storage (private mode) keeps whatever it has.
+  }
+}
+
+function quickUsage(sessionId) {
+  const key = `dsse.quick.used.${sessionId}`
+  let ids = []
+  try {
+    const raw = readStoredFlag(key)
+    const parsed = raw === null ? [] : JSON.parse(raw)
+    if (Array.isArray(parsed)) ids = parsed.filter((id) => typeof id === 'string').slice(-200)
+  } catch {
+    ids = []
+  }
+  return {
+    has(id) {
+      return ids.includes(id)
+    },
+    add(id) {
+      if (ids.includes(id)) return
+      ids.push(id)
+      if (ids.length > 200) ids = ids.slice(-200)
+      writeStoredFlag(key, JSON.stringify(ids))
+      pruneQuickUsage(key)
+    },
+  }
+}
+
+/** One icon, coloured by `color` when given and monochrome otherwise. */
+function QuickIcon(props) {
+  const name = typeof props.name === 'string' ? props.name : ''
+  const path = QUICK_ICON_PATHS[name] ?? QUICK_ICON_PATHS.star
+  const palette = typeof props.color === 'string' ? QUICK_PALETTE[props.color] : undefined
+  const style = palette === undefined ? undefined : { '--_ink': palette.ink, '--_tint': palette.tint }
+  return jsx('svg', {
+    className: palette === undefined ? 'dsse-icon' : 'dsse-icon dsse-icon-color',
+    viewBox: '0 0 24 24',
+    'aria-hidden': 'true',
+    style,
+    // The colour travels as two CSS custom properties rather than as `fill` /
+    // `stroke` attributes. The prototype proved why: `.dsse-icon` sets
+    // `fill:none;stroke:currentColor` as a plain rule, and a plain rule always wins
+    // over a presentation attribute, so attribute-coloured icons silently rendered
+    // grey. Reading `getAttribute('stroke')` even confirmed the attribute was
+    // there while `getComputedStyle` said otherwise.
+    children: jsx('path', { d: path }),
+  })
+}
+
+/** Every icon name, in dictionary order, for the "all" tab. */
+const QUICK_ICON_NAMES = Object.freeze(Object.keys(QUICK_ICON_PATHS))
+
+/**
+ * Which icons the picker offers first, per kind.
+ *
+ * The same three groups the store validates against
+ * (`KIND_ICONS` in `lib/quick-actions.js`), repeated rather than fetched: the
+ * picker has to open instantly on a dialog that may be shown before any request
+ * has answered, and a list of forty-four strings is cheaper than a round trip.
+ */
+const QUICK_KIND_ICONS = Object.freeze({
+  command: Object.freeze(['terminal', 'code', 'play', 'refresh', 'rocket', 'package', 'test-tube', 'git-branch', 'commit', 'bug', 'wrench', 'shield', 'database', 'server', 'cpu']),
+  web: Object.freeze(['globe', 'link', 'compass', 'map', 'location', 'monitor', 'smartphone', 'wifi', 'home', 'building', 'send', 'download', 'upload', 'cloud']),
+  prompt: Object.freeze(['edit', 'wand', 'notebook', 'book', 'chat', 'mail', 'clipboard', 'clipboard-check', 'image', 'bulb', 'target', 'list', 'file', 'graduation', 'bookmark']),
+})
+
+/**
+ * The editor for one shortcut: create and edit are the same dialog.
+ *
+ * Order matters and is the prototype's: where it applies, then what it is, then
+ * its name, then its content, then its icon. Scope first because it is the one
+ * answer that cannot be corrected afterwards without moving the entry between
+ * lists, and it changes what the icon picker offers.
+ */
+function QuickDialog(props) {
+  const item = props.item
+  const editing = item !== undefined && item !== null
+  const [scope, setScope] = React.useState(editing === true ? item.scope : "project")
+  const [kind, setKind] = React.useState(editing === true ? item.kind : "command")
+  const [name, setName] = React.useState(editing === true ? String(item.name ?? "") : "")
+  const [value, setValue] = React.useState(editing === true ? String(item.value ?? "") : "")
+  const [icon, setIcon] = React.useState(editing === true ? String(item.icon ?? "") : "terminal")
+  const [query, setQuery] = React.useState("")
+  const [tab, setTab] = React.useState("kind")
+  const [error, setError] = React.useState("")
+  const [busy, setSaving] = React.useState(false)
+
+  const kindIcons = QUICK_KIND_ICONS[kind] ?? []
+  const shown = (tab === "kind" && query.trim() === "" ? kindIcons : QUICK_ICON_NAMES).filter((entry) => {
+    const needle = query.trim().toLowerCase()
+    return needle === "" || entry.includes(needle)
+  })
+  const over = name.length > QUICK_NAME_MAX
+  const usable = name.trim() !== "" && value.trim() !== "" && over === false && busy === false
+
+  // Changing the kind re-picks the icon unless the chosen one is still offered:
+  // keeping a globe on a shell command would be a lie about what it does.
+  function pickKind(next) {
+    setKind(next)
+    const allowed = QUICK_KIND_ICONS[next] ?? []
+    setIcon((prior) => (allowed.includes(prior) ? prior : (allowed[0] ?? 'star')))
+  }
+
+  async function save() {
+    if (usable === false) return
+    setSaving(true)
+    setError("")
+    try {
+      const answer = editing === true
+        ? await props.onSave({ op: "update", id: item.id, patch: { kind, name: name.trim(), value: value.trim(), icon } })
+        : await props.onSave({ op: "add", item: { scope, kind, name: name.trim(), value: value.trim(), icon } })
+      if (answer?.ok === false) setError(String(answer.reason ?? answer.error ?? "没能保存"))
+      else props.onClose()
+    } catch (failure) {
+      setError(String(failure?.message ?? failure))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return jsxs(Modal, {
+    id: "dsse-quick-dialog",
+    className: "dsse-quick-dialog",
+    title: editing === true ? "编辑快捷方式" : "新增快捷方式",
+    subtitle: editing === true ? "" : "选一个放上卡片的东西，之后点它就能直接用。",
+    onClose: props.onClose,
+    children: [
+      jsxs("div", {
+        className: "dsse-quick-body",
+        children: [
+          editing === true
+            ? jsx("p", { className: "dsse-quick-banner", children: `正在编辑「${String(item.name ?? "")}」` })
+            : jsxs("div", {
+                className: "dsse-quick-field",
+                children: [
+                  jsx("span", { className: "dsse-quick-label", children: "放到哪里" }),
+                  jsxs("div", {
+                    className: "dsse-quick-scope",
+                    children: [
+                      jsx("button", {
+                        type: "button",
+                        className: "dsse-quick-scope-card",
+                        "data-scope": "project",
+                        "aria-pressed": scope === "project" ? "true" : "false",
+                        onClick: () => setScope("project"),
+                        children: [
+                          jsx("span", { className: "dsse-quick-scope-title", children: "当前工作区" }),
+                          jsx("span", { className: "dsse-quick-scope-note", children: "只在这个项目里出现，图标是单色的。" }),
+                        ],
+                      }),
+                      jsx("button", {
+                        type: "button",
+                        className: "dsse-quick-scope-card",
+                        "data-scope": "global",
+                        "aria-pressed": scope === "global" ? "true" : "false",
+                        onClick: () => setScope("global"),
+                        children: [
+                          jsx("span", { className: "dsse-quick-scope-title", children: "全局（所有工作区）" }),
+                          jsx("span", { className: "dsse-quick-scope-note", children: "每个会话都有，图标按类型上色。" }),
+                        ],
+                      }),
+                    ],
+                  }),
+                ],
+              }),
+          jsxs("div", {
+            className: "dsse-quick-field",
+            children: [
+              jsx("span", { className: "dsse-quick-label", children: "类型" }),
+              jsx("div", {
+                className: "dsse-quick-kinds",
+                children: ["command", "web", "prompt"].map((entry) =>
+                  jsx(
+                    "button",
+                    {
+                      type: "button",
+                      className: "dsse-quick-kind",
+                      "data-kind": entry,
+                      "aria-pressed": kind === entry ? "true" : "false",
+                      onClick: () => pickKind(entry),
+                      children: [
+                        jsx(QuickIcon, { name: (QUICK_KIND_ICONS[entry] ?? ["star"])[0] }),
+                        jsx("span", { children: QUICK_KIND_LABELS[entry] }),
+                      ],
+                    },
+                    entry
+                  )
+                ),
+              }),
+            ],
+          }),
+          jsxs("label", {
+            className: "dsse-quick-field",
+            children: [
+              jsx("span", { className: "dsse-quick-label", children: "名称" }),
+              jsx("input", {
+                className: "dsse-quick-input",
+                value: name,
+                maxLength: 40,
+                "data-over": over === true ? "true" : "false",
+                placeholder: kind === "prompt" ? "例如「评审」" : "例如「门禁」",
+                onChange: (event) => setName(event.target.value),
+              }),
+              jsx("span", { className: "dsse-quick-count", "data-over": over === true ? "true" : "false", children: `${name.length} / ${QUICK_NAME_MAX}` }),
+            ],
+          }),
+          jsxs("label", {
+            className: "dsse-quick-field",
+            children: [
+              jsx("span", { className: "dsse-quick-label", children: kind === "prompt" ? "提示词" : kind === "web" ? "网址" : "命令" }),
+              kind === "prompt"
+                ? jsx("textarea", {
+                    className: "dsse-quick-input dsse-quick-area",
+                    value,
+                    rows: 4,
+                    placeholder: "点它会填进输入框，不会直接发送。",
+                    onChange: (event) => setValue(event.target.value),
+                  })
+                : jsx("input", {
+                    className: "dsse-quick-input",
+                    value,
+                    placeholder: kind === "web" ? "https://example.com" : "/gate:fast",
+                    onChange: (event) => setValue(event.target.value),
+                  }),
+              jsx("span", { className: "dsse-quick-note", children: kind === "command" ? "点它会立刻执行，所以要在输入框空闲时才生效。" : kind === "web" ? "点它会在侧栏浏览器里打开。" : "点它只会填入输入框。" }),
+            ],
+          }),
+          jsxs("div", {
+            className: "dsse-quick-field",
+            children: [
+              jsxs("div", {
+                className: "dsse-quick-iconhead",
+                children: [
+                  jsx("span", { className: "dsse-quick-label", children: "图标" }),
+                  jsxs("div", {
+                    className: "dsse-quick-tabs",
+                    children: [
+                      jsx("button", { type: "button", "data-tab": "kind", "aria-pressed": tab === "kind" ? "true" : "false", onClick: () => setTab("kind"), children: "本类推荐" }),
+                      jsx("button", { type: "button", "data-tab": "all", "aria-pressed": tab === "all" ? "true" : "false", onClick: () => setTab("all"), children: "全部" }),
+                    ],
+                  }),
+                  jsx("input", {
+                    className: "dsse-quick-search",
+                    value: query,
+                    placeholder: "搜索图标",
+                    "aria-label": "搜索图标",
+                    onChange: (event) => setQuery(event.target.value),
+                  }),
+                ],
+              }),
+              jsxs("div", {
+                className: "dsse-quick-icons",
+                role: "listbox",
+                "aria-label": "选择图标",
+                children: shown.map((entry) =>
+                  jsx(
+                    "button",
+                    {
+                      type: "button",
+                      className: "dsse-quick-icon",
+                      "data-icon": entry,
+                      "aria-pressed": icon === entry ? "true" : "false",
+                      title: entry,
+                      onClick: () => setIcon(entry),
+                      children: jsx(QuickIcon, { name: entry }),
+                    },
+                    entry
+                  )
+                ),
+              }),
+            ],
+          }),
+          error === "" ? null : jsx("p", { className: "dsse-err", role: "alert", children: error }),
+        ],
+      }),
+      jsxs("footer", {
+        className: "dsse-quick-foot",
+        children: [
+          editing === true
+            ? jsx("button", {
+                type: "button",
+                className: "dsse-btn dsse-quick-danger",
+                onClick: async () => {
+                  setSaving(true)
+                  try {
+                    const answer = await props.onSave({ op: "remove", id: item.id })
+                    if (answer?.ok === false) setError(String(answer.reason ?? "没能删除"))
+                    else props.onClose()
+                  } finally {
+                    setSaving(false)
+                  }
+                },
+                children: "删除",
+              })
+            : null,
+          jsx("button", { type: "button", className: "dsse-btn", onClick: props.onClose, children: "取消" }),
+          jsx("button", {
+            type: "button",
+            className: "dsse-btn dsse-btn-primary",
+            disabled: usable === false,
+            onClick: save,
+            children: busy === true ? "保存中…" : "保存",
+          }),
+        ],
+      }),
+    ],
+  })
+}
+
+/**
+ * The top card: up to nineteen shortcuts and a "new" cell.
+ *
+ * @param {object} props - the render inputs.
+ * @param {{ available: boolean, items: object[], projectKey: string, mutating: boolean }} props.model -
+ *   what the route answered, plus whether a write is in flight.
+ * @param {string} props.sessionId - which conversation is reading, for the session filter.
+ * @param {string} props.projectKey - which workspace the items belong to.
+ * @param {(input: object) => Promise<object>} props.onWrite - sends one write and returns the answer.
+ * @param {(input: object) => void} props.onEdit - opens the editor on a shortcut, or on nothing to create one.
+ */
+function QuickCard(props) {
+  const model = props.model ?? EMPTY_QUICK_MODEL
+  const items = Array.isArray(model.items) ? model.items : []
+  const [expanded, setExpanded] = React.useState(() => readStoredFlag("dsse.quick.expanded") === "true")
+  const [editing, setEditing] = React.useState(false)
+  const [filter, setFilter] = React.useState("all")
+  // The parent keeps the same answer so that a save re-reads the range the person
+  // is actually looking at. The card is the only writer -- it cannot read it back
+  // from props, because the parent stores it in a ref to avoid a re-render.
+  const reportFilter = typeof props.onFilter === 'function' ? props.onFilter : undefined
+  const [flash, setFlash] = React.useState("")
+  const [busy, setSaving] = React.useState(false)
+  const gridRef = React.useRef(null)
+  const dragRef = React.useRef(null)
+  const flashTimer = React.useRef(0)
+  const usage = quickUsage(typeof props.sessionId === 'string' ? props.sessionId : '')
+
+  const visible = items.filter((item) => {
+    if (filter === 'all') return true
+    if (filter === 'workspace') return item.scope !== 'global'
+    return item.scope !== 'global' && usage.has(item.id)
+  })
+  // Global first, then this workspace's own. The order is what makes the two
+  // colours read as two groups rather than as noise: a global shortcut keeps the
+  // same position in every conversation, and a project one never moves above it.
+  const ordered = visible.filter((item) => item.scope === 'global').concat(visible.filter((item) => item.scope !== 'global'))
+  const full = ordered.length >= QUICK_LIMIT
+
+  React.useEffect(() => {
+    writeStoredFlag("dsse.quick.expanded", expanded === true ? "true" : "false")
+  }, [expanded])
+
+  React.useEffect(() => () => clearTimeout(flashTimer.current), [])
+
+  function say(text) {
+    setFlash(text)
+    clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setFlash(""), 1200)
+  }
+
+  async function write(input) {
+    if (busy === true) return undefined
+    setSaving(true)
+    try {
+      const answer = await props.onWrite(input)
+      if (answer?.ok === false) say('没能保存')
+      return answer
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  /**
+   * Click one shortcut.
+   *
+   * Three kinds, three meanings, and only one of them spends anything the person
+   * did not ask for:
+   *
+   * - `prompt` is a draft. It lands in the composer and stops there, because a
+   *   prompt is the thing you edit before sending.
+   * - `command` is a completed action with its arguments already on it, so it is
+   *   submitted. Never into a busy composer: the gate below is the same one the
+   *   suggestion chips use (`gates.idle` and `gates.empty`), so a command cannot
+   *   silently replace what somebody is typing or race a reply that is arriving.
+   * - `web` opens a tab. A browser that refuses one falls back to a plain tab and
+   *   then to a flash, in that order, because each fallback is worse than the last
+   *   rather than a different feature.
+   */
+  function activate(item) {
+    usage.add(item.id)
+    if (item.kind === 'web') {
+      if (openQuickUrl(item.value) === false) say('浏览器拒绝打开')
+      return
+    }
+    // A prompt is seeded, never sent -- there is nothing to gate on, and replacing
+    // the draft is exactly what the click asked for.
+    if (item.kind === 'prompt') {
+      if (seedDraft(quickBridge.actions, item.value) === false) say('输入框未就绪')
+      return
+    }
+    const actions = quickBridge.actions
+    const gates = quickBridge.gates ?? {}
+    if (typeof actions?.submit !== 'function' || typeof actions?.setDraft !== 'function') {
+      say('输入框未就绪')
+      return
+    }
+    if (gates.idle !== true || gates.empty !== true) {
+      // Deliberately no "sent anyway": submitting into a busy composer would either
+      // overwrite a draft or run after a turn that is still answering.
+      say('正在回答，稍后再试')
+      return
+    }
+    // Seed first, submit second, and submit on a microtask: `setDraft` is applied
+    // by the editor's own reconciler, so submitting synchronously sends whatever
+    // the composer held a moment ago -- an empty prompt in the best case.
+    if (seedDraft(actions, item.value) === false) {
+      say('输入框未就绪')
+      return
+    }
+    queueMicrotask(() => {
+      try {
+        actions.submit()
+      } catch {
+        say('提交失败')
+      }
+    })
+  }
+
+  function startDrag(event, item, index) {
+    if (event.button !== 0 && event.button !== undefined) return
+    // The press is recorded, not claimed. A pointerdown that calls
+    // `preventDefault` here would turn every click on a shortcut into a drag and
+    // the click itself would never arrive -- so the gesture is only promoted once
+    // the pointer has actually moved past the threshold.
+    dragRef.current = { id: item.id, from: index, x: event.clientX, y: event.clientY, active: false, el: event.currentTarget, pointerId: event.pointerId }
+  }
+
+  function moveDrag(event) {
+    const drag = dragRef.current
+    if (drag === null) return
+    if (drag.active === false) {
+      const far = Math.abs(event.clientX - drag.x) > QUICK_DRAG_THRESHOLD || Math.abs(event.clientY - drag.y) > QUICK_DRAG_THRESHOLD
+      if (far === false) return
+      drag.active = true
+      try {
+        drag.el.setPointerCapture?.(event.pointerId)
+      } catch {
+        // A pointer that is already gone cannot be captured; the drag still works
+        // through the document listener below.
+      }
+      drag.el.dataset.dragging = 'true'
+      // Published here and cleared by the click that follows a drop, so a press
+      // that travelled is never read as a click. Set on the element rather than
+      // in the ref because the click handler only sees the element.
+      drag.el.dataset.moved = 'true'
+    }
+    const over = cellAt(event.clientX, event.clientY, drag.el)
+    const addCell = over === undefined ? gridRef.current?.querySelector('[data-qa-add]') ?? undefined : undefined
+    for (const node of gridCells(gridRef.current)) {
+      if (node === over) node.dataset.drop = dropSide(node, event.clientX)
+      else delete node.dataset.drop
+    }
+    // The "+" cell is a drop target too: dropping on it means "after everything
+    // that is here", which is where the new shortcut would have gone.
+    const add = over === undefined ? addCell : undefined
+    if (add === undefined || add === null) delete (gridRef.current?.querySelector('[data-qa-add]') ?? {}).dataset?.drop
+    else if (add.dataset !== undefined) add.dataset.drop = 'after'
+  }
+
+  /**
+   * Put a cell back the way it was found.
+   *
+   * Shared by the drop path and the cancel path on purpose: a pointer that the
+   * system takes away (Alt-Tab, a touch scroll, a dialog stealing the capture)
+   * never delivers a `pointerup`, and the first version only cleared the ref --
+   * leaving `data-dragging` behind, which is the CSS for "this cell is being
+   * dragged", so it stayed at 35% opacity and stopped jiggling for good.
+   */
+  function releaseDrag(drag) {
+    if (drag === null || drag === undefined) return
+    const el = drag.el
+    if (el?.dataset !== undefined) {
+      delete el.dataset.dragging
+      delete el.dataset.drop
+    }
+    try {
+      el?.releasePointerCapture?.(drag.pointerId)
+    } catch {
+      // The capture is already gone with the pointer.
+    }
+    for (const node of gridCells(gridRef.current)) delete node.dataset.drop
+    const add = gridRef.current?.querySelector('[data-qa-add]')
+    if (add?.dataset !== undefined) delete add.dataset.drop
+  }
+
+  function endDrag(event) {
+    const drag = dragRef.current
+    dragRef.current = null
+    if (drag === null) return
+    const el = drag.el
+    releaseDrag(drag)
+    // A pointer that never travelled is a click. The flag is set for one macrotask
+    // so the `click` that follows this `pointerup` can tell the two apart without
+    // the component having to remember it.
+    if (drag.active === false) return
+    el.dataset.dragged = 'true'
+    setTimeout(() => {
+      if (typeof el?.dataset !== 'undefined') delete el.dataset.dragged
+    }, QUICK_CLICK_DELAY)
+    const over = cellAt(event.clientX, event.clientY, el)
+    if (over === undefined) {
+      // Dropped on the "+" cell, or on nothing: "after everything" is the only
+      // reading that is not a silent no-op.
+      if (overAddCell(event.clientX, event.clientY, el) === true) {
+        const outside = ordered.findIndex((candidate) => candidate.id === drag.id)
+        if (outside >= 0 && outside !== ordered.length - 1) write({ op: 'move', id: drag.id, toIndex: ordered.length - 1 })
+      }
+      return
+    }
+    const target = grid.findIndex((candidate) => candidate.id === over.dataset.qaId)
+    if (target < 0 || target === drag.from) return
+    const after = over.dataset.drop === 'after'
+    // `move` takes an index and clamps it inside the entry's own segment on the
+    // server, so a drag across the global/workspace boundary lands at the near edge
+    // of the group it belongs to. That clamp is a rule, not a failure -- but a drop
+    // that the clamp moves is still answered, so the cell must not look immovable.
+    const toIndex = after === true ? target + (target > drag.from ? 0 : 1) : target
+    const dragged = ordered.findIndex((candidate) => candidate.id === drag.id)
+    const group = dragged < 0 ? '' : ordered[dragged].scope === 'global' ? 'global' : 'project'
+    const landing = ordered[toIndex]
+    if (group !== '' && landing !== undefined && (landing.scope === 'global') !== (group === 'global')) say('全局与工作区分两组，跨组的位置不变')
+    write({ op: 'move', id: drag.id, toIndex })
+  }
+
+  function quickCell(item, index) {
+    const global = item.scope === 'global'
+    const label = typeof item.name === 'string' ? item.name : ''
+    const text = label.length > QUICK_NAME_MAX ? `${label.slice(0, QUICK_NAME_MAX)}…` : label
+    const tint = global === true ? item.kind : undefined
+    return jsxs(
+      'button',
+      {
+        type: 'button',
+        className: 'dsse-qa-cell',
+        'data-qa-id': item.id,
+        'data-scope': global === true ? 'global' : 'project',
+        'data-kind': item.kind,
+        title: `${QUICK_KIND_LABELS[item.kind] ?? item.kind}：${label}
+${String(item.value ?? '')}`,
+        'aria-label': `${label}（${QUICK_KIND_LABELS[item.kind] ?? item.kind}${global === true ? '，全局' : ''}）`,
+        onPointerDown: (event) => startDrag(event, item, index),
+        onPointerMove: moveDrag,
+        onPointerUp: endDrag,
+        onPointerCancel: () => {
+          const drag = dragRef.current
+          dragRef.current = null
+          releaseDrag(drag)
+        },
+        onClick: (event) => {
+          // A drag that ends on this cell would otherwise also open the editor,
+          // and so would a press that wobbled a few pixels and came back: that
+          // gesture is still a click, but in the editor it must not open a dialog
+          // nobody asked for.
+          if (event.currentTarget.dataset.dragged === 'true') return
+    // A press that became a drag is not a click, in either mode. `data-moved`
+    // is set by moveDrag below; without this line a 6px wobble in edit mode
+    // opened the editor for the item the person was only trying to grab.
+    if (event.currentTarget.dataset.moved === 'true') return
+          if (editing === true && event.currentTarget.dataset.moved === 'true') return
+          if (editing === true) {
+            props.onEdit(item)
+            return
+          }
+          activate(item)
+        },
+        children: [
+          jsx(QuickIcon, { name: item.icon, color: tint }),
+          jsx('span', { className: 'dsse-qa-name', children: text }),
+          editing === true
+            ? jsx('span', { className: 'dsse-qa-veil', 'aria-hidden': 'true', children: jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', children: jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }) }) })
+            : null,
+        ],
+      },
+      item.id
+    )
+  }
+
+  const grid = ordered.slice(0, QUICK_LIMIT)
+  const overflowed = ordered.length - grid.length
+  return jsxs('div', {
+    className: 'dsse-qa',
+    'data-expanded': expanded === true ? 'true' : 'false',
+    'data-editing': editing === true ? 'true' : 'false',
+    // The stylesheet hides `.dsse-qa-empty` unless the card says it is empty,
+    // and hides the grid only when there is nothing to draw. Both lines below
+    // were written but never published, so an empty or filtered-to-nothing
+    // card rendered as a bare "+" with no explanation.
+    'data-empty': ordered.length === 0 || overflowed > 0 ? 'true' : 'false',
+    'data-has-items': grid.length > 0 ? 'true' : 'false',
+    children: [
+      jsxs('div', {
+        className: 'dsse-qa-head',
+        children: [
+          jsx('div', {
+            className: 'dsse-qa-filter',
+            role: 'group',
+            'aria-label': '显示范围',
+            children: QUICK_FILTERS.map((entry) =>
+              jsx(
+                'button',
+                {
+                  type: 'button',
+                  'data-filter': entry.id,
+                  'aria-pressed': filter === entry.id ? 'true' : 'false',
+                  onClick: () => {
+                    setFilter(entry.id)
+                    if (reportFilter !== undefined) reportFilter(entry.id)
+                  },
+                  children: entry.label,
+                },
+                entry.id
+              )
+            ),
+          }),
+          jsx('div', {
+            className: 'dsse-qa-headend',
+            children: [
+              jsx('button', {
+                type: 'button',
+                className: 'dsse-icon-btn dsse-qa-edit',
+                'data-edittoggle': '1',
+                'aria-pressed': editing === true ? 'true' : 'false',
+                title: editing === true ? '完成编辑' : '编辑快捷方式',
+                'aria-label': editing === true ? '完成编辑' : '编辑快捷方式',
+                onClick: () => setEditing((prior) => prior !== true),
+                children: jsx('svg', {
+                  className: 'dsse-icon',
+                  viewBox: '0 0 24 24',
+                  'aria-hidden': 'true',
+                  children: [
+                    jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }),
+                    jsx('path', { d: 'M13.5 6.5l4 4' }),
+                  ],
+                }),
+              }),
+              jsx('button', {
+                type: 'button',
+                className: 'dsse-icon-btn dsse-qa-expand',
+                'aria-expanded': expanded === true ? 'true' : 'false',
+                title: expanded === true ? '收起' : '展开',
+                'aria-label': expanded === true ? '收起快捷操作' : '展开快捷操作',
+                onClick: () => setExpanded((prior) => prior !== true),
+                children: jsx('svg', {
+                  className: 'dsse-icon',
+                  viewBox: '0 0 24 24',
+                  'aria-hidden': 'true',
+                  children: expanded === true
+                    ? [jsx('path', { d: 'M7 18l5-5 5 5' }), jsx('path', { d: 'M7 11l5-5 5 5' })]
+                    : [jsx('path', { d: 'M7 6l5 5 5-5' }), jsx('path', { d: 'M7 13l5 5 5-5' })],
+                }),
+              }),
+            ],
+          }),
+        ],
+      }),
+      jsxs('div', {
+        className: 'dsse-qa-grid',
+        ref: gridRef,
+        children: [
+          ...grid.map((item, index) => quickCell(item, index)),
+          full === false
+            ? jsx('button', {
+                type: 'button',
+                className: 'dsse-qa-cell dsse-qa-add',
+                'data-qa-add': '1',
+                title: '新增快捷方式',
+                'aria-label': '新增快捷方式',
+                onClick: () => props.onEdit(undefined),
+                children: jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('path', { d: 'M12 5v14M5 12h14' }) }),
+              })
+            : null,
+          ordered.length === 0
+            ? jsx('p', {
+                className: 'dsse-qa-empty',
+                children:
+                  filter === 'session'
+                    ? '这个会话还没用过任何快捷方式。'
+                    : filter === 'workspace'
+                      ? '这个工作区还没有自己的快捷方式。'
+                      : '这里还没有快捷方式，点「+」新建一个。',
+              })
+            : null,
+          overflowed > 0
+            ? jsx('p', {
+                className: 'dsse-qa-empty',
+                children: `还有 ${overflowed} 条没显示，删掉几条才能看到。`,
+              })
+            : null,
+        ],
+      }),
+      flash === ''
+        ? null
+        : jsx('p', { className: 'dsse-qa-flash', role: 'status', 'data-flash': '1', children: flash }),
+    ],
+  })
+}
+
+/** The nearest cell under the pointer, ignoring the cell being dragged. */
+function cellAt(x, y, draggingEl) {
+  // `elementFromPoint` is asked after hiding the dragged cell from hit testing.
+  // Pointer capture means the events all arrive on the dragged cell, but the
+  // geometry question is about what is *under* the pointer -- and with
+  // `pointer-events` still on, the dragged cell is always the answer, which pins
+  // the drop index to zero.
+  const prior = draggingEl.style.pointerEvents
+  draggingEl.style.pointerEvents = 'none'
+  let found
+  try {
+    found = document.elementFromPoint(x, y)
+  } finally {
+    draggingEl.style.pointerEvents = prior
+  }
+  const cell = found?.closest?.('[data-qa-id]')
+  return cell ?? undefined
+}
+
+/** Whether the pointer is over the trailing "+" cell. */
+function overAddCell(x, y, draggingEl) {
+  const prior = draggingEl.style.pointerEvents
+  draggingEl.style.pointerEvents = 'none'
+  let found
+  try {
+    found = document.elementFromPoint(x, y)
+  } finally {
+    draggingEl.style.pointerEvents = prior
+  }
+  return found?.closest?.('[data-qa-add]') != null
+}
+
+function gridCells(grid) {
+  if (grid === null || grid === undefined) return []
+  return Array.from(grid.querySelectorAll('[data-qa-id]'))
+}
+
+/** Whether the pointer is past the middle of the cell, so "after" it. */
+function dropSide(cell, x) {
+  const box = cell.getBoundingClientRect()
+  return x > box.left + box.width / 2 ? 'after' : 'before'
+}
+
+/**
+ * Open a URL the way the host would.
+ *
+ * The in-app browser tab first, because a shortcut is part of this surface and
+ * leaving it should not be a context switch; `window.open` second, for a host
+ * whose browser is disabled; and a flash third. The address was validated by the
+ * store as http(s), so there is no scheme to re-check here.
+ */
+function openQuickUrl(value) {
+  const url = typeof value === 'string' ? value : ''
+  if (url === '') return false
+  if (typeof openBrowserTab === 'function') {
+    try {
+      // The host's answer is the only evidence the tab exists. `openTab` can
+      // refuse -- a web profile has the browser disabled -- and answer false
+      // rather than throw, in which case falling through would open a second tab
+      // in a browser nobody asked for.
+      return openBrowserTab(url) !== false
+    } catch {
+      // Fall through to the plain window.
+    }
+  }
+  try {
+    // A blocked popup answers `null` rather than throwing. Reporting success here
+    // would leave the click with no tab and no message, which reads as "the
+    // shortcut is broken".
+    const opened = window.open(url, '_blank', 'noopener')
+    return opened !== null && opened !== undefined
+  } catch {
+    return false
+  }
+}
+
+
     function Modal(props) {
       const ref = React.useRef(null)
       const closeTimer = React.useRef(null)
@@ -2388,7 +3480,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       const [rows, setRows] = React.useState({ status: 'idle', list: [], reason: '' })
       const [selected, setSelected] = React.useState('')
       const [query, setQuery] = React.useState('')
-      const [busy, setBusy] = React.useState('')
+      const [busy, setSaving] = React.useState('')
       const [failure, setFailure] = React.useState('')
       const [staged, setStaged] = React.useState({})
       const [confirming, setConfirming] = React.useState('')
@@ -2431,7 +3523,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       }, [])
 
       const decide = React.useCallback(async (id, name, action) => {
-        setBusy(id)
+        setSaving(id)
         setFailure('')
         try {
           const path = props.sessionId === undefined ? '/candidates' : `/candidates?agent=${encodeURIComponent(props.sessionId)}`
@@ -2460,7 +3552,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
         } catch (thrown) {
           setFailure(String(thrown?.message ?? thrown))
         } finally {
-          setBusy('')
+          setSaving('')
         }
       }, [props, rows.list, selected])
 
@@ -2846,6 +3938,18 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       const [filesOpen, setFilesOpen] = React.useState(null)
       const [settingsOpen, setSettingsOpen] = React.useState(false)
       const [settingsEpoch, setSettingsEpoch] = React.useState(0)
+      // The shortcut card's own state. The items are fetched separately from
+      // `/panel` -- see `quickLoad` below -- so `quickModel` is filled by its own
+      // request while `topCard` arrives with everything else.
+      const [quickModel, setQuickModel] = React.useState(EMPTY_QUICK_MODEL)
+      // `null` means the dialog is closed; `{}` means it is open for a new entry;
+      // an item means it is open for that one. The empty object is deliberate: it
+      // is a value, so "open for create" cannot be confused with "closed".
+      const [quickEdit, setQuickEdit] = React.useState(null)
+      // Which of the three ranges the card is showing. It lives here rather than
+      // in the card so a write re-reads the same range the person is looking at.
+      const quickFilter = React.useRef("all")
+      const quickRequest = React.useRef(0)
       const panelRequest = React.useRef(0)
       const configRequest = React.useRef(0)
       // The ticket of the `/panel` request that is out right now, or null. A ref,
@@ -3265,9 +4369,16 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
        *
        * @param {object} patch - the fields to change.
        */
+      // The last configuration the server confirmed, which is the only value a
+      // failed write may roll back to. `config` itself is the optimistic copy:
+      // two quick toggles make the second click's `config` the first click's
+      // guess, so rolling back to it would leave the panel on a value nobody
+      // saved.
+      const confirmedConfig = React.useRef(null)
+
       const saveConfig = async (patch) => {
         const request = ++configRequest.current
-        const prior = config
+        const prior = confirmedConfig.current ?? config
         setConfig({ ...(config ?? {}), ...patch })
         try {
           // The reply is the config itself, so it replaces the optimistic
@@ -3279,7 +4390,9 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
           })
           if (request !== configRequest.current) return
           if (saved?.ok === false) throw new Error(String(saved.reason ?? saved.error ?? 'the setting was refused'))
-          setConfig(saved && typeof saved === "object" ? saved : { ...prior, ...patch })
+          const next = saved && typeof saved === "object" ? saved : { ...prior, ...patch }
+          confirmedConfig.current = next
+          setConfig(next)
           setError("")
           // A setting just changed, so the answer in flight describes the panel as
           // it was configured before -- not droppable.
@@ -3288,6 +4401,62 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
           if (request !== configRequest.current) return
           setConfig(prior)
           setError(String(failure?.message ?? failure))
+        }
+      }
+
+      /**
+       * Read the shortcuts for `target`.
+       *
+       * A request of its own rather than a field of `/panel`, because the two have
+       * different sizes and different clocks. `/panel` is polled every eight
+       * seconds and must stay the same size whatever the person has saved; this
+       * is read when the card mounts and after every write.
+       */
+      const quickLoad = async (target, filter) => {
+        const request = ++quickRequest.current
+        try {
+          const answer = await call(`/quick-actions?agent=${encodeURIComponent(target)}&filter=${encodeURIComponent(filter ?? "all")}`)
+          if (request !== quickRequest.current) return
+          if (answer?.available === false) {
+            setQuickModel({ ...EMPTY_QUICK_MODEL })
+            return
+          }
+          setQuickModel({
+            available: true,
+            items: Array.isArray(answer?.items) ? answer.items : [],
+            projectKey: typeof answer?.projectKey === "string" ? answer.projectKey : "",
+            mutating: false,
+          })
+        } catch {
+          // A failed read leaves the last good list on screen. Emptying it would
+          // look like the person's shortcuts had been deleted.
+          if (request === quickRequest.current) setQuickModel((prior) => ({ ...prior, available: false }))
+        }
+      }
+
+      /**
+       * Send one write and re-read.
+       *
+       * The answer carries the new list, so the re-read is not strictly needed --
+       * it is done anyway because a write can be refused for a reason that changed
+       * what the list holds (a duplicate name answering the existing entry), and
+       * the card must then show what the server actually has rather than what was
+       * asked for.
+       */
+      const quickWrite = async (input) => {
+        const target = liveSessionId() || bridge.sessionId
+        if (target === "") return { ok: false, reason: "没有会话" }
+        const filter = quickFilter.current
+        try {
+          const answer = await call(`/quick-actions?agent=${encodeURIComponent(target)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(input),
+          })
+          await quickLoad(target, filter)
+          return answer ?? { ok: true }
+        } catch (failure) {
+          return { ok: false, reason: String(failure?.message ?? failure) }
         }
       }
 
@@ -3602,6 +4771,19 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
           : ""
 
       const commands = Array.isArray(data?.commands) ? data.commands.length : 0
+      const quickDialog =
+        quickEdit === null
+          ? null
+          : jsx(QuickDialog, {
+              // Remounting on a different item is what clears the fields: the dialog
+              // keeps its answers in state, and reusing the instance would show the
+              // previous shortcut's name in the box for the next one.
+              key: quickEdit?.id ?? "new",
+              item: quickEdit?.id === undefined ? undefined : quickEdit,
+              onClose: () => setQuickEdit(null),
+              onSave: quickWrite,
+            })
+
       const settings = settingsOpen === false ? null : jsx(Modal, {
         key: settingsEpoch,
         id: 'dsse-settings-dialog',
@@ -3621,15 +4803,50 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
                     jsxs('span', {
                       className: 'dsse-setting-copy',
                       children: [
+                        jsx('span', { className: 'dsse-setting-label', children: '顶部卡片' }),
+                        jsx('span', {
+                          className: 'dsse-setting-desc',
+                          children:
+                            config?.topCard === 'quick'
+                              ? '现在放快捷操作。上一轮总结不再计算，也不调用模型。'
+                              : '现在放上一轮总结。选快捷操作会关掉摘要的模型调用。',
+                        }),
+                      ],
+                    }),
+                    jsxs('select', {
+                      className: 'dsse-select',
+                      value: config?.topCard === 'quick' ? 'quick' : 'recap',
+                      disabled: config === undefined,
+                      onChange: (event) => saveConfig({ topCard: event.target.value }),
+                      children: [
+                        jsx('option', { value: 'recap', children: '上一轮总结' }),
+                        jsx('option', { value: 'quick', children: '快捷操作' }),
+                      ],
+                    }),
+                  ],
+                }),
+                jsxs('label', {
+                  className: 'dsse-setting',
+                  children: [
+                    jsxs('span', {
+                      className: 'dsse-setting-copy',
+                      children: [
                         jsx('span', { className: 'dsse-setting-label', children: '每轮自动总结' }),
-                        jsx('span', { className: 'dsse-setting-desc', children: '关闭后不再为面板调用模型。' }),
+                        jsx('span', {
+                          className: 'dsse-setting-desc',
+                          children: config?.topCard === 'quick' ? '顶部是快捷操作时这里不起作用。' : '关闭后不再为面板调用模型。',
+                        }),
                       ],
                     }),
                     jsx('input', {
                       className: 'dsse-check',
                       type: 'checkbox',
-                      checked: config?.panelSummary === true,
-                      disabled: config === undefined,
+                      // Shown as off while the shortcut card owns the top slot, because
+                      // that is what it is: the server derives `panelSummary: false` for as
+                      // long as `topCard` is `quick`. Leaving the box ticked would claim a
+                      // setting that is not in force.
+                      checked: config?.topCard === 'quick' ? false : config?.panelSummary === true,
+                      disabled: config === undefined || config?.topCard === 'quick',
                       onChange: (event) => saveConfig({ panelSummary: event.target.checked === true }),
                     }),
                   ],
@@ -3684,7 +4901,32 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       const turnHasContent =
         data !== undefined &&
         ((summary?.text !== undefined && String(summary.text).length > 0) || (data.calls ?? 0) > 0 || (data.failed ?? 0) > 0 || turnFiles > 0)
-      const showTurn = turnHasContent
+      const topCard = data?.topCard === "quick" ? "quick" : "recap"
+      // The two cards share one slot and only one of them is drawn. Which one is
+      // `topCard` in the config, not a second switch: the server already reads that
+      // same field to decide whether the summary is worth paying for, and two
+      // switches that could disagree would let the card be hidden while the money
+      // is still spent.
+      const showTurn = turnHasContent && topCard === "recap"
+
+      // Kept below `topCard` on purpose: a hook that read it from above the
+      // declaration would be in its temporal dead zone and throw on the first
+      // render, which takes the whole column down and looks like "no panel".
+      React.useEffect(() => {
+        if (topCard !== "quick") return undefined
+        // `liveSessionId()` reads the session the column is showing, and
+        // `bridge.sessionId` is only the fallback for the frame before the chat
+        // has drawn. Both are dependencies: keying on the fallback alone let the
+        // card keep the previous session's list while the header moved on.
+        const target = liveSessionId() || bridge.sessionId
+        if (target === "") return undefined
+        // A dialog open on this session's entry must not outlive the session it
+        // belongs to: saving it afterwards would send an update for an id the new
+        // session cannot see.
+        setQuickEdit(null)
+        void quickLoad(target, quickFilter.current)
+        return undefined
+      }, [topCard, bridge.sessionId, liveSessionId()])
       const showActivity = activity.length > 0
       // Only when something was delivered. A card whose header says `0 个文件` is
       // a card about the files it is not showing, and the reader's question is what
@@ -3695,7 +4937,10 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       // Pending candidates count as content too. The header button is the panel's
       // only route to the review dialog, so hiding it while the queue holds work
       // would leave those decisions reachable only through the slash command.
-      const hasAnyCard = showTurn || showActivity || showFiles || pendingCandidates > 0
+      // The shortcut card counts as content on its own: an empty session with a
+      // saved shortcut has something to offer, and the card is the only place it
+      // can be offered.
+      const hasAnyCard = showTurn || showActivity || showFiles || pendingCandidates > 0 || topCard === "quick"
 
       // Nothing to show and nothing wrong: draw a single line saying so while the
       // answer is still on its way, and nothing at all once it has arrived and the
@@ -3718,6 +4963,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
               ...railBox,
               children: [
                 jsx('p', { className: 'dsse-loading', role: 'status', children: '正在加载…' }),
+                quickDialog,
                 settings,
               ],
             })
@@ -3796,7 +5042,21 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
               // card of its own. The card used to lead the list, which meant the
               // thing you read first scrolled away first. In the header it stays
               // put, and the list below it is only what changed since.
-              showTurn === false
+              topCard === "quick"
+                ? jsx(QuickCard, {
+                    // Keyed on the session so the filter, the expansion and the
+                    // editor cannot be inherited by a different conversation.
+                    key: `quick:${liveSessionId() || bridge.sessionId}`,
+                    model: quickModel,
+                    sessionId: liveSessionId() || bridge.sessionId,
+                    projectKey: quickModel.projectKey,
+                    onWrite: quickWrite,
+                    onFilter: (next) => {
+                        quickFilter.current = next
+                    },
+                    onEdit: (item) => setQuickEdit(item === undefined ? {} : item),
+                  })
+                : showTurn === false
                 ? null
                 : jsx(Recap, {
                     ago: summaryAgo,
@@ -4097,6 +5357,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
                   }),
                 ],
               }),
+          quickDialog,
           settings,
         ],
       })
@@ -5463,6 +6724,20 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       const [place, setPlace] = React.useState(null)
       const nodeRef = React.useRef(null)
 
+      // Publish what the composer offers to the root-scope card, on every render.
+      // This seat is the one guaranteed to exist for the session on screen: a turn
+      // tail exists once per turn and disappears between turns, so a card that
+      // learnt its composer from there would go dead exactly when nothing else is
+      // drawing. Assignment during render is safe here because it writes to a
+      // module-level object, not to React state -- nothing re-renders because of it.
+      // `quickBridge` is this same object (`const quickBridge = bridge`), which is
+      // the only reason the shortcut card can act at all: it lives in the root
+      // scope and the composer's actions exist only here. Two separate objects
+      // were the first version of this line's bug -- the card read a bridge that
+      // nothing wrote, and every click answered "输入框未就绪".
+      bridge.actions = props?.inputActions
+      bridge.gates = gates
+
       React.useEffect(() => {
         ensureStyle()
         return subscribeSuggest(() => force((value) => value + 1))
@@ -5821,12 +7096,35 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       ctx.inject(["sidebarRight"], (child) => {
         const sidebar = child.sidebarRight
         if (sidebar === undefined || typeof sidebar.openResource !== "function") return
-        openResource = (address) => sidebar.openResource(address)
+        const mine = (address) => sidebar.openResource(address)
+        openResource = mine
         child.effect(
           () => () => {
-            if (openResource !== undefined) openResource = undefined
+            // Only the injection that installed this one may remove it. A host that
+            // rebuilds the slot (a reload, a session switch) runs the old teardown
+            // after the new effect, and an unconditional clear would then wipe the
+            // replacement and leave previewing dead until the plugin reloads.
+            if (openResource === mine) openResource = undefined
           },
           "skill-evolve: sidebar preview",
+        )
+      })
+
+      // The browser tab, for `web` shortcuts. A separate injection because the two
+      // capabilities are independent: a host can preview a file and have no browser,
+      // and a shortcut that refuses to open because previewing is missing would be
+      // wrong twice over.
+      ctx.inject(["sidebarRight"], (child) => {
+        const sidebar = child.sidebarRight
+        if (sidebar === undefined || typeof sidebar.openTab !== "function") return
+        const mine = (url) => sidebar.openTab("browser", { params: { url } })
+        openBrowserTab = mine
+        child.effect(
+          () => () => {
+            // See the preview injection above for why this is guarded.
+            if (openBrowserTab === mine) openBrowserTab = undefined
+          },
+          "skill-evolve: browser tab",
         )
       })
     }

@@ -20,6 +20,7 @@
 import { join } from 'node:path'
 import { stat as statFile } from 'node:fs/promises'
 import { isDeliverable } from './deliverable.js'
+import { VERSION as QUICK_ACTIONS_VERSION } from './quick-actions.js'
 
 /** Largest request body accepted, in bytes. */
 /**
@@ -1116,6 +1117,9 @@ function createPanelApi(deps) {
         if (body.ok === false) return json(res, body.status, { ok: false, code: body.code, error: body.error })
         return json(res, 200, { ok: true, data: propose(deps, body.value, agentId) })
       }
+      if (path === `${ROUTE_PREFIX}/quick-actions`) {
+        return await serveQuickActions(deps, req, res, { url, agentId, headOnly })
+      }
       if (path === `${ROUTE_PREFIX}/config` && req.method === 'POST') {
         const body = await readJsonBody(req)
         if (body.ok === false) return json(res, body.status, { ok: false, code: body.code, error: body.error })
@@ -1169,6 +1173,119 @@ function createPanelApi(deps) {
  * @param {object} deps - the API dependencies.
  * @returns {Promise<object>} the payload.
  */
+/**
+ * The shortcut list, read and written.
+ *
+ * One route for both verbs because a shortcut and its order are the same
+ * document: an `add` that returned a different shape from a `GET` would make the
+ * client hold two representations of one list.
+ *
+ * `filter` is applied here rather than in the client so that the three views
+ * cannot disagree about which entries exist. The store owns the rule (`inFilter`)
+ * and this route is a thin caller of it.
+ *
+ * @param {object} deps - the API dependencies.
+ * @param {import('node:http').IncomingMessage} req - the request.
+ * @param {import('node:http').ServerResponse} res - the response.
+ * @param {{url: URL, agentId: string|undefined, headOnly: boolean}} context - parsed request.
+ * @returns {Promise<void>} resolves once the response is written.
+ */
+async function serveQuickActions(deps, req, res, context) {
+  const { url, agentId, headOnly } = context
+  const store = deps.quickActions
+  if (store === undefined) {
+    return json(res, 200, {
+      ok: true,
+      data: { available: false, reason: 'the shortcut store is not wired up', version: 1, items: [], projectKey: '' },
+    }, headOnly)
+  }
+  const cwd = typeof deps.cwdFor === 'function' && agentId !== undefined ? deps.cwdFor(agentId) : ''
+  const where = typeof cwd === 'string' ? cwd : ''
+  const filter = url.searchParams.get('filter') ?? 'all'
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    try {
+      const items = await store.list(filter, where, agentId)
+      const counts = await store.counts(where)
+      return json(res, 200, {
+        ok: true,
+        data: {
+          available: true,
+          version: store.version ?? QUICK_ACTIONS_VERSION,
+          items,
+          projectKey: counts.projectKey,
+        },
+      }, headOnly)
+    } catch (error) {
+      return json(res, 500, { ok: false, code: 'error.quickActions.read', error: String(error?.message ?? error) })
+    }
+  }
+  if (req.method !== 'POST') {
+    return json(res, 405, { ok: false, code: 'error.method.unsupported', error: `${req.method} is not supported` })
+  }
+  const body = await readJsonBody(req)
+  if (body.ok === false) return json(res, body.status, { ok: false, code: body.code, error: body.error })
+  const request = body.value
+  const op = typeof request?.op === 'string' ? request.op : ''
+  const projectKey = (await store.counts(where)).projectKey
+  // A project-scoped write without a session to name the project would land in
+  // whichever workspace the host happened to start in. Refused rather than
+  // guessed: the entry would then be invisible from the project it was made in.
+  const scoped = request?.scope ?? request?.item?.scope
+  if (scoped === 'project' && projectKey.length === 0) {
+    return json(res, 400, {
+      ok: false,
+      code: 'error.quickActions.noWorkspace',
+      error: 'a workspace shortcut needs a session with a working directory',
+    })
+  }
+  try {
+    let result
+    // The scope default is the workspace, and the key is filled from the
+    // session rather than trusted from the body: a client that sent another
+    // project's key would otherwise be able to file a shortcut into it.
+    // The key is derived by the store from `cwd`, never echoed back from the
+    // body: a client that sent another project's key would otherwise be able to
+    // file a shortcut into it. It is *omitted* rather than set to undefined --
+    // spreading `{ ...item, projectKey: undefined }` still leaves the property
+    // present, and a global entry that "has a projectKey: undefined" is refused
+    // by the store's own check ("a global entry has no projectKey"). That is what
+    // made every global shortcut fail to save.
+    if (op === 'add') {
+      const { projectKey: ignored, ...rest } = request.item ?? {}
+      void ignored
+      result = await store.add({ ...rest, scope: rest.scope ?? 'project', cwd: where })
+    }
+    else if (op === 'update') result = await store.update(request.id, request.patch)
+    else if (op === 'remove') result = await store.remove(request.id)
+    else if (op === 'move') result = await store.move(request.id, request.toIndex)
+    else {
+      // An unknown op is the caller's mistake, not a crash here: answering 400
+      // with the list of ops keeps a mistyped client diagnosable.
+      return json(res, 400, {
+        ok: false,
+        code: 'error.quickActions.unknownOp',
+        error: `"${op}" is not one of add, update, remove, move`,
+      })
+    }
+    if (result?.ok === false) {
+      return json(res, 400, { ok: false, code: 'error.quickActions.refused', error: String(result.reason ?? 'refused') })
+    }
+    // Every write can change the order or the count, and both are drawn from the
+    // panel payload, so a second tab has to be told. The route is not on a
+    // session event, so nothing else would notice until the minute clock.
+    if (typeof deps.panelBump === 'function') deps.panelBump(agentId)
+    // The answer is the same listing a GET would give, so the client never has
+    // to reconcile "what I just wrote" with "what is on screen" itself.
+    const items = await store.list(filter, where, agentId)
+    return json(res, 200, {
+      ok: true,
+      data: { available: true, version: store.version ?? QUICK_ACTIONS_VERSION, result, items, projectKey },
+    })
+  } catch (error) {
+    return json(res, 500, { ok: false, code: 'error.quickActions.write', error: String(error?.message ?? error) })
+  }
+}
+
 async function readCandidates(deps) {
   if (typeof deps.listCandidates !== 'function') {
     return { available: false, reason: 'the candidate queue is not wired up', candidates: [] }
@@ -1340,8 +1457,22 @@ async function readPanel(deps, agentId) {
   const view = id.length > 0 ? await viewOf(deps, id) : undefined
   const previous = view?.previous
 
+  // Which card owns the top slot. Read once, used twice below: it short-circuits
+  // the summary here and it comes back in the payload so the client knows what
+  // to draw without inferring it from `summary.enabled` (a session that has no
+  // completed turn also reports `enabled: false`, and that means something else).
+  const topCard = config.topCard === 'quick' ? 'quick' : 'recap'
+
   let summary = { enabled: config.panelSummary === true, reason: 'no completed turn yet' }
-  if (config.panelSummary === true && previous !== undefined) {
+  if (topCard === 'quick') {
+    // Nothing on the panel draws this, so the read is skipped before it can
+    // reach the cache. A hit would still be a wasted lookup, and a miss would be
+    // a model call nobody sees -- the exact "hidden but still paid for" the
+    // switch exists to prevent. `lib/index.js` also derives `panelSummary =
+    // false` while this card is on top, so `warm()` is already silent; this line
+    // covers the read that would otherwise happen when the panel is fetched.
+    summary = { enabled: false, reason: 'quick card is on top' }
+  } else if (config.panelSummary === true && previous !== undefined) {
     // The session's own route first: a route this session is already running on
     // is proven reachable and authorised against this account, whereas the
     // catalogue only proves that an adapter advertised it.
@@ -1420,6 +1551,44 @@ async function readPanel(deps, agentId) {
     calls: previous?.calls ?? 0,
     failed: previous?.failed ?? 0,
     pendingCandidates: (await deps.pendingCandidates?.()) ?? 0,
+    topCard,
+    // Counts, never entries. The list itself is fetched by `/quick-actions` when
+    // the card is actually drawn: putting twenty shortcuts in a payload the
+    // panel re-reads on every bump would put the byte cost of a personal list on
+    // every unrelated turn.
+    quickActions: await quickActionCounts(deps, cwd),
+  }
+}
+
+/**
+ * How many shortcuts each view would show, for the panel's own counters.
+ *
+ * Answers zeros when the store is not wired rather than throwing: a host that
+ * installed only part of this package still has a panel, and a panel whose
+ * top card is the summary must not fail because the other card cannot be built.
+ *
+ * @param {object} deps - the API dependencies.
+ * @param {string|undefined} cwd - the session's workspace.
+ * @returns {Promise<{global: number, project: number, projectKey: string}>} the counts.
+ */
+async function quickActionCounts(deps, cwd) {
+  const empty = { global: 0, project: 0, projectKey: '' }
+  if (deps.quickActions === undefined || typeof deps.quickActions.counts !== 'function') return empty
+  try {
+    // `counts` reads the file, so it is async. Awaiting it is what makes the
+    // counters mean anything: called synchronously it answers a Promise, and a
+    // Promise is not a finite number, so every count silently reads zero.
+    const counts = await deps.quickActions.counts(typeof cwd === 'string' ? cwd : '')
+    return {
+      global: Number.isFinite(counts?.global) ? counts.global : 0,
+      project: Number.isFinite(counts?.project) ? counts.project : 0,
+      projectKey: typeof counts?.projectKey === 'string' ? counts.projectKey : '',
+    }
+  } catch {
+    // A corrupt file is quarantined by the store itself and answers an empty
+    // list; anything that still throws here is a bug, and a bug in the shortcut
+    // file must not take the panel down with it.
+    return empty
   }
 }
 
@@ -1529,6 +1698,10 @@ function writeConfig(deps, body) {
   if (Number.isFinite(body?.monitorWidth)) patch.monitorWidth = body.monitorWidth
   if (typeof body?.panelSuggestions === 'boolean') patch.panelSuggestions = body.panelSuggestions
   if (Number.isFinite(body?.suggestionCount)) patch.suggestionCount = body.suggestionCount
+  // The top card. Two values, and anything else is dropped rather than
+  // forwarded: `applyOverride` merges blindly, so a typo would otherwise sit in
+  // the overrides and make `topCard` read as neither card.
+  if (body?.topCard === 'recap' || body?.topCard === 'quick') patch.topCard = body.topCard
   if (Object.keys(patch).length === 0) {
     return { ...readConfig(deps), ok: false, reason: 'nothing to change' }
   }
@@ -1540,6 +1713,9 @@ function writeConfig(deps, body) {
   // both. Dropping it costs at most one call on the next turn, and the
   // alternative is a switch that appears not to have worked.
   if (patch.panelSuggestions !== undefined || patch.suggestionCount !== undefined) deps.suggestor?.reset?.()
+  // Switching the top card changes which question the caches were answering, and
+  // `applyOverride` drops both when the derived `panelSummary` flips. Nothing to
+  // do here: a second reset would only be a second way to get it wrong.
   return {
     ...readConfig(deps),
     ok: true,

@@ -286,14 +286,43 @@ try {
   agent.push({ type: 'user/message', seq: 1, data: { role: 'user', content: [{ type: 'text', text: 'The PDF has no text layer, so pdftotext returns nothing. Use OCR instead.' }], source: { kind: 'user' } } })
   agent.push({ type: 'tool/result', seq: 2, data: { message: { role: 'tool', content: [{ type: 'text', text: 'ocr_scan.py --dpi 300 wrote 12 rows to table.csv' }] } } })
 
-  // Eight, not the detector's seven: `ui-evolve` registers one tool of its own
-  // now — `report_output_files`, the one a model calls to say what a turn made.
+  // Nine, not the detector's seven: `ui-evolve` registers two tools of its own
+  // now — `report_output_files`, the one a model calls to say what a turn made,
+  // and `create_shortcut`, the one that saves a shortcut the person can reuse.
   // The count is asserted on purpose. A tool that stops being registered is a
   // capability the model silently loses, and nothing else in this suite would
   // notice: the panel keeps rendering, the card keeps filling from `edit` calls,
   // and the only symptom is the missing files.
-  check('eight tools registered', host.tools.size === 8, [...host.tools.keys()].join(','))
+  // Nine since the shortcut card: `create_shortcut` saves one from the model's
+  // side, and it belongs to this package for the same reason the report tool
+  // does -- it writes what the panel draws and nothing else reads it.
+  check('nine tools registered', host.tools.size === 9, [...host.tools.keys()].join(','))
   check('the panel registers its own tool', host.tools.has('report_output_files') === true, [...host.tools.keys()].join(','))
+  check('the panel registers the shortcut tool', host.tools.has('create_shortcut') === true, [...host.tools.keys()].join(','))
+  // The Host hands a tool's schema through `structuredClone` when it builds the
+  // model's tool list. A `parameters` that is still a function throws
+  // `DataCloneError` there, and the Host reports it against a *different* tool's
+  // name -- the failure looks like "reading the tool list is broken" while the
+  // actual culprit is one schema holding a function. That is exactly how
+  // `create_shortcut` was written, and no unit test caught it because the test
+  // asserted the same wrong shape the implementation produced. Cloning the real
+  // registered specs here is the cheap way to make that class impossible.
+  // Only `parameters` is cloned by the Host. `output.render` is a function on
+  // purpose (see report-tool.js): the Host calls it to draw the result and never
+  // puts it through structuredClone, so it is excluded here on purpose.
+  let uncloneable = ''
+  for (const [name, tool] of host.tools) {
+    if (typeof tool?.parameters === 'function') {
+      uncloneable += `${name}.parameters is a function; `
+      continue
+    }
+    try {
+      structuredClone(tool?.parameters)
+    } catch (error) {
+      uncloneable += `${name}.parameters: ${String(error?.message ?? error).slice(0, 80)}; `
+    }
+  }
+  check('every tool schema the Host receives can be cloned', uncloneable === '', uncloneable)
   check('the panel routes are registered', host.routes.has('/api/ui-evolve') === true, [...host.routes.keys()].join(','))
 
   // --- the panel's "suggest a skill" button, end to end ---------------------

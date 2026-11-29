@@ -46,7 +46,7 @@ does not match, and throws on a duplicate. A new or renamed client bundle needs 
 
 ## Configuration
 
-Seven keys, all optional. They are the panel's own; the detection settings live in
+Eight keys, all optional. They are the panel's own; the detection settings live in
 `@revxz/dsh-skill-evolve`.
 
 | Key | Default | Meaning |
@@ -58,14 +58,18 @@ Seven keys, all optional. They are the panel's own; the detection settings live 
 | `monitorWidth` | `300` | Width of that column in px. The grip writes it back; the ends are clamped to 220–460 in `lib/gutter.js` |
 | `panelSuggestions` | `true` | Offer the next step after a turn ends: chips above the composer, and one line of ghost text inside an empty one. Default on because the offer only costs a call when a composer asks for it |
 | `suggestionCount` | `3` | How many offers to ask for. Clamped to 2–3 in `lib/suggest.js` — one chip is a button, not a choice |
+| `topCard` | `"recap"` | Which card owns the top slot: `"recap"` (the previous-turn summary) or `"quick"` (your own shortcuts). Not a display switch — `"quick"` also derives `panelSummary: false` in `lib/index.js`, so the per-turn warm-up and the on-demand summary read both stop instead of running unseen |
 
 ## The routes
 
 The panel talks to the host over a prefix route registered at
 `/api/ui-evolve`: `GET|HEAD /panel`, `GET|HEAD /speed`, `GET /models`,
 `GET|POST /config`, `GET|POST /candidates`, `POST /propose`,
-`GET|HEAD /suggestions`, and `GET /events` (the event stream the panel
-subscribes to; it answers `text/event-stream`).
+`GET|HEAD /suggestions`, `GET|HEAD /quick-actions` (the shortcut card;
+`?filter=all|workspace|session&agent=<id>`), `POST /quick-actions` (the only
+route that writes something the person owns: `add`, `update`, `remove`, `move`,
+ending in `stateDir()/quick-actions.json`), and `GET /events` (the event stream
+the panel subscribes to; it answers `text/event-stream`).
 
 Every route answers `HEAD` with a body-less 200. `/suggestions` is the exception
 to one habit: it is the only read that spends a model call, so it refuses
