@@ -58,6 +58,60 @@ const README = 'README.md'
 check('the development manual exists', existsSync(join(root, MANUAL)), MANUAL)
 check('the performance manual exists', existsSync(join(root, PERF)), PERF)
 
+// --- the frozen review rubric is still the upstream file, byte for byte ------
+//
+// `docs/27` step 6 tells every reviewer to paste this rubric verbatim. A reviewer
+// acting on a silently edited copy would grade on local judgement with the
+// authority of a released Codex prompt. The digest is the only thing that can tell
+// the difference, so it is checked here rather than trusted.
+
+const REVIEW_TEMPLATE = 'docs/31-代码审查提示词模板.md'
+const RUBRIC_SHA256 = 'ec60e7f36a1d1c2679ce095c0205ecc56f7dd8fb57707a13ef362072390f219f'
+
+check('the review prompt template exists', existsSync(join(root, REVIEW_TEMPLATE)), REVIEW_TEMPLATE)
+
+{
+  const template = read(REVIEW_TEMPLATE)
+  const fence = template.indexOf('`'.repeat(4) + 'markdown')
+  check(
+    'the review prompt template carries the rubric in a four-backtick markdown block',
+    fence !== -1,
+    'the block has to be found by its opening fence, not by heading text',
+  )
+
+  if (fence !== -1) {
+    const start = template.indexOf('\n', fence) + 1
+    const end = template.indexOf('`'.repeat(4), start)
+    const rubric = end === -1 ? '' : template.slice(start, end)
+    const digest = createHash('sha256').update(rubric, 'utf8').digest('hex')
+    check(
+      'the embedded rubric is the upstream Codex rubric, unchanged',
+      digest === RUBRIC_SHA256,
+      `${digest} != ${RUBRIC_SHA256} — edit the rubric only by re-pasting the upstream file and updating the table`,
+    )
+    check('and the embedded rubric is complete', rubric.split('\n').length > 90, `${rubric.split('\n').length} lines`)
+  }
+}
+
+check(
+  'the index names the review prompt template',
+  read(INDEX).includes('31-代码审查提示词模板.md'),
+  INDEX,
+)
+
+// The manual used to send every reviewer into `dsh_code_review`, a tool the plugin
+// removed in v1.0.10. A single lingering instruction is enough to send the next
+// session looking for it again, so the rule is: mention it only to say it is gone.
+{
+  const manual = read(MANUAL)
+  const mentions = manual.split('\n').filter((line) => line.includes('dsh_code_review'))
+  check(
+    'the manual never tells a reviewer to call dsh_code_review',
+    mentions.every((line) => /不要再用|无法主动调用|主动移除|已由/.test(line)),
+    mentions.join(' | '),
+  )
+}
+
 // --- the index names them, and says to read the manual first -----------------
 
 {
