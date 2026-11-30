@@ -119,3 +119,31 @@ const header = { version: 4, id: sessionId, createdAt: …,
 另有一条**先前就存活**的变异 `inlined usableRect checks only the horizontal pair`：`mutate-bundle.mjs` 只跑名称含 `gutter` 的套件，而该函数的守卫逻辑在 `client.js` 内联副本里，没有行为测试覆盖。已在 `test/client.test.mjs` 补 4 条针对内联副本的断言。
 
 **教训：变异门禁报 FAIL 时先分清是「新变异存活」还是「老旧脚本根本跑不起来」。后者会伪装成门禁通过，因为它从未产生过任何杀伤记录。**
+
+## 真机验收（配对链接，2026-11-30）
+
+用户在 `172.30.203.21:19387/pair-app` 上打开本工作区会话后，按下面三步复现了原始缺陷场景并取证：
+
+```bash
+curl -X POST http://127.0.0.1:19387/api/pair/issue -d '{}'          # 拿配对链接
+node scripts/verify-live.mjs --print-cookie | tail -1               # 拿签名 cookie（pair token 走 cookie 会 401）
+curl -X POST 'http://127.0.0.1:19387/api/ui-evolve/config' -d '{"topCard":"quick"}'
+```
+
+**结果**：`.dsse-quick-dialog` 截图显示图标网格 `grid-template-columns: repeat(auto-fill, minmax(34px,1fr))` 三行均从容器左边界内起始，不再溢出弹窗口；“放到哪里”两栏等分，“类型”三按钮一组，“名称/命令”为纵向字段布局，底部“取消/保存”正常。
+
+**顺带验证 `workspaceFor` 修复**：`GET /api/ui-evolve/panel?agent=session-ec17785b-c68b-4f24-875b-19c4578ebeb4` 返回 `quickActions: {"global":0,"project":1,"projectKey":"dsh-skill-evolve-1fc36cce"}` 与 `cwd: "F:\dsh-plugin\dsh-skill-evolve"`。修复前同一请求 `projectKey` 为空。写入快捷方式也成功（说明 `cwdFor` 已拿到目录，否则返回 `noWorkspace`）。
+
+### 验收期间踩到的事实（写下来免得下次重踩）
+
+1. **右侧栏展开时列组件不显示是设计**：`client.js` 的 `sidebarOpen()` 读 `[data-shell-overlay]` 父节点的 `data-rightbar-collapsed`；列组件只在 `sidebarOpen() === false` 时挂载（`on` 条件里含 `sidebarOpen() === false`）。点“收起右侧栏”后 `.dsse-rail` 立刻出现。刷新页面该折叠状态不保留。
+2. **`/panel` 的 `projectKey` 依赖 `?agent=`**：不带 agent 参数时服务端走 `agentId ?? ''`，拿不到 cwd，`projectKey` 为空。这不是缺陷，是探针用法问题。页面内 `fetch('/api/ui-evolve/panel')` 不带参数也会得到空值，判断线上是否正常必须先读 `[data-conversation-session]` 上的 id。
+3. **快捷方式的字段名是 `value` 不是 `text`**，`name` 上限 **12 字符**（`name must be at most 12 characters`）。
+4. **`/api/ui-evolve/config` 的 POST body 是裸对象** `{"topCard":"quick"}`；包成 `{"value":{...}}` 会报 `nothing to change`。切到 `quick` 会把 `panelSummary` 自动置 false。
+5. **curl 传中文会变乱码**：`--data-binary` 写中文后盘上落成 `??֤??????`，页面显示方块。真机验收一律用 ASCII 名称。
+6. **`dsse-qa-expand` 不是打开弹窗**：它只折叠/展开图标网格（`aria-expanded`）。打开 `QuickDialog` 的入口是“新增快捷方式”（`.dsse-qa-add`）或“编辑快捷方式”（`.dsse-qa-edit`）。找弹窗时别点错按钮。
+7. **改配置后页面不会自动重拉**：刷新面板按钮也不够，需要整页 reload 才会重新挂载并重新请求。
+
+### 清理
+
+验收用的 8 条 ASCII 快捷方式已全部删除，`topCard` 恢复 `recap`、`panelSummary` 恢复 `true`。盘上只剩用户原有的 `qa_75d654680cf2 烧录APM32`（scope=project，落在 `car-4d6cc756`）。
