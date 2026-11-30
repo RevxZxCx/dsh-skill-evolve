@@ -9504,6 +9504,29 @@ const treeNodes = (root, out = []) => {
   button?.props?.onClick?.()
   await settle()
   check('pressing a range changes the card state', instance.renderer.stateChanges() > beforeClicks, `${instance.renderer.stateChanges() - beforeClicks} replacement(s)`)
+  // The card filters the answer it holds, and the answer only covers the range
+  // the server was asked for. A shortcut made in this conversation after an
+  // `all` read is not in that answer, so switching to "this conversation" used
+  // to leave an empty card under a filter the person had just proved wrong.
+  const reads = () =>
+    instance.calls.filter((row) => String(row.url).includes("/quick-actions")).map((row) => String(row.url))
+  const beforeReads = reads().length
+  check("the card read the list for this session", beforeReads > 0, `${beforeReads} read(s)`)
+  // Re-rendered rather than the node captured above: a handler is only as fresh
+  // as the render it came from, and a stale one would still "work" here while
+  // the real card had moved its filter buttons around.
+  const fresh = await instance.renderer.deepRender(instance.seat('cards'))
+  const again = treeNodes(fresh).filter((node) => node.props?.['data-filter'] === 'session' && typeof node.props?.onClick === 'function')[0]
+  again?.props?.onClick?.()
+  await settle()
+  const afterReads = reads()
+  check("pressing a range asks the server again instead of filtering stale rows", afterReads.length > beforeReads, `${afterReads.length - beforeReads} new read(s)`)
+  const lastRead = String(afterReads[afterReads.length - 1] ?? "")
+  check("and the re-read names the range that was pressed", lastRead.includes("filter=session"), lastRead)
+  // Whose list it is matters as much as which range: a re-read under the wrong
+  // session answers a question nobody asked, and the filter would look right
+  // while showing another conversation's entries.
+  check("and asks for the conversation on screen", lastRead.includes("agent=session-a"), lastRead)
   const after = await instance.renderer.deepRender(instance.seat('cards'))
   check('and the card still draws its shortcuts', byClass(after, 'dsse-qa-cell').length > 0, 'the grid emptied on a filter press')
 }

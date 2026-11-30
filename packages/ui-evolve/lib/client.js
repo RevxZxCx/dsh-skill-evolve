@@ -3145,6 +3145,13 @@ ${String(item.value ?? '')}`,
                   'aria-pressed': filter === entry.id ? 'true' : 'false',
                   onClick: () => {
                     setFilter(entry.id)
+                    // The card filters what it holds, but what it holds is only
+                    // the range the server was last asked for. A shortcut made in
+                    // this conversation a moment ago is not in an `all` answer
+                    // fetched before it existed, so switching to "this
+                    // conversation" showed an empty card under a filter the
+                    // person had just proved wrong by creating one. Reporting the
+                    // range is what re-reads it.
                     if (reportFilter !== undefined) reportFilter(entry.id)
                   },
                   children: entry.label,
@@ -5207,6 +5214,11 @@ function openQuickUrl(value) {
                     onWrite: quickWrite,
                     onFilter: (next) => {
                         quickFilter.current = next
+                        // Switching the range changes which entries the server
+                        // should be asked for, so it is a read, not just a flag:
+                        // the card only ever filters the answer it was given.
+                        const target = liveSessionId() || bridge.sessionId
+                        if (target !== "") void quickLoad(target, next)
                     },
                     onEdit: (item) => setQuickEdit(item === undefined ? {} : item),
                   })
