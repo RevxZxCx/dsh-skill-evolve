@@ -38,6 +38,15 @@ if (viewsExit !== 0) {
   process.exit(viewsExit)
 }
 
+// Exit 3 means the skill is not installed on this machine (another checkout, CI);
+// that is not a failure. 0 and 1 are both real answers.
+const skillExit = runStep('Review skill rubric drift (scripts/check-review-skill.mjs)',
+  ['scripts/check-review-skill.mjs'])
+if (skillExit !== 0 && skillExit !== 3) {
+  console.error('\nFAIL [gate:fast] the rubric embedded in the review skill has drifted from upstream.')
+  process.exit(skillExit)
+}
+
 const perfExit = runStep('Performance budget (scripts/perf-budget.mjs)', ['scripts/perf-budget.mjs'])
 if (perfExit === 1) {
   console.error('\nFAIL [gate:fast] performance budget breached.')

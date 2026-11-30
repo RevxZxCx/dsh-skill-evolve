@@ -18,6 +18,7 @@
     "handover:build": "node scripts/build-handover-views.mjs",
     "gate:fast": "node scripts/gate-fast.mjs",
     "gate:mutate": "node scripts/gate-mutate.mjs",
-    "verify:live": "node scripts/verify-live.mjs"
+    "verify:live": "node scripts/verify-live.mjs",
+    "check:review-skill": "node scripts/check-review-skill.mjs"
   }
 }
