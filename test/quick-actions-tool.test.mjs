@@ -54,8 +54,8 @@ function build(overrides = {}) {
 }
 
 /** The `exec` the host hands a tool: an agent whose session carries the cwd. */
-function agentAt(cwd, id = 'a') {
-  return { id, session: { header: { cwd } } }
+function agentAt(cwd, id = 'a', sessionId = 'session-4f2a9c1e-0000-4a00-8000-000000000001') {
+  return { id, session: { id: sessionId, header: { cwd } } }
 }
 
 async function main() {
@@ -202,6 +202,32 @@ async function main() {
     check('a duplicate says nothing changed', /already saved/.test(dupText[0].text) && /nothing was changed/.test(dupText[0].text), dupText[0].text)
     const failText = tool.output.render({}, { ok: false, code: 'refused', error: 'a web shortcut must be an http or https address' })
     check('a refusal carries the code and the reason', /refused/.test(failText[0].text) && /http/.test(failText[0].text), failText[0].text)
+  }
+
+  // ---- the owner the card's "this session" filter asks with --------------
+  {
+    const { root, tool, store } = build()
+    const owner = 'session-7c1e3b40-1111-4b22-9333-444455556666'
+    const saved = await tool.execute(
+      { kind: 'prompt', name: 'owner', value: '把这次的重构图写成一份交接', scope: 'project' },
+      { agent: agentAt('F:/work/app', 'a', owner) }
+    )
+    check('a shortcut saved by the model is accepted', saved?.ok === true, JSON.stringify(saved))
+    const mine = await store.list('session', 'F:/work/app', owner)
+    check('and it belongs to the conversation that made it', mine.length === 1 && mine[0]?.name === 'owner', JSON.stringify(mine.map((item) => item.name)))
+    const other = await store.list('session', 'F:/work/app', 'session-7c1e3b40-9999-4b22-9333-444455556666')
+    check('while a different conversation does not see it', other.length === 0, JSON.stringify(other.map((item) => item.name)))
+    // A resumed conversation can hand the tool an agent whose session id is
+    // missing. The shortcut still saves; it simply belongs to no conversation.
+    const loose = await tool.execute(
+      { kind: 'prompt', name: 'loose', value: '这条没有会话归属，只应出现在工作区视图', scope: 'project' },
+      { agent: { id: 'a', session: { header: { cwd: 'F:/work/app' } } } }
+    )
+    check('a tool call without a session id still saves', loose?.ok === true, JSON.stringify(loose))
+    const afterLoose = await store.list('session', 'F:/work/app', owner)
+    check('and it is not filed under anyone else', afterLoose.length === 1 && afterLoose[0]?.name === 'owner', JSON.stringify(afterLoose.map((item) => item.name)))
+    check('a session id that is not a host session id is dropped, not stored', loose?.item?.sessionId === undefined, JSON.stringify(loose?.item?.sessionId))
+    rmSync(root, { recursive: true, force: true })
   }
 
   for (const root of roots) rmSync(root, { recursive: true, force: true })

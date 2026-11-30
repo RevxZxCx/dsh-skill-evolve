@@ -160,9 +160,25 @@ export function createShortcutTool(options = {}) {
         }
       }
 
+      // The owner is the session, not the agent: `agent.id` can be reused across
+      // a resumed conversation while the session id is the one the card's "this
+      // session" filter asks with. A shortcut saved by the model has to show up
+      // there too, otherwise the model's save and the dialog's save would not be
+      // "indistinguishable afterwards" the way this file promises. `store.add`
+      // re-checks it against `SAFE_SESSION` and drops it when it does not hold.
+      const sessionId = typeof agent?.session?.id === 'string' ? agent.session.id : ''
+
       let answer
       try {
-        answer = await store.add({ kind, name, value, scope, icon, cwd: scope === 'project' ? cwd : undefined })
+        answer = await store.add({
+          kind,
+          name,
+          value,
+          scope,
+          icon,
+          cwd: scope === 'project' ? cwd : undefined,
+          ...(sessionId.length === 0 ? {} : { sessionId }),
+        })
       } catch (failure) {
         return { ok: false, code: 'write-failed', error: String(failure?.message ?? failure) }
       }

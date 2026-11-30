@@ -36,6 +36,7 @@ import { Config } from './config.js'
 import { createReportTool } from './report-tool.js'
 import { createShortcutTool } from './quick-actions-tool.js'
 import { createQuickActions } from './quick-actions.js'
+import { createPanelPrefs, isTopCard } from './panel-prefs.js'
 import { TranscriptStore, readToolCallBlock } from './transcript.js'
 import { Revisions } from './revision.js'
 import { Summariser } from './summarise.js'
@@ -134,11 +135,52 @@ export function apply(ctx, config, options) {
    *
    * The host owns the config file. A plugin that rewrote it could corrupt the
    * settings of every other plugin in the profile, so panel switches live here
-   * until restart and the panel says so.
+   * rather than in the host's file.
+   *
+   * The ones the panel itself owns (`topCard`) are also written to
+   * `panel-prefs.json` and folded back in on load -- see `createPanelPrefs` for
+   * which keys and why. Anything else stays in memory until restart, because it
+   * has a settings row the host writes and a second copy would be a split brain.
    *
    * @type {Record<string, unknown>}
    */
   const overrides = {}
+
+  /**
+   * The panel's own saved choices, effective before the first request.
+   *
+   * Read once at startup so a restart lands on the card the person left, and
+   * merged into `overrides` rather than into `config`: `config` is what the host
+   * resolved, and `applyOverride` must still be able to tell what it changed.
+   */
+  const panelPrefs = createPanelPrefs({ log })
+
+  // Set by the first click on the card switch. Declared before the fold-in below
+  // so that read can see it: the file is only a memory of the last switch, and a
+  // switch made now is newer than the file.
+  let pickedAtRuntime = false
+
+  // Fold the saved choice back in. Synchronous-only hosts would otherwise need
+  // an `await` in `apply`, and cordis does not wait for one -- the panel must be
+  // mounted by the time `apply` returns. So the read starts here and the very
+  // first panel request waits for it through `whenPrefs`.
+  const whenPrefs = panelPrefs.read().then((saved) => {
+    // A click that lands while this read is still in flight wins over the file:
+    // it is newer than anything on disk by definition, and `applyOverride`
+    // already queued the write that will make the file agree. Without the guard
+    // the fold-in would revert the switch a moment after the panel drew it.
+    if (pickedAtRuntime === true) return
+    // A value the host config already agrees with is not an override: keeping
+    // it out of `overrides` is what lets `applyOverride` tell what it changed,
+    // and an identical entry would also survive a later settings change made in
+    // the host dialog, which is exactly what a stale override does.
+    if (isTopCard(saved.topCard) === true && saved.topCard !== config?.topCard) {
+      overrides.topCard = saved.topCard
+      if (saved.topCard === 'quick') overrides.panelSummary = false
+    }
+  }).catch(() => {
+    /* an unreadable file means "nothing saved"; `read` already answers that */
+  })
 
   /**
    * The live config: the host's resolved values with panel overrides on top.
@@ -905,6 +947,7 @@ export function apply(ctx, config, options) {
 
     const api = createPanelApi({
       config: () => liveConfig(),
+      whenReady: () => whenPrefs,
 
       /**
        * Whether the host will vouch for this request.
@@ -947,10 +990,26 @@ export function apply(ctx, config, options) {
         return undefined
       },
 
-      /** Panel switches, honoured for this process only. */
+      /**
+       * Panel switches.
+       *
+       * `topCard` is saved to `panel-prefs.json` so a restart lands on the same
+       * card; every other key is honoured for this process only. The write is
+       * deliberately not awaited: the switch has already taken effect in memory
+       * and the panel redraws on the reply, and making the reply wait on a disk
+       * rename would put the state directory's latency in front of a click.
+       */
       applyOverride(next) {
         const wasQuick = liveConfig().topCard === 'quick'
         Object.assign(overrides, next)
+        if (isTopCard(next?.topCard) === true) {
+          // From now on the file is the record of this click, not the source of
+          // truth for this process: the fold-in must not undo it.
+          pickedAtRuntime = true
+          // The promise is stored on the store itself, so two quick switches
+          // still write in the order they were made.
+          void panelPrefs.set('topCard', next.topCard)
+        }
         const isQuick = liveConfig().topCard === 'quick'
         // Keep the derived key in step with the source key. Without the delete,
         // switching back to the summary would leave `panelSummary: false` in the

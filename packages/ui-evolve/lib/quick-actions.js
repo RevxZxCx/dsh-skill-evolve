@@ -86,6 +86,16 @@ export const SAFE_ID = /^qa_[a-z0-9]{8,16}$/
 export const SAFE_PROJECT_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}-[0-9a-f]{8}$/
 
 /**
+ * The host's session id, as the store will record it.
+ *
+ * Deliberately strict. The value round-trips: it is written to the file here,
+ * read back in `list`, sent in the panel payload, and drawn into `data-*`
+ * attributes. A host is the only real source, but the check is what keeps a
+ * hand-edited file from putting a quote or a newline on that path.
+ */
+export const SAFE_SESSION = /^session-[A-Za-z0-9-]{1,80}$/
+
+/**
  * Every icon name the UI can draw, and the three per-kind pools the picker
  * opens on.
  *
@@ -529,6 +539,20 @@ export class QuickActions {
       return { ok: false, reason: 'id must look like qa_ followed by 8-16 lowercase characters' }
     }
 
+    // Which conversation made the entry. Only the card's "this session" filter
+    // reads it, and a file written by an older build has none -- an entry with
+    // no `sessionId` belongs to no single conversation and the filter leaves it
+    // out rather than guessing. Bounded by SAFE_SESSION because the value is
+    // echoed back through the panel payload into the DOM.
+    const sessionInput = input.sessionId
+    let sessionId = ''
+    if (typeof sessionInput === 'string' && sessionInput.length > 0) {
+      if (SAFE_SESSION.test(sessionInput) === false) {
+        return { ok: false, reason: 'sessionId must be a host session id' }
+      }
+      sessionId = sessionInput
+    }
+
     const item = {
       id,
       scope,
@@ -540,6 +564,7 @@ export class QuickActions {
       createdAt: typeof input.createdAt === 'number' ? input.createdAt : 0,
     }
     if (scope === 'project') item.projectKey = keyInput
+    if (sessionId.length > 0) item.sessionId = sessionId
     return { ok: true, item }
   }
 
@@ -750,14 +775,21 @@ export class QuickActions {
       return merged.slice(0, MAX_ITEMS)
     }
     // A workspace view is what the project segment holds; a session view is that
-    // segment narrowed to what this session has used or made. `session` is a view
+    // segment narrowed to the entries this conversation made. `session` is a view
     // over the same stored entries, never a third bucket: a shortcut does not
-    // stop being a workspace shortcut because a session stopped remembering it.
+    // stop being a workspace shortcut because a conversation stopped showing it.
+    //
+    // It used to be "what this session has *used*", read from a browser-local
+    // list of clicked ids. That made the filter look broken for the most obvious
+    // case there is: make a shortcut in a conversation, switch to "当前会话",
+    // and it is not there -- because "making it" was never recorded, only
+    // "clicking it" was. Ownership is now stored on the entry (`sessionId`, set
+    // by `add`), so the filter answers the question the label asks.
     const project = this.segment(document, 'project', cwd)
     if (kind === 'workspace') return project.slice(0, MAX_ITEMS)
-    const used = this.usedBy?.(agentId)
-    if (used === undefined) return project.slice(0, MAX_ITEMS)
-    return project.filter((item) => used.has(item.id)).slice(0, MAX_ITEMS)
+    const owner = typeof agentId === 'string' ? agentId : ''
+    if (owner.length === 0) return []
+    return project.filter((item) => item.sessionId === owner).slice(0, MAX_ITEMS)
   }
 
   /**
@@ -792,12 +824,19 @@ export class QuickActions {
       // `id` is pinned back rather than accepted: the entry keeps the id every
       // other caller holds, and renaming to one's own name is not a collision
       // because the entry is compared by object, not by the id in the merge.
+      // `sessionId` is pinned the same way and for the same reason as `id` and
+      // `scope`: it is not part of what an edit changes. `check` re-reads the
+      // merged object, and only a *changed* name, icon, kind or value is the
+      // author's to send -- an edit that dropped the owner would take the entry
+      // out of the card's "this session" view for good, since no later edit can
+      // put it back.
       const merged = {
         ...current,
         ...patch,
         id: current.id,
         scope: current.scope,
         projectKey: current.projectKey,
+        sessionId: current.sessionId,
       }
       // A kind change re-checks the value against the new kind's rules, which is
       // why the whole entry is validated rather than only the changed fields.

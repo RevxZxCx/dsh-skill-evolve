@@ -1138,8 +1138,19 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-qa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));grid-auto-rows:48px;gap:4px;overflow:hidden;transition:max-height .18s ease;margin:0;max-height:204px;align-content:start}
 /* 折叠 = 恰好 1 行。网格必须自己定行高（auto 行会按内容长高，空卡上一行就
    撑到 137px，max-height:48px 也压不住首行），并且第 4 行之外全部裁掉。
-   48px 行高 + 4px 间距：1 行 = 48，2 行 = 100，4 行 = 204。 */
+   48px 行高 + 4px 间距：1 行 = 48，2 行 = 100，4 行 = 204。
+   data-expanded 必须挂在网格自己身上：写在外层 .dsse-qa 上时这条 0,2,0 的
+   规则永远不会命中，网格就一直是 204px 满高——那是「点了折叠按钮没反应」
+   的唯一原因。 */
 .dsse-qa-grid[data-expanded="false"]{max-height:48px;grid-auto-rows:48px}
+/* 超过一行时的渐隐，沿用 .dsse-clip 的同一套做法（同一个渐变方向、同一个
+   token）：底部 26px 由透明渐到卡片底色，读起来是「下面还有」，而不是
+   一条硬裁边。::after 不能吃指针事件，否则最后一行点不动。
+   渐隐层挂在网格的父节点上，因为网格自己 overflow:hidden 会把它一起裁掉。 */
+.dsse-qa-fold{position:relative;overflow:hidden}
+.dsse-qa-fold[data-folded="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:26px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--dsw-alias-bg-layer-1,#fff))}
+/* 折叠按钮只在真的折得起来时出现；一行装得下时它是个死按钮。 */
+.dsse-qa-expand[data-foldable="false"]{display:none}
 .dsse-qa-cell{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:48px;padding:3px 1px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary, #5b6270);font:inherit;cursor:pointer;user-select:none;transition:background-color .14s,border-color .14s,color .14s,transform .14s,opacity .14s;touch-action:none}
 .dsse-qa-cell:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8);border-color:var(--dsw-alias-border-l2, rgba(15,17,21,.10));color:var(--dsw-alias-label-primary, #0f1115)}
 .dsse-qa-cell:focus-visible{outline:2px solid var(--dsw-alias-brand-primary, #2f4bd8);outline-offset:-2px}
@@ -1148,6 +1159,16 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 /* 类型标记：右下角一个小点，命令=方形，网页=圆形，提示词=斜杠。
    不用颜色区分（深浅主题下都成立），用形状。 */
 .dsse-qa-kind{position:absolute;right:6px;bottom:5px;width:4px;height:4px;border-radius:1px;background:var(--dsw-alias-label-tertiary, #8b92a1);opacity:.55}
+/* 编辑态每个格子右上角的删除按钮。格子只有 48px，所以按钮直径 16px 且压在
+   角上——压角而不是占一行，是为了不把 48px 的格高撑开、也不挤掉名字。
+   它盖在 .dsse-qa-veil 之上（veil 是整格的半透明遮罩），所以必须有更高的
+   z-index；没有的话点它会被遮罩吃掉，变成「点了删除却打开了编辑器」。 */
+.dsse-qa-cell[data-editing="true"] .dsse-qa-del{display:grid}
+.dsse-qa-del{display:none;position:absolute;top:-5px;right:-5px;z-index:2;place-items:center;width:16px;height:16px;padding:0;border:1px solid var(--dsw-alias-border-l2, rgba(15,17,21,.10));border-radius:50%;background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-tertiary, #8b92a1);cursor:pointer;box-shadow:0 1px 3px rgba(15,17,21,.12);transition:background-color .14s,color .14s}
+.dsse-qa-del:hover{background:var(--dsw-alias-interactive-bg-hover-danger, rgba(200,50,43,.08));border-color:var(--dsw-alias-state-error-secondary, rgba(200,50,43,.45));color:var(--dsw-alias-state-error-primary, #c8322b)}
+.dsse-qa-del .dsse-icon{width:9px;height:9px;stroke-width:2.6}
+/* 删掉后不留空位：格子直接退出布局，网格自己回流。 */
+.dsse-qa-cell[data-removing="true"]{opacity:0;transform:scale(.85)}
 .dsse-qa-cell[data-kind="web"] .dsse-qa-kind{border-radius:999px}
 .dsse-qa-cell[data-kind="prompt"] .dsse-qa-kind{width:5px;height:2px;border-radius:0;transform:rotate(-45deg)}
 .dsse-qa-cell[data-kind="command"] .dsse-qa-kind{border-radius:1px}
@@ -1203,11 +1224,12 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 /* 满 19 条时「+」格不出现（第 20 格就是它的位置），所以不能靠虚线区分；
    用 aria-label 与 title 说明「已满」。 */
 
-/* 空态 */
+/* 卡片底部的一行说明。目前只有一种情况会用到它：列表超过上限、后面还有
+   条目被丢掉——静默丢弃是唯一「不说话就是错」的情形。空列表不再写任何
+   提示（「+」本身已经说明了一切），所以这条规则不再挂在 data-empty 上：
+   以前空卡片会多出一条居中的灰字，占掉两行高度去说明一件「+」已经说清楚的
+   事。这里不许再出现任何以 data-empty 为条件的显示声明。 */
 .dsse-qa-empty{display:none;padding:10px 2px 12px;text-align:center;color:var(--dsw-alias-label-tertiary, #8b92a1);font-size:11.5px;line-height:1.6}
-/* 空态是网格的兄弟节点，不是格子：写在网格里会被排成一个独立 cell（曾把
-   卡片的「+」挤到第 1 格、文案压成 57px 宽的一条竖排）。 */
-.dsse-qa[data-empty="true"] > .dsse-qa-empty{display:block}
 /* 空态只影响「显示哪种内容」，不影响展开与否——所以这里必须用 :not，
    否则一旦空态被设过，展开态就永远看不见。
    注意这里不能隐藏整个网格：「+」也在网格里，藏掉网格就等于藏掉唯一的
@@ -2379,6 +2401,18 @@ const QUICK_KIND_LABELS = Object.freeze({ command: '命令', web: '网页', prom
  */
 const QUICK_LIMIT = 19
 
+/**
+ * The fewest cells a single unfolded row can hold.
+ *
+ * The card is 220–460px wide and the grid fills it with 48px columns, so the
+ * count is not a constant this component can ask for without measuring. The
+ * narrow end is the useful one: 220px card − 20 border − 20 padding − 2 = 178px
+ * of track, which is 3 columns at 48px + 4px gaps. Anything drawn above three
+ * cells therefore has a row below the first on any card, which is the only
+ * question the fold button asks.
+ */
+const QUICK_ROW_MIN = 3
+
 /** The shape drawn before the first answer arrives. */
 const EMPTY_QUICK_MODEL = Object.freeze({ available: false, items: Object.freeze([]), projectKey: '', mutating: false })
 
@@ -2450,69 +2484,6 @@ function writeStoredFlag(name, value) {
     window.localStorage.setItem(name, value)
   } catch {
     // See `readStoredFlag`.
-  }
-}
-
-/**
- * Per-session record of which shortcuts this conversation has used.
- *
- * Kept in `localStorage` rather than the plugin's state file on purpose: it is a
- * fact about what this browser has clicked, not about the user's configuration,
- * and writing it to `stateDir()` would mean a disk write per click for something
- * that only ever gates one filter. It is also the only way the "session" filter can
- * be honest on a host that has no notion of a session-scoped shortcut.
- */
-const QUICK_USAGE_PREFIX = 'dsse.quick.used.'
-const QUICK_USAGE_SESSIONS = 20
-
-/**
- * Forget the usage records of sessions that are no longer around.
- *
- * One key per session is the only way this filter can be honest, but nothing else
- * ever deletes them: after enough conversations the storage quota fills and every
- * later write fails silently, which would make the filter quietly stop working.
- * The newest few are kept; the rest are facts nobody will ask for again.
- */
-function pruneQuickUsage(keepKey) {
-  try {
-    const names = []
-    for (let index = 0; index < window.localStorage.length; index += 1) {
-      const name = window.localStorage.key(index)
-      if (typeof name === 'string' && name.startsWith(QUICK_USAGE_PREFIX) && name !== keepKey) names.push(name)
-    }
-    for (const name of names.slice(0, Math.max(0, names.length - QUICK_USAGE_SESSIONS + 1))) {
-      try {
-        window.localStorage.removeItem(name)
-      } catch {
-        return
-      }
-    }
-  } catch {
-    // A host without enumerable storage (private mode) keeps whatever it has.
-  }
-}
-
-function quickUsage(sessionId) {
-  const key = `dsse.quick.used.${sessionId}`
-  let ids = []
-  try {
-    const raw = readStoredFlag(key)
-    const parsed = raw === null ? [] : JSON.parse(raw)
-    if (Array.isArray(parsed)) ids = parsed.filter((id) => typeof id === 'string').slice(-200)
-  } catch {
-    ids = []
-  }
-  return {
-    has(id) {
-      return ids.includes(id)
-    },
-    add(id) {
-      if (ids.includes(id)) return
-      ids.push(id)
-      if (ids.length > 200) ids = ids.slice(-200)
-      writeStoredFlag(key, JSON.stringify(ids))
-      pruneQuickUsage(key)
-    },
   }
 }
 
@@ -2823,12 +2794,18 @@ function QuickCard(props) {
   const gridRef = React.useRef(null)
   const dragRef = React.useRef(null)
   const flashTimer = React.useRef(0)
-  const usage = quickUsage(typeof props.sessionId === 'string' ? props.sessionId : '')
+  const thisSession = typeof props.sessionId === 'string' ? props.sessionId : ''
 
   const visible = items.filter((item) => {
     if (filter === 'all') return true
     if (filter === 'workspace') return item.scope !== 'global'
-    return item.scope !== 'global' && usage.has(item.id)
+    // "This conversation" means the entries this conversation made, which the
+    // server now records as `sessionId` on the entry. It used to mean "the ones
+    // clicked in this conversation", read from a browser-local list -- so a
+    // shortcut made a moment earlier under this very filter was not there, and
+    // the filter read as broken. An entry with no owner (written by an older
+    // build) belongs to no conversation and is left out rather than guessed at.
+    return item.scope !== 'global' && thisSession.length > 0 && item.sessionId === thisSession
   })
   // Global first, then this workspace's own. The order is what makes the two
   // colours read as two groups rather than as noise: a global shortcut keeps the
@@ -2877,7 +2854,6 @@ function QuickCard(props) {
    *   rather than a different feature.
    */
   function activate(item) {
-    usage.add(item.id)
     if (item.kind === 'web') {
       if (openQuickUrl(item.value) === false) say('浏览器拒绝打开')
       return
@@ -3035,6 +3011,10 @@ function QuickCard(props) {
         'data-qa-id': item.id,
         'data-scope': global === true ? 'global' : 'project',
         'data-kind': item.kind,
+        // The stylesheet gates the corner delete button on this attribute, and
+        // it has to be on the cell rather than on the card: the button is a
+        // descendant of the cell, and a descendant selector cannot look up.
+        'data-editing': editing === true ? 'true' : 'false',
         title: `${QUICK_KIND_LABELS[item.kind] ?? item.kind}：${label}
 ${String(item.value ?? '')}`,
         'aria-label': `${label}（${QUICK_KIND_LABELS[item.kind] ?? item.kind}${global === true ? '，全局' : ''}）`,
@@ -3052,10 +3032,12 @@ ${String(item.value ?? '')}`,
           // gesture is still a click, but in the editor it must not open a dialog
           // nobody asked for.
           if (event.currentTarget.dataset.dragged === 'true') return
-    // A press that became a drag is not a click, in either mode. `data-moved`
-    // is set by moveDrag below; without this line a 6px wobble in edit mode
-    // opened the editor for the item the person was only trying to grab.
-    if (event.currentTarget.dataset.moved === 'true') return
+          // Two ways a press must not open the editor. `data-dragged` is set when
+          // the gesture moved far enough to be a drag; `data-moved` when it only
+          // wobbled a few pixels and came back. Both are still a click, and in
+          // edit mode a click opens the dialog -- so a person grabbing a cell to
+          // reorder it kept getting the editor for the cell they had just moved.
+          if (event.currentTarget.dataset.dragged === 'true') return
           if (editing === true && event.currentTarget.dataset.moved === 'true') return
           if (editing === true) {
             props.onEdit(item)
@@ -3077,6 +3059,35 @@ ${String(item.value ?? '')}`,
           editing === true
             ? jsx('span', { className: 'dsse-qa-veil', 'aria-hidden': 'true', children: jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', children: jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }) }) })
             : null,
+          // The delete affordance. A `button` inside a `button` is invalid HTML
+          // and the browser reparents it, so this cannot be a real button: the
+          // cell is one, and this span is a child of it. It stops the press from
+          // travelling to the cell so the click that deletes never also opens
+          // the editor, and it is `role="button"` + `tabIndex` only so keyboard
+          // users can reach it — the cell itself is already a focus target, and
+          // a nested focusable inside a button is the same invalid nesting.
+          editing === true
+            ? jsx('span', {
+                className: 'dsse-qa-del',
+                role: 'button',
+                'data-qa-del': item.id,
+                title: `删除「${label}」`,
+                'aria-label': `删除「${label}」`,
+                onPointerDown: (event) => event.stopPropagation(),
+                onPointerUp: (event) => event.stopPropagation(),
+                onClick: (event) => {
+                  event.stopPropagation()
+                  event.preventDefault()
+                  write({ op: 'remove', id: item.id })
+                },
+                children: jsx('svg', {
+                  className: 'dsse-icon',
+                  viewBox: '0 0 24 24',
+                  'aria-hidden': 'true',
+                  children: [jsx('path', { d: 'M6 6l12 12' }), jsx('path', { d: 'M18 6L6 18' })],
+                }),
+              })
+            : null,
         ],
       },
       item.id
@@ -3085,14 +3096,36 @@ ${String(item.value ?? '')}`,
 
   const grid = ordered.slice(0, QUICK_LIMIT)
   const overflowed = ordered.length - grid.length
+  // Whether anything would be hidden by folding to one row.
+  //
+  // What is drawn is the shortcuts plus the "+" cell (unless the list is at the
+  // cap), and the grid's own column count is not something this component knows:
+  // the card is 220–460px wide and the column width is chosen by CSS. So one row
+  // is counted as `QUICK_ROW_MIN` cells — the fewest a 220px card can fit at
+  // 48px cells (220 − 20 border − 20 padding − 2 = 178 → 3 per row; the row math
+  // is in the stylesheet comment above `.dsse-qa-grid`).
+  //
+  // Erring this way only ever offers a fold that turns out to be a no-op on a
+  // very wide card; the other way round it hides the button on a narrow one and
+  // leaves rows nobody can collapse. The "+" is part of the count on purpose:
+  // four shortcuts plus "+" in a 5-wide card is one full row.
+  const drawn = grid.length + (grid.length >= QUICK_LIMIT ? 0 : 1)
+  const foldable = drawn > QUICK_ROW_MIN
+  // There is no separate "folded" state. Folding is the default and unfolding is
+  // the `dsse.quick.expanded` flag, so nine shortcuts land folded on first paint
+  // instead of unfurling the card to four rows before anyone asked. The button
+  // stays hidden when one row holds everything: it would be a dead control, and
+  // a dead control reads as a bug.
+  const folded = foldable === true && expanded === false
   return jsxs('div', {
     className: 'dsse-qa',
     'data-expanded': expanded === true ? 'true' : 'false',
     'data-editing': editing === true ? 'true' : 'false',
-    // The stylesheet hides `.dsse-qa-empty` unless the card says it is empty,
-    // and hides the grid only when there is nothing to draw. Both lines below
-    // were written but never published, so an empty or filtered-to-nothing
-    // card rendered as a bare "+" with no explanation.
+    // `data-empty` used to make the stylesheet print "this conversation has no
+    // shortcuts yet". It is gone: an empty card is a "+" and nothing else. The
+    // attribute is still published because the overflow line keys off the same
+    // flag, and the tests pin both facts -- that it is published, and that no
+    // rule in the stylesheet reveals a note from it.
     'data-empty': ordered.length === 0 || overflowed > 0 ? 'true' : 'false',
     'data-has-items': grid.length > 0 ? 'true' : 'false',
     children: [
@@ -3145,6 +3178,10 @@ ${String(item.value ?? '')}`,
                 type: 'button',
                 className: 'dsse-icon-btn dsse-qa-expand',
                 'aria-expanded': expanded === true ? 'true' : 'false',
+                // Hidden by the stylesheet when one row holds everything. The
+                // attribute is on the button as well as the grid so that hiding
+                // it does not depend on reaching back up a selector.
+                'data-foldable': foldable === true ? 'true' : 'false',
                 title: expanded === true ? '收起' : '展开',
                 'aria-label': expanded === true ? '收起快捷操作' : '展开快捷操作',
                 onClick: () => setExpanded((prior) => prior !== true),
@@ -3161,39 +3198,45 @@ ${String(item.value ?? '')}`,
           }),
         ],
       }),
-      jsxs('div', {
-        className: 'dsse-qa-grid',
-        ref: gridRef,
-        children: [
-          ...grid.map((item, index) => quickCell(item, index)),
-          full === false
-            ? jsx('button', {
-                type: 'button',
-                className: 'dsse-qa-cell dsse-qa-add',
-                'data-qa-add': '1',
-                title: '新增快捷方式',
-                'aria-label': '新增快捷方式',
-                onClick: () => props.onEdit(undefined),
-                children: jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('path', { d: 'M12 5v14M5 12h14' }) }),
-              })
-            : null,
-        ],
+      // The fade layer is this wrapper, not the grid: the grid clips its own
+      // overflow, so a pseudo-element on the grid would be clipped away with
+      // the rows it is meant to hint at.
+      jsx('div', {
+        className: 'dsse-qa-fold',
+        'data-folded': folded === true ? 'true' : 'false',
+        children: jsx('div', {
+          className: 'dsse-qa-grid',
+          ref: gridRef,
+          // The grid carries the collapse flag itself. It used to be written on
+          // the outer card only, while the stylesheet looked for it here, so the
+          // 1-row max-height never applied and the fold button did nothing.
+          'data-expanded': expanded === true ? 'true' : 'false',
+          'data-foldable': foldable === true ? 'true' : 'false',
+          children: [
+            ...grid.map((item, index) => quickCell(item, index)),
+            // The "+" is a grid cell like any other, so it counts toward the row:
+            // with 5 columns, 4 shortcuts plus "+" is exactly one full row and
+            // must not be offered a collapse it cannot perform.
+            full === false
+              ? jsx('button', {
+                  type: 'button',
+                  className: 'dsse-qa-cell dsse-qa-add',
+                  'data-qa-add': '1',
+                  title: '新增快捷方式',
+                  'aria-label': '新增快捷方式',
+                  onClick: () => props.onEdit(undefined),
+                  children: jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('path', { d: 'M12 5v14M5 12h14' }) }),
+                })
+              : null,
+          ],
+        }),
       }),
-      // The empty note lives beside the grid, not inside it. As a grid child it
-      // became a cell of its own, so an empty card laid out as "+" in column 1
-      // and a 57px-wide sliver of prose in columns 2–3, spilling out of the
-      // card. Beside the grid it is a plain block of the card's own width.
-      ordered.length === 0
-        ? jsx('p', {
-            className: 'dsse-qa-empty',
-            children:
-              filter === 'session'
-                ? '这个会话还没有快捷方式。'
-                : filter === 'workspace'
-                  ? '这个工作区还没有快捷方式。'
-                  : '点「+」新建一个。',
-          })
-        : null,
+      // There is deliberately no empty-state note. The card is 300px wide and the
+      // note cost two lines of it to say what the "+" already says; a popup
+      // explaining that a filter matched nothing is also not worth a row of the
+      // reader's sidebar, because the filter chip they just pressed is still lit.
+      // Only the overflow line survives: a list that silently drops entries past
+      // the cap is the one case where saying nothing is wrong.
       overflowed > 0
         ? jsx('p', {
             className: 'dsse-qa-empty',

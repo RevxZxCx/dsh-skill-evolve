@@ -9522,13 +9522,11 @@ const treeNodes = (root, out = []) => {
   const card = byClass(cards, 'dsse-qa')[0]
   check('an empty card says it is empty', card?.props?.['data-empty'] === 'true', JSON.stringify(card?.props?.['data-empty']))
   check('and says it has nothing to draw', card?.props?.['data-has-items'] === 'false', JSON.stringify(card?.props?.['data-has-items']))
-  check('with a line explaining what to do', textOf(cards).includes('点「+」新建一个'), textOf(cards).slice(0, 300))
-  // The note has to fit the card. At 178px of content the old copy ("这里还没有
-  // 快捷方式，点「+」新建一个。") wrapped to three lines and took 59px, more than
-  // the "+" cell it was explaining, so an empty card stood 225px tall. Ten
-  // characters is what fits on one line at the narrowest real column.
-  const noteText = byClass(cards, 'dsse-qa-empty')[0]?.props?.children
-  check('and the line is short enough to fit one row of the narrowest column', typeof noteText === 'string' && noteText.replace(/[，。「」]/g, '').length <= 10, JSON.stringify(noteText))
+  // There is no empty-state note any more, and this is the assertion that keeps
+  // it gone. The line cost two of the card's rows to say what the "+" already
+  // says, on the narrowest column the card has. Asking for the node to be absent
+  // is the only way to notice a well-meant "helpful" sentence coming back.
+  check('an empty card says nothing', byClass(cards, 'dsse-qa-empty').length === 0, textOf(cards).slice(0, 300))
   // The "+" cell lives inside the grid, so an empty list must not take the grid
   // with it: that would hide the only way to add a first shortcut. The
   // stylesheet hides entries on an empty list, never the grid itself.
@@ -9547,14 +9545,11 @@ const treeNodes = (root, out = []) => {
   // 57px-wide sliver of prose in columns 2-3, spilling out of the card. The
   // assertions above were all green while that happened, because every one of
   // them asks whether nodes exist and none asks where the node hangs.
-  const note = byClass(cards, 'dsse-qa-empty')[0]
-  check('an empty card still draws its note', note !== undefined, Object.keys(sheet).length === 0 ? 'no stylesheet' : 'no dsse-qa-empty node')
-  check('the note is not a cell of the grid', treeNodes(grid).includes(note) === false, 'the note is reachable from the grid, so it was laid out as a grid cell')
-  check('the note is a direct child of the card', card?.props?.children !== undefined && Array.isArray(card.props.children) && card.props.children.includes(note), 'the note is not a direct child of the card')
-  // The reveal rule uses the direct-child combinator, so a note that drifted back
-  // into the grid would also stop being revealed -- loudly, not silently.
-  const revealRule = /\.dsse-qa\[data-empty="true"\]\s*>\s*\.dsse-qa-empty\{display:block\}/.exec(sheet)
-  check('and the reveal rule only reaches a direct child', revealRule !== null, revealRule === null ? 'no direct-child reveal rule found' : revealRule[0])
+  // The stylesheet may keep a rule for the empty note -- the overflow line shares
+  // the class -- but the block-comment block above is what proves the note is not
+  // drawn. Both halves are asserted so that a stylesheet edit cannot reintroduce
+  // the line through `display:block` alone.
+  check('and no stylesheet rule reveals a note on an empty card', /\.dsse-qa\[data-empty="true"\]\s*>\s*\.dsse-qa-empty\{display:block\}/.test(sheet) === false, 'a reveal rule for the empty note is back')
   // The grid must pin its own row height. With `auto` rows the empty card's single
   // row grew to 137px and `max-height:48px` could not shrink the first row, so a
   // "collapsed" card stood 174px tall.

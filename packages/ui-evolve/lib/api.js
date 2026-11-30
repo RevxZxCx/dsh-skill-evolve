@@ -20,7 +20,7 @@
 import { join } from 'node:path'
 import { stat as statFile } from 'node:fs/promises'
 import { isDeliverable } from './deliverable.js'
-import { VERSION as QUICK_ACTIONS_VERSION } from './quick-actions.js'
+import { SAFE_SESSION, VERSION as QUICK_ACTIONS_VERSION } from './quick-actions.js'
 
 /** Largest request body accepted, in bytes. */
 /**
@@ -884,6 +884,9 @@ function describeMcp(seen, recency) {
  *
  * @param {object} deps - dependencies.
  * @param {() => object} deps.config - live plugin config.
+ * @param {() => Promise<void>} [deps.whenReady] - settles once the panel's saved
+ *   choices have been read; the panel route waits on it so the first paint after
+ *   a restart shows the card the person left.
  * @param {any} deps.transcripts - the `TranscriptStore`.
  * @param {any} deps.summariser - the `Summariser`.
  * @param {(agentId: string) => object} deps.execFor - options for one agent.
@@ -988,6 +991,11 @@ function createPanelApi(deps) {
         // recorded path, every time. The client never sends HEAD; anything that
         // does only wants to know the route is there.
         if (headOnly === true) return json(res, 200, { ok: true }, true)
+        // The panel's saved choices are read once, at mount, and the first
+        // request must not race that read: without this the first paint after a
+        // restart would show the host config's default card and the next one the
+        // saved card, which reads as the setting having failed.
+        if (typeof deps.whenReady === 'function') await deps.whenReady()
         return json(res, 200, { ok: true, data: await readPanel(deps, agentId) })
       }
       // The push channel: one open connection per watched session, answering
@@ -1181,8 +1189,8 @@ function createPanelApi(deps) {
  * client hold two representations of one list.
  *
  * `filter` is applied here rather than in the client so that the three views
- * cannot disagree about which entries exist. The store owns the rule (`inFilter`)
- * and this route is a thin caller of it.
+ * cannot disagree about which entries exist. The store owns the rule
+ * (`QuickActions.list`) and this route is a thin caller of it.
  *
  * @param {object} deps - the API dependencies.
  * @param {import('node:http').IncomingMessage} req - the request.
@@ -1251,9 +1259,24 @@ async function serveQuickActions(deps, req, res, context) {
     // by the store's own check ("a global entry has no projectKey"). That is what
     // made every global shortcut fail to save.
     if (op === 'add') {
-      const { projectKey: ignored, ...rest } = request.item ?? {}
+      const { projectKey: ignored, sessionId: claimed, ...rest } = request.item ?? {}
       void ignored
-      result = await store.add({ ...rest, scope: rest.scope ?? 'project', cwd: where })
+      void claimed
+      // The owner is the session that is asking, never one the body names: the
+      // card's "this conversation" filter is only meaningful if an entry cannot
+      // be filed under someone else's conversation.
+      // The session is recorded only when the host names it the way the store
+      // accepts (`SAFE_SESSION`). A request without an agent, or one carrying an
+      // id that is not a host session, files an ownerless entry rather than
+      // failing the save: ownership is what the "this conversation" filter reads,
+      // and losing one filter row must not cost the person their shortcut.
+      const owner = typeof agentId === 'string' && SAFE_SESSION.test(agentId) ? agentId : undefined
+      result = await store.add({
+        ...rest,
+        scope: rest.scope ?? 'project',
+        cwd: where,
+        ...(owner === undefined ? {} : { sessionId: owner }),
+      })
     }
     else if (op === 'update') result = await store.update(request.id, request.patch)
     else if (op === 'remove') result = await store.remove(request.id)
@@ -1687,8 +1710,8 @@ function writeConfig(deps, body) {
   if (typeof body?.panelSummary === 'boolean') patch.panelSummary = body.panelSummary
   if (typeof body?.summaryProvider === 'string') patch.summaryProvider = body.summaryProvider
   if (typeof body?.summaryModel === 'string') patch.summaryModel = body.summaryModel
-  // Like every other panel switch these land in the process-local override, so
-  // they apply immediately and last until the host restarts. Writing the host's
+  // Like every panel switch these land in the process-local override, so they
+  // apply immediately and last until the host restarts. Writing the host's
   // config file from here would let one plugin rewrite another's settings.
   // The monitor column's width is dragged, so it changes far more often than the
   // other switches and has to survive a restart to be worth anything. It still
@@ -1716,11 +1739,18 @@ function writeConfig(deps, body) {
   // Switching the top card changes which question the caches were answering, and
   // `applyOverride` drops both when the derived `panelSummary` flips. Nothing to
   // do here: a second reset would only be a second way to get it wrong.
+  // The note used to promise "until the host restarts" for every switch. That
+  // is now half false: `topCard` is saved to `panel-prefs.json` and comes back
+  // after a restart, the rest still do not. A note that is wrong for the one
+  // switch a person would test it with is worse than no note, so it says which
+  // case this was.
   return {
     ...readConfig(deps),
     ok: true,
     applied: patch,
-    note: 'this applies until the host restarts; set it in the plugin settings to keep it',
+    note: patch.topCard === undefined
+      ? 'this applies until the host restarts; set it in the plugin settings to keep it'
+      : 'the top card is remembered after a restart',
   }
 }
 

@@ -76,7 +76,10 @@ function prompt(number, extra = {}) {
   return { scope: 'project', projectKey: KEY, kind: 'prompt', name: `p${number}`, value: `v${number}`, ...extra }
 }
 
-const names = (result) => result.items.map((item) => item.name).join(',')
+// `add` answers `{ ok, item }` while `list` answers an array of entries, so the
+// helper accepts either shape: a suite that took only one of them would read the
+// wrong field and report "undefined" as a name.
+const names = (result) => (Array.isArray(result) ? result : result.items).map((item) => item.name).join(',')
 
 // ---- what the module promises ----
 
@@ -415,6 +418,43 @@ const seed = async (store) => {
   const doc = await store.read()
   check('and none of them overwrote another', doc.items.length === 5, String(doc.items.length))
   check('each has its own position', new Set(doc.items.map((item) => item.order)).size === 5, doc.items.map((item) => item.order).join(','))
+}
+
+// ---- what "this conversation" means ----
+
+{
+  // A session view is the entries this conversation *made*, not the ones it
+  // pressed. The list used to be built from a browser-local press log, so the
+  // shortcut somebody had just saved was missing from the only filter that
+  // should have shown it -- and a filter that hides your own save reads as a
+  // broken save.
+  const { store } = sandbox()
+  const mine = await store.add(prompt(1, { sessionId: 'session-11111111-2222-3333-4444-555555555555' }))
+  check('an entry remembers the conversation that made it', mine.ok === true && mine.item.sessionId === 'session-11111111-2222-3333-4444-555555555555', JSON.stringify(mine.item?.sessionId))
+  await store.add(prompt(2, { sessionId: 'session-99999999-8888-7777-6666-555555555555' }))
+  await store.add(prompt(3))
+  const seen = await store.list('session', CWD, 'session-11111111-2222-3333-4444-555555555555')
+  check('the session view holds this conversation’s entries', names(seen) === 'p1', names(seen))
+  const other = await store.list('session', CWD, 'session-00000000-0000-0000-0000-000000000000')
+  check('and nothing from another conversation', other.length === 0, names(other))
+  // `list` answers an array for every filter, and an empty one for a request
+  // that names no conversation -- never the whole project, which is what an
+  // unknown owner would otherwise degenerate into.
+  const none = await store.list('session', CWD, undefined)
+  check('a request that names no conversation sees nothing rather than everything', none.length === 0, names(none))
+  // The filter is a view, not a bucket: the same entries must still be in the
+  // workspace view, or filtering would look like data loss.
+  const workspace = await store.list('workspace', CWD)
+  check('and the workspace view still holds all three', workspace.length === 3, names(workspace))
+}
+
+{
+  // An owner id that could escape the file, or that no host would ever mint, is
+  // refused at the write rather than stored and cleaned up later.
+  const { store } = sandbox()
+  const bad = await store.add(prompt(1, { sessionId: '../../etc/passwd' }))
+  check('an owner that is not a session id is refused', bad.ok === false, JSON.stringify(bad))
+  check('and the refusal says what it wanted', typeof bad.reason === 'string' && bad.reason.includes('sessionId'), bad.reason)
 }
 
 for (const root of roots) rmSync(root, { recursive: true, force: true })
