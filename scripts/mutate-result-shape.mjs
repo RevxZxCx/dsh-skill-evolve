@@ -15,14 +15,14 @@ import { execFileSync } from 'node:child_process'
 const MUTATIONS = [
   {
     name: 'evidence reads the call id from the top of data',
-    file: 'lib/evidence.js',
+    file: 'packages/core/lib/evidence.js',
     from: '  const message = data?.message\n  const candidates = [message?.toolCallId, message?.source?.callId, data?.callId, data?.id]',
     to: '  const candidates = [data?.callId, data?.id]',
     suites: ['test/evidence.test.mjs']
   },
   {
     name: 'evidence ignores the echo check',
-    file: 'lib/evidence.js',
+    file: 'packages/core/lib/evidence.js',
     from: '      if (callId !== undefined && echoed.has(callId)) continue',
     to: '      if (false) continue',
     suites: ['test/evidence.test.mjs']
@@ -33,21 +33,21 @@ const MUTATIONS = [
     // makes it worth its own mutation — the guard against it has to be written
     // in the host's real shape to be a guard at all.
     name: 'evidence drops every real tool result',
-    file: 'lib/evidence.js',
+    file: 'packages/core/lib/evidence.js',
     from: '      if (callId !== undefined && echoed.has(callId)) continue',
     to: '      if (callId !== undefined) continue',
     suites: ['test/evidence.test.mjs']
   },
   {
     name: 'transcript reads the call id from the top of data',
-    file: 'lib/transcript.js',
+    file: 'packages/ui-evolve/lib/transcript.js',
     from: '    const message = data?.message\n    const id = [message?.toolCallId, message?.source?.callId, data?.callId, data?.id].find(',
     to: '    const message = data?.message\n    const id = [data?.callId, data?.id].find(',
     suites: ['test/transcript.test.mjs']
   },
   {
     name: 'transcript ignores a result-level error payload',
-    file: 'lib/transcript.js',
+    file: 'packages/ui-evolve/lib/transcript.js',
     from: 'entry.ok = message?.isError !== true && data?.isError !== true && data?.error === undefined',
     to: 'entry.ok = message?.isError !== true && data?.isError !== true',
     suites: ['test/transcript.test.mjs']

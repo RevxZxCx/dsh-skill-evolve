@@ -254,6 +254,52 @@ try {
   const orphanedReview = await staleHost.commands.get('skill-review').handler({ rawInput: '', agent: staleAgent })
   check('a candidate from a dead session is flagged', orphanedReview.text.includes('no longer available'), orphanedReview.text.slice(0, 400))
 
+  // The workspace a proposal is filed under must be the directory the session is
+  // actually in, not the one its header happens to remember. The header only
+  // carries `cwd` when the creator passed `meta.cwd`, and never follows a `cd`,
+  // so a session that moved asked the skill search about the wrong tree.
+  {
+    const host = fakeHost({ sessions: [] })
+    apply(host.ctx, Config({ mode: 'suggest' }))
+    const session = {
+      id: 'session-moved',
+      header: { id: 'session-moved', cwd: 'F:/from-the-header', version: 4, createdAt: Date.now(), isSeeded: false },
+      ownEvents: () => session.log,
+      snapshotEvents: () => session.log,
+      log: [{
+        type: 'user/message',
+        seq: 1,
+        time: Date.now(),
+        data: { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'please use the 300 dpi OCR path for these scans' }] }
+      }]
+    }
+    const agent = { id: 'session-moved', session }
+    host.ctx.provide('workingDirectory', { get: (target) => (target === session ? 'F:/where-it-moved-to' : undefined) })
+    const submitted = await host.tools.get('skill_candidate_submit').execute({
+      name: 'moved-workspace-probe',
+      description: 'A candidate used to prove which directory a proposal is filed under.',
+      body: 'Do the thing. Then check the log for the marker.',
+      evidence: [{ class: 'user', quote: 'please use the 300 dpi OCR path for these scans' }]
+    }, { agent })
+    const queue = JSON.parse(await readFile(join(root, 'plugin-data', 'skill-evolve', 'candidates.json'), 'utf8'))
+    const filed = queue.find((entry) => entry.name === 'moved-workspace-probe')
+    check('a proposal is filed under the directory the host reports', filed?.workspace === 'F:/where-it-moved-to', `${JSON.stringify(filed?.workspace)} ok=${submitted.ok}`)
+    check('and not under the one its header remembers', filed?.workspace !== 'F:/from-the-header', String(filed?.workspace))
+
+    // A profile without the service still has to work: the header is the only
+    // answer left, and answering '' would leave the candidate unplaceable.
+    host.ctx.provide('workingDirectory', undefined)
+    const fallback = await host.tools.get('skill_candidate_submit').execute({
+      name: 'header-only-probe',
+      description: 'A candidate used to prove the header still answers when the service is absent.',
+      body: 'Do the other thing. Then check the log for the second marker.',
+      evidence: [{ class: 'user', quote: 'please use the 300 dpi OCR path for these scans' }]
+    }, { agent })
+    const after = JSON.parse(await readFile(join(root, 'plugin-data', 'skill-evolve', 'candidates.json'), 'utf8'))
+    const headerFiled = after.find((entry) => entry.name === 'header-only-probe')
+    check('without the service the header is still read', headerFiled?.workspace === 'F:/from-the-header', `${JSON.stringify(headerFiled?.workspace)} ok=${fallback.ok}`)
+  }
+
   const orphanedApprove = await staleHost.commands.get('skill-capture').handler({ rawInput: 'orphan-candidate', agent: staleAgent })
   check('a stale candidate cannot be approved', orphanedApprove.kind === 'success' && orphanedApprove.text.includes('cannot be approved'), orphanedApprove.text.slice(0, 240))
   check('the stale refusal names the reason', orphanedApprove.text.includes('no longer available'), orphanedApprove.text.slice(0, 240))

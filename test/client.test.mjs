@@ -9793,6 +9793,101 @@ const treeNodes = (root, out = []) => {
   check('with no complaint about the composer', shown.includes('输入框未就绪') === false, shown.slice(-200))
 }
 
-report()
+
+// ---------------------------------------------------------------------------
+// The shortcut editor's own stylesheet
+//
+// The editor drew twenty-two `dsse-quick-*` classes and the bundle defined not
+// one of them. Everything a person can see was therefore the browser's default:
+// the icon grid ran past the dialog's left padding, the three kind buttons sat
+// on the baseline of their labels, and the two scope cards were bare text. The
+// card next to it had seventeen rules, so this was not a missing feature -- it
+// was a missing paragraph, and nothing asked the bundle whether the classes it
+// writes are the classes it styles.
+//
+// Asserted against the stylesheet text for the same reason the monitor
+// assertions are: the mock DOM parses no CSS, so the only place this fact can
+// exist is the bundle's own text.
+// ---------------------------------------------------------------------------
+{
+  const source = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
+  // Only the CSS template counts. A class named in JSX and a class styled in the
+  // sheet are one class, and the defect was exactly the gap between them.
+  const sheet = /const CSS = `([\s\S]*?)`\n\s*let typographyObserver/.exec(source)
+  // A moved anchor must fail as itself. Reported as a missing rule it would send
+  // the next reader hunting for a class that was never lost.
+  check('the stylesheet template is locatable', sheet !== null, 'looked for the CSS template followed by let typographyObserver')
+  // The block below only runs when the anchor was found. Handed an empty string
+  // it would report every class as unstyled and blame a missing rule for what is
+  // actually a moved anchor -- one root cause told five
+  // different ways.
+  const css = sheet === null ? '' : sheet[1]
+  if (sheet !== null) {
+  // Class names come from the JSX, not from the file's prose. A comment that
+  // mentions a class name would otherwise join the "drawn" set and turn the
+  // failure into a false one the day someone writes one down.
+  const sheetAt = source.indexOf('const CSS = `')
+  const sheetEnd = source.indexOf('let typographyObserver')
+  const jsx = source.slice(0, sheetAt) + source.slice(sheetEnd)
+  const drawn = new Set()
+  for (const match of jsx.matchAll(/className\s*[:=]\s*["'`]([^"'`]*)["'`]/g)) {
+    for (const name of match[1].split(/\s+/)) if (name.startsWith('dsse-quick-')) drawn.add(name)
+  }
+  check('the editor draws its classes', drawn.size >= 20, String(drawn.size))
+  // A class counts as styled only when a rule *starts* with it. The looser
+  // `[.].cls[{:, .]` also matched a descendant such as `.dsse-quick-foot .dsse-btn`
+  // and a selector list such as `.dsse-quick-danger, .dsse-quick-foot`, so deleting
+  // either class's own rule left this assertion green -- two of five mutations
+  // survived it. A rule's own block is what the screenshot needed; a descendant
+  // reuse of the name is not.
+  const unstyled = [...drawn]
+    .filter((name) => new RegExp(`(?:^|[},/\n*])\s*[.]${name}\s*[{,]`, 'm').test(css) === false)
+    .sort()
+  check(
+    'every class the shortcut editor draws has a rule',
+    unstyled.length === 0,
+    `no rule for: ${unstyled.join(', ')}`
+  )
+  // The two facts the screenshots show, spelled out rather than implied by the
+  // rule-existing check: the icon grid is a grid, and it is inset like the field
+  // label above it instead of starting at the dialog's edge.
+  const icons = /[.]dsse-quick-icons[{]([^}]*)[}]/.exec(css)
+  const iconsBody = icons === null ? '' : icons[1]
+  check('the icon picker is laid out as a grid', /display:\s*grid/.test(iconsBody), iconsBody.slice(0, 120))
+  check('and wraps rather than runs off the edge', /grid-template-columns:[^;]*repeat\(/.test(iconsBody), iconsBody.slice(0, 160))
+  // A field is a column: its label on top, its control under it. Without this
+  // the label and the input were two inline boxes sharing a line.
+  const field = /[.]dsse-quick-field[{]([^}]*)[}]/.exec(css)
+  const fieldBody = field === null ? '' : field[1]
+  check('a field stacks its label above its control', /flex-direction:\s*column/.test(fieldBody), fieldBody.slice(0, 120))
+  // The narrow-window hole the review caught: `.dsse-layer` carries 20px of
+  // padding, and `width:100%` measures the content box, so a percentage width
+  // handed the dialog 40px it did not have. A viewport-relative width is the
+  // only form that survives a narrow window, so the rule must name one.
+  const quickDialog = /[.]dsse-quick-dialog[{]([^}]*)[}]/.exec(css)
+  const dialogBody = quickDialog === null ? '' : quickDialog[1]
+  check(
+    'the shortcut editor measures its width against the viewport',
+    /width:\s*min\([^)]*100vw/.test(dialogBody),
+    dialogBody
+  )
+  // Every colour a class paints has to come from the host's palette. A raw
+  // rgba() reads fine on the light theme and is simply wrong on the dark one,
+  // and the review found one left behind by the paragraph that fixed the rest.
+  // The declarations live packed on single lines, so the rule bodies have to be
+  // read one `{` .. `}` at a time; a `[^{}]*` body silently matched nothing and
+  // the check passed over an empty set.
+  const painted = []
+  for (const rule of css.matchAll(/\.dsse-quick-[a-z0-9-]+[^{};]*\{([^}]*)\}/g)) {
+    for (const decl of rule[1].matchAll(/(?:^|;)\s*(?:background|background-color|border-color|color)\s*:\s*([^;]+)/g)) {
+      painted.push(decl[1].trim())
+    }
+  }
+  const raw = painted.filter((value) => /(?:^|[\s,(])rgba?\(/.test(value) && !/^var\(/.test(value))
+  check('the colour audit can see the declarations it audits', painted.length >= 20, String(painted.length))
+  check('every colour the shortcut editor paints comes from a host token', raw.length === 0, raw.join(' | '))
+  }
+}
+
 report()
 process.exit(failed === 0 ? 0 : 1)

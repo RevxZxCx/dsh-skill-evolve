@@ -171,6 +171,31 @@ check('the inlined popover gap matches the module', inlined.POPOVER_GAP === POPO
   check('the popover sweep reached the side fallback', swapped > 0, `only ${swapped} of ${visible} ignored the request`)
 }
 
+{
+  // The inlined copy of `usableRect` had no behavioural test of its own, and it
+  // lives here rather than in the client suite because this is the file
+  // `scripts/mutate-bundle.mjs` replays after editing the bundle. A placement
+  // that reads `top`/`bottom` off a rect that never had them puts the column at
+  // NaN, which is the one outcome the module exists to prevent, so the four-edge
+  // check has to be exercised and not merely copied.
+  const bundle = readFileSync(join(repo, 'packages', 'ui-evolve', 'lib', 'client.js'), 'utf8')
+  const at = bundle.indexOf('function usableRect(rect, edges) {')
+  check('the inlined usableRect is locatable', at > 0, String(at))
+  if (at > 0) {
+    const close = bundle.indexOf(String.fromCharCode(10) + '    }', at)
+    const usableRect = new Function(`${bundle.slice(at, close + 6)}; return usableRect`)()
+    check('every edge it is asked about is required',
+      usableRect({ left: 0, right: 10 }, ['left', 'top', 'bottom']) === false,
+      'a rect missing the vertical pair read as usable')
+    check('a complete rect is still usable',
+      usableRect({ left: 0, right: 10, top: 0, bottom: 10 }, ['left', 'right', 'top', 'bottom']) === true,
+      'a complete rect read as unusable')
+    check('a NaN edge is not usable',
+      usableRect({ left: 0, right: Number.NaN, top: 0, bottom: 10 }, ['left', 'right', 'top', 'bottom']) === false,
+      'a NaN edge read as usable')
+  }
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 for (const failure of failures) console.log(`  FAIL ${failure}`)
 process.exit(failed === 0 ? 0 : 1)

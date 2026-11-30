@@ -174,6 +174,29 @@ export function apply(ctx, config, options) {
    * @returns {string} absolute path, or `''` when unknown.
    */
   function workspaceFor(agent) {
+    // The host's own owner of a session's effective directory, read through
+    // `ctx.get` because it is not in `inject`: a profile without
+    // `workingDirectory` still has a panel, and it must keep one.
+    //
+    // The header is the wrong answer even when it looks right. It records where
+    // the session was *created*, and only at all when the creator passed
+    // `meta.cwd`; the host's own `prepare()` writes the key conditionally
+    // (`...meta?.cwd === void 0 ? {} : { cwd: meta.cwd }`), so a session this
+    // plugin did not create has no `cwd` to read and every project-scoped
+    // shortcut resolved to the empty key -- `projectKey: ""`, a project count of
+    // zero, and a shortcut list that silently matched nothing. The projection
+    // this reads follows a `cd` the conversation performed and answers the
+    // deployment default when nothing was committed, which is the same answer
+    // the model is given in its own system prompt.
+    const owner = service('workingDirectory')
+    if (typeof owner?.get === 'function' && agent?.session !== undefined) {
+      try {
+        const resolved = owner.get(agent.session)
+        if (typeof resolved === 'string' && resolved.length > 0) return resolved
+      } catch {
+        /* an unmounted or disposed service falls through to the header */
+      }
+    }
     const cwd = agent?.session?.header?.cwd
     return typeof cwd === 'string' ? cwd : ''
   }

@@ -238,12 +238,32 @@ export function apply(ctx, config) {
   }
 
   /**
-   * The workspace root for an agent, taken from the session header.
+   * The workspace root for an agent: the directory the session is actually in.
+   *
+   * The host owns this answer (`workingDirectory.get(session)`), and the header
+   * is not a substitute for it. The header records where the session was
+   * *created* and only when the creator passed `meta.cwd` -- the host's own
+   * `prepare()` writes that key conditionally -- and it never follows a `cd` the
+   * conversation performed. Read from the header, the skill search answered for
+   * whatever directory the session started in, or for none at all.
+   *
+   * `workingDirectory` is read through `ctx.get` rather than declared in
+   * `inject` so that a profile without it still gets a working plugin; the
+   * header stays behind as the fallback for exactly that profile.
    *
    * @param {any} agent - the agent.
    * @returns {string} absolute path, or `''` when unknown.
    */
   function workspaceFor(agent) {
+    const owner = service('workingDirectory')
+    if (typeof owner?.get === 'function' && agent?.session !== undefined) {
+      try {
+        const resolved = owner.get(agent.session)
+        if (typeof resolved === 'string' && resolved.length > 0) return resolved
+      } catch {
+        /* a disposed or half-initialised service falls through to the header */
+      }
+    }
     const cwd = agent?.session?.header?.cwd
     return typeof cwd === 'string' ? cwd : ''
   }

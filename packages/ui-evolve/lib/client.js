@@ -1231,6 +1231,88 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-qa-move button:hover{background:var(--dsw-alias-brand-primary, #2f4bd8);color:#fff}
 .dsse-qa-move button:disabled{opacity:.3;cursor:default;background:var(--dsw-alias-bg-layer-3, #eceef2);color:var(--dsw-alias-label-secondary, #5b6270)}
 
+/* ============================================================================
+   快捷方式的编辑器（新增 / 编辑弹窗）
+   ----------------------------------------------------------------------------
+   这一段的每一个类名都由 QuickDialog 组件写出，而在此之前一个规则都没有：
+   对话框里看得见的东西全是浏览器的默认样式——图标网格从弹窗左边界外开始、
+   类型按钮的图标压在文字的基线上、两张作用域卡片只剩两行裸文字。卡片那边
+   有 17 条规则，所以缺的不是功能，是一整段样式。
+
+   约定与卡片一致：只用宿主 token，每个都带兜底色；类名用 dsse-quick- 前缀，不与卡片共用，因为弹窗里空间宽松、字号要大一档。
+   ============================================================================ */
+/* 宽度按视口算而不是按父级算：.dsse-layer 有 20px 内边距，width:100% 取的是内容盒，
+   窄屏下 100% + 左右内边距会顶出视口，弹窗被裁掉两条边。 */
+/* 弹窗比设置面板宽：名称、命令、图标三样要同时看得见，窄了就得来回滚 */
+.dsse-quick-dialog{width:min(520px,calc(100vw - 40px))}
+/* 正文是一列，间距 14px：字段之间要有呼吸，否则四个 label 糊成一片 */
+.dsse-quick-body{display:flex;flex-direction:column;gap:14px;padding:16px 20px 4px;overflow-y:auto;min-height:0}
+.dsse-quick-body::-webkit-scrollbar{width:6px}
+/* 滚动条用宿主的滚动条 token：border-l2 在深色主题下是浅色边框色，画在轨道上几乎看不见 */
+.dsse-quick-body::-webkit-scrollbar-thumb{background:var(--dsw-alias-scrollbar-bg-l2, rgba(15,17,21,.16));border-radius:3px}
+.dsse-quick-body::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-scrollbar-hover-l2, rgba(15,17,21,.28))}
+/* 字段：小标题在上、控件在下。没有这条时 label 和 input 是两个行内盒挤一行，
+   「放到哪里」和它的两张卡片并排，读起来像两句话拼在一起。 */
+.dsse-quick-field{display:flex;flex-direction:column;gap:6px;margin:0;min-width:0}
+.dsse-quick-label{color:var(--dsw-alias-label-secondary, #5b6270);font-size:max(.8em,11px);font-weight:600;letter-spacing:.01em}
+/* 编辑态顶部那条横幅：告诉你正在改哪一条，免得以为是新建 */
+.dsse-quick-banner{margin:0;padding:7px 10px;border-radius:8px;background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12));color:var(--dsw-alias-label-primary, #0f1115);font-size:max(.85em,11px)}
+/* 作用域：两张并排卡片，各占一半；选中的那张带主色边和淡底，
+   和卡片上的「全部 / 当前工作区」用同一套选中语汇 */
+.dsse-quick-scope{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dsse-quick-scope-card{display:flex;flex-direction:column;gap:3px;padding:9px 11px;border:1px solid var(--dsw-alias-border-l2, rgba(15,17,21,.12));border-radius:10px;background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-primary, #0f1115);font:inherit;text-align:left;cursor:pointer;transition:border-color .14s,background-color .14s}
+.dsse-quick-scope-card:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8)}
+.dsse-quick-scope-card[aria-pressed="true"]{border-color:var(--dsw-alias-brand-text, #2f4bd8);background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12))}
+.dsse-quick-scope-title{font-size:max(.9em,12px);font-weight:600}
+.dsse-quick-scope-note{color:var(--dsw-alias-label-tertiary, #8b92a1);font-size:max(.78em,10.5px);line-height:1.45}
+/* 类型：三个等宽按钮，图标与文字居中排；选中态同时给底色和字重，
+   因为类型一旦选错，点下去的动作就完全不同（执行 / 打开 / 填入） */
+.dsse-quick-kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.dsse-quick-kind{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 8px;border:1px solid var(--dsw-alias-border-l2, rgba(15,17,21,.12));border-radius:8px;background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-secondary, #5b6270);font:inherit;font-size:max(.85em,11.5px);cursor:pointer;transition:border-color .14s,background-color .14s,color .14s}
+.dsse-quick-kind:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8)}
+.dsse-quick-kind[aria-pressed="true"]{border-color:var(--dsw-alias-brand-text, #2f4bd8);background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12));color:var(--dsw-alias-label-primary, #0f1115);font-weight:600}
+.dsse-quick-kind .dsse-icon{width:15px;height:15px;stroke-width:1.7}
+/* 输入框：写死 box-sizing，否则 padding + 1px 边框会撑出容器，
+   这正是网格「跑到左边界外」的同一个原因（宽度按 content-box 算） */
+.dsse-quick-input{box-sizing:border-box;width:100%;min-height:34px;padding:7px 10px;border:1px solid var(--dsw-alias-border-l2, rgba(15,17,21,.14));border-radius:8px;background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-primary, #0f1115);font:inherit;font-size:max(.9em,12px);outline:none;transition:border-color .14s,box-shadow .14s}
+.dsse-quick-input:focus{border-color:var(--dsw-alias-brand-text, #2f4bd8);box-shadow:0 0 0 3px var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12))}
+.dsse-quick-input[data-over="true"]{border-color:var(--dsw-alias-state-error-primary, #d92d20)}
+.dsse-quick-area{min-height:88px;resize:vertical;line-height:1.5}
+/* 计数器与说明：比正文小一档、颜色更淡，它们解释的是上面那个框而不是新开一句 */
+.dsse-quick-count{align-self:flex-end;color:var(--dsw-alias-label-tertiary, #8b92a1);font-size:max(.78em,10.5px);font-variant-numeric:tabular-nums}
+.dsse-quick-count[data-over="true"]{color:var(--dsw-alias-state-error-primary, #d92d20);font-weight:600}
+.dsse-quick-note{margin:0;color:var(--dsw-alias-label-tertiary, #8b92a1);font-size:max(.78em,10.5px);line-height:1.5}
+/* 图标区头部：「图标」+ 两个页签 + 搜索，一行排开，搜索吃掉剩余宽度。
+   flex-wrap 是必需的：520px 减去内边距后放不下短语的「本类推荐 / 全部 / 搜索图标」，
+   窄屏上它会折到第二行而不是把搜索框挤成 0 宽。 */
+.dsse-quick-iconhead{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dsse-quick-tabs{display:inline-flex;gap:1px;padding:2px;border-radius:7px;background:var(--dsw-alias-bg-layer-2, #f5f6f8)}
+.dsse-quick-tabs button{padding:3px 8px;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary, #8b92a1);font:inherit;font-size:max(.8em,11px);cursor:pointer;white-space:nowrap;transition:background-color .14s,color .14s}
+.dsse-quick-tabs button:hover{color:var(--dsw-alias-label-secondary, #5b6270)}
+.dsse-quick-tabs button[aria-pressed="true"]{background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-primary, #0f1115);font-weight:600}
+.dsse-quick-search{box-sizing:border-box;flex:1 1 120px;min-width:0;min-height:26px;padding:3px 8px;border:1px solid var(--dsw-alias-border-l2, rgba(15,17,21,.12));border-radius:7px;background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-primary, #0f1115);font:inherit;font-size:max(.8em,11px);outline:none}
+.dsse-quick-search:focus{border-color:var(--dsw-alias-brand-text, #2f4bd8)}
+/* 图标网格：这是截图里那个错位的直接原因。没有规则时它是二十个裸行内按钮，
+   按文字基线排、换行后从容器左边界外开始，看起来就像溢出了弹窗。
+   auto-fill + minmax(34px,1fr)：一行最多排几个由宽度决定，格子不会小于 34px。
+   grid-auto-rows 写死，免得没有 SVG 的坏图标把整行撑高。 */
+.dsse-quick-icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));grid-auto-rows:34px;gap:4px;margin:0;padding:2px 0 0;max-height:180px;overflow-y:auto;align-content:start}
+.dsse-quick-icons::-webkit-scrollbar{width:6px}
+.dsse-quick-icons::-webkit-scrollbar-thumb{background:var(--dsw-alias-scrollbar-bg-l2, rgba(15,17,21,.16));border-radius:3px}
+.dsse-quick-icons::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-scrollbar-hover-l2, rgba(15,17,21,.28))}
+.dsse-quick-icon{display:inline-grid;place-items:center;width:100%;height:100%;padding:0;border:1px solid transparent;border-radius:7px;background:var(--dsw-alias-bg-layer-2, #f5f6f8);color:var(--dsw-alias-label-secondary, #5b6270);cursor:pointer;transition:background-color .12s,color .12s,border-color .12s}
+.dsse-quick-icon:hover{background:var(--dsw-alias-bg-layer-3, #eceef2);color:var(--dsw-alias-label-primary, #0f1115)}
+/* 16px 是格子里能放下的最大尺寸，线宽按比例收到 1.5，理由同 .dsse-qa-cell .dsse-icon */
+.dsse-quick-icon .dsse-icon{width:16px;height:16px;stroke-width:1.5}
+.dsse-quick-icon[aria-pressed="true"]{border-color:var(--dsw-alias-brand-text, #2f4bd8);background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12));color:var(--dsw-alias-brand-text, #2f4bd8)}
+/* 底栏：取消在左、保存在右，和所有对话框一样 */
+.dsse-quick-foot{display:flex;align-items:center;gap:8px;padding:12px 20px 16px;border-top:1px solid var(--dsw-alias-border-l1, rgba(15,17,21,.06))}
+.dsse-quick-foot .dsse-btn{margin-left:0}
+/* 编辑态多一个「删除」，推到最左，离「保存」最远：这两个按钮点错了都要重来 */
+.dsse-quick-danger{margin-right:auto;border-color:var(--dsw-alias-state-error-primary, #d92d20);color:var(--dsw-alias-state-error-primary, #d92d20)}
+/* 特异性与 .dsse-btn:hover 相同，靠源序取胜太脆：写明两个类，挪位置也不会失效 */
+.dsse-quick-danger.dsse-btn:hover{background:var(--dsw-alias-interactive-bg-hover-danger, rgba(200,50,43,.08))}
+
 
 `
     let typographyObserver = null

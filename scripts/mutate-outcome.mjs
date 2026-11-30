@@ -15,8 +15,11 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
-const LIB = 'lib/outcome.js'
-const WIRING = 'lib/index.js'
+// Both files live in their package. The bare `lib/...` form here addressed a
+// layout this repository had before the packages were split, so the script
+// could not read its own baseline and every run died before the first mutation.
+const LIB = 'packages/core/lib/outcome.js'
+const WIRING = 'packages/skill-evolve/lib/index.js'
 
 /**
  * One mutation: a promise, the text that breaks it, and the suites to run.

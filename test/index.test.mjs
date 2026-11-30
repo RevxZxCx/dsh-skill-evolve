@@ -10,6 +10,7 @@
 
 import { mkdtemp, rm, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { existsSync, rmSync } from 'node:fs'
+import { projectKeyFor } from '../packages/ui-evolve/lib/quick-actions.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply, Config } from '../packages/skill-evolve/lib/index.js'
@@ -417,6 +418,69 @@ try {
     host.emit('agent/disposed', { agent })
     const cleared = await readPanel()
     check('disposal releases the transcript', cleared.data?.calls === 0, JSON.stringify(cleared))
+  }
+
+
+  // --- the working directory comes from the host, not from the header ------
+  //
+  // `workingDirectory.get(session)` is the host's one owner of a session's
+  // effective directory: it reads the committed projection, follows a `cd` the
+  // conversation performed, and falls back to the deployment default. The
+  // session header records where the session was *created* and only when the
+  // creator passed `meta.cwd`, so a room that resolves a workspace from the
+  // header alone answers nothing for every session it did not create itself --
+  // the project-scoped shortcut list and the project key both come out empty.
+  {
+    const cwd = 'F:\\dsh-plugin\\dsh-skill-evolve'
+    const agent = fakeAgent('session-wd-0001', undefined)
+    // A session whose header has no cwd at all, which is what the host writes
+    // when the creator never passed one.
+    delete agent.session.header.cwd
+    host.agents.set(agent.id, agent)
+    host.provide('workingDirectory', { get: (session) => (session === agent.session ? cwd : 'F:\elsewhere') })
+    // No event is emitted: `/panel` resolves the directory on the request, not
+    // from anything the stream recorded.
+    const route = host.routes.get('/api/ui-evolve')
+    const callPanel = async () => {
+      // The route answers through `json()`, which listens with `once`, so the
+      // stand-in needs that method and not only `end`.
+      const res = {
+        statusCode: undefined,
+        writableEnded: false,
+        once() { return this },
+        writeHead(code) { this.statusCode = code; return this },
+        end(body) { this.writableEnded = true; this.body = body; return this },
+      }
+      await route.handler({ url: `/api/ui-evolve/panel?agent=${encodeURIComponent(agent.id)}`, method: 'GET', headers: { host: '127.0.0.1:19387' } }, res)
+      return JSON.parse(res.body)
+    }
+    const answer = await callPanel()
+    check('the panel reports the directory the host owns', answer.data?.cwd === cwd, JSON.stringify(answer.data?.cwd))
+    // Equality with the key the workspace derives, not merely "non-empty": a
+    // key that came back off the header would still be non-empty here, so the
+    // weaker form could not tell the regression from the fix. The expected value
+    // comes from the store's own `projectKeyFor`, so a change to the derivation
+    // moves both sides together instead of turning this into a second, stale
+    // copy of the rule.
+    const expectedKey = projectKeyFor(cwd)
+    check('the key differs from the one the header would give', expectedKey !== projectKeyFor('F:\\from-the-header'), expectedKey)
+    check('and the project key is derived from it', answer.data?.quickActions?.projectKey === expectedKey, `${JSON.stringify(answer.data?.quickActions)} expected ${expectedKey}`)
+
+    // The header remains the answer when no host service is mounted: a profile
+    // without `workingDirectory` still has a panel, and answering nothing for
+    // all of its sessions would be a worse regression than a stale directory.
+    // The header carries one here so the assertion can tell "fell back" from
+    // "answered nothing", which would otherwise pass for the wrong reason.
+    agent.session.header.cwd = 'F:\\from-the-header'
+    host.provide('workingDirectory', undefined)
+    const fallback = await callPanel()
+    check('the panel reports the header only when the host service is absent', fallback.data?.cwd === 'F:\\from-the-header', JSON.stringify(fallback.data?.cwd))
+
+    // A mounted service that answers "nothing committed" must not silence a
+    // header that does know: an empty string is a non-answer, not a directory.
+    host.provide('workingDirectory', { get: () => '' })
+    const empty = await callPanel()
+    check('an empty answer falls back to the header', empty.data?.cwd === 'F:\\from-the-header', JSON.stringify(empty.data?.cwd))
   }
 
   // --- the speed meter is wired to the event stream, end to end ------------

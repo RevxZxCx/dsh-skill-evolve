@@ -21,6 +21,8 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-11-30 | review | R-20261130-quick-workspace-split / applied | 快捷方式两处缺陷拆成两条台账，补上"替身比宿主更宽松"与"回退断言必须两侧都有值"两条教训 | [`2026-11-30-review-quick-workspace-split.md`](./entries/2026-11-30-review-quick-workspace-split.md) |
+| 2026-11-30 | review | R-20261130-quick-dialog-css / applied | 快捷方式弹窗 22 个类零样式 + 项目键恒为空——真机截图驱动的两处修复 | [`2026-11-30-review-quick-dialog-css.md`](./entries/2026-11-30-review-quick-dialog-css.md) |
 | 2026-11-30 | decision | D-20261130-review-prompt / applied | 审查流程改用子代理 + 技能 + 固化 Codex 提示词模板，弃用 dsh_code_review | [`2026-11-30-decision-review-prompt-template.md`](./entries/2026-11-30-decision-review-prompt-template.md) |
 | 2026-11-30 | decision | D-20261130-review-prompt-inline / applied | Codex rubric 原文内嵌进审查技能，不依赖 docs/31 路径，并加门禁防漂移 | [`2026-11-30-decision-review-prompt-inline.md`](./entries/2026-11-30-decision-review-prompt-inline.md) |
 | 2026-11-29 | status | S-20261129-quick-actions / pending_live_verify | 快捷操作卡开发完成：顶部卡二选一、摘要真停不花钱、三显示域、94 图标、模型工具 | [`2026-11-29-status-quick-actions.md`](./entries/2026-11-29-status-quick-actions.md) |
@@ -34,8 +36,6 @@
 | 2026-11-28 | review | R-20261128-catchup / applied | 18 个未评审提交的补审——派发全线失效，自审加一名独立评审共 8 条成立 | [`2026-11-28-review-catchup-18-commits.md`](./entries/2026-11-28-review-catchup-18-commits.md) |
 | 2026-11-28 | defect | DEF-20261128-thinking / fixed | 关思考的三层真相：efforts 是数组、方言缺 off 档时说关等于没说、settings.yaml 是产物 | [`2026-11-28-defect-thinking-off-chain.md`](./entries/2026-11-28-defect-thinking-off-chain.md) |
 | 2026-11-28 | decision | D-20261128-thinking / active | 关思考 = 一个 effort 都不传；方言由 profile 的 compat 决定，而 settings.yaml 是产物 | [`2026-11-28-decision-thinking-off.md`](./entries/2026-11-28-decision-thinking-off.md) |
-| 2026-11-28 | decision | D-20261128-rules / active | 建议的口径改成「预测他们会打什么」，提示词按区域分预算且规则不计入，单条上限 40 字符 | [`2026-11-28-decision-suggestion-rules.md`](./entries/2026-11-28-decision-suggestion-rules.md) |
-| 2026-11-28 | decision | D-20261128-lifecycle / active | 建议的生存期是回合边界：只持久化一句、过期只留幽灵、中断的回合什么都不画、发现了缺陷就修 | [`2026-11-28-decision-offer-lifecycle.md`](./entries/2026-11-28-decision-offer-lifecycle.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
