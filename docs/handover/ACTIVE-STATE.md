@@ -23,6 +23,7 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-02 | decision | D-20261202-command-shortcuts / applied | 放宽用户快捷栏的命令校验：/ 命令与单行 shell 行都收 | [`2026-12-02-decision-command-shortcuts.md`](./entries/2026-12-02-decision-command-shortcuts.md) |
 | 2026-12-01 | status | S-20261201-docs-audit / done | 文档审计：四处过期或缺失的登记补上，基线 4958 通过 / 0 失败 | [`2026-12-01-status-docs-audit.md`](./entries/2026-12-01-status-docs-audit.md) |
 | 2026-12-01 | status | S-20261201-agent-shortcuts / awaiting_live_verify | 建议带落地：模型快捷方式写会话文档、固化才进用户栏；基线 5045 通过 / 0 失败 | [`2026-12-01-status-agent-shortcuts.md`](./entries/2026-12-01-status-agent-shortcuts.md) |
 | 2026-12-01 | review | R-20261201-quick-count-sweep / applied | 快捷方式卡片：编辑按钮旁的 n/20 计数 + 折叠时按钮上的整圈彩色流转光 | [`2026-12-01-review-quick-count-sweep.md`](./entries/2026-12-01-review-quick-count-sweep.md) |
@@ -37,7 +38,6 @@
 | 2026-11-29 | review | R-20261129-quick-card-layout / applied | 快捷卡布局返工——真机测量推翻"全绿"，7 处修复全部反向验证 | [`2026-11-29-review-quick-card-layout.md`](./entries/2026-11-29-review-quick-card-layout.md) |
 | 2026-11-28 | status | S-20261128-closed / superseded | 下一轮建议这一阶段收尾：三项延期修复真机通过，文档审计修完，基线 4590/0 | [`2026-11-28-status-session-closed.md`](./entries/2026-11-28-status-session-closed.md) |
 | 2026-11-28 | status | S-20261128-budgets / superseded | 建议的提示词改成分区预算：规则不计入、数据三区、预测口径、允许弃权 | [`2026-11-28-status-region-budgets.md`](./entries/2026-11-28-status-region-budgets.md) |
-| 2026-11-28 | status | S-20261128-lifecycle / superseded | 建议的生存期 = 回合边界；过期只留幽灵；中断的回合什么都不画 | [`2026-11-28-status-lifecycle-and-gates.md`](./entries/2026-11-28-status-lifecycle-and-gates.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

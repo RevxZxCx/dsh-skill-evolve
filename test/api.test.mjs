@@ -2681,8 +2681,11 @@ async function quickPost(depsObject, body, url = `${ROUTE_PREFIX}/quick-actions?
   // route rewrote the error into a 200 the client would draw an entry the store
   // refused, which is the one outcome worse than an error.
   const site = quickDeps()
-  const { res, body } = await quickPost(site.deps, { op: 'add', item: { scope: 'project', kind: 'command', name: 'gate', value: 'nope', icon: 'terminal' } })
-  check('a command that is not a slash command is refused with 400', res.statusCode === 400, String(res.statusCode))
+  // A command may be a slash command or a shell line (2026-12-02); the one shape
+  // the store still refuses is a value that is not a single line, because the
+  // cell shows one line and a pasted block would be submitted unread.
+  const { res, body } = await quickPost(site.deps, { op: 'add', item: { scope: 'project', kind: 'command', name: 'multi', value: 'npm test\nnpm run build', icon: 'terminal' } })
+  check('a command that is not one line is refused with 400', res.statusCode === 400, String(res.statusCode))
   check('and the refusal carries the store code', body?.code === 'error.quickActions.refused', String(body?.code))
   const after = await site.store.read()
   check('and the store was not written to', after.items.length === 0, String(after.items.length))
@@ -2709,6 +2712,16 @@ async function quickPost(depsObject, body, url = `${ROUTE_PREFIX}/quick-actions?
   const removed = await quickPost(site.deps, { op: 'remove', id: added.body.data.items[0].id })
   check('a remove is accepted', removed.res.statusCode === 200, String(removed.res.statusCode))
   check('and one entry is left', removed.body?.data?.items?.length === 1, String(removed.body))
+}
+
+{
+  // The other shape a command now has: a shell line. Its own store, so the block
+  // above keeps asserting one-entry-after-remove against exactly one write.
+  const site = quickDeps()
+  const shell = await quickPost(site.deps, { op: 'add', item: { scope: 'project', kind: 'command', name: 'shell', value: 'npm test', icon: 'terminal' } })
+  check('a shell line is accepted as a command now', shell.res.statusCode === 200 && shell.body?.data?.items?.some((item) => item.value === 'npm test') === true, JSON.stringify(shell.body))
+  const kept = await site.store.read()
+  check('and it is written to the file with its arguments', kept.items.some((item) => item.name === 'shell' && item.value === 'npm test') === true, JSON.stringify(kept.items))
 }
 
 {

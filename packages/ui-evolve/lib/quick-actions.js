@@ -513,9 +513,14 @@ export class QuickActions {
     } else if (value.length > MAX_VALUE) {
       return { ok: false, reason: `value must be at most ${MAX_VALUE} characters` }
     } else if (kindInput !== undefined || partial === false) {
-      if (kind === 'command' && value.startsWith('/') === false) {
-        return { ok: false, reason: 'a command must start with "/"' }
-      }
+      // A `command` may now be a slash command or a shell line (`npm test`,
+      // `node tools/x.mjs`, `./run.sh`). The old rule accepted only `/`, which
+      // made "keep the command I just fixed" impossible in the person's own card
+      // while a model suggestion holding the same text was refused at promotion
+      // by a rule the person never chose. Clicking either one submits the text to
+      // the conversation, so the risk the old rule was guarding -- free text
+      // submitted unread -- is unchanged by accepting a program name, and
+      // `clean()` above still refuses anything that is not one line.
       if (kind === 'web' && isWebValue(value) === false) {
         return { ok: false, reason: 'a web shortcut must be an http or https address' }
       }

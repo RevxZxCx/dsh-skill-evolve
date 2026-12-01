@@ -67,7 +67,7 @@ function shortcutParameters() {
         type: 'string',
         enum: [...KINDS],
         description:
-          'What the shortcut does when clicked. "command" is typed into the composer and submitted — the shortcut card only accepts a slash command, so the value must start with "/" or promoting the suggestion will be refused. For a shell line (a build, a script, a test run) use "prompt" instead: it is typed into the composer and Enter sends it, which is the same gesture without claiming a form the card cannot keep. "web" opens an http(s) address in the side browser. "prompt" is typed into the composer but NOT sent, so the person can finish it.'
+          'What the shortcut does when clicked. "command" is typed into the composer and submitted: a slash command ("/gate:fast") or a shell line ("npm test", "node tools/check.mjs", "./run.sh"), on one line. "web" opens an http(s) address in the side browser. "prompt" is typed into the composer but NOT sent, so the person can finish it.',
       },
       name: {
         type: 'string',

@@ -157,8 +157,15 @@ check('and a bare word is not one', SAFE_ID.test('abcdefgh') === false)
   check('a name of exactly the limit is allowed', (await store.add(prompt(1, { name: 'x'.repeat(MAX_NAME) }))).ok === true)
   check('a value is required', await refused(prompt(2, { value: '' })))
   check('a value stops at two thousand', await refused(prompt(2, { value: 'x'.repeat(MAX_VALUE + 1) })))
-  check('a command starts with a slash', await refused(prompt(3, { kind: 'command', value: 'deploy' })))
+  // A command may now be a slash command or a shell line. The old rule accepted
+  // only `/`, which made a model suggestion holding `npm test` unpromotable --
+  // refused at promotion by a rule the person never chose. Both shapes are
+  // submitted the same way, so both are commands; the one thing that stays
+  // refused is a value that is not a single line, which `clean()` already drops.
   check('a command of one slash is allowed', (await store.add(prompt(3, { kind: 'command', value: '/' }))).ok === true)
+  check('a shell line is a command too', (await store.add(prompt(6, { kind: 'command', name: 'shell', value: 'npm test' }))).ok === true)
+  check('and it is stored with its arguments', (await store.read()).items.some((item) => item.name === 'shell' && item.value === 'npm test') === true)
+  check('a command stays one line', await refused(prompt(7, { kind: 'command', name: 'multi', value: 'npm test\nnpm run build' })))
   check('a page is an address', await refused(prompt(4, { kind: 'web', value: 'example.com' })))
   check('a page is not a local file', await refused(prompt(4, { kind: 'web', value: 'file:///F:/secret.txt' })))
   check('a page is not a script', await refused(prompt(4, { kind: 'web', value: 'javascript:alert(1)' })))

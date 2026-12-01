@@ -2718,7 +2718,7 @@ function QuickDialog(props) {
                 : jsx("input", {
                     className: "dsse-quick-input",
                     value,
-                    placeholder: kind === "web" ? "https://example.com" : "/gate:fast",
+                    placeholder: kind === "web" ? "https://example.com" : (kind === "command" ? "/gate:fast 或 npm run gate:fast" : "例如「评审」"),
                     onChange: (event) => setValue(event.target.value),
                   }),
               jsx("span", { className: "dsse-quick-note", children: kind === "command" ? "点它会立刻执行，所以要在输入框空闲时才生效。" : kind === "web" ? "点它会在侧栏浏览器里打开。" : "点它只会填入输入框。" }),
