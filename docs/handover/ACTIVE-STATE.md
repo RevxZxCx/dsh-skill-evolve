@@ -21,6 +21,7 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-01 | review | R-20261201-quick-count-sweep / applied | 快捷方式卡片：编辑按钮旁的 n/20 计数 + 折叠时按钮上的整圈彩色流转光 | [`2026-12-01-review-quick-count-sweep.md`](./entries/2026-12-01-review-quick-count-sweep.md) |
 | 2026-11-30 | review | R-20261130-quick-workspace-split / applied | 快捷方式两处缺陷拆成两条台账，补上"替身比宿主更宽松"与"回退断言必须两侧都有值"两条教训 | [`2026-11-30-review-quick-workspace-split.md`](./entries/2026-11-30-review-quick-workspace-split.md) |
 | 2026-11-30 | review | R-20261130-quick-dialog-css / applied | 快捷方式弹窗 22 个类零样式 + 项目键恒为空——真机截图驱动的两处修复 | [`2026-11-30-review-quick-dialog-css.md`](./entries/2026-11-30-review-quick-dialog-css.md) |
 | 2026-11-30 | review | R-20261130-quick-card-six-faults / applied | 快捷方式卡片六处缺陷（跨会话筛选、重启丢开关、空态提示、折叠失效、无删除、无渐隐） | [`2026-11-30-fix-quick-card-six-faults.md`](./entries/2026-11-30-fix-quick-card-six-faults.md) |
@@ -35,7 +36,6 @@
 | 2026-11-28 | status | S-20261128-close-verified / superseded | 关闭三条已被后续真机验证取代的待闭环项 | [`2026-11-28-status-close-verified-pendings.md`](./entries/2026-11-28-status-close-verified-pendings.md) |
 | 2026-11-28 | status | S-20261128-close-open / superseded | 结清最后两条待验证条目：verify:live 能跑通，面板标签与说明行在真机上是新文案 | [`2026-11-28-status-close-the-two-open-entries.md`](./entries/2026-11-28-status-close-the-two-open-entries.md) |
 | 2026-11-28 | review | R-20261128-catchup / applied | 18 个未评审提交的补审——派发全线失效，自审加一名独立评审共 8 条成立 | [`2026-11-28-review-catchup-18-commits.md`](./entries/2026-11-28-review-catchup-18-commits.md) |
-| 2026-11-28 | defect | DEF-20261128-thinking / fixed | 关思考的三层真相：efforts 是数组、方言缺 off 档时说关等于没说、settings.yaml 是产物 | [`2026-11-28-defect-thinking-off-chain.md`](./entries/2026-11-28-defect-thinking-off-chain.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

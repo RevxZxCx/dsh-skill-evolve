@@ -1126,6 +1126,30 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-qa-filter button:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8);color:var(--dsw-alias-label-secondary, #5b6270)}
 .dsse-qa-filter button[aria-pressed="true"]{background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12));color:var(--dsw-alias-label-primary, #0f1115);font-weight:600}
 .dsse-qa-head .dsse-qa-headend{margin-left:auto;display:flex;align-items:center;gap:2px}
+/* 数量：已用位置 / 总位置，紧挨编辑按钮。它是「还有多少余地」的一行答案，
+   不占一行卡片、也不用点开任何东西。
+   20 是网格的位置总数——十九个快捷方式位加一个加号位，所以满 19 条时这里是
+   19/20，而加号已经让位给最后一条。tabular-nums 必须写：默认字形下 9 变 10
+   会让整行右边那三个控件一起横跳一格。 */
+.dsse-qa-count{flex:0 0 auto;margin-right:1px;font:inherit;font-size:10px;line-height:1.5;letter-spacing:-0.01em;color:var(--dsw-alias-label-tertiary, #8b92a1);font-variant-numeric:tabular-nums;white-space:nowrap;user-select:none;cursor:default}
+/* 折叠时折叠按钮外圈的一道彩色流转光。整整一圈都是颜色（品牌蓝 → 成功绿 →
+   业务紫蓝 → 回到蓝），旋转时颜色沿圆周流动，读起来是光环在转，而不是一条
+   短线在扫。早先的写法只画了 58 度的一段弧，真机上就是「一根线在按钮旁边
+   转」，完全没起到提醒作用。
+   用 ::before 而不是按钮自身背景，是因为按钮在编辑态下有自己的底色语义
+   （主色淡底），两套底色叠在一起会互相打架。
+   蒙版用 content-box 与整框两层做差集，得到的是环形而不是实心圆。
+   光晕必须挂在按钮上、不能挂在这个带 mask 的伪元素上：mask 在 filter 之后合成，
+   写在伪元素里的 drop-shadow 会被裁回那 2px 环带，而环带本身已经被彩条填满，
+   结果只剩一圈平的彩边，一点光都没有。挂到按钮上，环和图标一起发光，
+   22px 的按钮上那一圈 2px 才看得出来。
+   关掉动效的人仍然要看见「这里有东西」，所以 reduced-motion 下留一整圈静态
+   彩色环，只停旋转，不把提示整个撤掉。 */
+.dsse-qa-expand{position:relative}
+.dsse-qa-expand[data-sweep="true"]{filter:drop-shadow(0 0 3px var(--dsw-alias-brand-primary, #2f4bd8))}
+.dsse-qa-expand[data-sweep="true"]::before{content:"";position:absolute;inset:-2px;padding:2px;border-radius:inherit;pointer-events:none;background:conic-gradient(from 0deg,var(--dsw-alias-brand-primary, #2f4bd8),var(--dsw-alias-state-success-primary, #12a150),var(--dsw-alias-state-business-primary, #4d6bfe),var(--dsw-alias-brand-primary, #2f4bd8));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;animation:dsse-qa-sweep 3s linear infinite}
+@keyframes dsse-qa-sweep{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion: reduce){.dsse-qa-expand[data-sweep="true"]::before{animation:none;background:conic-gradient(from 0deg,var(--dsw-alias-brand-primary, #2f4bd8),var(--dsw-alias-state-success-primary, #12a150),var(--dsw-alias-state-business-primary, #4d6bfe),var(--dsw-alias-brand-primary, #2f4bd8))}}
 /* 网格：自适应一行几个，格高 48px、格子最窄 48px。
    300px 列宽下网格实际只有 258px（卡片 300 − 边框 20 − 内边距 10+10 后再扣 2 边框），
    5 个格子 + 4 个间距 = 5×48 + 4×4 = 256 ≤ 258，正好 5 个。
@@ -2402,6 +2426,16 @@ const QUICK_KIND_LABELS = Object.freeze({ command: '命令', web: '网页', prom
 const QUICK_LIMIT = 19
 
 /**
+ * How many positions the grid has, counting the "new" cell.
+ *
+ * This is the number the header counts against. Nineteen shortcuts can be kept
+ * and the twentieth position is the "+" that adds the next one, so a card at the
+ * limit reads 19/20 and has no "+" left to draw -- which is exactly what the
+ * last shortcut occupied.
+ */
+const QUICK_SLOTS = QUICK_LIMIT + 1
+
+/**
  * The fewest cells a single unfolded row can hold.
  *
  * The card is 220–460px wide and the grid fills it with 48px columns, so the
@@ -3096,6 +3130,14 @@ ${String(item.value ?? '')}`,
 
   const grid = ordered.slice(0, QUICK_LIMIT)
   const overflowed = ordered.length - grid.length
+  // A count that can never reach its own ceiling is worse than no count. The
+  // server may hand over more than one screenful: each scope caps at 19 rows but
+  // the merged "all" view keeps 20, so nineteen global shortcuts plus one
+  // project shortcut arrive at once. `ordered.length` would then print 20/20
+  // while only 19 cells and the plus are drawn and the row below still says one
+  // entry is hidden. The numerator counts filled shortcut slots, of which there
+  // are 19; the twentieth position is the plus itself.
+  const filled = Math.min(ordered.length, QUICK_LIMIT)
   // Whether anything would be hidden by folding to one row.
   //
   // What is drawn is the shortcuts plus the "+" cell (unless the list is at the
@@ -3163,6 +3205,20 @@ ${String(item.value ?? '')}`,
           jsx('div', {
             className: 'dsse-qa-headend',
             children: [
+              // The count sits in the same right-hand group as the edit button:
+              // "5/20" answers "how much room is left" without spending a row on
+              // the answer and without opening anything. It is left out entirely
+              // when there is nothing to count -- an empty card said its piece
+              // once already and was told to stop.
+              ...(ordered.length > 0
+                ? [jsx('span', {
+                    className: 'dsse-qa-count',
+                    'data-count': '1',
+                    title: `已有 ${filled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+                    'aria-label': `已有 ${filled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+                    children: `${filled}/${QUICK_SLOTS}`,
+                  })]
+                : []),
               jsx('button', {
                 type: 'button',
                 className: 'dsse-icon-btn dsse-qa-edit',
@@ -3189,6 +3245,16 @@ ${String(item.value ?? '')}`,
                 // attribute is on the button as well as the grid so that hiding
                 // it does not depend on reaching back up a selector.
                 'data-foldable': foldable === true ? 'true' : 'false',
+                // A folded card is the one moment this button has something to
+                // say. The stylesheet turns this flag into a coloured ring that
+                // keeps turning around the button, so the way out of the fold is
+                // visible before anyone reads the icon. Unfolded, it is a plain
+                // button again. The attribute is named for the effect rather than
+                // for its meaning: `data-hint` already reports "a badge exists" on
+                // the recap card and "the expand button is mounted" on the shell,
+                // and two different meanings under one name is how a future
+                // selector ends up matching something it never meant to.
+                'data-sweep': folded === true ? 'true' : 'false',
                 title: expanded === true ? '收起' : '展开',
                 'aria-label': expanded === true ? '收起快捷操作' : '展开快捷操作',
                 onClick: () => setExpanded((prior) => prior !== true),

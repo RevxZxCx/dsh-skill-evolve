@@ -9484,6 +9484,123 @@ const treeNodes = (root, out = []) => {
 }
 
 {
+  // The card counts its own room: "5/20" beside the edit button, where it costs
+  // no row and answers "how many more fit" before anything is opened. A folded
+  // card used to say nothing at all about what it was hiding.
+  const routes = topRoutes('quick', quickPayload)
+  const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: quickPayload }) } })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  const counts = byClass(cards, 'dsse-qa-count')
+  check('the card counts the shortcuts it holds', counts.length === 1, String(counts.length))
+  // Twenty, not nineteen: the grid holds nineteen shortcut positions and the
+  // twentieth is the "+" cell, which is why a full card reads 19/20 with no "+"
+  // left to draw. Counting against nineteen would have advertised a free slot
+  // that a full card does not have.
+  check('and counts them against the twenty positions a card has', textOf(counts[0]).trim() === '2/20', textOf(counts[0]).trim().slice(0, 40))
+  // Beside the buttons, not beside the filters: this is a status line for the
+  // card, and a fourth entry in the range row reads as a fourth range.
+  const headend = byClass(cards, 'dsse-qa-headend')[0]
+  check('the count sits in the button group', treeNodes(headend).some((node) => node.props?.['data-count'] === '1'), textOf(headend).slice(0, 120))
+  // Two shortcuts plus "+" is exactly three cells, which is one row on the
+  // narrowest card, so nothing folds and there is nothing to hint at.
+  const shallow = treeNodes(cards).filter((node) => node.props?.type === 'button' && node.props?.['data-foldable'] !== undefined)[0]
+  check('a card that fits in one row does not hint at a fold', shallow?.props?.['data-sweep'] === 'false', JSON.stringify(shallow?.props?.['data-sweep']))
+}
+
+{
+  // Seven cells on any card is more than one row, so this card folds on first
+  // paint. The fold button carries the hint flag only while the card is folded:
+  // a sweep around a button that is already open says nothing.
+  const many = {
+    ...quickPayload,
+    items: [
+      ...quickPayload.items,
+      { id: 'qa_00000003', kind: 'command', name: '三项', value: '/three', icon: 'shield', scope: 'global', order: 2 },
+      { id: 'qa_00000004', kind: 'prompt', name: '四项', value: '四', icon: 'file', scope: 'global', order: 3 },
+      { id: 'qa_00000005', kind: 'web', name: '五项', value: 'https://e.com', icon: 'globe', scope: 'global', order: 4 },
+      { id: 'qa_00000006', kind: 'prompt', name: '六项', value: '六', icon: 'file', scope: 'global', order: 5 },
+    ],
+  }
+  const routes = topRoutes('quick', many)
+  const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: many }) } })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  const foldButton = (tree) => treeNodes(tree).filter((node) => node.props?.type === 'button' && node.props?.['data-foldable'] !== undefined)[0]
+  const button = foldButton(cards)
+  check('a folded card puts the hint on the fold button', button?.props?.['data-sweep'] === 'true', JSON.stringify(button?.props?.['data-sweep']))
+  check('and the count still reads through the fold', textOf(byClass(cards, 'dsse-qa-count')[0]).trim() === '6/20', textOf(byClass(cards, 'dsse-qa-count')[0]).trim())
+  button?.props?.onClick?.()
+  await settle()
+  const opened = await instance.renderer.deepRender(instance.seat('cards'))
+  check('an unfolded card stops hinting', foldButton(opened)?.props?.['data-sweep'] === 'false', JSON.stringify(foldButton(opened)?.props?.['data-sweep']))
+
+  // A component assertion cannot see whether anything is painted: the tree is
+  // identical either way and only the stylesheet decides. Assert the rules.
+  const sheet = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
+  const countRule = /\.dsse-qa-count\{([^}]*)\}/.exec(sheet)
+  check('the count is styled as a quiet status line', countRule !== null && /font-variant-numeric:\s*tabular-nums/.test(countRule[1]), countRule === null ? 'no count rule' : countRule[1].slice(0, 80))
+  const hintRule = /\.dsse-qa-expand\[data-sweep="true"\]::before\{([^}]*)\}/.exec(sheet)
+  check('the fold hint draws a coloured sweep', hintRule !== null && /conic-gradient\(/.test(hintRule[1]) && /animation:/.test(hintRule[1]), hintRule === null ? 'no hint rule' : hintRule[1].slice(0, 80))
+  check('and it is a ring rather than a filled circle', hintRule !== null && /mask-composite:\s*exclude/.test(hintRule[1]), hintRule === null ? 'no hint rule' : 'no mask-composite')
+  // The first version painted a 58-degree arc and left the rest transparent. At
+  // 22px that reads as a short line orbiting the button, not as a sweep, so the
+  // ring must carry colour the whole way round and glow enough to be seen.
+  check('the whole ring carries colour, not one arc of it', hintRule !== null && hintRule[1].indexOf('transparent') === -1, hintRule === null ? 'no hint rule' : 'an arc is transparent')
+  // A mask is composited after a filter, so a shadow declared on the masked
+  // pseudo-element is clipped back to the very 2px band it was meant to escape:
+  // the ring renders flat, with no halo at all. The glow therefore lives on the
+  // button, and the ring must not carry one of its own.
+  const glowRule = /\.dsse-qa-expand\[data-sweep="true"\]\{([^}]*)\}/.exec(sheet)
+  check('the button glows so a 2px edge reads at 22px', glowRule !== null && /drop-shadow\(/.test(glowRule[1]), glowRule === null ? 'no glow rule' : glowRule[1].slice(0, 80))
+  check('and the glow is not on the masked ring, where it would be clipped', hintRule === null || hintRule[1].indexOf('drop-shadow') === -1, hintRule === null ? 'no hint rule' : 'shadow sits on the masked layer')
+  check('the ring sits just outside the button edge', hintRule !== null && /inset:-2px/.test(hintRule[1]) && /padding:2px/.test(hintRule[1]), hintRule === null ? 'no hint rule' : 'wrong inset or width')
+  const sweep = /@keyframes dsse-qa-sweep\{([^}]*)\}/.exec(sheet)
+  check('the sweep animates one full turn', sweep !== null && /rotate\(1turn\)/.test(sweep[1]), sweep === null ? 'no keyframes' : sweep[1])
+  // Turning motion off must not turn the hint off: the reduced-motion fallback
+  // keeps the ring and drops only the animation.
+  const still = /@media \(prefers-reduced-motion: reduce\)\{\.dsse-qa-expand\[data-sweep="true"\]::before\{([^}]*)\}\}/.exec(sheet)
+  check('and reduced motion keeps a static ring', still !== null && /animation:\s*none/.test(still[1]) && /conic-gradient\(/.test(still[1]), still === null ? 'no fallback' : still[1].slice(0, 80))
+}
+
+{
+  // The server can hand over more than one screenful: nineteen globals plus one
+  // project shortcut is the documented twenty-row merge. The numerator counts
+  // filled shortcut slots, of which there are nineteen -- the twentieth position
+  // is the "+" -- so this card must read 19/20 while the row below still admits
+  // an entry is hidden. Counting `ordered.length` printed 20/20 with an entry
+  // still missing, which is a numerator that can never be reached by the model
+  // it claims to describe.
+  const merged = {
+    ...quickPayload,
+    items: [
+      ...Array.from({ length: 19 }, (_, index) => ({
+        id: `qa_0001${String(index).padStart(4, '0')}`,
+        kind: 'prompt',
+        name: `全${index}`,
+        value: `全部${index}`,
+        icon: 'file',
+        scope: 'global',
+        order: index,
+      })),
+      { id: 'qa_00020000', kind: 'prompt', name: '本项目', value: '本项目', icon: 'file', scope: 'project', order: 19 },
+    ],
+  }
+  const routes = topRoutes('quick', merged)
+  const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: merged }) } })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const cards = await instance.renderer.deepRender(instance.seat('cards'))
+  check('a merged card never counts past the shortcut slots', textOf(byClass(cards, 'dsse-qa-count')[0]).trim() === '19/20', textOf(byClass(cards, 'dsse-qa-count')[0]).trim())
+  check('and still admits the entry it hides', textOf(cards).includes('还有 1 条没显示'), textOf(cards).slice(-160))
+}
+
+{
   // A person who filters to "this session" and then saves must be re-read in that
   // same range. The card owns the filter in local state, so before this the
   // parent's ref stayed "all" and the list silently jumped back to everything.
@@ -9550,6 +9667,9 @@ const treeNodes = (root, out = []) => {
   // says, on the narrowest column the card has. Asking for the node to be absent
   // is the only way to notice a well-meant "helpful" sentence coming back.
   check('an empty card says nothing', byClass(cards, 'dsse-qa-empty').length === 0, textOf(cards).slice(0, 300))
+  // A count of 0/20 would be the same kind of noise the note was: the card has
+  // already stopped explaining its emptiness, and a zero is an explanation.
+  check('and an empty card counts nothing', byClass(cards, 'dsse-qa-count').length === 0, textOf(cards).slice(0, 200))
   // The "+" cell lives inside the grid, so an empty list must not take the grid
   // with it: that would hide the only way to add a first shortcut. The
   // stylesheet hides entries on an empty list, never the grid itself.
