@@ -229,7 +229,12 @@ function isWebValue(value) {
 function clean(value) {
   if (typeof value !== 'string') return ''
   const trimmed = value.trim()
-  return trimmed.includes('\n') || trimmed.includes('\r') ? '' : trimmed
+  // Every line terminator, not just the two ASCII ones. U+2028 and U+2029 are
+  // legal inside a JSON string and `trim()` leaves them in the middle, so a value
+  // carrying one would reach the file as two lines -- and the cell shows one line
+  // while a click submits both, which is exactly the "submitted unread" case the
+  // command rule keeps refusing.
+  return /[\n\r\u2028\u2029]/.test(trimmed) ? '' : trimmed
 }
 
 /**

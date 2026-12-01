@@ -166,6 +166,9 @@ check('and a bare word is not one', SAFE_ID.test('abcdefgh') === false)
   check('a shell line is a command too', (await store.add(prompt(6, { kind: 'command', name: 'shell', value: 'npm test' }))).ok === true)
   check('and it is stored with its arguments', (await store.read()).items.some((item) => item.name === 'shell' && item.value === 'npm test') === true)
   check('a command stays one line', await refused(prompt(7, { kind: 'command', name: 'multi', value: 'npm test\nnpm run build' })))
+  // A Unicode line separator is a line too: JSON allows it, `trim()` keeps it in
+  // the middle, and the cell would show one line while a click submits two.
+  check('a Unicode line separator is a line too', await refused(prompt(8, { kind: 'command', name: 'sep', value: `npm test${String.fromCharCode(0x2028)}npm run build` })))
   check('a page is an address', await refused(prompt(4, { kind: 'web', value: 'example.com' })))
   check('a page is not a local file', await refused(prompt(4, { kind: 'web', value: 'file:///F:/secret.txt' })))
   check('a page is not a script', await refused(prompt(4, { kind: 'web', value: 'javascript:alert(1)' })))
