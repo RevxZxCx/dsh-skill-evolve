@@ -2435,17 +2435,6 @@ const QUICK_LIMIT = 19
  */
 const QUICK_SLOTS = QUICK_LIMIT + 1
 
-/**
- * The fewest cells a single unfolded row can hold.
- *
- * The card is 220–460px wide and the grid fills it with 48px columns, so the
- * count is not a constant this component can ask for without measuring. The
- * narrow end is the useful one: 220px card − 20 border − 20 padding − 2 = 178px
- * of track, which is 3 columns at 48px + 4px gaps. Anything drawn above three
- * cells therefore has a row below the first on any card, which is the only
- * question the fold button asks.
- */
-const QUICK_ROW_MIN = 3
 
 /** The shape drawn before the first answer arrives. */
 const EMPTY_QUICK_MODEL = Object.freeze({ available: false, items: Object.freeze([]), projectKey: '', mutating: false })
@@ -3138,27 +3127,62 @@ ${String(item.value ?? '')}`,
   // entry is hidden. The numerator counts filled shortcut slots, of which there
   // are 19; the twentieth position is the plus itself.
   const filled = Math.min(ordered.length, QUICK_LIMIT)
-  // Whether anything would be hidden by folding to one row.
-  //
-  // What is drawn is the shortcuts plus the "+" cell (unless the list is at the
-  // cap), and the grid's own column count is not something this component knows:
-  // the card is 220–460px wide and the column width is chosen by CSS. So one row
-  // is counted as `QUICK_ROW_MIN` cells — the fewest a 220px card can fit at
-  // 48px cells (220 − 20 border − 20 padding − 2 = 178 → 3 per row; the row math
-  // is in the stylesheet comment above `.dsse-qa-grid`).
-  //
-  // Erring this way only ever offers a fold that turns out to be a no-op on a
-  // very wide card; the other way round it hides the button on a narrow one and
-  // leaves rows nobody can collapse. The "+" is part of the count on purpose:
-  // four shortcuts plus "+" in a 5-wide card is one full row.
-  const drawn = grid.length + (grid.length >= QUICK_LIMIT ? 0 : 1)
-  const foldable = drawn > QUICK_ROW_MIN
-  // There is no separate "folded" state. Folding is the default and unfolding is
-  // the `dsse.quick.expanded` flag, so nine shortcuts land folded on first paint
-  // instead of unfurling the card to four rows before anyone asked. The button
-  // stays hidden when one row holds everything: it would be a dead control, and
-  // a dead control reads as a bug.
-  const folded = foldable === true && expanded === false
+  // Folding clips every row after the first, so the only question the button
+  // answers is whether the cells spill past one row -- and a row is a
+  // measurement, not a constant, because the card is 220-460px wide and the width
+  // decides the column count. The fold used to be offered when the cell count beat
+  // a three-cell constant (the fewest a 220px card fits on one row), so on the
+  // usual four- and five-column card four cells were called "overflowing" while
+  // the first row was still half empty -- the button glowed at a fold that hid
+  // nothing.
+  // How many rows the grid actually drew. The stylesheet picks the column count
+  // with `auto-fill`, so nothing here knows it ahead of time; the cells are
+  // measured instead. Every cell on the first row shares the first row's
+  // `offsetTop`, so the number of distinct tops is the number of rows.
+  const [rows, setRows] = React.useState(1)
+  const rowCount = React.useRef(1)
+  const afterPaint = typeof React.useLayoutEffect === 'function' ? React.useLayoutEffect : React.useEffect
+  // Read by the first paint and again by the observer below. One body, so a fix
+  // to how rows are counted cannot land in one caller and miss the other.
+  const measureRows = () => {
+    const grid = gridRef.current
+    if (grid === null || grid === undefined || typeof grid.querySelectorAll !== 'function') return
+    const cells = Array.from(grid.querySelectorAll('[data-qa-id], [data-qa-add]'))
+    if (cells.length === 0) return
+    const first = cells[0].offsetTop
+    if (typeof first !== 'number') return
+    const tops = new Set(cells.map((cell) => cell.offsetTop))
+    // A renderer that never laid the cells out reports every cell at top 0, and so
+    // does a card whose cells all fit on one row: from here those two look exactly
+    // the same. Folding on "more cells than a narrow card holds" was this card's
+    // old answer, and it is the answer that was wrong -- four cells on a five-wide
+    // row are one row, and the button glowed over a fold that hid nothing. When the
+    // measurement cannot see a second row, there is no second row to offer: one.
+    const measured = Math.max(1, tops.size)
+    if (measured !== rowCount.current) {
+      rowCount.current = measured
+      setRows(measured)
+    }
+  }
+  afterPaint(measureRows)
+  afterPaint(() => {
+    const grid = gridRef.current
+    if (grid === null || grid === undefined || typeof ResizeObserver !== 'function') return undefined
+    // A fold hint that appeared because four cells filled a three-wide row has to
+    // go away when the monitor column is dragged wider and the same four cells
+    // fit on one row. Watching the grid ties the answer to the box the fold
+    // clips, not to the window.
+    const watcher = new ResizeObserver(measureRows)
+    watcher.observe(grid)
+    return () => watcher.disconnect()
+  }, [])
+  // The button stays hidden when one row holds everything: it would be a dead
+  // control, and a dead control reads as a bug. Nine shortcuts land folded on
+  // first paint instead of unfurling the card to four rows before anyone asked;
+  // unfolding is the `dsse.quick.expanded` flag.
+  // The grid publishes the same answer under `data-foldable`, so a card with one
+  // row cannot show a control whose flag claims otherwise.
+  const folded = rows > 1 && expanded === false
   return jsxs('div', {
     className: 'dsse-qa',
     'data-expanded': expanded === true ? 'true' : 'false',
@@ -3244,7 +3268,7 @@ ${String(item.value ?? '')}`,
                 // Hidden by the stylesheet when one row holds everything. The
                 // attribute is on the button as well as the grid so that hiding
                 // it does not depend on reaching back up a selector.
-                'data-foldable': foldable === true ? 'true' : 'false',
+                'data-foldable': rows > 1 ? 'true' : 'false',
                 // A folded card is the one moment this button has something to
                 // say. The stylesheet turns this flag into a coloured ring that
                 // keeps turning around the button, so the way out of the fold is
@@ -3284,7 +3308,7 @@ ${String(item.value ?? '')}`,
           // the outer card only, while the stylesheet looked for it here, so the
           // 1-row max-height never applied and the fold button did nothing.
           'data-expanded': expanded === true ? 'true' : 'false',
-          'data-foldable': foldable === true ? 'true' : 'false',
+          'data-foldable': rows > 1 ? 'true' : 'false',
           children: [
             ...grid.map((item, index) => quickCell(item, index)),
             // The "+" is a grid cell like any other, so it counts toward the row:

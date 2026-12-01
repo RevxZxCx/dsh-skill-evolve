@@ -140,12 +140,33 @@ function fakeNode(frame) {
     clientHeight: frame.height,
     contains: (node) => inside.includes(node),
     querySelector: () => focusable[0] ?? null,
-    querySelectorAll: () => focusable,
+    // A fixture that stages a laid-out grid says how many cells fit on one row;
+    // every cell then reports the row it lands on, which is the one layout fact the
+    // fold reads. Without it every cell would report no row at all and the card would
+    // take its no-layout fallback, leaving the measured branch untested.
+    querySelectorAll: (selector) => {
+      // Three questions, not two. "No grid" is a card with no cells at all;
+      // "a grid with no layout" is a renderer that reports every cell at top 0,
+      // which is what a browser-less environment (this harness, a prerender)
+      // really looks like. Both must be stageable: the fold has an answer for
+      // each, and the answer for the second one is the one that keeps the card
+      // from guessing.
+      if (frame.gridCells === undefined) return focusable
+      if (String(selector).indexOf("data-qa-") === -1) return focusable
+      // Only a count is needed: the measurement reads `offsetTop` and nothing else,
+      // and handing back real elements would mean staging every cell of the card.
+      const cells = frame.gridCells ?? 0
+      return Array.from({ length: cells }, (_, index) => ({ offsetTop: Math.floor(index / frame.gridPerRow) * 52 }))
+    },
     focus: () => frame.onFocus?.(),
     // A real node has this; a double only has it when the test says so, which is
     // what separates "the panel asked to be scrolled into view" from "the panel
     // called a method on layout that does not exist here".
     scrollIntoView: (options) => frame.onScrollIntoView?.(options),
+    // The fold re-measures when the grid changes size. The harness has no
+    // ResizeObserver, so a fixture that wants to prove the re-measure happens
+    // hands one over and fires it by hand after restaging the cells.
+    resizeObserver: frame.resizeObserver,
   }
 }
 
@@ -519,12 +540,34 @@ function createRenderer() {
     return node
   }
 
+  let stagedGrid
+  let gridResize
+  let stubbedResizeObserver = undefined
   return {
     hooks,
     render,
     deepRender,
     unmount,
     setNodeForRef,
+    /**
+     * Install the ResizeObserver the bundle will construct for the rest of this
+     * boot, and only for this boot.
+     *
+     * @param {Function} Stub - the stand-in constructor.
+     */
+    setResizeObserver(Stub) { stubbedResizeObserver = Stub },
+    /**
+     * The stand-in this boot installed, or undefined when the boot stages no grid.
+     *
+     * @returns {Function | undefined} the constructor.
+     */
+    get stagedResizeObserver() { return stubbedResizeObserver },
+    // Installed by boot below; read through here because the helper that stages
+    // a grid lives in boot and the observer is only reachable from there.
+    // Hung here rather than returned from boot: the observer the component builds
+    // is installed by boot, which holds the renderer this closure lives in, so a
+    // suite that wants to fire a re-measure needs both handles together.
+    setStagedGrid(grid, resize) { stagedGrid = grid; gridResize = resize },
     setTriggerForRef,
     /** @returns {number} state replacements so far, the ones React would act on. */
     stateChanges: () => stateChanges,
@@ -1076,7 +1119,51 @@ function boot(options) {
   // The overlay spans the frame, so its width is the window's — not the
   // conversation column's. Tests that describe a narrow window must narrow both.
   const frame = settings.frame ?? { left: 0, top: 0, width: 1920, height: 1000 }
-  renderer.setNodeForRef(fakeNode(frame))
+  // The frame is the default ref target. A fixture that stages a laid-out grid
+  // overrides it: the grid then answers "how many rows" while every other ref
+  // keeps the window-wide frame. `rect: null` already covers the one test that
+  // wants no node at all, so this hook only ever adds layout facts.
+  // One object, kept alive across renders, so a test can restage the cells on it
+  // and fire the observer the component registered. A fresh node per boot would
+  // leave the observer pointing at cells nobody can reach.
+  const stagedGrid = settings.gridLayout === false ? { gridLayout: false } : { gridPerRow: settings.gridPerRow, gridCells: settings.gridCells }
+  const gridNode = fakeNode({ ...frame, get gridPerRow() { return stagedGrid.gridPerRow },
+    get gridCells() { return stagedGrid.gridCells }, get gridLayout() { return stagedGrid.gridLayout } })
+  // The observer the component constructs, captured so a test can drive it.
+  // Fresh per boot. A boot that mounts the card twice (rail and turn tail) drives
+  // the same collector from both, so a suite reads "did *a* fold watcher observe
+  // a grid" rather than "did exactly one".
+  const gridResize = { callbacks: [], targets: [], owners: [], seen: 0, remeasured: 0, grid: undefined }
+  // Swapped in by the renderer for the length of this boot. Leaving it on the
+  // global would make every later boot hand its observer to this boot's
+  // collector, and a suite that fired 'the' observer would fire a stranger's.
+  const gridStaged = settings.gridCells !== undefined || settings.gridLayout === false
+  if (gridStaged) {
+    renderer.setResizeObserver(class {
+      // The bundle builds four observers of this constructor (three elsewhere in the
+      // plugin), so a suite that counts every construction counts strangers. The fold's
+      // own re-measure is the one named callback.
+      constructor(callback) {
+        gridResize.seen += 1
+        const own = callback.name === 'measureRows'
+        gridResize.callbacks.push((entries) => {
+          if (own === true) gridResize.remeasured += 1
+          callback(entries)
+        })
+        gridResize.owners.push(own)
+      }
+      observe(target) { if (gridResize.owners[gridResize.owners.length - 1] === true) gridResize.targets.push(target) }
+      unobserve() {}
+      disconnect() {}
+    })
+  }
+  renderer.setNodeForRef(
+    settings.gridCells === undefined && settings.gridLayout === undefined ? fakeNode(frame) : gridNode
+  )
+  // Handed to boot's return so a suite can re-lay the cells out and fire the
+  // re-measure, which is the only path a width change takes.
+  renderer.setStagedGrid(stagedGrid, gridResize)
+  if (gridStaged) gridResize.grid = gridNode
   // Default: the trigger shares the frame node, so its rect starts at the
   // frame's left edge. Tests that care about placement set this. `triggerTop` is
   // separate because the vertical clamp only decides anything once the trigger is
@@ -1101,6 +1188,7 @@ function boot(options) {
     'MutationObserver',
     'Date',
     'EventSource',
+    'ResizeObserver',
     source,
   )
   // `setTimeout` is injected rather than left global because the hover grace
@@ -1147,6 +1235,10 @@ function boot(options) {
     // fallback would never be exercised, which is exactly how a guard that
     // throws on the way to the timer survives a whole mutation run.
     settings.EventSource === undefined ? EventSourceStub : settings.EventSource,
+    // Only a boot that stages a grid gets a stand-in: every other suite should see
+    // the environment it really has, where a card that measures nothing must not
+    // start watching anything.
+    gridStaged ? renderer.stagedResizeObserver : undefined,
   )
 
   const module = captured.factory(moduleTable)
@@ -1154,6 +1246,10 @@ function boot(options) {
   return {
     module,
     ctx,
+    // The staged grid and the observer the component built. A suite re-lays the
+    // cells out on the first and fires the second, which is what a drag does.
+    stagedGrid,
+    gridResize,
     // The switches this boot was built with, exposed so a suite can move a
     // fact the page reports (a turn starting or ending) and re-render. Without
     // it every gate that reads the page would be fixed for the whole boot and
@@ -9504,16 +9600,119 @@ const treeNodes = (root, out = []) => {
   // card, and a fourth entry in the range row reads as a fourth range.
   const headend = byClass(cards, 'dsse-qa-headend')[0]
   check('the count sits in the button group', treeNodes(headend).some((node) => node.props?.['data-count'] === '1'), textOf(headend).slice(0, 120))
-  // Two shortcuts plus "+" is exactly three cells, which is one row on the
-  // narrowest card, so nothing folds and there is nothing to hint at.
-  const shallow = treeNodes(cards).filter((node) => node.props?.type === 'button' && node.props?.['data-foldable'] !== undefined)[0]
+  // Two shortcuts plus "+" is three cells, which is one row on the narrowest card,
+  // so nothing folds and there is nothing to hint at. This fixture has no layout,
+  // which is the fallback path -- the staged grids below cover the measured one.
+  const shallow = treeNodes(cards).filter((node) => node.props?.type === 'button' && node.props?.['data-sweep'] !== undefined)[0]
   check('a card that fits in one row does not hint at a fold', shallow?.props?.['data-sweep'] === 'false', JSON.stringify(shallow?.props?.['data-sweep']))
 }
 
+// The fold is offered only when the grid really drew a second row. A card that
+// is 220-460px wide and picks its own column count used to be judged against a
+// fixed three-wide row, so on a four- or five-column card four cells were called
+// "overflowing" while the first row was still half empty -- and the button swept
+// colour at a fold that hid nothing. Both layouts are staged here, because the
+// answer now comes from the cells and not from a constant.
 {
-  // Seven cells on any card is more than one row, so this card folds on first
-  // paint. The fold button carries the hint flag only while the card is folded:
-  // a sweep around a button that is already open says nothing.
+  /**
+   * Stage one card over a grid of a given shape and read back the two flags.
+   *
+   * @param {number} cells - how many cells the grid holds.
+   * @param {number | undefined} perRow - how many fit on one row; undefined with
+   *   `layout` false means "a renderer that reports no layout at all".
+   * @param {boolean} [layout] - false to stage a grid whose cells have no position.
+   * @returns {Promise<object>} the flags, plus `restage`/`fireResize`/`measure`.
+   */
+  function quickPayloadOf(shortcuts) {
+    const extra = [
+      { id: 'qa_00000003', kind: 'command', name: '三项', value: '/three', icon: 'shield', scope: 'global', order: 2 },
+      { id: 'qa_00000004', kind: 'prompt', name: '四项', value: '四', icon: 'file', scope: 'global', order: 3 },
+      { id: 'qa_00000005', kind: 'web', name: '五项', value: 'https://e.com', icon: 'globe', scope: 'global', order: 4 },
+      { id: 'qa_00000006', kind: 'prompt', name: '六项', value: '六', icon: 'file', scope: 'global', order: 5 },
+    ]
+    return shortcuts > quickPayload.items.length
+      ? { ...quickPayload, items: [...quickPayload.items, ...extra.slice(0, shortcuts - quickPayload.items.length)] }
+      : quickPayload
+  }
+
+  const staged = async (cells, perRow, layout = true) => {
+    // `cells` counts grid cells: shortcuts plus the trailing "+". The card has to
+    // hold one shortcut fewer, or the staged grid and the drawn card describe two
+    // different things and the assertion reads the wrong one.
+    const payload = quickPayloadOf(Math.max(0, cells - 1))
+    const routes = topRoutes('quick', payload)
+    const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: quickPayload }) }, gridPerRow: perRow, 'gridCells': layout === false ? undefined : cells, 'gridLayout': layout })
+    instance.module.apply(instance.ctx)
+    pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+    await settle()
+    const measure = async () => {
+      const tree = await instance.renderer.deepRender(instance.seat('cards'))
+      const button = treeNodes(tree).filter((node) => node.props?.type === 'button' && node.props?.['data-sweep'] !== undefined)[0]
+      const grids = treeNodes(tree).filter((node) => node.props?.['data-expanded'] !== undefined && node.props?.['data-foldable'] !== undefined)
+      const grid = grids[0]
+      return { sweep: button?.props?.['data-sweep'], foldable: grid?.props?.['data-foldable'], grids: grids.length, buttons: treeNodes(tree).filter((node) => node.props?.['data-sweep'] !== undefined).length }
+    }
+    // The node the fixture handed over is the one the component observed, so
+    // restaging it is the same as the browser re-laying the grid out.
+    const stage = instance.stagedGrid
+    const resize = instance.gridResize
+    return {
+      ...(await measure()),
+      measure,
+      observed: resize.targets.length > 0,
+      watchedGrid: resize.targets.includes(resize.grid),
+      seen: resize.seen,
+      get measureCalls() { return resize.remeasured },
+      restage: (next) => Object.assign(stage, next),
+      fireResize: () => { for (const callback of resize.callbacks) callback([], {}) },
+    }
+  }
+  // Four cells in a five-wide grid: three shortcuts and the "+" fill the row and
+  // stop. Nothing is below it, so there is no fold to offer and nothing to sweep.
+  const partial = await staged(4, 5)
+  check('a half-filled first row is not a fold', partial.foldable === 'false', JSON.stringify(partial))
+  check('and it does not sweep the fold button', partial.sweep === 'false', JSON.stringify(partial))
+  // The same four cells in a three-wide grid are two rows, so the very same card
+  // has something hidden. Keeping both halves is what makes the assertion about
+  // the row rather than about the number of cells.
+  const wrapped = await staged(4, 3)
+  check('the same cells in a three-wide grid do fold', wrapped.foldable === 'true', JSON.stringify(wrapped))
+  check('and that fold is the one that sweeps', wrapped.sweep === 'true', JSON.stringify(wrapped))
+  // A renderer that never lays the cells out reports every cell at top 0, which is
+  // indistinguishable from a card whose cells all fit on one row. The card answers
+  // that the only way it can be honest: no second row was seen, so no fold is
+  // claimed. It used to fall back to the old constant here, and that fallback was
+  // the defect -- four cells on a five-wide row are one row, not two.
+  const layoutless = await staged(4, undefined, false)
+  check('a renderer with no layout claims no fold it cannot see', layoutless.foldable === 'false', JSON.stringify(layoutless))
+  check('and offers no sweep for it', layoutless.sweep === 'false', JSON.stringify(layoutless))
+
+  // Dragging the monitor column wider re-lands the same cells on fewer rows. The
+  // observer is the only path that re-measures; without it the card keeps a fold
+  // it no longer has, and the sweep keeps pulsing around a dead button.
+  const live = await staged(4, 3, true)
+  check('a three-wide grid folds four cells', live.foldable === 'true', JSON.stringify(live))
+  // The observer is the only path that re-measures, so it is the observer that
+  // has to be proved -- a render that happens to follow it proves nothing.
+  // "Observed something" is not the claim: a watcher that observes an element it
+  // was not given, or none at all, re-measures nothing and the fold never lifts.
+  check('the card registered a watcher on its own grid', live.observed === true, String(live.observed))
+  check('and that watcher is watching the grid itself', live.watchedGrid === true, String(live.watchedGrid))
+  const beforeResize = live.measureCalls
+  live.restage({ gridPerRow: 5 })
+  live.fireResize()
+  check('the watcher re-measures when the grid changes size', live.measureCalls > beforeResize, String(live.measureCalls - beforeResize))
+  await settle()
+  const widened = await live.measure()
+  check('a wider grid re-measures and drops the fold', widened.foldable === 'false', JSON.stringify(widened))
+  check('and drops the sweep with it', widened.sweep === 'false', JSON.stringify(widened))
+}
+
+{
+  // Six shortcuts plus the "+" is seven cells. Staged on a five-wide grid those
+  // land on two rows, so the card folds on first paint and the fold button carries
+  // the hint. Opening the card must take the hint away: a sweep around a button
+  // whose contents are already on screen says nothing.
   const many = {
     ...quickPayload,
     items: [
@@ -9525,12 +9724,15 @@ const treeNodes = (root, out = []) => {
     ],
   }
   const routes = topRoutes('quick', many)
-  const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: many }) } })
+  // Five-wide and seven cells: the second row is the one the fold hides. The
+  // previous fixed three-wide guess called even four cells a fold -- the defect
+  // this suite now pins.
+  const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: many }) }, gridPerRow: 5, gridCells: 7 })
   instance.module.apply(instance.ctx)
   pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
   await settle()
   const cards = await instance.renderer.deepRender(instance.seat('cards'))
-  const foldButton = (tree) => treeNodes(tree).filter((node) => node.props?.type === 'button' && node.props?.['data-foldable'] !== undefined)[0]
+  const foldButton = (tree) => treeNodes(tree).filter((node) => node.props?.type === 'button' && node.props?.['data-sweep'] !== undefined)[0]
   const button = foldButton(cards)
   check('a folded card puts the hint on the fold button', button?.props?.['data-sweep'] === 'true', JSON.stringify(button?.props?.['data-sweep']))
   check('and the count still reads through the fold', textOf(byClass(cards, 'dsse-qa-count')[0]).trim() === '6/20', textOf(byClass(cards, 'dsse-qa-count')[0]).trim())

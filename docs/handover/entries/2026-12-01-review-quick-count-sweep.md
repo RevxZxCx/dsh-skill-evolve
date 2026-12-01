@@ -97,3 +97,66 @@ baseline: 4944 passed / 0 failed
 
 6. **`mask` 在 `filter` 之后合成。** 给被遮罩的元素加 `drop-shadow`，光晕会被裁回遮罩本身的形状——而环带已经被彩条填满，于是屏幕上什么也没发光。光晕必须挂在未遮罩的祖先（这里是按钮）上。
 7. **断言源码里有某个字符串，不等于它渲染出了效果。** 光晕那条断言一直是绿的，而真机上一圈平彩边；补上「光晕不在遮罩层」的断言、并用本地对照页截图确认，才把这件事钉住。
+
+## 追加：折叠判据改为实测行数（同日，回头修）
+
+用户报：**"第一行没占满的情况下都还有特效显示"**。原文：
+
+> 目前，展开按钮的扫光特效有问题——我之前描述的需求是：当有快捷方式被隐藏后，展开按钮就会显示特效，但是实际上现在第一行没占满的情况下都还有特效显示，请你看一下实际的逻辑
+
+### 根因
+
+上一版把"要不要折叠"判成 `drawn > QUICK_ROW_MIN`，而 `QUICK_ROW_MIN = 3` 是**最窄卡 220px 下一行的格数**（220 − 20 边框 − 20 内边距 − 2 = 178px，48px 列 + 4px 间距 → 3 列）。真实卡片宽得多，4~5 列，所以 4 个格子明明一行放得下，判据仍说"会折行"，光环就亮在一张根本没折的卡上。
+
+一句话：**用常量近似一个布局事实，必然在某个宽度上撒谎。**
+
+### 实现（`packages/ui-evolve/lib/client.js`）
+
+- 判据改成实测：数网格里各格 `offsetTop` 去重后的个数，`measured = Math.max(1, tops.size)`，`rows > 1` 才算折叠。单份 `measureRows` 被首帧和观察者共同调用，两个调用点不会各自演化。
+- `React.useLayoutEffect`（`afterPaint`，无 `useLayoutEffect` 时退化为 `useEffect`）在绘制前量一次；`ResizeObserver` 观察网格本身，用户拖宽监控列后重新量，行数从 2 变 1 时光环随之消失。
+- **无布局不做兜底，只答它看见的**：渲染器从不布局时每个格子的 `offsetTop` 都是 0，这与"所有格子都在第一行"在 DOM 上完全同形。早先试过在这里按常量折算（`Math.ceil(cells.length / QUICK_ROW_MIN)`），结果一行四格被算成两行——正是本次要修的那个谎。最终改为"没看见第二行就回答一行"，并用一条断言把这个取舍钉住。
+- 折叠按钮与网格都把同一个答案挂在 `data-foldable` 上，`data-sweep` 由 `folded` 派生。
+
+### 断言与反向验证
+
+测试桩：`fakeNode` 现在认 `frame.gridPerRow` / `frame.gridCells`，可以模拟"4 格 5 列"与"4 格 3 列"两种布局。夹具 `staged(cells, perRow, layout)` 里 `cells` 是**网格格数**（快捷方式 + 尾部 `+`），它据此生成同样条数的夹具数据——桩和卡片必须描述同一件事，否则断言读的是另一个东西。
+
+新增 8 条断言：
+
+| 断言 | 钉住什么 |
+| --- | --- |
+| a half-filled first row is not a fold | `staged(4, 5)` 不折叠 |
+| and it does not sweep the fold button | 同上且按钮不亮 |
+| the same cells in a three-wide grid do fold | `staged(4, 3)` 折叠（同样 4 格，换布局换答案） |
+| and that fold is the one that sweeps | 折叠与扫光同源 |
+| a renderer with no layout claims no fold it cannot see | 无布局时不凭空承诺折叠 |
+| and offers no sweep for it | 同上且不亮 |
+| the card registered a watcher on its own grid | 观察者确实被装上 |
+| and that watcher is watching the grid itself | 且盯的是网格节点（不是任何别的元素） |
+| the watcher re-measures when the grid changes size | 尺寸变化触发重量 |
+| a wider grid re-measures and drops the fold / and drops the sweep with it | 拖宽后折叠与光环一起消失 |
+
+反向验证 **5/5 全部击杀**，外加两条观察目标变异也击杀：折叠判据退回常量、网格 `data-foldable` 退回常量、`setRows(1)` 恒一行、`tops.size === 1` 读成两行、观察者根本不建、建了但 `observe` 没调、`observe` 的目标换成别的元素。
+
+其中一条走了弯路：起初 `observed` 只断言"观察过某个东西"，而 bundle 里共有 4 处 `new ResizeObserver`（另三处在 rail、turn tail、frame），所以即使删掉折叠的观察者，收集器里依然有别人注册的目标，M5 连续两轮"存活"。改成桩按回调名 `measureRows` 认领自己的观察者、并断言观察目标就是网格节点之后才击杀。
+
+### 审查（一次性子代理 `fold-u2`）
+
+`patch is correct`，只有一条 [P3]：`QUICK_ROW_MIN` 与 `drawn` 在本次改动后已无人读取，而常量的文档块仍写着"超过三个格子在任何卡片上都会折行"——那正是本次判定为错的推理。已按意见删除两者（`client.js` 的常量和它在 `QuickCard` 里的派生值），只留下 `measureRows` 这一条规则。删除后 `node test/client.test.mjs` 仍是 1192 passed / 0 failed，说明它们是真正的死代码。
+
+审查同时确认：`rows` 初值 1 的首次提交不会画出错误的一帧，因为 `afterPaint` 是 layout effect 槽位，状态更新落在绘制之前；网格 `auto-fill` + 固定 48px 轨道使 `offsetTop` 是公平的行数；`data-sweep` 与 `data-foldable` 在每一帧同源。
+### 门禁（最终）
+
+- `node test/client.test.mjs`：1192 passed / 0 failed
+- `gate:fast`：PASS（含性能预算与 token 校验）
+- `gate:mutate --changed`：141 killed / 0 survived / 0 not applied / 0 crashed（4 个套件）
+
+### 教训
+
+8. **布局事实只能在渲染后量，不能从样式推。** 列数由宽度、`minmax`、间距共同决定，任何静态换算都只是某一个宽度下的特例。
+9. **测试桩不提供布局时，新分支永远不会被执行。** 这次给桩补上 `gridPerRow`/`gridCells`，否则"半满首行"这个 case 在测试里根本不存在，断言只会全绿。
+10. **变异锚点必须落在真正被执行的代码上。** 起初有一条变异改的是注释里的字符串，还有一条只命中两处属性中的一处，两者都"存活"了一轮——被改的代码根本没跑。
+11. **夹具有几个格子，卡片就得有几条数据。** 早先把 `gridCells: 4` 喂给桩、卡片却只有 3 条快捷方式，`drawn` 读到 3，断言与测量在两个不同的世界上对话，改了半天都不动。
+12. **"等价的变异"要能说清为什么等价。** 有一条变异把观察者换成 `undefined`，看似删除了注册，实际是让构造抛错——那是崩溃，不是存活；真正该被击杀的是"建了但没 observe"和"observe 了别的元素"。
+13. **`globalThis` 上的桩会跨用例泄漏。** ResizeObserver 当初装到全局上且从不卸载，后开的 boot 会把观察者登记进前一个 boot 的收集器，`seen` 一路涨到 21 却没人发现。改成由 renderer 作用域持有、作为 `new Function` 的形参注入。
+14. **连续两轮改完没变化，就该放探针，而不是继续猜。** 这次定位靠的就是在 `measureRows` 里打印 `tops`/`rows`，一次看到"tops 是 1 而 rows 是 2"，才停止盲改。
