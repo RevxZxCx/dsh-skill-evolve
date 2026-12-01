@@ -71,6 +71,13 @@ route that writes something the person owns: `add`, `update`, `remove`, `move`,
 ending in `stateDir()/quick-actions.json`), and `GET /events` (the event stream
 the panel subscribes to; it answers `text/event-stream`).
 
+`POST /config` is the second route that writes, and it writes only one key:
+`topCard` goes to `stateDir()/panel-prefs.json` (see **What the panel remembers**
+below). Every other key stays the host's, which is why the reply to a config write
+says either "the top card is remembered after a restart" or "this applies until
+the host restarts" — the difference is whether the key you changed has a home of
+its own.
+
 Every route answers `HEAD` with a body-less 200. `/suggestions` is the exception
 to one habit: it is the only read that spends a model call, so it refuses
 anything that is not `GET` or `HEAD`, and its `HEAD` answers without generating
@@ -148,6 +155,18 @@ Disposal is not deletion. When an agent is disposed the in-memory entry is
 released and flushed but the **file stays** — the host disposes every agent on
 shutdown, so deleting there would wipe the panel on each restart, which is the
 whole thing this is meant to prevent.
+
+**Two more files live in the same directory, and neither is per-conversation.**
+`quick-actions.json` holds the shortcut card's entries; `panel-prefs.json` holds
+one key, `topCard`, and nothing else (`PANEL_PREFS_VERSION = 1`). The second one
+exists because the top-card switch has no row in the plugin settings dialog, so
+the panel switch is its only control: kept in memory alone it reverted to
+`"recap"` on every restart, which read as a broken setting rather than a
+temporary one. It is written atomically (`mkdir`, then `.tmp`, then `rename`)
+and its `set()` chains onto the previous promise, so flipping the switch twice
+cannot interleave two writes. Adding a second key here is the wrong move unless
+that key also has no settings row — a copy of a value the host already owns is a
+split brain the moment the two disagree.
 
 ## Theme contract
 

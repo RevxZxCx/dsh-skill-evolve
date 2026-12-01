@@ -5,9 +5,9 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-11-29-status-quick-actions.md`](./entries/2026-11-29-status-quick-actions.md)（2026-11-29）
-- **摘要**：快捷操作卡开发完成：顶部卡二选一、摘要真停不花钱、三显示域、94 图标、模型工具
-- **记录基线**：gate:fast PASS（**4812 通过 / 0 失败**）；gate:mutate --changed 7 套件 625 靶点全击杀；perf-budget 退出码 0
+- **最近状态条目**：[`2026-12-01-status-docs-audit.md`](./entries/2026-12-01-status-docs-audit.md)（2026-12-01）
+- **摘要**：文档审计：四处过期或缺失的登记补上，基线 4958 通过 / 0 失败
+- **记录基线**：gate:fast PASS（4958 通过 / 0 失败）；perf-budget 退出码 0
 
 ## 2. 进行中任务（`docs/tasks/`）
 
@@ -21,6 +21,7 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-01 | status | S-20261201-docs-audit / done | 文档审计：四处过期或缺失的登记补上，基线 4958 通过 / 0 失败 | [`2026-12-01-status-docs-audit.md`](./entries/2026-12-01-status-docs-audit.md) |
 | 2026-12-01 | review | R-20261201-quick-count-sweep / applied | 快捷方式卡片：编辑按钮旁的 n/20 计数 + 折叠时按钮上的整圈彩色流转光 | [`2026-12-01-review-quick-count-sweep.md`](./entries/2026-12-01-review-quick-count-sweep.md) |
 | 2026-11-30 | review | R-20261130-quick-workspace-split / applied | 快捷方式两处缺陷拆成两条台账，补上"替身比宿主更宽松"与"回退断言必须两侧都有值"两条教训 | [`2026-11-30-review-quick-workspace-split.md`](./entries/2026-11-30-review-quick-workspace-split.md) |
 | 2026-11-30 | review | R-20261130-quick-dialog-css / applied | 快捷方式弹窗 22 个类零样式 + 项目键恒为空——真机截图驱动的两处修复 | [`2026-11-30-review-quick-dialog-css.md`](./entries/2026-11-30-review-quick-dialog-css.md) |
@@ -35,7 +36,6 @@
 | 2026-11-28 | status | S-20261128-correction / active | 更正：11-27 之后的新记录被误追加进已冻结的 01–04，且 D-263/264/265 与 R-126 各被用了两次 | [`2026-11-28-status-ledger-correction.md`](./entries/2026-11-28-status-ledger-correction.md) |
 | 2026-11-28 | status | S-20261128-close-verified / superseded | 关闭三条已被后续真机验证取代的待闭环项 | [`2026-11-28-status-close-verified-pendings.md`](./entries/2026-11-28-status-close-verified-pendings.md) |
 | 2026-11-28 | status | S-20261128-close-open / superseded | 结清最后两条待验证条目：verify:live 能跑通，面板标签与说明行在真机上是新文案 | [`2026-11-28-status-close-the-two-open-entries.md`](./entries/2026-11-28-status-close-the-two-open-entries.md) |
-| 2026-11-28 | review | R-20261128-catchup / applied | 18 个未评审提交的补审——派发全线失效，自审加一名独立评审共 8 条成立 | [`2026-11-28-review-catchup-18-commits.md`](./entries/2026-11-28-review-catchup-18-commits.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
