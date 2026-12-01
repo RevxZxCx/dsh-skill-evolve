@@ -2,12 +2,11 @@
 id: S-20261129-quick-actions
 date: 2026-11-29
 type: status
-status: pending_live_verify
+status: verified
 title: 快捷操作卡开发完成：顶部卡二选一、摘要真停不花钱、三显示域、94 图标、模型工具
 packages:
   - ui-evolve
 baseline: gate:fast PASS（**4812 通过 / 0 失败**）；gate:mutate --changed 7 套件 625 靶点全击杀；perf-budget 退出码 0
-pending_verify: 重启宿主后运行 npm run verify:live，并人工看一次顶部卡切换与拖拽
 supersedes:
   - 2026-11-28-status-session-closed.md
 ---
@@ -100,3 +99,27 @@ export TMPDIR="F:/dsh-plugin/dsh-skill-evolve/.tmp-test" \
 ## 冷启动该读什么
 
 先读 `ACTIVE-STATE.md`（本条目是最近一条），再读 `docs/30-快捷操作方案.md` 的 §7 与 §9；改任何与 `topCard` 有关的代码前先读 §7.8 与 `test/warm.test.mjs`，那里写清了「不展示」和「不花钱」是两件事。
+
+## 真机验收（2026-12-01，重启后）
+
+`npm run verify:live` 通过：`GET http://127.0.0.1:19387/api/ui-evolve/config -> HTTP 200`，
+`Top-level keys: ok, data`。
+
+**顶部卡切换**：`POST /api/ui-evolve/config` 裸对象 `{"topCard":"recap"}` → `data.applied` 是
+`{"topCard":"recap"}`，落盘 `~/.dsh/plugin-data/skill-evolve/panel-prefs.json` 为
+`{"version":1,"prefs":{"topCard":"recap"}}`；再切回 `{"topCard":"quick"}` 同样生效。也就是说
+「切了会记住」这条在真机上是通的，不只是单测里通。
+
+**拖拽**：卡片里三条快捷方式 `qa_629502eb8cad(test,global)`、`qa_a1443bc40ba1(新会话,project)`、
+`qa_f957ce60c9fc(test,project)`，计数 `3/20`。用真实鼠标事件拖第三个到最左、再拖回中间，DOM 顺序
+随之变化（`test / 新会话 / test` → `新会话 / test / test` → 回原位）。
+
+**这里有个必须写下来的坑**：第一次拖拽「失败」，原因不是功能坏，是**坐标过期**。卡片头部改成可换行
+后，格子从 `y=217` 移到了 `y=279`，用旧坐标拖拽时指针落在筛选行上；而 `onPointerMove` 绑在格子
+按钮上，指针一离开格子就收不到事件，连 `QUICK_DRAG_THRESHOLD = 6` 都过不了。重新量坐标后一次就成。
+所以「拖不动」在真机上报时，先怀疑坐标与事件目标，再怀疑代码。
+
+**磁盘顺序看起来「没变」是对的**：`quick-actions.json` 里仍按
+`qa_629502eb8cad, qa_75d654680cf2, qa_a1443bc40ba1, qa_f957ce60c9fc` 排列，因为 `move` 只在该条目自己
+的 scope 段内重排，而 `qa_75d654680cf2(烧录APM32)` 属于 `car-4d6cc756` 工作区、根本不在当前这张卡里。
+卡内相对顺序与磁盘相对顺序一致，所以这不是缺陷。

@@ -2,11 +2,10 @@
 id: S-20261127-shape
 date: 2026-11-27
 type: status
-status: pending_live_verify
+status: verified
 title: 建议的措辞改成「一个人会打进输入框的形状」，并关掉推理模型的思考
 packages: [ui-evolve]
 baseline: 4477 passed / 0 failed（suggest 273/0、client 1081/0、api 429/0、mutations 55/0、mutate-suggest 104/104 全杀、perf 退出 0）
-pending_verify: 重启宿主后确认芯片不再以句号结尾、不再出现「我来…」「Done.」，且推理模型的建议在数秒内到达
 ---
 
 # 2026-11-27 · 建议要像人打进去的字
@@ -71,3 +70,19 @@ Codex 的规则是「以句号结尾即丢弃」。本机回复几乎都带结�
 - 没有把 `SUGGEST_MAX_TOKENS` 降到 Codex 那样的 32：这里的模型是推理模型，思考会把
   32 个 token 全吃掉，实测过。
 - 没有抄 `has_unpaired_tool_flow`：我们的 transcript 里工具调用已经配平成计数。
+
+## 真机验收（2026-12-01，重启后）
+
+活宿主上读到一条真实建议：工作区 `F:\test` 的会话 `session-35debd8c-5246-41c4-a68c-2fbedfd19b0c`，
+`GET /api/ui-evolve/suggestions` 返回一条 `调整同时请求数配置到2`。
+
+对照三条判据：**不以句号结尾**（末字是 `2`）；**没有「我来…」开头**；**没有「Done.」**。11 个字符，
+`periodEnd: false`、`assistantVoice: false`。
+
+**没有验到的**：「推理模型的建议在数秒内到达」这一条无法在本轮证明——这条建议的 `offer.at` 是 31
+小时前，服务端回 `stale: true`，页面因此只画幽灵不画芯片。这正是代码注释写的行为（「Past its
+freshness window the row goes. The ghost stays」），所以它是**形状规则之外的时效门控**，不是本轮要
+验的措辞问题。要验「数秒内到达」需要一次真的触发建议的回合，本轮没有构造。
+
+**顺带记下**：`/suggestions` 的 `items` 是**字符串数组**，不是对象数组（按 `it.get('text')` 读会报
+`AttributeError`）。

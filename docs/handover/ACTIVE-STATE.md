@@ -15,7 +15,7 @@
 
 ## 3. 待闭环真机验收 / 阻塞项
 
-- **2026-11-29** [`2026-11-29-status-quick-actions.md`](./entries/2026-11-29-status-quick-actions.md)：重启宿主后运行 npm run verify:live，并人工看一次顶部卡切换与拖拽
+当前无登记的待闭环真机验收项。
 
 ## 4. 最近分片记录（最多 15 条）
 
@@ -27,7 +27,7 @@
 | 2026-11-30 | review | R-20261130-quick-card-six-faults / applied | 快捷方式卡片六处缺陷（跨会话筛选、重启丢开关、空态提示、折叠失效、无删除、无渐隐） | [`2026-11-30-fix-quick-card-six-faults.md`](./entries/2026-11-30-fix-quick-card-six-faults.md) |
 | 2026-11-30 | decision | D-20261130-review-prompt / applied | 审查流程改用子代理 + 技能 + 固化 Codex 提示词模板，弃用 dsh_code_review | [`2026-11-30-decision-review-prompt-template.md`](./entries/2026-11-30-decision-review-prompt-template.md) |
 | 2026-11-30 | decision | D-20261130-review-prompt-inline / applied | Codex rubric 原文内嵌进审查技能，不依赖 docs/31 路径，并加门禁防漂移 | [`2026-11-30-decision-review-prompt-inline.md`](./entries/2026-11-30-decision-review-prompt-inline.md) |
-| 2026-11-29 | status | S-20261129-quick-actions / pending_live_verify | 快捷操作卡开发完成：顶部卡二选一、摘要真停不花钱、三显示域、94 图标、模型工具 | [`2026-11-29-status-quick-actions.md`](./entries/2026-11-29-status-quick-actions.md) |
+| 2026-11-29 | status | S-20261129-quick-actions / verified | 快捷操作卡开发完成：顶部卡二选一、摘要真停不花钱、三显示域、94 图标、模型工具 | [`2026-11-29-status-quick-actions.md`](./entries/2026-11-29-status-quick-actions.md) |
 | 2026-11-29 | review | R-20261129-quick-card-layout / applied | 快捷卡布局返工——真机测量推翻"全绿"，7 处修复全部反向验证 | [`2026-11-29-review-quick-card-layout.md`](./entries/2026-11-29-review-quick-card-layout.md) |
 | 2026-11-28 | status | S-20261128-closed / superseded | 下一轮建议这一阶段收尾：三项延期修复真机通过，文档审计修完，基线 4590/0 | [`2026-11-28-status-session-closed.md`](./entries/2026-11-28-status-session-closed.md) |
 | 2026-11-28 | status | S-20261128-budgets / superseded | 建议的提示词改成分区预算：规则不计入、数据三区、预测口径、允许弃权 | [`2026-11-28-status-region-budgets.md`](./entries/2026-11-28-status-region-budgets.md) |

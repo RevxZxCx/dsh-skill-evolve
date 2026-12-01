@@ -2,11 +2,10 @@
 id: S-20261126-suggest
 date: 2026-11-26
 type: status
-status: pending_live_verify
+status: verified
 title: 建议行首记号改为朝右绘制箭头，回合运行中不再显示建议与幽灵
 packages: [ui-evolve]
 baseline: 4434 passed / 0 failed（client 1074/0、suggest 239/0、api 429/0、mutations 55/0、mutate-suggest 87/87 全杀、perf 退出 0）
-pending_verify: 重启宿主后确认箭头完整朝右、回合运行中两个界面都不出现
 ---
 
 # 2026-11-26 · 建议行首记号与「回合在跑」门控
@@ -49,3 +48,27 @@ if (view?.current?.turn !== undefined) return { enabled: true, items: [], reason
 ## 数字
 
 全量 **4434 passed / 0 failed**；`mutate-suggest` **87 killed / 0 survived / 0 not applied / 0 crashed**；`perf-budget` 六条 ok、退出 0（payload-real 15,984 B / ceiling 63,324 B / elapsed 4.1 ms / state 41,941 B）。
+
+## 真机验收（2026-12-01，重启后）
+
+宿主 `http://127.0.0.1:19387`，经 remote web ui 的配对链接 `/pair-app` 进入真实对话会话
+`session-ec17785b-c68b-4f24-875b-19c4578ebeb4`。两半分别验：
+
+**回合运行中不显示**：该会话回合在跑时，`GET /api/ui-evolve/suggestions?agent=…` 返回
+`{"enabled":true,"items":[],"reason":"a turn is running","busy":true}`；页面里 `.dsse-suggest`
+与 `.dsse-ghost` 的 `getBoundingClientRect()` 都是 `0×0`，`data-shown="false"`。芯片行和输入框
+幽灵都没有出现，且理由字段是「回合在跑」而不是「没有建议」。
+
+**行首箭头**：没有新鲜建议时芯片行本来就不渲染（`suggest.stale` 门控），所以改成把芯片结构注入
+页面、复用页面自身的样式表量真实几何（从 `document.styleSheets` 收集 `.dsse-suggest-enter` 的三条
+`cssText`，注入一个 `position:fixed;left:-9999px` 的探针节点）。读数：`.dsse-suggest-enter` 14×14、
+`svg` 14×14、`overflow: visible`、`display: block`；箭杆 `M2.5 8h10` 宽 8.8px，箭头
+`M8.5 4l4 4-4 4` 3.5×7 且 `head.right > shaft.right` 成立，两条 path 都未被裁切——**方向朝右由终点
+坐标保证，不是靠字体字形**。
+
+**没有做到的事**：没能量到「真实芯片」那一刻的几何，因为该会话此刻没有新鲜建议。芯片行的样式与
+结构由注入探针 + 页面样式表验证，属于「同一份 CSS 的真实计算值」，但不是真实挂载的节点。
+
+**踩到的坑**：试过直接改 `~/.dsh/plugin-data/skill-evolve/sessions/<id>.json` 里 `offer.at` 的时间戳
+来制造新鲜建议，**无效**——建议缓存在服务进程内存里，改磁盘不生效，`/suggestions` 仍回
+`stale: true`。该文件已从备份还原。
