@@ -1455,6 +1455,7 @@ class SessionState {
       // not carry the field in every write. `readState` cannot tell absent from
       // empty and does not need to: both read as "no suggestions yet".
       ...(entry.shortcuts.length === 0 ? {} : { shortcuts: entry.shortcuts }),
+      // Handed over as it stands, because `entry.summary` cannot be anything but
       // normalised: it is written in exactly two places and both of them are the
       // reader — `rememberSummary` and the `readInto` merge, which takes the
       // value `readSummary` already rebuilt. Running the same five-field
@@ -1673,6 +1674,11 @@ class SessionState {
       skills: stored.skills,
       tools: stored.tools,
       paths: stored.paths,
+      // The third reader of the same question. A v4 document whose only content
+      // is a suggestion is a document worth keeping -- `keepsDocument` says so and
+      // `document()` writes it -- so leaving this out would have this sweep delete
+      // the file the strip was written to survive a restart in.
+      shortcuts: stored.shortcuts,
       summary: stored.summary,
       previous: found.value.previous,
       turns: found.value.turns,

@@ -966,9 +966,13 @@ export function apply(ctx, config, options) {
             // repeating the sentence after the model already saved something
             // would read as "save more" on every following step.
             if (sessionState.shortcutsSeen(agentId).length > 0) return ''
-            const rows = transcripts.view(agentId)?.current?.delivered ?? []
-            const names = rows
-              .map(row => (typeof row?.path === 'string' ? row.path.split(/[\\/]/).pop() : undefined))
+            // The declared list, not the card's chosen rows: the card also draws
+            // documents the turn merely wrote, and telling the model "this turn
+            // delivered x.md" when nobody was handed anything would spend a slot
+            // on a file the person never received.
+            const declared = transcripts.view(agentId)?.declared ?? []
+            const names = declared
+              .map(path => (typeof path === 'string' ? path.split(/[\\/]/).pop() : undefined))
               .filter(name => typeof name === 'string' && name.length > 0)
               .slice(0, 3)
             if (names.length === 0) return ''

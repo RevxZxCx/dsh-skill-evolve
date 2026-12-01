@@ -9721,12 +9721,22 @@ const treeNodes = (root, out = []) => {
     check('and draws no suggestion cell before it is opened', treeNodes(tree).filter((node) => node.props?.['data-agent'] === 'true').length === 0)
     const expand = treeNodes(tree).filter((node) => node.props?.type === 'button' && String(node.props?.className ?? '').includes('dsse-qa-expand'))[0]
     check('the expand button is there to open it', expand !== undefined)
+    // The button is hidden by the stylesheet unless it is foldable, and on a
+    // fresh card the person grid is one row. A band that draws only expanded and
+    // a button hidden while unfolded is a band nobody can open, so the presence
+    // of suggestions is itself a reason to be foldable.
+    check('a band makes the card openable even when one row fits', expand?.props?.['data-foldable'] === 'true', JSON.stringify(expand?.props?.['data-foldable']))
     expand?.props.onClick()
     await settle()
     tree = await instance.renderer.deepRender(instance.seat('cards'))
     const cells = treeNodes(tree).filter((node) => node.props?.['data-agent'] === 'true')
     check('the band draws one cell per suggestion', cells.length === 2, String(cells.length))
     check('only the unread one carries the new mark', cells.filter((node) => node.props?.['data-new'] === 'true').length === 1, JSON.stringify(cells.map((node) => node.props?.['data-new'])))
+    // The band is its own list: appending its cells to the person's grid would
+    // keep every other assertion in this block green while changing the fold
+    // arithmetic and the count's meaning.
+    const gridNode = byClass(tree, 'dsse-qa-grid')[0]
+    check("the band is not inside the person's grid", treeNodes(gridNode ?? {}).every((node) => node.props?.['data-agent'] !== 'true'), 'an agent cell was found inside dsse-qa-grid')
     check('and the read one says so', cells.filter((node) => node.props?.['data-new'] === 'false').length === 1)
     // The count is the person's list, and the suggestions are a different file.
     check('the count still describes only the person\'s shortcuts', textOf(byClass(tree, 'dsse-qa-count')[0]).trim() === '2/20', textOf(byClass(tree, 'dsse-qa-count')[0]).trim())

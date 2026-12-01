@@ -1136,6 +1136,13 @@ class TranscriptStore {
       current: transcript.snapshot(),
       previous: transcript.previous,
       interrupted: transcript.interrupted,
+      // What the turn *declared*, as opposed to what the card chose to draw.
+      // `current.delivered` is `chooseRows(delivered, produced)`, and `produced`
+      // holds documents the turn merely wrote -- so a caller asking "was anything
+      // handed over" cannot read it from the snapshot without also being told
+      // about files nobody was given. This is the same list `present` and
+      // `report_output_files` answered with.
+      declared: transcript.delivered.map((entry) => (typeof entry === 'string' ? entry : entry?.path)).filter((path) => typeof path === 'string' && path.length > 0),
     }
   }
 

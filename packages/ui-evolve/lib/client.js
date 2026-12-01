@@ -2969,7 +2969,14 @@ function QuickCard(props) {
    */
   async function promote(item, scope) {
     const answer = await write({ op: "promote", id: item.id, scope })
-    if (answer !== undefined && answer !== null && answer.ok === false) return
+    // `write` answers `undefined` when it refused to send at all (another save is
+    // in flight). That is not a success, and the old test for `ok === false` read
+    // it as one: the menu closed and a toast claimed a save that never left.
+    if (answer === undefined || answer === null) return
+    if (answer.ok === false || answer?.data?.result?.ok === false) {
+      say('没能固化')
+      return
+    }
     setPromoteFor("")
     say(scope === "global" ? "已固化到全局" : "已固化到当前工作区")
   }
@@ -3011,6 +3018,32 @@ function QuickCard(props) {
         jsx("span", { className: "dsse-qa-name", children: text }),
         jsx("span", { className: "dsse-qa-kind", "aria-hidden": "true" }),
         fresh === true ? jsx("span", { className: "dsse-qa-new", "aria-hidden": "true" }) : null,
+        // Dismissing a suggestion is the one thing edit mode must offer besides
+        // promoting it: a wrong guess should cost one click, not a FIFO eviction.
+        // Same shape as the person's own delete affordance -- a span inside the
+        // cell's button, because a button inside a button is invalid HTML.
+        editing === true
+          ? jsx("span", {
+              className: "dsse-qa-del",
+              role: "button",
+              "data-qa-agent-del": item.id,
+              title: `丢弃「${text}」`,
+              "aria-label": `丢弃建议「${text}」`,
+              onPointerDown: (event) => event.stopPropagation(),
+              onPointerUp: (event) => event.stopPropagation(),
+              onClick: (event) => {
+                event.stopPropagation()
+                event.preventDefault()
+                write({ op: "drop", id: item.id })
+              },
+              children: jsx("svg", {
+                className: "dsse-icon",
+                viewBox: "0 0 24 24",
+                "aria-hidden": "true",
+                children: [jsx("path", { d: "M6 6l12 12" }), jsx("path", { d: "M18 6L6 18" })],
+              }),
+            })
+          : null,
       ],
     }, item.id)
   }
@@ -3028,7 +3061,8 @@ function QuickCard(props) {
     })
   }
 
-  function startDrag(event, item, index) {    if (event.button !== 0 && event.button !== undefined) return
+  function startDrag(event, item, index) {
+    if (event.button !== 0 && event.button !== undefined) return
     // The press is recorded, not claimed. A pointerdown that calls
     // `preventDefault` here would turn every click on a shortcut into a drag and
     // the click itself would never arrive -- so the gesture is only promoted once
@@ -3229,6 +3263,9 @@ ${String(item.value ?? '')}`,
     )
   }
 
+  // The row the promotion menu is about, resolved once so the render cannot
+  // silently pick a different one.
+  const promoting = promoteFor === '' ? undefined : agentItems.find((item) => item.id === promoteFor)
   const grid = ordered.slice(0, QUICK_LIMIT)
   const overflowed = ordered.length - grid.length
   // A count that can never reach its own ceiling is worse than no count. The
@@ -3385,7 +3422,13 @@ ${String(item.value ?? '')}`,
                 // Hidden by the stylesheet when one row holds everything. The
                 // attribute is on the button as well as the grid so that hiding
                 // it does not depend on reaching back up a selector.
-                'data-foldable': rows > 1 ? 'true' : 'false',
+                //
+                // A band of suggestions is a second reason to be openable: its
+                // cells are only drawn expanded, and on a fresh card the person
+                // grid is one row, so without this the band would be a note
+                // pointing at a `display:none` button -- suggestions nobody can
+                // reach.
+                'data-foldable': rows > 1 || agentItems.length > 0 ? 'true' : 'false',
                 // A folded card is the one moment this button has something to
                 // say. The stylesheet turns this flag into a coloured ring that
                 // keeps turning around the button, so the way out of the fold is
@@ -3457,9 +3500,11 @@ ${String(item.value ?? '')}`,
             children: expanded === true
               ? [
                   jsx('div', { className: 'dsse-qa-agent-grid', children: agentItems.map(agentCell) }),
-                  promoteFor === ''
-                    ? null
-                    : promoteMenu(agentItems.find((item) => item.id === promoteFor) ?? agentItems[0]),
+                  // No fallback to the first row: the menu's buttons are about the
+                  // row named in its label, and a row can vanish between opening
+                  // the menu and pressing a button (a re-read FIFO-evicts it).
+                  // Promoting a row the person never chose is worse than closing.
+                  promoting === undefined ? null : promoteMenu(promoting),
                 ]
               : jsx('p', {
                   className: 'dsse-qa-agent-line',

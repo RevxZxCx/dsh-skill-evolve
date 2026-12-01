@@ -110,7 +110,13 @@ check('five rows is the whole strip', MAX_AGENT_SHORTCUTS === 5, String(MAX_AGEN
   const again = state.rememberShortcut(ID, { kind: 'command', name: '跑测试', value: 'npm test' })
   check('a repeat is answered with the row it already has', again.duplicate === true && again.item?.id === first.item.id, JSON.stringify(again))
   check('and does not grow the strip', state.shortcutsSeen(ID).length === 3, String(state.shortcutsSeen(ID).length))
-  check('but it does move to the front', state.shortcutsSeen(ID)[0]?.id === first.item.id, JSON.stringify(state.shortcutsSeen(ID).map(row => row.id)))
+  // The key is kind + name + value, and this is the assertion that says so: the
+  // same name with a different value is a different action, and a dedupe that
+  // used the name alone would absorb it while every other check stayed green.
+  const sameName = state.rememberShortcut(ID, { kind: 'command', name: '跑测试', value: 'npm run test' })
+  check('the same name with another value is a new suggestion', sameName.ok === true && sameName.duplicate === false, JSON.stringify(sameName))
+  check('and it does grow the strip', state.shortcutsSeen(ID).length === 4, String(state.shortcutsSeen(ID).length))
+  check('a repeat moves ahead of the rows it was older than', state.shortcutsSeen(ID)[1]?.id === first.item.id, JSON.stringify(state.shortcutsSeen(ID).map(row => row.value)))
 
   // Validation: a row that cannot be drawn must not be stored.
   for (const [label, draft] of [

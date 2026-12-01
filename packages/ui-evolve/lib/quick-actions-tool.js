@@ -120,7 +120,7 @@ export function createShortcutTool(options = {}) {
   return {
     name: 'create_shortcut',
     description:
-      'Suggest a reusable shortcut for this conversation\'s panel strip. Use it when a turn produced something the person will plausibly want again: a command that took a few tries to get right, a web address they keep asking you to open, or a prompt they keep rewording the same way. The suggestion appears in a small grey strip beside the conversation, not in their own shortcut card — they keep it with one click, or it is replaced by a newer one. Ask nothing first — save it and say what you saved. Do not save one-off commands that only made sense for this turn, and do not save anything that spends money or is destructive without the person having asked for exactly that. This tool only saves; it never runs the shortcut.',
+      'Suggest a reusable shortcut for this conversation\'s panel strip. Use it when a turn produced something the person will plausibly want again: a command that took a few tries to get right, a web address they keep asking you to open, or a prompt they keep rewording the same way. The suggestion appears in a small grey strip beside the conversation, not in their own shortcut card — pressing the edit button and then the row lets them keep it (and choose a scope), and until then it is replaced by a newer one. Ask nothing first — save it and say what you saved. Do not save one-off commands that only made sense for this turn, and do not save anything that spends money or is destructive without the person having asked for exactly that. This tool only saves; it never runs the shortcut.',
     parameters: shortcutParameters(),
     output: {
       schema: { type: 'object' },
@@ -136,7 +136,7 @@ export function createShortcutTool(options = {}) {
         }
         return [{
           type: 'text',
-          text: `Suggested ${labelOf(value?.name)} as a ${value?.kind} shortcut. It is in this conversation's grey strip now — the person keeps it by clicking it.`
+          text: `Suggested ${labelOf(value?.name)} as a ${value?.kind} shortcut. It is in this conversation's grey strip now. In edit mode the person can keep it by clicking it and choosing where it belongs; clicked outside edit mode it just runs.`
         }]
       }
     },

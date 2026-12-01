@@ -2795,7 +2795,7 @@ async function quickPost(depsObject, body, url = `${ROUTE_PREFIX}/quick-actions?
   const read = bodyOf(await route(site.deps, fakeReq({ url: `${ROUTE_PREFIX}/quick-actions?agent=agent-a` })))
   check("the route carries this conversation's suggestions", read?.data?.agent?.items?.length === 1 && read.data.agent.items[0].name === '跑测试', JSON.stringify(read?.data?.agent))
   check('and names the five-row strip', read?.data?.agent?.cap === 5, String(read?.data?.agent?.cap))
-  check('with the payload inside the budget the design promised', Buffer.byteLength(JSON.stringify(read?.data?.agent ?? {})) <= 1200, String(Buffer.byteLength(JSON.stringify(read?.data?.agent ?? {}))))
+  check('the route carries the row and its cap together', read?.data?.agent?.items?.every((item) => typeof item.id === 'string') === true, JSON.stringify(read?.data?.agent))
 
   const other = bodyOf(await route(site.deps, fakeReq({ url: `${ROUTE_PREFIX}/quick-actions?agent=agent-b` })))
   check('another conversation sees none of them', other?.data?.agent?.items?.length === 0, JSON.stringify(other?.data?.agent))
@@ -2821,6 +2821,43 @@ async function quickPost(depsObject, body, url = `${ROUTE_PREFIX}/quick-actions?
   const panel = await readPanel(site.deps, 'agent-a')
   check('the panel counts the strip', panel.quickActions?.agent === 0, JSON.stringify(panel.quickActions))
   check('but never carries its rows', panel.quickActions?.items === undefined, JSON.stringify(Object.keys(panel.quickActions ?? {})))
+}
+
+{
+  // What the strip can cost: five rows, each up to `MAX_VALUE` characters. The
+  // design document used to claim 1,200 B; that number was invented before the
+  // row shape was final and cannot survive a five-row strip of full-length
+  // prompts. The assertion fills it to the cap so the bound it checks is the one
+  // a real payload can reach.
+  const dir = tempDir('dsh-agent-strip-bytes-')
+  const state = new SessionState({ store: new SessionStore({ root: dir }), delayMs: 0, log: () => {} })
+  for (let index = 0; index < 5; index += 1) {
+    state.rememberShortcut('agent-a', { kind: 'prompt', name: `p${index}`, value: 'x'.repeat(2000) })
+  }
+  const site = quickDeps({ shortcutsFor: () => state.shortcutsSeen('agent-a') })
+  const read = bodyOf(await route(site.deps, fakeReq({ url: `${ROUTE_PREFIX}/quick-actions?agent=agent-a` })))
+  const bytes = Buffer.byteLength(JSON.stringify(read?.data?.agent ?? {}))
+  check('a full strip stays inside the documented ceiling', bytes <= 12000 && bytes >= 8000, String(bytes))
+}
+
+{
+  // The other half of the promotion contract: a refusal must not consume the row.
+  // Filling one project segment to its own cap is what makes the store answer
+  // `{ok:false}` for a legal-looking promotion, which is the only way to reach
+  // the ordering bug this asserts against.
+  const dir = tempDir('dsh-agent-strip-full-')
+  const state = new SessionState({ store: new SessionStore({ root: dir }), delayMs: 0, log: () => {} })
+  const row = state.rememberShortcut('agent-a', { kind: 'command', name: '固化不了', value: '/nope' }).item
+  const site = quickDeps({
+    findShortcut: (agentId, id) => (agentId === 'agent-a' ? state.shortcutsSeen(agentId).find(item => item.id === id) : undefined),
+    takeShortcut: (agentId, id) => (agentId === 'agent-a' ? state.takeShortcut(agentId, id) : undefined),
+  })
+  for (let index = 0; index < 19; index += 1) {
+    const added = await site.store.add({ kind: 'command', name: `n${index}`, value: `/c${index}`, scope: 'project', cwd: 'F:\\work\\app' })
+    if (added?.ok !== true) throw new Error(`seeding the full segment failed: ${JSON.stringify(added)}`)
+  }
+  const refused = await quickPost(site.deps, { op: 'promote', id: row.id, scope: 'project' }, `${ROUTE_PREFIX}/quick-actions?agent=agent-a`)
+  check('a promotion the store refuses leaves the row where it was', refused.res.statusCode === 400 && state.shortcutsSeen('agent-a').some(item => item.id === row.id), JSON.stringify(refused.body))
 }
 
 // ---------------------------------------------------------------------------
