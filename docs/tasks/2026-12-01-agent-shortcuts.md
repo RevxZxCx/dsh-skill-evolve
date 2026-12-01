@@ -1,8 +1,8 @@
 ---
 id: task-20261201-agent-shortcuts
 title: 让模型把本轮可复用的动作固化进「会话建议带」
-status: in_review
-stage: Step 4/10（代码与测试已落地，变异与审查进行中）
+status: awaiting_live_verify
+stage: Step 9/10（代码、测试、变异、审查已闭环；等宿主重启做真机验收）
 owner: impl-agent
 updated: 2026-12-01
 scope_files:
@@ -93,10 +93,10 @@ forbidden_files:
 ## 3. 验证矩阵（Verification Matrix）
 
 - [x] `npm run gate:fast`（基线：`4958/0` → 本次 `4972/0` 后又被新测试提高；perf-budget：`exit 0`）
-- [~] `npm run gate:mutate -- --changed`（受影响：`mutate-language-and-files`、`mutate-persistence`；两条锚点已按新源码改写，`mutations.test.mjs` 锚点审计 55/0）
-- [ ] `bounded-diff-code-review`（预计 diff > 600 行 → 每单元 ≤200 行 / ≤3 文件，**一次性子代理并行**；P3 只记不修；复核只喂 delta）
-- [ ] 宿主重启 + `npm run verify:live`（真机证据：灰带出现、固化、跨会话隔离、重启存活）
-- [ ] 分片台账：`docs/handover/entries/2026-12-01-decision-agent-shortcuts.md` 落 D，再 `npm run handover:build`
+- [x] `npm run gate:mutate -- --all`：187/187、141/141、70/70、69/69、141/141、4/4、14/14、15/15 全 killed；`mutate-guards` 的 3 个 SURVIVED 是既有基线（`gutter.js` 未动）
+- [x] `bounded-diff-code-review`：6 个一次性子代理（存储读写/工具/路由/接线/客户端/文档），1 P1 + 10 P2 已修并复跑全量，12 P3 只记（`R-20261201-agent-shortcuts`）
+- [ ] 宿主重启 + `npm run verify:live`（真机证据：`/quick-actions` 的 `agent` 段、灰带出现、固化、跨会话隔离、重启存活）——**需要用户重启宿主**
+- [x] 分片台账：`D-20261201-agent-shortcuts`、`R-20261201-agent-shortcuts`、`S-20261201-agent-shortcuts`，已 `npm run handover:build`
 
 ## 4. Handoff Note（给下一个 Agent）
 

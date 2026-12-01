@@ -7,6 +7,7 @@
 
 | 编号 | 日期 | 影响范围 | 决策 | 文件 |
 | --- | --- | --- | --- | --- |
+| D-20261201-agent-shortcuts | 2026-12-01 | ui-evolve, test, docs | 模型的快捷方式建议写进会话文档的「建议带」，固化才进用户快捷栏 | [`2026-12-01-decision-agent-shortcuts.md`](./entries/2026-12-01-decision-agent-shortcuts.md) |
 | D-20261130-review-prompt | 2026-11-30 | docs | 审查流程改用子代理 + 技能 + 固化 Codex 提示词模板，弃用 dsh_code_review | [`2026-11-30-decision-review-prompt-template.md`](./entries/2026-11-30-decision-review-prompt-template.md) |
 | D-20261130-review-prompt-inline | 2026-11-30 | docs | Codex rubric 原文内嵌进审查技能，不依赖 docs/31 路径，并加门禁防漂移 | [`2026-11-30-decision-review-prompt-inline.md`](./entries/2026-11-30-decision-review-prompt-inline.md) |
 | D-20261128-thinking | 2026-11-28 | ui-evolve, docs | 关思考 = 一个 effort 都不传；方言由 profile 的 compat 决定，而 settings.yaml 是产物 | [`2026-11-28-decision-thinking-off.md`](./entries/2026-11-28-decision-thinking-off.md) |

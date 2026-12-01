@@ -13,18 +13,21 @@
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
-| [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | in_review | Step 4/10（代码与测试已落地，变异与审查进行中） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
+| [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 9/10（代码、测试、变异、审查已闭环；等宿主重启做真机验收） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
 
 ## 3. 待闭环真机验收 / 阻塞项
 
-当前无登记的待闭环真机验收项。
+- **2026-12-01** [`2026-12-01-status-agent-shortcuts.md`](./entries/2026-12-01-status-agent-shortcuts.md)：宿主重启后 verify:live 看 /quick-actions 的 agent 段与灰带
 
 ## 4. 最近分片记录（最多 15 条）
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
 | 2026-12-01 | status | S-20261201-docs-audit / done | 文档审计：四处过期或缺失的登记补上，基线 4958 通过 / 0 失败 | [`2026-12-01-status-docs-audit.md`](./entries/2026-12-01-status-docs-audit.md) |
+| 2026-12-01 | status | S-20261201-agent-shortcuts / awaiting_live_verify | 建议带落地：模型快捷方式写会话文档、固化才进用户栏；基线 5045 通过 / 0 失败 | [`2026-12-01-status-agent-shortcuts.md`](./entries/2026-12-01-status-agent-shortcuts.md) |
 | 2026-12-01 | review | R-20261201-quick-count-sweep / applied | 快捷方式卡片：编辑按钮旁的 n/20 计数 + 折叠时按钮上的整圈彩色流转光 | [`2026-12-01-review-quick-count-sweep.md`](./entries/2026-12-01-review-quick-count-sweep.md) |
+| 2026-12-01 | review | R-20261201-agent-shortcuts / applied | 建议带首轮审查：6 个一次性子代理，1 P1 + 10 P2 已修，12 P3 只记不修 | [`2026-12-01-review-agent-shortcuts.md`](./entries/2026-12-01-review-agent-shortcuts.md) |
+| 2026-12-01 | decision | D-20261201-agent-shortcuts / applied | 模型的快捷方式建议写进会话文档的「建议带」，固化才进用户快捷栏 | [`2026-12-01-decision-agent-shortcuts.md`](./entries/2026-12-01-decision-agent-shortcuts.md) |
 | 2026-11-30 | review | R-20261130-quick-workspace-split / applied | 快捷方式两处缺陷拆成两条台账，补上"替身比宿主更宽松"与"回退断言必须两侧都有值"两条教训 | [`2026-11-30-review-quick-workspace-split.md`](./entries/2026-11-30-review-quick-workspace-split.md) |
 | 2026-11-30 | review | R-20261130-quick-dialog-css / applied | 快捷方式弹窗 22 个类零样式 + 项目键恒为空——真机截图驱动的两处修复 | [`2026-11-30-review-quick-dialog-css.md`](./entries/2026-11-30-review-quick-dialog-css.md) |
 | 2026-11-30 | review | R-20261130-quick-card-six-faults / applied | 快捷方式卡片六处缺陷（跨会话筛选、重启丢开关、空态提示、折叠失效、无删除、无渐隐） | [`2026-11-30-fix-quick-card-six-faults.md`](./entries/2026-11-30-fix-quick-card-six-faults.md) |
@@ -35,9 +38,6 @@
 | 2026-11-28 | status | S-20261128-closed / superseded | 下一轮建议这一阶段收尾：三项延期修复真机通过，文档审计修完，基线 4590/0 | [`2026-11-28-status-session-closed.md`](./entries/2026-11-28-status-session-closed.md) |
 | 2026-11-28 | status | S-20261128-budgets / superseded | 建议的提示词改成分区预算：规则不计入、数据三区、预测口径、允许弃权 | [`2026-11-28-status-region-budgets.md`](./entries/2026-11-28-status-region-budgets.md) |
 | 2026-11-28 | status | S-20261128-lifecycle / superseded | 建议的生存期 = 回合边界；过期只留幽灵；中断的回合什么都不画 | [`2026-11-28-status-lifecycle-and-gates.md`](./entries/2026-11-28-status-lifecycle-and-gates.md) |
-| 2026-11-28 | status | S-20261128-correction / active | 更正：11-27 之后的新记录被误追加进已冻结的 01–04，且 D-263/264/265 与 R-126 各被用了两次 | [`2026-11-28-status-ledger-correction.md`](./entries/2026-11-28-status-ledger-correction.md) |
-| 2026-11-28 | status | S-20261128-close-verified / superseded | 关闭三条已被后续真机验证取代的待闭环项 | [`2026-11-28-status-close-verified-pendings.md`](./entries/2026-11-28-status-close-verified-pendings.md) |
-| 2026-11-28 | status | S-20261128-close-open / superseded | 结清最后两条待验证条目：verify:live 能跑通，面板标签与说明行在真机上是新文案 | [`2026-11-28-status-close-the-two-open-entries.md`](./entries/2026-11-28-status-close-the-two-open-entries.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
