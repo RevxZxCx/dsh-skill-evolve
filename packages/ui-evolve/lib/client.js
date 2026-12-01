@@ -1131,7 +1131,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
    20 是网格的位置总数——十九个快捷方式位加一个加号位，所以满 19 条时这里是
    19/20，而加号已经让位给最后一条。tabular-nums 必须写：默认字形下 9 变 10
    会让整行右边那三个控件一起横跳一格。 */
-.dsse-qa-count{flex:0 0 auto;margin-right:1px;font:inherit;font-size:10px;line-height:1.5;letter-spacing:-0.01em;color:var(--dsw-alias-label-tertiary, #8b92a1);font-variant-numeric:tabular-nums;white-space:nowrap;user-select:none;cursor:default}
+.dsse-qa-count{display:block;margin:0 0 6px;text-align:right;font:inherit;font-size:10px;line-height:1.5;letter-spacing:-0.01em;color:var(--dsw-alias-label-tertiary, #8b92a1);font-variant-numeric:tabular-nums;white-space:nowrap;user-select:none;cursor:default}
 /* 折叠时折叠按钮外圈的一道彩色流转光。整整一圈都是颜色（品牌蓝 → 成功绿 →
    业务紫蓝 → 回到蓝），旋转时颜色沿圆周流动，读起来是光环在转，而不是一条
    短线在扫。早先的写法只画了 58 度的一段弧，真机上就是「一根线在按钮旁边
@@ -3229,20 +3229,11 @@ ${String(item.value ?? '')}`,
           jsx('div', {
             className: 'dsse-qa-headend',
             children: [
-              // The count sits in the same right-hand group as the edit button:
-              // "5/20" answers "how much room is left" without spending a row on
-              // the answer and without opening anything. It is left out entirely
-              // when there is nothing to count -- an empty card said its piece
-              // once already and was told to stop.
-              ...(ordered.length > 0
-                ? [jsx('span', {
-                    className: 'dsse-qa-count',
-                    'data-count': '1',
-                    title: `已有 ${filled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                    'aria-label': `已有 ${filled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                    children: `${filled}/${QUICK_SLOTS}`,
-                  })]
-                : []),
+              // Two icon buttons only. The count used to sit here too, and on the
+              // narrowest card the three tabs need 140px while the two buttons
+              // need 47px -- so adding the count pushed the last tab out of a row
+              // that clips, and the filter read "全部 当前工作区 当". The count now
+              // has its own line under the buttons.
               jsx('button', {
                 type: 'button',
                 className: 'dsse-icon-btn dsse-qa-edit',
@@ -3295,6 +3286,20 @@ ${String(item.value ?? '')}`,
           }),
         ],
       }),
+      // "3/20" answers "how much room is left" without opening anything, and it
+      // does not take that space from the tabs: at the narrow end it would, and a
+      // clipped filter reads as a card that lost a button. A line of its own
+      // costs 18px and clips nothing. Left out entirely when there is nothing to
+      // count -- an empty card said its piece once already.
+      ...(ordered.length > 0
+        ? [jsx('span', {
+            className: 'dsse-qa-count',
+            'data-count': '1',
+            title: `已有 ${filled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+            'aria-label': `已有 ${filled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+            children: `${filled}/${QUICK_SLOTS}`,
+          })]
+        : []),
       // The fade layer is this wrapper, not the grid: the grid clips its own
       // overflow, so a pseudo-element on the grid would be clipped away with
       // the rows it is meant to hint at.

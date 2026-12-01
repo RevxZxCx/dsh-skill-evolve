@@ -145,6 +145,52 @@ baseline: 4944 passed / 0 failed
 `patch is correct`，只有一条 [P3]：`QUICK_ROW_MIN` 与 `drawn` 在本次改动后已无人读取，而常量的文档块仍写着"超过三个格子在任何卡片上都会折行"——那正是本次判定为错的推理。已按意见删除两者（`client.js` 的常量和它在 `QuickCard` 里的派生值），只留下 `measureRows` 这一条规则。删除后 `node test/client.test.mjs` 仍是 1192 passed / 0 failed，说明它们是真正的死代码。
 
 审查同时确认：`rows` 初值 1 的首次提交不会画出错误的一帧，因为 `afterPaint` 是 layout effect 槽位，状态更新落在绘制之前；网格 `auto-fill` + 固定 48px 轨道使 `offsetTop` 是公平的行数；`data-sweep` 与 `data-foldable` 在每一帧同源。
+### 真机验收（重启宿主后，`b4496f2`）
+
+从 remote web ui 的配对链接进入真实会话 `session-ec17785b`，收起右侧栏后读到：
+
+| 观察 | 实测值 | 结论 |
+| --- | --- | --- |
+| 网格列数 | `56.65px × 3`（200px rail 下的最窄卡） | 3 列 |
+| 格子 / 行数 | 4 格 → `offsetTop` 去重 2 行 | 测量生效 |
+| 折叠后网格高 | `48px`（`max-height:48px`） | 只留首行 |
+| 折叠后 `data-sweep` | `true`，展开后 `false` | 光环只随折叠出现 |
+| 光环 | `conic-gradient(...)` + `animation: dsse-qa-sweep` | 整圈彩环在转 |
+| 按钮发光 | `drop-shadow(rgb(77,107,254) 0 0 3px)` | 光晕在按钮上、不被 mask 裁掉 |
+| 底部渐隐 | `::after` 26px `linear-gradient(transparent, #fbfcff)` | 渐隐生效 |
+| 计数 | `3/20` | 分子分母都对 |
+
+**半满首行不亮光环**这一条，本轮没能直接复现——当前卡在 200px rail 下就是 3 列，4 格必然两行。它的证据是测试里 `staged(4, 5)` 与 `staged(4, 3)` 的对照断言（同样 4 格、只换布局、答案不同），以及拖宽后 `ResizeObserver` 重新测量使光环消失的断言。
+
+### 真机暴露的新问题：计数挤掉了筛选按钮
+
+截图（`.dsse-qa`，178px 宽）显示筛选行只剩「全部 当前工作区 当」——第三个 tab 被裁在 `overflow:hidden` 里。量出来的数：
+
+| 元素 | 宽度 |
+| --- | --- |
+| `.dsse-qa-head` | 178px |
+| 三个 tab 需要 | 29.8 + 59.5 + 49.6 = **139.9px** |
+| `.dsse-qa-headend`（计数 + 两个按钮） | **69.2px** |
+
+两者相加 209px，超出 31px，而 `.dsse-qa-filter` 是 `overflow:hidden`，被裁掉的正好是最后一个 tab。上一轮审查把「220px 窄卡下计数占约 22px，筛选行从 128px 降到 105px」记为 P3 只记不修——**它当时就是对的，我判断错了优先级**。
+
+### 修法（`packages/ui-evolve/lib/client.js`）
+
+- 计数移出 `.dsse-qa-headend`，成为头部与网格之间的独立一行：`display:block;margin:0 0 6px;text-align:right`。按钮组回到只有两个图标按钮（47px），三个 tab 拿回全部 178px。
+- 空卡仍然不画这一行（`ordered.length > 0` 才渲染），空态不重复说话。
+- 代价是一行 18px。比裁掉一个筛选按钮便宜：**被裁的按钮不是变窄，是不存在了**。
+
+### 断言与反向验证
+
+- 断言从「the count sits in the button group」改为两条：`the count is not in the button group`（按钮组里没有 `data-count`）+ `it has a line of its own between the head and the grid`。
+- `node test/client.test.mjs`：1193 passed / 0 failed。
+- 反向验证 2/2 击杀：计数塞回按钮组（报 `the count is not in the button group — 2/20`）、计数整块去掉（报 `the card counts the shortcuts it holds — 0`）。
+- `gate:fast` PASS；`gate:mutate --changed` 141 killed / 0 survived。
+
+### 教训
+
+15. **「只是变窄」和「消失」不是一回事。** P3 当时写的是「按钮只剩约 14px 可点」，真机上它直接整块被裁掉了。窄容器里的空间预算必须按「最小可用宽度」算，不能按「还看得见一点」算。
+16. **真机截图的第一个价值是暴露你没在测的东西。** 折叠与光环全部按预期工作，问题出在上一轮已经知道、却被我降级为 P3 的那一处。审查意见里被记为「只记不修」的项，应该在真机验收时逐条回看。
 ### 门禁（最终）
 
 - `node test/client.test.mjs`：1192 passed / 0 failed

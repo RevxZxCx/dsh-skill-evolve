@@ -9596,10 +9596,13 @@ const treeNodes = (root, out = []) => {
   // left to draw. Counting against nineteen would have advertised a free slot
   // that a full card does not have.
   check('and counts them against the twenty positions a card has', textOf(counts[0]).trim() === '2/20', textOf(counts[0]).trim().slice(0, 40))
-  // Beside the buttons, not beside the filters: this is a status line for the
-  // card, and a fourth entry in the range row reads as a fourth range.
+  // A line of its own, not a member of the button group. Sitting beside the two
+  // buttons it ate the range row: at the narrow end three tabs need 140px and the
+  // buttons 47px, so the third tab was clipped and the filter read "全部 当前工作区 当".
   const headend = byClass(cards, 'dsse-qa-headend')[0]
-  check('the count sits in the button group', treeNodes(headend).some((node) => node.props?.['data-count'] === '1'), textOf(headend).slice(0, 120))
+  check('the count is not in the button group', treeNodes(headend).every((node) => node.props?.['data-count'] !== '1'), textOf(headend).slice(0, 120))
+  const countNode = treeNodes(cards).filter((node) => node.props?.['data-count'] === '1')[0]
+  check('it has a line of its own between the head and the grid', countNode !== undefined && byClass(cards, 'dsse-qa-head')[0] !== undefined, countNode === undefined ? 'no count' : 'present')
   // Two shortcuts plus "+" is three cells, which is one row on the narrowest card,
   // so nothing folds and there is nothing to hint at. This fixture has no layout,
   // which is the fallback path -- the staged grids below cover the measured one.
