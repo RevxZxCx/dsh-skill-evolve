@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
 import { createQuickActions } from '../packages/ui-evolve/lib/quick-actions.js'
+import { SessionState } from '../packages/ui-evolve/lib/session-state.js'
+import { SessionStore } from '../packages/ui-evolve/lib/session-store.js'
 
 import {
   MAX_BODY_BYTES,
@@ -2769,6 +2771,56 @@ async function quickPost(depsObject, body, url = `${ROUTE_PREFIX}/quick-actions?
   const site = quickDeps()
   const unsupported = await route(site.deps, fakeReq({ url: `${ROUTE_PREFIX}/quick-actions`, method: 'DELETE' }))
   check('a verb the route does not serve answers 405', unsupported.statusCode === 405, String(unsupported.statusCode))
+}
+
+// ---------------------------------------------------------------------------
+// The suggestion strip on the shortcut route
+// ---------------------------------------------------------------------------
+
+{
+  // The strip belongs to the conversation document, so these deps come from a
+  // real `SessionState` rather than from the person's store: the two answers must
+  // be able to disagree (one is per conversation, one is per person), and a test
+  // that wired them to the same object could not tell.
+  const dir = tempDir('dsh-agent-strip-')
+  const state = new SessionState({ store: new SessionStore({ root: dir }), delayMs: 0, log: () => {} })
+  const row = state.rememberShortcut('agent-a', { kind: 'command', name: '跑测试', value: '/test' }).item
+  const site = quickDeps({
+    shortcutsFor: (agentId) => (agentId === 'agent-a' ? state.shortcutsSeen(agentId) : []),
+    findShortcut: (agentId, id) => (agentId === 'agent-a' ? state.shortcutsSeen(agentId).find(item => item.id === id) : undefined),
+    markShortcutSeen: (agentId, id) => (agentId === 'agent-a' ? state.markShortcutSeen(agentId, id) : false),
+    takeShortcut: (agentId, id) => (agentId === 'agent-a' ? state.takeShortcut(agentId, id) : undefined),
+  })
+
+  const read = bodyOf(await route(site.deps, fakeReq({ url: `${ROUTE_PREFIX}/quick-actions?agent=agent-a` })))
+  check("the route carries this conversation's suggestions", read?.data?.agent?.items?.length === 1 && read.data.agent.items[0].name === '跑测试', JSON.stringify(read?.data?.agent))
+  check('and names the five-row strip', read?.data?.agent?.cap === 5, String(read?.data?.agent?.cap))
+  check('with the payload inside the budget the design promised', Buffer.byteLength(JSON.stringify(read?.data?.agent ?? {})) <= 1200, String(Buffer.byteLength(JSON.stringify(read?.data?.agent ?? {}))))
+
+  const other = bodyOf(await route(site.deps, fakeReq({ url: `${ROUTE_PREFIX}/quick-actions?agent=agent-b` })))
+  check('another conversation sees none of them', other?.data?.agent?.items?.length === 0, JSON.stringify(other?.data?.agent))
+
+  const seen = await quickPost(site.deps, { op: 'seen', id: row.id }, `${ROUTE_PREFIX}/quick-actions?agent=agent-a`)
+  check('seen flips the row and answers ok', seen.body?.data?.result?.ok === true && state.shortcutsSeen('agent-a')[0].seen === true, JSON.stringify(seen.body))
+
+  const promoted = await quickPost(site.deps, { op: 'promote', id: row.id, scope: 'project' }, `${ROUTE_PREFIX}/quick-actions?agent=agent-a`)
+  check("promote writes the person's card", promoted.body?.data?.result?.ok === true && promoted.body?.data?.items?.length === 1, JSON.stringify(promoted.body))
+  check('with the same value the strip carried', promoted.body?.data?.items?.[0]?.value === '/test', JSON.stringify(promoted.body?.data?.items))
+  // The order is the contract: the row leaves only after the person's file took
+  // it. A promotion that fails must leave the row where it was.
+  check('and only then gives the strip row up', state.shortcutsSeen('agent-a').length === 0, JSON.stringify(state.shortcutsSeen('agent-a')))
+
+  const gone = await quickPost(site.deps, { op: 'promote', id: 's_nope', scope: 'global' }, `${ROUTE_PREFIX}/quick-actions?agent=agent-a`)
+  check('promoting a row that is gone is a refusal, not a crash', gone.res.statusCode === 400 && /no longer/.test(String(gone.body?.error ?? '')), JSON.stringify(gone.body))
+
+  state.rememberShortcut('agent-a', { kind: 'prompt', name: '丢弃', value: 'x' })
+  const target = state.shortcutsSeen('agent-a')[0]
+  const dropped = await quickPost(site.deps, { op: 'drop', id: target.id }, `${ROUTE_PREFIX}/quick-actions?agent=agent-a`)
+  check('drop removes without promoting', dropped.body?.data?.result?.ok === true && state.shortcutsSeen('agent-a').length === 0, JSON.stringify(dropped.body))
+
+  const panel = await readPanel(site.deps, 'agent-a')
+  check('the panel counts the strip', panel.quickActions?.agent === 0, JSON.stringify(panel.quickActions))
+  check('but never carries its rows', panel.quickActions?.items === undefined, JSON.stringify(Object.keys(panel.quickActions ?? {})))
 }
 
 // ---------------------------------------------------------------------------

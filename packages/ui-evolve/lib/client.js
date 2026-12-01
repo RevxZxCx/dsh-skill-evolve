@@ -1196,6 +1196,21 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-qa-cell[data-kind="web"] .dsse-qa-kind{border-radius:999px}
 .dsse-qa-cell[data-kind="prompt"] .dsse-qa-kind{width:5px;height:2px;border-radius:0;transform:rotate(-45deg)}
 .dsse-qa-cell[data-kind="command"] .dsse-qa-kind{border-radius:1px}
+/* The suggestion band. A band of its own, under the person's grid and never
+   inside it: nineteen cells plus a plus is one row of arithmetic this card does
+   not have room to grow, and the one-row fold is measured against that grid. */
+.dsse-qa-agent{margin-top:6px;padding-top:6px;border-top:1px dashed var(--dsw-alias-border-l1, rgba(15,17,21,.06))}
+.dsse-qa-agent-line{margin:0;font:inherit;font-size:10px;line-height:1.5;color:var(--dsw-alias-label-tertiary, #8b92a1)}
+.dsse-qa-agent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));grid-auto-rows:48px;gap:4px;margin:0;align-content:start}
+/* Grey is the whole legend: colour on this card already means global versus this
+   workspace, so a suggestion must not borrow it and claim a scope it lacks. */
+.dsse-qa-cell[data-agent="true"]{background:var(--dsw-alias-bg-layer-2, #f5f6f8);border-color:var(--dsw-alias-border-l1, rgba(15,17,21,.06));color:var(--dsw-alias-label-secondary, #5b6270)}
+.dsse-qa-cell[data-agent="true"]:hover{background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-primary, #0f1115)}
+.dsse-qa-new{position:absolute;top:4px;right:4px;width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-brand-primary, #2f4bd8)}
+.dsse-qa-promote{display:flex;gap:4px;margin-top:4px}
+.dsse-qa-promote button{flex:1;min-width:0;padding:4px 6px;border:1px solid var(--dsw-alias-border-l2, rgba(15,17,21,.10));border-radius:6px;background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-primary, #0f1115);font:inherit;font-size:10px;line-height:1.4;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsse-qa-promote button:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8)}
+.dsse-qa-promote button[data-promote="global"]{color:var(--dsw-alias-brand-primary, #2f4bd8)}
 /* 编辑蒙层：只在编辑态 + hover 时出现。它不是「第二个按钮」，
    而是把整个格子临时变成「编辑这条」的按钮——点哪儿都进编辑。 */
 .dsse-qa-veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:9px;background:var(--dsw-alias-bg-base, #ffffff);opacity:0;pointer-events:none;transition:opacity .14s}
@@ -2437,7 +2452,7 @@ const QUICK_SLOTS = QUICK_LIMIT + 1
 
 
 /** The shape drawn before the first answer arrives. */
-const EMPTY_QUICK_MODEL = Object.freeze({ available: false, items: Object.freeze([]), projectKey: '', mutating: false })
+const EMPTY_QUICK_MODEL = Object.freeze({ available: false, items: Object.freeze([]), agentItems: Object.freeze([]), agentCap: 5, projectKey: '', mutating: false })
 
 /**
  * Where the root-scope card finds the composer.
@@ -2814,6 +2829,12 @@ function QuickCard(props) {
   const reportFilter = typeof props.onFilter === 'function' ? props.onFilter : undefined
   const [flash, setFlash] = React.useState("")
   const [busy, setSaving] = React.useState(false)
+  // The model's suggestions. Deliberately not merged into `items`: they are a
+  // different list with a different owner (this conversation's document, not the
+  // person's file), they never count toward the nineteen, and mixing them would
+  // put rows the person does not own into their drag order and their filters.
+  const agentItems = Array.isArray(model.agentItems) ? model.agentItems : []
+  const [promoteFor, setPromoteFor] = React.useState("")
   const gridRef = React.useRef(null)
   const dragRef = React.useRef(null)
   const flashTimer = React.useRef(0)
@@ -2841,6 +2862,12 @@ function QuickCard(props) {
   }, [expanded])
 
   React.useEffect(() => () => clearTimeout(flashTimer.current), [])
+
+  // Leaving edit mode closes the promotion menu with it: the menu is an answer to
+  // "where does this go", and that question only exists while editing.
+  React.useEffect(() => {
+    if (editing !== true) setPromoteFor("")
+  }, [editing])
 
   function say(text) {
     setFlash(text)
@@ -2915,8 +2942,93 @@ function QuickCard(props) {
     })
   }
 
-  function startDrag(event, item, index) {
-    if (event.button !== 0 && event.button !== undefined) return
+  /**
+   * Mark one suggestion as looked at.
+   *
+   * Fire-and-forget: the dot is a hint about novelty, not a preference the
+   * person asked to keep, so a failed write that re-lights it costs less than a
+   * message about it. `busy` is not consulted — a `seen` is not a save, and
+   * dropping it to a concurrent edit would leave the dot on a row already read.
+   */
+  function markSeen(item) {
+    if (item.seen === true || typeof props.onWrite !== "function") return
+    try {
+      const sent = props.onWrite({ op: "seen", id: item.id })
+      if (sent !== undefined && sent !== null && typeof sent.catch === "function") sent.catch(() => {})
+    } catch {
+      // The dot staying lit is the smaller failure.
+    }
+  }
+
+  /**
+   * Promote one suggestion into the person's own card.
+   *
+   * The scope is decided here, in the menu, rather than by the model that wrote
+   * the row: a model knows the workspace it was working in, not whether the
+   * person wants this shortcut everywhere or only here.
+   */
+  async function promote(item, scope) {
+    const answer = await write({ op: "promote", id: item.id, scope })
+    if (answer !== undefined && answer !== null && answer.ok === false) return
+    setPromoteFor("")
+    say(scope === "global" ? "已固化到全局" : "已固化到当前工作区")
+  }
+
+  /**
+   * One suggestion cell.
+   *
+   * Monochrome and grey on purpose: colour already means "global versus this
+   * workspace" on the person's own cells, and a suggestion that borrowed it
+   * would claim a scope it does not have. The dot says "new"; the band's
+   * divider says "these are suggestions".
+   */
+  function agentCell(item) {
+    const text = typeof item.name === "string" ? item.name : ""
+    const fresh = item.seen !== true
+    return jsx("button", {
+      type: "button",
+      className: "dsse-qa-cell",
+      "data-agent": "true",
+      "data-qa-agent": item.id,
+      "data-kind": item.kind,
+      "data-new": fresh === true ? "true" : "false",
+      title: fresh === true ? `${text}（新建议）` : `${text}（模型建议）`,
+      "aria-label": fresh === true ? `模型建议：${text}（新）` : `模型建议：${text}`,
+      onClick: () => {
+        // In edit mode a suggestion has exactly one thing to do: ask where it
+        // should be kept. Clicking it to run would be the same gesture as the
+        // person's own cells and a different meaning.
+        if (editing === true) {
+          setPromoteFor((prior) => (prior === item.id ? "" : item.id))
+          return
+        }
+        markSeen(item)
+        activate(item)
+      },
+      onPointerEnter: () => markSeen(item),
+      children: [
+        jsx(QuickIcon, { name: item.icon, color: false }),
+        jsx("span", { className: "dsse-qa-name", children: text }),
+        jsx("span", { className: "dsse-qa-kind", "aria-hidden": "true" }),
+        fresh === true ? jsx("span", { className: "dsse-qa-new", "aria-hidden": "true" }) : null,
+      ],
+    }, item.id)
+  }
+
+  /** The two choices a promotion opens. */
+  function promoteMenu(item) {
+    return jsx("div", {
+      className: "dsse-qa-promote",
+      role: "group",
+      "aria-label": `固化「${item.name}」`,
+      children: [
+        jsx("button", { type: "button", "data-promote": "global", onClick: () => promote(item, "global"), children: "固化到全局" }),
+        jsx("button", { type: "button", "data-promote": "project", onClick: () => promote(item, "project"), children: "固化到当前工作区" }),
+      ],
+    })
+  }
+
+  function startDrag(event, item, index) {    if (event.button !== 0 && event.button !== undefined) return
     // The press is recorded, not claimed. A pointerdown that calls
     // `preventDefault` here would turn every click on a shortcut into a drag and
     // the click itself would never arrive -- so the gesture is only promoted once
@@ -3333,6 +3445,28 @@ ${String(item.value ?? '')}`,
           ],
         }),
       }),
+      // The suggestions band. A second band rather than more cells: the person's
+      // grid is nineteen cells plus a plus, and its fold is exactly one row, so
+      // mixing agent rows in would either overflow the card or change the fold
+      // arithmetic this card has held since it shipped. Folded, the band says how
+      // many are waiting; expanded, it draws them.
+      agentItems.length > 0
+        ? jsx('div', {
+            className: 'dsse-qa-agent',
+            'data-expanded': expanded === true ? 'true' : 'false',
+            children: expanded === true
+              ? [
+                  jsx('div', { className: 'dsse-qa-agent-grid', children: agentItems.map(agentCell) }),
+                  promoteFor === ''
+                    ? null
+                    : promoteMenu(agentItems.find((item) => item.id === promoteFor) ?? agentItems[0]),
+                ]
+              : jsx('p', {
+                  className: 'dsse-qa-agent-line',
+                  children: `${agentItems.length} 条模型建议，展开查看`,
+                }),
+          })
+        : null,
       // There is deliberately no empty-state note. The card is 300px wide and the
       // note cost two lines of it to say what the "+" already says; a popup
       // explaining that a filter matched nothing is also not worth a row of the
@@ -4680,6 +4814,12 @@ function openQuickUrl(value) {
           setQuickModel({
             available: true,
             items: Array.isArray(answer?.items) ? answer.items : [],
+            // The model's suggestions for this conversation. A different list
+            // from `items` with a different owner (the conversation document,
+            // not the person's file), which is why the route sends it in its own
+            // field and why the card draws it in a band of its own.
+            agentItems: Array.isArray(answer?.agent?.items) ? answer.agent.items : [],
+            agentCap: Number.isFinite(answer?.agent?.cap) ? answer.agent.cap : 5,
             projectKey: typeof answer?.projectKey === "string" ? answer.projectKey : "",
             mutating: false,
           })

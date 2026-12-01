@@ -21,6 +21,7 @@ import { join } from 'node:path'
 import { stat as statFile } from 'node:fs/promises'
 import { isDeliverable } from './deliverable.js'
 import { SAFE_SESSION, VERSION as QUICK_ACTIONS_VERSION } from './quick-actions.js'
+import { MAX_AGENT_SHORTCUTS } from './session-state.js'
 
 /** Largest request body accepted, in bytes. */
 /**
@@ -1204,12 +1205,29 @@ async function serveQuickActions(deps, req, res, context) {
   if (store === undefined) {
     return json(res, 200, {
       ok: true,
-      data: { available: false, reason: 'the shortcut store is not wired up', version: 1, items: [], projectKey: '' },
+      data: {
+        available: false,
+        reason: 'the shortcut store is not wired up',
+        version: 1,
+        items: [],
+        projectKey: '',
+        // The strip is a different file and a different service, so a host with
+        // no person's list still has suggestions to draw.
+        agent: {
+          items: typeof deps.shortcutsFor === 'function' && agentId !== undefined ? deps.shortcutsFor(agentId) : [],
+          cap: MAX_AGENT_SHORTCUTS,
+        },
+      },
     }, headOnly)
   }
   const cwd = typeof deps.cwdFor === 'function' && agentId !== undefined ? deps.cwdFor(agentId) : ''
   const where = typeof cwd === 'string' ? cwd : ''
   const filter = url.searchParams.get('filter') ?? 'all'
+  // The strip is per conversation and holds five rows at most, so its content is
+  // sent rather than counted: unlike the person's list it cannot grow with use,
+  // and the card draws it in the same request that draws the grid.
+  const suggestions = typeof deps.shortcutsFor === 'function' && agentId !== undefined ? deps.shortcutsFor(agentId) : []
+  const agent = { items: suggestions, cap: MAX_AGENT_SHORTCUTS }
   if (req.method === 'GET' || req.method === 'HEAD') {
     try {
       const items = await store.list(filter, where, agentId)
@@ -1221,6 +1239,7 @@ async function serveQuickActions(deps, req, res, context) {
           version: store.version ?? QUICK_ACTIONS_VERSION,
           items,
           projectKey: counts.projectKey,
+          agent,
         },
       }, headOnly)
     } catch (error) {
@@ -1281,13 +1300,57 @@ async function serveQuickActions(deps, req, res, context) {
     else if (op === 'update') result = await store.update(request.id, request.patch)
     else if (op === 'remove') result = await store.remove(request.id)
     else if (op === 'move') result = await store.move(request.id, request.toIndex)
+    // ---- the suggestion strip: three ops, none of which is an edit ----
+    //
+    // `seen` and `drop` name a row in this conversation's strip, not in the
+    // person's list. `promote` is the bridge between the two, and its order is
+    // the whole contract: write the person's list first, take the row out only
+    // after that succeeded. Taking first loses the suggestion when the write is
+    // refused — a full list, a bad name — and the person has no way to get it
+    // back.
+    else if (op === 'seen') {
+      const changed = typeof deps.markShortcutSeen === 'function' ? deps.markShortcutSeen(agentId, request.id) : false
+      result = { ok: true, changed }
+    }
+    else if (op === 'drop') {
+      const dropped = typeof deps.takeShortcut === 'function' ? deps.takeShortcut(agentId, request.id) : undefined
+      result = dropped === undefined
+        ? { ok: false, reason: 'that suggestion is no longer in this conversation' }
+        : { ok: true, dropped: dropped.name }
+    }
+    else if (op === 'promote') {
+      const suggestion = typeof deps.findShortcut === 'function' ? deps.findShortcut(agentId, request.id) : undefined
+      if (suggestion === undefined) {
+        result = { ok: false, reason: 'that suggestion is no longer in this conversation' }
+      } else {
+        // The scope is the person's choice at this moment, made in the menu the
+        // strip opens; the workspace key still comes from the session, never
+        // from the body, for the same reason `add` refuses a claimed key.
+        const scope = request.scope === 'global' ? 'global' : 'project'
+        const added = await store.add({
+          kind: suggestion.kind,
+          name: suggestion.name,
+          value: suggestion.value,
+          ...(suggestion.icon === undefined ? {} : { icon: suggestion.icon }),
+          scope,
+          cwd: where,
+          ...(typeof agentId === 'string' && SAFE_SESSION.test(agentId) ? { sessionId: agentId } : {}),
+        })
+        if (added?.ok !== true) {
+          result = { ok: false, reason: String(added?.reason ?? 'refused') }
+        } else {
+          if (typeof deps.takeShortcut === 'function') deps.takeShortcut(agentId, request.id)
+          result = { ok: true, promoted: added.item?.id ?? '', duplicate: added.duplicate === true }
+        }
+      }
+    }
     else {
       // An unknown op is the caller's mistake, not a crash here: answering 400
       // with the list of ops keeps a mistyped client diagnosable.
       return json(res, 400, {
         ok: false,
         code: 'error.quickActions.unknownOp',
-        error: `"${op}" is not one of add, update, remove, move`,
+        error: `"${op}" is not one of add, update, remove, move, promote, seen, drop`,
       })
     }
     if (result?.ok === false) {
@@ -1579,7 +1642,12 @@ async function readPanel(deps, agentId) {
     // the card is actually drawn: putting twenty shortcuts in a payload the
     // panel re-reads on every bump would put the byte cost of a personal list on
     // every unrelated turn.
-    quickActions: await quickActionCounts(deps, cwd),
+    quickActions: {
+      ...(await quickActionCounts(deps, cwd)),
+      // The model's suggestions for this conversation. A count for the same
+      // reason, and the rows themselves ride on `/quick-actions` with the grid.
+      agent: typeof deps.shortcutsFor === 'function' ? deps.shortcutsFor(id).length : 0,
+    },
   }
 }
 

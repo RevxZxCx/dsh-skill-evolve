@@ -149,5 +149,20 @@ export const Config = z.object({
    * schemastery fills the default, and the default is the card that was there
    * before.
    */
-  topCard: z.union([z.const('recap'), z.const('quick')]).default('recap')
+  topCard: z.union([z.const('recap'), z.const('quick')]).default('recap'),
+
+  /**
+   * Let the model suggest shortcuts into this conversation's strip.
+   *
+   * Three effects from one key, because they are one feature: the
+   * `create_shortcut` tool is not registered, the hint that reminds the model
+   * after a delivery is empty, and the panel neither reads nor writes the
+   * strip. The suggestions already stored are kept — a switch that also deleted
+   * them would make turning it off feel like a loss.
+   *
+   * On by default: a suggestion costs no model call (the tool runs inside a turn
+   * the person already paid for), the strip is five rows in a corner, and a
+   * feature nobody switches on is a feature nobody has.
+   */
+  agentShortcuts: z.boolean().default(true)
 })

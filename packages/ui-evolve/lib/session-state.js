@@ -38,7 +38,13 @@
  * @module @revxz/dsh-ui-evolve/session-state
  */
 
+import { randomUUID } from 'node:crypto'
 import { SessionStore } from './session-store.js'
+// The suggestion strip is a view of the same three kinds and the same two length
+// limits the person's own list uses. Importing them rather than restating them
+// is what keeps a suggestion from becoming a row the card cannot draw: a name
+// that fits here must fit there.
+import { KINDS, MAX_NAME, MAX_VALUE, QUICK_ICONS } from './quick-actions.js'
 
 /**
  * How long an event may sit in memory before it is written.
@@ -56,8 +62,13 @@ const WRITE_DELAY_MS = 1000
  * describes the fields inside it: adding a field does not need a bump, but
  * changing what an existing field means does, because an old file would then be
  * read as if its values meant what they say now.
+ *
+ * v3 → v4 adds `shortcuts`, the model's own suggestions for this conversation.
+ * Nothing already written changed meaning, so a v3 document stays fully
+ * readable. That is why v3 is named explicitly in `READABLE_VERSIONS` below and
+ * why `paths` is gated on `PATH_VERSIONS` rather than on this number.
  */
-const STATE_VERSION = 3
+const STATE_VERSION = 4
 
 /**
  * The versions this build can read.
@@ -82,8 +93,24 @@ const STATE_VERSION = 3
  * a v3 file as "not mine" and starts from empty, which looks the same as a
  * session that has not delivered anything yet. Losing history to a downgrade is
  * cheaper than holding the format back for it.
+ *
+ * v3 is named explicitly for a different reason: v4 only *adds* `shortcuts`, so
+ * everything a v3 file holds still means what it said. Reading one is not a
+ * downgrade, and refusing it would throw away every delivered-file list written
+ * before this release. `PATH_VERSIONS` is the narrower question "may I read
+ * `paths` from this version", and it is what keeps v1/v2 out.
  */
-const READABLE_VERSIONS = new Set([1, 2, STATE_VERSION])
+const READABLE_VERSIONS = new Set([1, 2, 3, STATE_VERSION])
+
+/**
+ * The versions whose `paths` mean "delivered", not "touched".
+ *
+ * v1 and v2 were written by four collectors that inferred files from edit calls
+ * and shell redirections. v3 and later record only what the model handed over.
+ * This set answers the read gate on its own because `READABLE_VERSIONS` now
+ * holds a version that must be readable but whose `paths` must not be used.
+ */
+const PATH_VERSIONS = new Set([3, STATE_VERSION])
 
 /**
  * How many edited files a session remembers.
@@ -93,6 +120,32 @@ const READABLE_VERSIONS = new Set([1, 2, STATE_VERSION])
  * is per session, so it is larger.
  */
 const MAX_PATHS = 200
+
+/**
+ * How many shortcut suggestions one conversation may hold.
+ *
+ * Five is the whole point of this feature: the model writes into a small,
+ * disposable strip, and the person promotes what survives. The cap is per
+ * conversation rather than per workspace, because the strip describes "what
+ * this conversation produced", and a per-workspace cap would make one chat's
+ * suggestions crowd out another's.
+ */
+const MAX_AGENT_SHORTCUTS = 5
+
+/**
+ * A row id for the suggestion strip.
+ *
+ * Short on purpose: these ids travel in `/quick-actions` responses and in a
+ * `POST` body, and a full UUID there costs bytes that say nothing a six-hex
+ * suffix does not. Collisions inside one conversation's five rows are not a
+ * concern; a collision across conversations is impossible to observe, because
+ * nothing looks a row up without its session.
+ *
+ * @returns {string} the id.
+ */
+function shortcutId() {
+  return `s_${randomUUID().replace(/-/g, '').slice(0, 6)}`
+}
 
 /**
  * @param {any} value - anything.
@@ -157,7 +210,7 @@ function readState(stored) {
   // session touched this file" — is not the claim the card makes now. See the
   // note on `READABLE_VERSIONS`.
   const paths = new Map()
-  if (stored.state === STATE_VERSION && isRecord(stored.paths)) {
+  if (PATH_VERSIONS.has(stored.state) && isRecord(stored.paths)) {
     for (const [file, raw] of Object.entries(stored.paths)) {
       const entry = readPathEntry(raw)
       if (entry !== undefined) paths.set(file, entry)
@@ -174,7 +227,54 @@ function readState(stored) {
     paths.clear()
     for (const [file, entry] of newest) paths.set(file, entry)
   }
-  return { skills, tools, servers, paths, summary: readSummary(stored.summary), offer: readOffer(stored.offer), sequence }
+  // The suggestion strip. v3 has no such field, which reads as "this conversation
+  // has not suggested anything yet" — the same answer an untouched v4 file gives.
+  // Trimmed on the way in for the same reason `paths` is: a hand-edited file (or
+  // a future build with a larger cap) must not carry more rows than this one
+  // would draw, and the oldest are the ones to lose.
+  const shortcuts = []
+  if (stored.state === STATE_VERSION && Array.isArray(stored.shortcuts)) {
+    for (const raw of stored.shortcuts) {
+      const entry = readShortcutEntry(raw)
+      if (entry !== undefined) shortcuts.push(entry)
+    }
+    if (shortcuts.length > MAX_AGENT_SHORTCUTS) {
+      shortcuts.sort((a, b) => a.at - b.at)
+      shortcuts.splice(0, shortcuts.length - MAX_AGENT_SHORTCUTS)
+    }
+  }
+  return { skills, tools, servers, paths, shortcuts, summary: readSummary(stored.summary), offer: readOffer(stored.offer), sequence }
+}
+
+/**
+ * One shortcut suggestion, in the shape the strip draws.
+ *
+ * Every field is checked because this list is written by a model: a `value` that
+ * is not a string would be handed to the store on promotion and refused there,
+ * under a name nobody can trace; a `kind` outside the three the card knows would
+ * be drawn as an unknown cell with no behavior. Dropping the row is the honest
+ * outcome — a suggestion that cannot be drawn is not a suggestion.
+ *
+ * @param {any} raw - one entry of `stored.shortcuts`.
+ * @returns {{ id: string, kind: string, name: string, value: string, icon?: string, at: number, seen: boolean } | undefined} the row, or undefined when it says nothing usable.
+ */
+function readShortcutEntry(raw) {
+  if (isRecord(raw) === false) return undefined
+  if (typeof raw.id !== 'string' || raw.id.length === 0) return undefined
+  if (KINDS.includes(raw.kind) === false) return undefined
+  if (typeof raw.name !== 'string' || raw.name.length === 0 || raw.name.length > MAX_NAME) return undefined
+  if (typeof raw.value !== 'string' || raw.value.length === 0 || raw.value.length > MAX_VALUE) return undefined
+  if (typeof raw.at !== 'number' || Number.isFinite(raw.at) === false) return undefined
+  const icon = typeof raw.icon === 'string' && QUICK_ICONS.includes(raw.icon) ? raw.icon : undefined
+  return {
+    id: raw.id,
+    kind: raw.kind,
+    name: raw.name,
+    value: raw.value,
+    ...(icon === undefined ? {} : { icon }),
+    at: raw.at,
+    seen: raw.seen === true,
+  }
 }
 
 /**
@@ -323,6 +423,16 @@ function blankRecord() {
      * holds a position, `sequence` hands out the next one.
      */
     paths: new Map(),
+    /**
+     * The model's shortcut suggestions for this conversation.
+     *
+     * An array rather than a Map: there are five at most, order is by `at`
+     * (oldest first, which is the order to evict in), and nothing looks one up
+     * by a key other than `id`. Kept here rather than in `quick-actions.json`
+     * because it is per-conversation fact — the file that describes this
+     * conversation is the file that should disappear with it.
+     */
+    shortcuts: [],
     summary: undefined,
     /**
      * The one next-step sentence to restore into the composer.
@@ -380,6 +490,11 @@ function keepsDocument(facts) {
   // off in settings. Leaving paths out of this answer would make `document()`
   // refuse the file that holds the one card the person is reading.
   if (facts.paths instanceof Map && facts.paths.size > 0) return true
+  // A suggestion is a card this conversation is showing, and it is the only fact
+  // here the person has not acted on yet. Leaving it out would have the strip
+  // empty itself the first time the process restarted — and surviving a restart
+  // is the whole reason it is written down.
+  if (Array.isArray(facts.shortcuts) && facts.shortcuts.length > 0) return true
   // A summary on its own is a file worth keeping. In practice a summary always
   // arrives with the finished turn it describes, so this changes no ordinary
   // case — which is exactly why it belongs here rather than being left implicit:
@@ -424,6 +539,7 @@ function hasFacts(entry) {
     skills: entry.skills,
     tools: entry.tools,
     paths: entry.paths,
+    shortcuts: entry.shortcuts,
     summary: entry.summary,
     offer: entry.offer,
     previous: entry.snapshot?.previous,
@@ -697,7 +813,7 @@ class SessionState {
     // Dropped rather than re-judged, for the reason given at `readState`: the
     // list cannot say which of its entries were handed over. The other fields of
     // `previous` are counted facts, not path claims, and stay.
-    const restorable = isRecord(stored.previous) && stored.state !== STATE_VERSION
+    const restorable = isRecord(stored.previous) && PATH_VERSIONS.has(stored.state) === false
       ? { ...stored.previous, paths: [] }
       : stored.previous
     const snapshot = Number.isFinite(stored.turns) || isRecord(stored.previous) || stored.interrupted === true
@@ -758,6 +874,16 @@ class SessionState {
       // file entry below every memory entry: ascending order deletes the file's
       // oldest first, which is exactly the order to lose them in.
       this.trimPaths(current)
+      // Shortcuts merge by `id`, and their `at` is a wall-clock time on both
+      // sides — not a per-process counter like `seq` — so nothing is shifted
+      // here. Memory wins for an id both sides hold, because the only thing that
+      // can differ about one id is its `seen` flag, and memory is the newer
+      // answer to "has the person looked at it".
+      const merged = new Map(state.shortcuts.map(item => [item.id, item]))
+      for (const item of current.shortcuts) merged.set(item.id, item)
+      current.shortcuts = [...merged.values()]
+        .sort((a, b) => a.at - b.at)
+        .slice(-MAX_AGENT_SHORTCUTS)
       current.sequence = shift + current.sequence
       // A snapshot already in memory is left alone here. It came from the
       // transcript, and the transcript is the only thing that may add a stored
@@ -950,6 +1076,132 @@ class SessionState {
     return [...entry.paths.entries()]
       .sort((a, b) => b[1].seq - a[1].seq)
       .map(([file, at]) => ({ path: file, turn: at.turn, at: at.at, description: at.description }))
+  }
+
+  /**
+   * The model's shortcut suggestions for this conversation, newest first.
+   *
+   * Newest first because that is the order the strip draws and the order "which
+   * one did I just see appear" reads in. The stored order is oldest first, which
+   * is the order to evict in — the two are reversed here rather than stored
+   * twice, so there is one answer to "which end is old".
+   *
+   * @param {string} sessionId - the session.
+   * @returns {Array<object>} a copy of each row, or an empty list.
+   */
+  shortcutsSeen(sessionId) {
+    const entry = this.bySession.get(sessionId)
+    if (entry === undefined || entry.shortcuts.length === 0) return []
+    return [...entry.shortcuts].sort((a, b) => b.at - a.at).map(item => ({ ...item }))
+  }
+
+  /**
+   * Record one shortcut the model suggested.
+   *
+   * Not `store.add`: these rows never reach the person's own list until they
+   * promote one. The validation here is deliberately the same shape as the
+   * store's, but the two checks answer different questions — the store asks "may
+   * this enter the person's card", this one asks "may this be drawn in the
+   * strip" — and a row that fails this one must never reach the store, or the
+   * refusal would name a shortcut the person never saw.
+   *
+   * A repeated suggestion refreshes the row it already has instead of adding a
+   * sixth: the model re-proposing the same command is agreement, not volume.
+   *
+   * @param {string} sessionId - the session.
+   * @param {{ kind: string, name: string, value: string, icon?: string }} draft - what the model asked to keep.
+   * @returns {{ ok: true, duplicate: boolean, item: object } | { ok: false, reason: string }} the row, or why it was refused.
+   */
+  rememberShortcut(sessionId, draft) {
+    const entry = this.entry(sessionId)
+    if (entry === undefined) return { ok: false, reason: 'this conversation is no longer described by the panel' }
+    const kind = draft?.kind
+    if (KINDS.includes(kind) === false) return { ok: false, reason: `kind must be one of ${KINDS.join(', ')}` }
+    const name = typeof draft?.name === 'string' ? draft.name.trim() : ''
+    if (name.length === 0) return { ok: false, reason: 'name is required' }
+    if (name.length > MAX_NAME) return { ok: false, reason: `name must be at most ${MAX_NAME} characters` }
+    const value = typeof draft?.value === 'string' ? draft.value.trim() : ''
+    if (value.length === 0) return { ok: false, reason: 'value is required' }
+    if (value.length > MAX_VALUE) return { ok: false, reason: `value must be at most ${MAX_VALUE} characters` }
+    const icon = typeof draft?.icon === 'string' && QUICK_ICONS.includes(draft.icon) ? draft.icon : undefined
+    if (Array.isArray(entry.shortcuts) === false) entry.shortcuts = []
+    const seen = entry.shortcuts.find(item => item.kind === kind && item.name === name && item.value === value)
+    if (seen !== undefined) {
+      seen.at = this.now()
+      seen.seen = false
+      this.schedule(sessionId)
+      return { ok: true, duplicate: true, item: { ...seen } }
+    }
+    const item = {
+      id: shortcutId(),
+      kind,
+      name,
+      value,
+      ...(icon === undefined ? {} : { icon }),
+      at: this.now(),
+      seen: false,
+    }
+    entry.shortcuts.push(item)
+    // Trim after the push, so the row that just arrived is never the one dropped.
+    if (entry.shortcuts.length > MAX_AGENT_SHORTCUTS) {
+      entry.shortcuts.sort((a, b) => a.at - b.at)
+      entry.shortcuts.splice(0, entry.shortcuts.length - MAX_AGENT_SHORTCUTS)
+    }
+    this.schedule(sessionId)
+    return { ok: true, duplicate: false, item: { ...item } }
+  }
+
+  /**
+   * Mark one suggestion as looked at.
+   *
+   * Idempotent, and silent when the id is gone: the strip can be redrawn between
+   * the pointer arriving and the request landing, and a `seen` for a row the
+   * model already replaced is not an error the person needs to read.
+   *
+   * @param {string} sessionId - the session.
+   * @param {string} id - the row.
+   * @returns {boolean} true when a row changed.
+   */
+  markShortcutSeen(sessionId, id) {
+    const entry = this.bySession.get(sessionId)
+    if (entry === undefined || typeof id !== 'string') return false
+    const item = entry.shortcuts.find(row => row.id === id)
+    if (item === undefined || item.seen === true) return false
+    item.seen = true
+    this.schedule(sessionId)
+    return true
+  }
+
+  /**
+   * Drop one suggestion without promoting it.
+   *
+   * @param {string} sessionId - the session.
+   * @param {string} id - the row.
+   * @returns {boolean} true when a row was removed.
+   */
+  dropShortcut(sessionId, id) {
+    return this.takeShortcut(sessionId, id) !== undefined
+  }
+
+  /**
+   * Take one suggestion out of the strip, with its content.
+   *
+   * The caller promotes it (writes the person's own list) *before* calling this,
+   * because the other order loses the row if the write fails. The removal is the
+   * second half of a promotion, and it is also the whole of a dismissal.
+   *
+   * @param {string} sessionId - the session.
+   * @param {string} id - the row.
+   * @returns {object | undefined} the row, or undefined when it was not there.
+   */
+  takeShortcut(sessionId, id) {
+    const entry = this.bySession.get(sessionId)
+    if (entry === undefined || typeof id !== 'string') return undefined
+    const index = entry.shortcuts.findIndex(row => row.id === id)
+    if (index < 0) return undefined
+    const [item] = entry.shortcuts.splice(index, 1)
+    this.schedule(sessionId)
+    return { ...item }
   }
 
   /**
@@ -1199,7 +1451,10 @@ class SessionState {
       tools: [...entry.tools],
       servers,
       paths,
-      // Handed over as it stands, because `entry.summary` cannot be anything but
+      // Absent when empty, so a conversation that never suggested anything does
+      // not carry the field in every write. `readState` cannot tell absent from
+      // empty and does not need to: both read as "no suggestions yet".
+      ...(entry.shortcuts.length === 0 ? {} : { shortcuts: entry.shortcuts }),
       // normalised: it is written in exactly two places and both of them are the
       // reader — `rememberSummary` and the `readInto` merge, which takes the
       // value `readSummary` already rebuilt. Running the same five-field
@@ -1546,4 +1801,4 @@ class SessionState {
   }
 }
 
-export { SessionState, STATE_VERSION, WRITE_DELAY_MS, readState }
+export { SessionState, STATE_VERSION, MAX_AGENT_SHORTCUTS, WRITE_DELAY_MS, readState }

@@ -34,7 +34,7 @@
 
 import { Config } from './config.js'
 import { createReportTool } from './report-tool.js'
-import { createShortcutTool } from './quick-actions-tool.js'
+import { createShortcutTool, MAX_SAVES_PER_TURN } from './quick-actions-tool.js'
 import { createQuickActions } from './quick-actions.js'
 import { createPanelPrefs, isTopCard } from './panel-prefs.js'
 import { TranscriptStore, readToolCallBlock } from './transcript.js'
@@ -329,6 +329,35 @@ export function apply(ctx, config, options) {
   })
 
   /**
+   * How many shortcuts each agent's current turn has suggested.
+   *
+   * Declared here rather than beside the tool because `turn/end` — the only
+   * event that ends a turn — is handled further up this file. A map keyed by
+   * agent id, cleared on that event: the count is a fact about a turn, and a
+   * turn's end is the only thing that may reset it.
+   *
+   * @type {Map<string, number>}
+   */
+  const savesThisTurn = new Map()
+
+  /**
+   * The per-turn allowance passed to the shortcut tool.
+   *
+   * `MAX_SAVES_PER_TURN` lives next to the tool's own contract so a reader of
+   * the tool does not have to find this file to learn the limit; the counting
+   * lives here because only this file sees the turn boundary.
+   */
+  const shortcutBudget = {
+    available(agentId) {
+      return (savesThisTurn.get(typeof agentId === 'string' ? agentId : '') ?? 0) < MAX_SAVES_PER_TURN
+    },
+    take(agentId) {
+      const key = typeof agentId === 'string' ? agentId : ''
+      savesThisTurn.set(key, (savesThisTurn.get(key) ?? 0) + 1)
+    },
+  }
+
+  /**
    * The route this session is running on.
    *
    * Read from the session's own folded `request/context` events rather than from
@@ -541,6 +570,10 @@ export function apply(ctx, config, options) {
       revisions.bump(agentId)
       sessionState.rememberTurn(agentId)
       if (ended !== undefined) sessionState.rememberPaths(agentId, ended, endedTurn)
+      // A turn's allowance belongs to that turn. Cleared here rather than on
+      // `turn/start` because a resumed conversation can arrive with its turn
+      // already running, and then there is no start to clear it.
+      savesThisTurn.delete(agentId)
       // Write the summary now rather than when somebody opens the panel.
       //
       // `record` folded this turn into `previous` on the line above, so this is
@@ -864,26 +897,88 @@ export function apply(ctx, config, options) {
     const tools = toolCtx.tools
     if (tools === undefined || tools === null || typeof tools.register !== 'function') return
     ctx.effect(() => tools.register(createReportTool()), 'ui-evolve: report_output_files tool')
-    // The shortcut tool reads the same store the route writes, so a shortcut the
-    // model saves and one the person saves through the dialog are the same kind
-    // of entry afterwards. `cwdFor` is the same lookup `/panel` uses, which is
-    // what makes "project" mean the workspace the asking session is in.
+    // Off means off: the tool is not registered, so the model is never told it
+    // can suggest, and no prompt sentence points at it. Checked here rather than
+    // inside `execute` because a registered tool that always refuses still reads
+    // as a capability in the model's catalogue.
+    if (liveConfig().agentShortcuts === false) return
+
+    // The suggestion strip is a field of this conversation's document, so the
+    // tool writes through the same `SessionState` the panel reads — there is no
+    // second writer and no second validation. `userHas` asks the person's own
+    // card first, so a suggestion cannot duplicate a shortcut they saved by
+    // hand; `budget` is the per-turn allowance, cleared on `turn/end` above.
     ctx.effect(
       () =>
         tools.register(
           createShortcutTool({
-            store: () => quickActions,
-            // `cwdFor` is a property of the api deps built later in this file, not a
-            // binding in this scope. Reading it eagerly threw `cwdFor is not
-            // defined` and took the whole `apply()` down with it, which on a real
-            // host would look like the plugin never loading at all.
-            cwdFor: (agent) => workspaceFor(agent),
+            suggestionsFor: () => sessionState,
+            userHas: async (draft, agent) => {
+              if (quickActions === undefined || typeof quickActions.list !== 'function') return false
+              try {
+                const items = await quickActions.list('all', workspaceFor(agent), agent?.id)
+                return items.some(item => item.kind === draft.kind && item.name === draft.name && item.value === draft.value)
+              } catch {
+                // A card that cannot be read is not a reason to refuse a
+                // suggestion; the duplicate this was meant to prevent is one
+                // grey row, which the person can dismiss.
+                return false
+              }
+            },
+            budget: shortcutBudget,
             onChange: (agentId) => {
               if (typeof agentId === 'string' && agentId.length > 0) revisions.bump(agentId)
             }
           })
         ),
       'ui-evolve: create_shortcut tool'
+    )
+  })
+
+  // ------------------------------------------------------ shortcut hint --
+  //
+  // `create_shortcut` exists, but a model in the middle of a long turn does not
+  // think about it — and the one moment it would is the moment it just handed
+  // files over. This contributes a single sentence while that is true, and
+  // nothing otherwise: an empty string is dropped by the host, so an ordinary
+  // turn pays no tokens and no cache churn.
+  //
+  // It is deliberately not a standing instruction. A permanent reminder is read
+  // on every step of every turn — `skill-evolve`'s hint module measured 79,896
+  // characters of hint text over 132 snapshots on one real transcript — and it
+  // would ask for a suggestion after every delivery, including the ones nobody
+  // will ever reopen. The text flips at most twice in a turn: once when a
+  // delivery lands, once when the turn ends.
+  ctx.inject(['systemPrompt'], (promptCtx) => {
+    const systemPrompt = promptCtx.systemPrompt
+    if (systemPrompt === undefined || systemPrompt === null || typeof systemPrompt.context !== 'function') return
+    ctx.effect(
+      () =>
+        systemPrompt.context({
+          name: 'ui-evolve:shortcut-hint',
+          order: 122,
+          required: false,
+          text: (assembly) => {
+            if (liveConfig().agentShortcuts === false) return ''
+            const agentId = assembly?.agent?.id
+            if (typeof agentId !== 'string' || agentId.length === 0) return ''
+            // One suggestion is the whole reminder: the strip is the record, and
+            // repeating the sentence after the model already saved something
+            // would read as "save more" on every following step.
+            if (sessionState.shortcutsSeen(agentId).length > 0) return ''
+            const rows = transcripts.view(agentId)?.current?.delivered ?? []
+            const names = rows
+              .map(row => (typeof row?.path === 'string' ? row.path.split(/[\\/]/).pop() : undefined))
+              .filter(name => typeof name === 'string' && name.length > 0)
+              .slice(0, 3)
+            if (names.length === 0) return ''
+            const listed = names.length <= 2
+              ? names.join(' and ')
+              : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
+            return `This turn delivered ${listed}. If one of them is something the person will reopen, call create_shortcut once — it lands in this conversation's grey strip, not in their shortcut card. Do not save a file that only made sense for this turn.`
+          }
+        }),
+      'ui-evolve shortcut hint'
     )
   })
 
@@ -1171,6 +1266,36 @@ export function apply(ctx, config, options) {
        * `inFilter` / `forScope`, not by which instance answered.
        */
       quickActions,
+
+      /**
+       * The suggestion strip for one conversation.
+       *
+       * A separate dependency from `quickActions` on purpose: they are two
+       * files with two lifetimes, and the strip's owner is `session-state` —
+       * the same object that writes the conversation document. Reading the
+       * strip through the person's store would have made a `quick-actions.json`
+       * lookup decide what is drawn in a per-conversation card.
+       */
+      shortcutsFor(agentId) {
+        if (liveConfig().agentShortcuts === false) return []
+        return sessionState.shortcutsSeen(agentId)
+      },
+
+      /** One suggestion by id, without removing it. Promotion reads it first. */
+      findShortcut(agentId, id) {
+        if (liveConfig().agentShortcuts === false) return undefined
+        return sessionState.shortcutsSeen(agentId).find(item => item.id === id)
+      },
+
+      markShortcutSeen(agentId, id) {
+        if (liveConfig().agentShortcuts === false) return false
+        return sessionState.markShortcutSeen(agentId, id)
+      },
+
+      takeShortcut(agentId, id) {
+        if (liveConfig().agentShortcuts === false) return undefined
+        return sessionState.takeShortcut(agentId, id)
+      },
 
       /**
        * Whether the skill half wrote a skill.

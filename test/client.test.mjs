@@ -9697,6 +9697,66 @@ const treeNodes = (root, out = []) => {
   check('a renderer with no layout claims no fold it cannot see', layoutless.foldable === 'false', JSON.stringify(layoutless))
   check('and offers no sweep for it', layoutless.sweep === 'false', JSON.stringify(layoutless))
 
+  // ---- the model's suggestions: a band of their own ----
+  //
+  // The strip is not a fifth colour on the person's grid. It is a second band,
+  // because nineteen cells plus a plus is one row of arithmetic this card
+  // cannot grow, and its fold is measured against that grid. These assertions
+  // hold that line: the count stays the person's, the cells say where they came
+  // from, and the only way into the person's card is the menu.
+  {
+    const suggestions = [
+      { id: 's_aaaaaa', kind: 'command', name: '跑测试', value: 'npm test', at: 1, seen: false },
+      { id: 's_bbbbbb', kind: 'prompt', name: '审查', value: '审一下', at: 2, seen: true },
+    ]
+    const payload = { ...quickPayload, agent: { items: suggestions, cap: 5 } }
+    const routes = topRoutes('quick', quickPayload)
+    const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: payload }) }, gridPerRow: 5, gridCells: 3 })
+    instance.module.apply(instance.ctx)
+    pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+    await settle()
+    let tree = await instance.renderer.deepRender(instance.seat('cards'))
+    const line = byClass(tree, 'dsse-qa-agent-line')
+    check('a folded card says how many suggestions are waiting', line.length === 1 && textOf(line[0]).includes('2'), textOf(tree).slice(0, 200))
+    check('and draws no suggestion cell before it is opened', treeNodes(tree).filter((node) => node.props?.['data-agent'] === 'true').length === 0)
+    const expand = treeNodes(tree).filter((node) => node.props?.type === 'button' && String(node.props?.className ?? '').includes('dsse-qa-expand'))[0]
+    check('the expand button is there to open it', expand !== undefined)
+    expand?.props.onClick()
+    await settle()
+    tree = await instance.renderer.deepRender(instance.seat('cards'))
+    const cells = treeNodes(tree).filter((node) => node.props?.['data-agent'] === 'true')
+    check('the band draws one cell per suggestion', cells.length === 2, String(cells.length))
+    check('only the unread one carries the new mark', cells.filter((node) => node.props?.['data-new'] === 'true').length === 1, JSON.stringify(cells.map((node) => node.props?.['data-new'])))
+    check('and the read one says so', cells.filter((node) => node.props?.['data-new'] === 'false').length === 1)
+    // The count is the person's list, and the suggestions are a different file.
+    check('the count still describes only the person\'s shortcuts', textOf(byClass(tree, 'dsse-qa-count')[0]).trim() === '2/20', textOf(byClass(tree, 'dsse-qa-count')[0]).trim())
+    const sheet = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
+    const agentRule = /\.dsse-qa-cell\[data-agent="true"\]\{([^}]*)\}/.exec(sheet)
+    check('a suggestion is styled by its own attribute, not by a scope class', agentRule !== null && /bg-layer-2/.test(agentRule[1]), agentRule === null ? 'no agent rule' : agentRule[1].slice(0, 90))
+    // Pointing at a row is the person reading it, which is what retires the dot.
+    cells[0].props.onPointerEnter()
+    await settle()
+    const posts = instance.calls.filter((row) => String(row.url).includes('/quick-actions') && row.init?.method === 'POST')
+    check('reading a suggestion records that it was seen', posts.length === 1 && String(posts[0].init?.body).includes('"op":"seen"'), JSON.stringify(posts.map((row) => row.init?.body)))
+    // Edit mode turns the same cell into the promotion question.
+    const edit = treeNodes(tree).filter((node) => node.props?.['data-edittoggle'] !== undefined)[0]
+    edit?.props.onClick()
+    await settle()
+    tree = await instance.renderer.deepRender(instance.seat('cards'))
+    const again = treeNodes(tree).filter((node) => node.props?.['data-agent'] === 'true')
+    again[1]?.props.onClick()
+    await settle()
+    tree = await instance.renderer.deepRender(instance.seat('cards'))
+    const menu = treeNodes(tree).filter((node) => String(node.props?.className ?? '').includes('dsse-qa-promote'))[0]
+    check('edit mode asks where the suggestion should be kept', menu !== undefined, 'no promotion menu rendered')
+    const choices = treeNodes(menu ?? {}).filter((node) => node.props?.['data-promote'] !== undefined)
+    check('with both scopes, and no third', choices.length === 2 && choices.map((node) => node.props['data-promote']).join(',') === 'global,project', JSON.stringify(choices.map((node) => node.props?.['data-promote'])))
+    choices[1]?.props.onClick()
+    await settle()
+    const promoted = instance.calls.filter((row) => String(row.url).includes('/quick-actions') && row.init?.method === 'POST' && String(row.init?.body).includes('promote'))
+    check('choosing a scope promotes the row into the person\'s card', promoted.length === 1 && String(promoted[0].init?.body).includes('"scope":"project"'), JSON.stringify(promoted.map((row) => row.init?.body)))
+  }
+
   // Dragging the monitor column wider re-lands the same cells on fewer rows. The
   // observer is the only path that re-measures; without it the card keeps a fold
   // it no longer has, and the sweep keeps pulsing around a dead button.

@@ -296,8 +296,9 @@ const mutations = [
     file: state,
     label: 'a merge carries two full file lists at once',
     suites: ['test/session-state.test.mjs'],
-    from: '      this.trimPaths(current)\n      current.sequence = shift + current.sequence',
-    to: '      current.sequence = shift + current.sequence',
+    // The shortcut merge landed between these two lines; the anchor is the trimming call plus the next statement, which is what the mutation removes.
+    from: '      this.trimPaths(current)\n      // Shortcuts merge by `id`',
+    to: '      // Shortcuts merge by `id`',
     why: 'the cap lives in rememberPaths alone without this line, so a process that records before its first load keeps the file list plus its own and writes the sum back — three restarts measured 400, 600, then 800 against a cap of 200',
   },
   {

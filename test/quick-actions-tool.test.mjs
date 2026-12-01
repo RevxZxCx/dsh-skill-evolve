@@ -1,62 +1,78 @@
 /**
- * `create_shortcut` — the tool the model uses to save a shortcut.
+ * `create_shortcut` — the tool the model uses to suggest a shortcut.
  *
- * Three things are worth testing here and they are all about what the tool
- * refuses, not what it saves: every refusal is a place where the model would
- * otherwise be told "saved" about something that is not in the file.
+ * The contract changed shape in the suggestion-strip work, and every assertion
+ * here is about the half that changed: a suggestion goes into **this
+ * conversation's strip**, never into the person's own card. The failures that
+ * matter are the ones that would tell the model "saved" about something that is
+ * not in any file, so the refusals are tested first and the happy path second.
  *
- * 1. The schema the model reads. A `kind` enum is not decoration — it is the
- *    difference between a model choosing "shell" and being refused afterwards.
- * 2. The scope decision. "project" with no workspace must fail loudly; the
- *    alternative is a shortcut saved into a bucket nothing will ever read.
- * 3. The store is the only writer. A tool that validated on its own would be a
- *    second copy of the rules, and the copy that is wrong is always the second.
+ * What is deliberately absent from this suite: a `scope` parameter, and any
+ * dependency on the user's store. Both were true of the previous version, and
+ * both would now be a wrong guess written somewhere it cannot be undone.
  */
-
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createQuickActions, KINDS, MAX_NAME } from '../packages/ui-evolve/lib/quick-actions.js'
-import { createShortcutTool } from '../packages/ui-evolve/lib/quick-actions-tool.js'
+import { SessionState } from '../packages/ui-evolve/lib/session-state.js'
+import { SessionStore } from '../packages/ui-evolve/lib/session-store.js'
+import { KINDS, MAX_NAME, MAX_VALUE } from '../packages/ui-evolve/lib/quick-actions.js'
+import { MAX_SAVES_PER_TURN, createShortcutTool } from '../packages/ui-evolve/lib/quick-actions-tool.js'
 
 let passed = 0
 let failed = 0
+const failures = []
 
-function check(label, condition, detail) {
-  if (condition === true) {
+function check(label, ok, detail) {
+  if (ok === true) {
     passed += 1
     return
   }
   failed += 1
-  console.log(`FAIL ${label}${detail === undefined ? '' : ` — ${detail}`}`)
+  failures.push(`${label}${detail === undefined ? '' : ` — ${detail}`}`)
 }
 
 const roots = []
+process.on('exit', () => {
+  for (const root of roots) {
+    try {
+      rmSync(root, { recursive: true, force: true })
+    } catch {
+      // A leftover directory is better than hiding the failure that explains it.
+    }
+  }
+})
 
-function makeRoot(prefix) {
-  const root = mkdtempSync(join(tmpdir(), `${prefix}-`))
+function sandbox() {
+  const root = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'quick-tool-'))
   roots.push(root)
-  return root
+  return join(root, 'plugin-data', 'skill-evolve', 'sessions')
+}
+
+/** A real conversation state, so "where the row lands" is not simulated. */
+function stripIn(root) {
+  return new SessionState({ store: new SessionStore({ root }), delayMs: 0, log: () => {} })
+}
+
+const SESSION = 'session-4f2a9c1e-0000-4a00-8000-000000000001'
+
+function agentFor(sessionId = SESSION, id = 'agent-1') {
+  return { id, session: { id: sessionId } }
 }
 
 function build(overrides = {}) {
-  const root = overrides.root ?? makeRoot('quick-tool')
-  const store = createQuickActions({ root })
   const calls = []
   const tool = createShortcutTool({
-    store: () => (overrides.noStore === true ? undefined : store),
-    cwdFor: (agent) => agent?.session?.header?.cwd ?? '',
+    suggestionsFor: () => overrides.strip,
+    userHas: overrides.userHas,
+    budget: overrides.budget,
     onChange: (agentId) => calls.push(agentId),
-    ...overrides.tool
   })
-  return { root, store, tool, calls }
+  return { tool, calls }
 }
 
-/** The `exec` the host hands a tool: an agent whose session carries the cwd. */
-function agentAt(cwd, id = 'a', sessionId = 'session-4f2a9c1e-0000-4a00-8000-000000000001') {
-  return { id, session: { id: sessionId, header: { cwd } } }
-}
+const draft = { kind: 'command', name: '跑测试', value: 'npm test' }
 
 async function main() {
   // ---- the schema the model reads -------------------------------------
@@ -64,175 +80,143 @@ async function main() {
     const { tool } = build()
     const schema = tool.parameters
     check('the tool is named create_shortcut', tool.name === 'create_shortcut', tool.name)
-    check(
-      'every kind is offered in the schema',
-      Array.isArray(schema.properties.kind.enum) && schema.properties.kind.enum.join(',') === KINDS.join(','),
-      JSON.stringify(schema.properties.kind.enum)
-    )
-    check(
-      'name is capped in the schema, not only in execute',
-      schema.properties.name.maxLength === MAX_NAME,
-      String(schema.properties.name.maxLength)
-    )
-    check(
-      'value, kind and name are required',
-      schema.required.join(',') === 'kind,name,value',
-      schema.required.join(',')
-    )
-    check(
-      'scope offers exactly the two buckets',
-      schema.properties.scope.enum.join(',') === 'global,project',
-      JSON.stringify(schema.properties.scope.enum)
-    )
+    check('every kind is offered in the schema', Array.isArray(schema.properties.kind?.enum) && schema.properties.kind.enum.join(',') === KINDS.join(','), JSON.stringify(schema.properties.kind?.enum))
+    check('name is capped in the schema, not only in execute', schema.properties.name?.maxLength === MAX_NAME, String(schema.properties.name?.maxLength))
+    check('value is capped in the schema too', schema.properties.value?.maxLength === MAX_VALUE, String(schema.properties.value?.maxLength))
+    check('kind, name and value are required', schema.required?.join(',') === 'kind,name,value', schema.required?.join(','))
+    check('the model cannot smuggle extra fields in', schema.additionalProperties === false)
+    // The whole point of this release: the model does not choose a scope.
+    check('there is no scope parameter any more', Object.hasOwn(schema.properties, 'scope') === false, JSON.stringify(Object.keys(schema.properties)))
   }
 
-  // ---- the happy path --------------------------------------------------
+  // ---- a suggestion lands in the conversation's strip ------------------
   {
-    const { store, tool, calls } = build()
-    const answer = await tool.execute(
-      { kind: 'command', name: '全量门禁', value: '/gate', scope: 'project', icon: 'shield' },
-      { agent: agentAt('F:/work/app') }
-    )
-    check('a valid project shortcut is saved', answer.ok === true, JSON.stringify(answer))
-    check('the answer names the shortcut', answer.name === '全量门禁', answer.name)
-    check('the answer says which scope it landed in', answer.scope === 'project', answer.scope)
-    check('the panel is told to redraw', calls.length === 1 && calls[0] === 'a', JSON.stringify(calls))
-    const document = await store.read()
-    check('it is really in the file', document.items.length === 1, String(document.items.length))
-    check('with the icon the model asked for', document.items[0].icon === 'shield', document.items[0].icon)
-    check('and the workspace key of the asking session', typeof document.items[0].projectKey === 'string' && document.items[0].projectKey.length > 0, String(document.items[0].projectKey))
+    const root = sandbox()
+    const strip = stripIn(root)
+    const { tool, calls } = build({ strip })
+    const result = await tool.execute(draft, { agent: agentFor() })
+    check('a suggestion is accepted', result.ok === true, JSON.stringify(result))
+    check('the answer names the row', typeof result.id === 'string' && result.id.length > 0, JSON.stringify(result))
+    check('and is not a duplicate', result.duplicate === false, JSON.stringify(result))
+    check('the strip holds it', strip.shortcutsSeen(SESSION).length === 1, JSON.stringify(strip.shortcutsSeen(SESSION)))
+    await strip.flush(SESSION)
+    const stored = await new SessionStore({ root }).read(SESSION)
+    check('and the conversation file carries it', stored?.shortcuts?.[0]?.value === 'npm test', JSON.stringify(stored?.shortcuts))
+    // The person's own list is a different file, and nothing here may create it.
+    const userFile = join(root, '..', 'quick-actions.json')
+    check('the person\'s own shortcut file is untouched', existsSync(userFile) === false, userFile)
+    check('the panel is woken', calls.length === 1 && calls[0] === 'agent-1', JSON.stringify(calls))
   }
 
-  // ---- a global shortcut -------------------------------------------------
+  // ---- the strip answers a repeat as the row it already has ------------
   {
-    const { store, tool } = build()
-    const answer = await tool.execute(
-      { kind: 'prompt', name: '写周报', value: '把这周的提交整理成周报', scope: 'global' },
-      { agent: agentAt('F:/work/app') }
-    )
-    check('a global shortcut is saved', answer.ok === true, JSON.stringify(answer))
-    const document = await store.read()
-    check('it carries no workspace key', document.items[0].projectKey === undefined, String(document.items[0].projectKey))
-    check(
-      'and it is visible from any workspace',
-      (await store.list('all', 'F:/elsewhere/x', 'b')).length === 1,
-      String((await store.list('all', 'F:/elsewhere/x', 'b')).length)
-    )
+    const root = sandbox()
+    const strip = stripIn(root)
+    const tool = createShortcutTool({ suggestionsFor: () => strip, onChange: () => {} })
+    await tool.execute(draft, { agent: agentFor() })
+    const again = await tool.execute(draft, { agent: agentFor() })
+    check('a repeated suggestion is not a second row', again.duplicate === true, JSON.stringify(again))
+    check('and the strip still holds one', strip.shortcutsSeen(SESSION).length === 1, JSON.stringify(strip.shortcutsSeen(SESSION)))
   }
 
-  // ---- what it refuses ---------------------------------------------------
+  // ---- refusals that must not touch the strip --------------------------
   {
-    const { store, tool } = build()
-    const before = (await store.read()).items.length
-
-    const noStore = await createShortcutTool({ store: () => undefined }).execute(
-      { kind: 'command', name: 'x', value: '/x', scope: 'global' },
-      { agent: agentAt('F:/work/app') }
-    )
-    check('no store is a refusal, not a crash', noStore.ok === false && noStore.code === 'no-store', JSON.stringify(noStore))
-
-    const badKind = await tool.execute(
-      { kind: 'shell', name: 'x', value: 'ls', scope: 'global' },
-      { agent: agentAt('F:/work/app') }
-    )
-    check('an unknown kind is refused before the store sees it', badKind.ok === false && badKind.code === 'bad-kind', JSON.stringify(badKind))
-
-    const noName = await tool.execute(
-      { kind: 'command', name: '   ', value: '/x', scope: 'global' },
-      { agent: agentAt('F:/work/app') }
-    )
-    check('a whitespace-only name is refused', noName.ok === false && noName.code === 'no-name', JSON.stringify(noName))
-
-    const noValue = await tool.execute(
-      { kind: 'command', name: 'x', scope: 'global' },
-      { agent: agentAt('F:/work/app') }
-    )
-    check('a missing value is refused', noValue.ok === false && noValue.code === 'no-value', JSON.stringify(noValue))
-
-    const noWorkspace = await tool.execute(
-      { kind: 'command', name: 'x', value: '/x', scope: 'project' },
-      { agent: { id: 'a' } }
-    )
-    check(
-      'a project shortcut with no workspace is refused',
-      noWorkspace.ok === false && noWorkspace.code === 'no-workspace',
-      JSON.stringify(noWorkspace)
-    )
-
-    // The store's own rules still fire through the tool: a command that does not
-    // start with "/" is the store's business, and the tool must carry its reason
-    // through rather than invent one.
-    const refusedByStore = await tool.execute(
-      { kind: 'web', name: 'x', value: '不是网址', scope: 'global' },
-      { agent: agentAt('F:/work/app') }
-    )
-    check(
-      'a store refusal comes back as refused with the store reason',
-      refusedByStore.ok === false && refusedByStore.code === 'refused' && /http/i.test(String(refusedByStore.error)),
-      JSON.stringify(refusedByStore)
-    )
-
-    const after = (await store.read()).items.length
-    check('nothing was written by any of the refusals', after === before, `${before} -> ${after}`)
+    const root = sandbox()
+    const strip = stripIn(root)
+    const { tool } = build({ strip })
+    for (const [label, args, code] of [
+      ['an unknown kind', { ...draft, kind: 'shell' }, 'bad-kind'],
+      ['an empty name', { ...draft, name: '   ' }, 'no-name'],
+      ['an empty value', { ...draft, value: '  ' }, 'no-value'],
+    ]) {
+      const refused = await tool.execute(args, { agent: agentFor() })
+      check(`a suggestion with ${label} is refused`, refused.ok === false && refused.code === code, JSON.stringify(refused))
+    }
+    check('none of the refusals wrote a row', strip.shortcutsSeen(SESSION).length === 0, JSON.stringify(strip.shortcutsSeen(SESSION)))
   }
 
-  // ---- saving the same thing twice -------------------------------------
+  // ---- the person already owns it --------------------------------------
   {
-    const { store, tool } = build()
-    const first = await tool.execute(
-      { kind: 'command', name: '测试', value: '/test', scope: 'global' },
-      { agent: agentAt('F:/work/app') }
-    )
-    const second = await tool.execute(
-      { kind: 'command', name: '测试', value: '/test-all', scope: 'global' },
-      { agent: agentAt('F:/work/app') }
-    )
-    check('the first save is not a duplicate', first.duplicate === false, String(first.duplicate))
-    check('the second save is reported as a duplicate', second.duplicate === true, JSON.stringify(second))
-    const document = await store.read()
-    check('and the existing entry was not overwritten', document.items.length === 1 && document.items[0].value === '/test', JSON.stringify(document.items))
+    const root = sandbox()
+    const strip = stripIn(root)
+    const { tool } = build({ strip, userHas: async () => true })
+    const result = await tool.execute(draft, { agent: agentFor() })
+    check('a shortcut already in the person\'s card is not suggested again', result.ok === false && result.inUserBar === true, JSON.stringify(result))
+    check('and nothing was written', strip.shortcutsSeen(SESSION).length === 0)
   }
 
-  // ---- the rendered text tells the model what happened -------------------
+  // ---- the per-turn allowance ------------------------------------------
+  {
+    const root = sandbox()
+    const strip = stripIn(root)
+    const budget = { available: () => false, take: () => { throw new Error('take must not be called when the budget is spent') } }
+    const { tool } = build({ strip, budget })
+    const result = await tool.execute(draft, { agent: agentFor() })
+    check('a spent allowance is refused', result.ok === false && result.code === 'turn-full', JSON.stringify(result))
+    check('and the strip is untouched', strip.shortcutsSeen(SESSION).length === 0)
+
+    // The real budget object, driven end to end: two are accepted, the third is
+    // not, and `take` only ever runs on a successful write.
+    let used = 0
+    const liveBudget = { available: () => used < MAX_SAVES_PER_TURN, take: () => { used += 1 } }
+    const live = createShortcutTool({ suggestionsFor: () => strip, budget: liveBudget })
+    const first = await live.execute({ ...draft, name: 'a' }, { agent: agentFor() })
+    const second = await live.execute({ ...draft, name: 'b' }, { agent: agentFor() })
+    const third = await live.execute({ ...draft, name: 'c' }, { agent: agentFor() })
+    check('two suggestions in one turn are accepted', first.ok === true && second.ok === true, JSON.stringify([first, second]))
+    check('the third is refused', third.ok === false && third.code === 'turn-full', JSON.stringify(third))
+    check('and exactly two rows exist', strip.shortcutsSeen(SESSION).length === 2, JSON.stringify(strip.shortcutsSeen(SESSION).map(row => row.name)))
+  }
+
+  // ---- a strip that is not wired, or that fails -------------------------
+  {
+    const { tool } = build({ strip: undefined })
+    const missing = await tool.execute(draft, { agent: agentFor() })
+    check('no strip answers no-strip rather than pretending', missing.ok === false && missing.code === 'no-strip', JSON.stringify(missing))
+  }
+  {
+    const { tool } = build({ strip: { rememberShortcut: () => ({ ok: false, reason: 'the cap is 5' }) } })
+    const refused = await tool.execute(draft, { agent: agentFor() })
+    check('a strip refusal is reported with its reason', refused.ok === false && refused.code === 'refused' && String(refused.error).includes('cap is 5'), JSON.stringify(refused))
+  }
+  {
+    const { tool } = build({ strip: { rememberShortcut: () => { throw new Error('disk on fire') } } })
+    const failedWrite = await tool.execute(draft, { agent: agentFor() })
+    check('a throwing strip is a write failure, not a crash', failedWrite.ok === false && failedWrite.code === 'write-failed' && String(failedWrite.error).includes('disk on fire'), JSON.stringify(failedWrite))
+  }
+
+  // ---- icons: offered, validated, dropped when unknown ------------------
+  {
+    const root = sandbox()
+    const strip = stripIn(root)
+    const tool = createShortcutTool({ suggestionsFor: () => strip })
+    await tool.execute({ ...draft, name: 'with-icon', icon: 'search' }, { agent: agentFor() })
+    await tool.execute({ ...draft, name: 'bad-icon', icon: 'not-a-real-icon' }, { agent: agentFor() })
+    const rows = strip.shortcutsSeen(SESSION)
+    const listed = rows.find(row => row.name === 'with-icon')
+    const unknown = rows.find(row => row.name === 'bad-icon')
+    check('a listed icon is kept', listed?.icon === 'search', JSON.stringify(listed))
+    check('an unknown icon is dropped rather than refused', unknown !== undefined && unknown.icon === undefined, JSON.stringify(unknown))
+  }
+
+  // ---- render text says where the row went ------------------------------
   {
     const { tool } = build()
-    const okText = tool.output.render({}, { ok: true, duplicate: false, name: '全量门禁', kind: 'command', scope: 'project' })
-    check('a save is described as a save', /Saved/.test(okText[0].text) && /全量门禁/.test(okText[0].text), okText[0].text)
-    const dupText = tool.output.render({}, { ok: true, duplicate: true, name: '测试', kind: 'command', scope: 'global' })
-    check('a duplicate says nothing changed', /already saved/.test(dupText[0].text) && /nothing was changed/.test(dupText[0].text), dupText[0].text)
-    const failText = tool.output.render({}, { ok: false, code: 'refused', error: 'a web shortcut must be an http or https address' })
-    check('a refusal carries the code and the reason', /refused/.test(failText[0].text) && /http/.test(failText[0].text), failText[0].text)
+    const saved = tool.output.render({}, { ok: true, name: '跑测试', kind: 'command', id: 's_1' })[0].text
+    check('the saved answer says it is in the grey strip', saved.includes('grey strip'), saved)
+    const duplicate = tool.output.render({}, { ok: true, duplicate: true, name: '跑测试', kind: 'command' })[0].text
+    check('a duplicate says it was not added twice', duplicate.includes('not added twice'), duplicate)
+    const owned = tool.output.render({}, { ok: false, inUserBar: true, name: '跑测试', kind: 'command' })[0].text
+    check('an already-owned shortcut names the person\'s card', owned.includes('shortcut card'), owned)
   }
-
-  // ---- the owner the card's "this session" filter asks with --------------
-  {
-    const { root, tool, store } = build()
-    const owner = 'session-7c1e3b40-1111-4b22-9333-444455556666'
-    const saved = await tool.execute(
-      { kind: 'prompt', name: 'owner', value: '把这次的重构图写成一份交接', scope: 'project' },
-      { agent: agentAt('F:/work/app', 'a', owner) }
-    )
-    check('a shortcut saved by the model is accepted', saved?.ok === true, JSON.stringify(saved))
-    const mine = await store.list('session', 'F:/work/app', owner)
-    check('and it belongs to the conversation that made it', mine.length === 1 && mine[0]?.name === 'owner', JSON.stringify(mine.map((item) => item.name)))
-    const other = await store.list('session', 'F:/work/app', 'session-7c1e3b40-9999-4b22-9333-444455556666')
-    check('while a different conversation does not see it', other.length === 0, JSON.stringify(other.map((item) => item.name)))
-    // A resumed conversation can hand the tool an agent whose session id is
-    // missing. The shortcut still saves; it simply belongs to no conversation.
-    const loose = await tool.execute(
-      { kind: 'prompt', name: 'loose', value: '这条没有会话归属，只应出现在工作区视图', scope: 'project' },
-      { agent: { id: 'a', session: { header: { cwd: 'F:/work/app' } } } }
-    )
-    check('a tool call without a session id still saves', loose?.ok === true, JSON.stringify(loose))
-    const afterLoose = await store.list('session', 'F:/work/app', owner)
-    check('and it is not filed under anyone else', afterLoose.length === 1 && afterLoose[0]?.name === 'owner', JSON.stringify(afterLoose.map((item) => item.name)))
-    check('a session id that is not a host session id is dropped, not stored', loose?.item?.sessionId === undefined, JSON.stringify(loose?.item?.sessionId))
-    rmSync(root, { recursive: true, force: true })
-  }
-
-  for (const root of roots) rmSync(root, { recursive: true, force: true })
-  console.log(`\n${passed} passed, ${failed} failed`)
-  if (failed > 0) process.exit(1)
 }
 
 await main()
+
+for (const root of roots) rmSync(root, { recursive: true, force: true })
+
+console.log(`\n${passed} passed, ${failed} failed`)
+if (failed > 0) {
+  for (const failure of failures) console.error(`  ✗ ${failure}`)
+  process.exit(1)
+}

@@ -683,7 +683,7 @@ const mutations = [
     // matters most: the fixtures were built for the old rule and could be made
     // to agree with a wrong one, while the real file cannot.
     suites: ['test/session-state.test.mjs', 'test/fixture-data.test.mjs', 'test/real-data.test.mjs'],
-    from: '  if (stored.state === STATE_VERSION && isRecord(stored.paths)) {',
+    from: '  if (PATH_VERSIONS.has(stored.state) && isRecord(stored.paths)) {',
     to: '  if (isRecord(stored.paths)) {',
     why: 'v1 and v2 recorded "this session touched this file", inferred by four collectors that no longer exist; v3 records "this session delivered this document". Reading the old rows under the new heading puts files the model never offered in front of a reader who was promised it had, which is the whole reason the version was bumped rather than the rows normalised.',
   },
@@ -701,8 +701,8 @@ const mutations = [
     // the condition: a `to:` that only touched the condition could make the
     // clearing unconditional (killing the v3 control) rather than removing it
     // (killing the v2 case this entry is named after).
-    from: "    const restorable = isRecord(stored.previous) && stored.state !== STATE_VERSION\n      ? { ...stored.previous, paths: [] }\n      : stored.previous\n",
-    to: "    const restorable = isRecord(stored.previous) && stored.state !== STATE_VERSION\n      ? { ...stored.previous }\n      : stored.previous\n",
+    from: "    const restorable = isRecord(stored.previous) && PATH_VERSIONS.has(stored.state) === false\n      ? { ...stored.previous, paths: [] }\n      : stored.previous\n",
+    to: "    const restorable = isRecord(stored.previous) && PATH_VERSIONS.has(stored.state) === false\n      ? { ...stored.previous }\n      : stored.previous\n",
     why: 'The version bump exists because v1 and v2 recorded "this session touched this file" while v3 records "this session delivered this document". `readState` refuses the old rows; handing `previous` over whole lets the same records back in through the other door, and every read would `stat` them to find the few documents among them -- on this machine 74 files, 608 entries, 39 of them documents.',
   },
 ]

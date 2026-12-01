@@ -46,7 +46,7 @@ does not match, and throws on a duplicate. A new or renamed client bundle needs 
 
 ## Configuration
 
-Eight keys, all optional. They are the panel's own; the detection settings live in
+Nine keys, all optional. They are the panel's own; the detection settings live in
 `@revxz/dsh-skill-evolve`.
 
 | Key | Default | Meaning |
@@ -59,6 +59,7 @@ Eight keys, all optional. They are the panel's own; the detection settings live 
 | `panelSuggestions` | `true` | Offer the next step after a turn ends: chips above the composer, and one line of ghost text inside an empty one. Default on because the offer only costs a call when a composer asks for it |
 | `suggestionCount` | `3` | How many offers to ask for. Clamped to 2–3 in `lib/suggest.js` — one chip is a button, not a choice |
 | `topCard` | `"recap"` | Which card owns the top slot: `"recap"` (the previous-turn summary) or `"quick"` (your own shortcuts). Not a display switch — `"quick"` also derives `panelSummary: false` in `lib/index.js`, so the per-turn warm-up and the on-demand summary read both stop instead of running unseen |
+| `agentShortcuts` | `true` | Let the model suggest shortcuts into **this conversation's** grey strip: five rows, oldest replaced first, never counted against your own nineteen. Off means `create_shortcut` is not registered, the one-sentence prompt reminder stays empty, and the strip is neither read nor written; suggestions already stored are kept |
 
 ## The routes
 
@@ -66,10 +67,14 @@ The panel talks to the host over a prefix route registered at
 `/api/ui-evolve`: `GET|HEAD /panel`, `GET|HEAD /speed`, `GET /models`,
 `GET|POST /config`, `GET|POST /candidates`, `POST /propose`,
 `GET|HEAD /suggestions`, `GET|HEAD /quick-actions` (the shortcut card;
-`?filter=all|workspace|session&agent=<id>`), `POST /quick-actions` (the only
-route that writes something the person owns: `add`, `update`, `remove`, `move`,
-ending in `stateDir()/quick-actions.json`), and `GET /events` (the event stream
-the panel subscribes to; it answers `text/event-stream`).
+`?filter=all|workspace|session&agent=<id>`; its answer also carries `agent:
+{ items, cap }` for the five suggestions this conversation holds), `POST
+/quick-actions` (the only route that writes something the person owns: `add`,
+`update`, `remove`, `move`, ending in `stateDir()/quick-actions.json`; plus
+`promote`, `seen` and `drop` for the suggestion strip, where `promote` writes the
+person's file first and takes the row out of the strip only after that
+succeeded), and `GET /events` (the event stream the panel subscribes to; it
+answers `text/event-stream`).
 
 `POST /config` is the second route that writes, and it writes only one key:
 `topCard` goes to `stateDir()/panel-prefs.json` (see **What the panel remembers**
@@ -100,6 +105,7 @@ Three kinds of fact, all describing one conversation, all in one file:
 | The skills this session loaded, and by which path | the second card; a "load" is either the `skill` tool or a `/name` gesture |
 | The MCP tool names this session called | the second card; server names are parsed out of `mcp__<server>__<tool>` |
 | The last finished turn's snapshot | the first and third cards; counts, commands, paths, the prose source |
+| The model's shortcut suggestions (v4) | the grey strip; five at most, oldest replaced first, and gone with the conversation — they are not the person's list and never count against its nineteen |
 
 The file also carries the shared recency clock those rows sort by, so the order a
 person saw is the order they see again.
@@ -155,6 +161,13 @@ Disposal is not deletion. When an agent is disposed the in-memory entry is
 released and flushed but the **file stays** — the host disposes every agent on
 shutdown, so deleting there would wipe the panel on each restart, which is the
 whole thing this is meant to prevent.
+
+**The strip is a field of that same document, not a third file.** `shortcuts`
+(v4) holds at most five model suggestions, each with a kind, a name, a value and
+a `seen` flag; the cap is per conversation, the oldest is replaced first, and
+archiving the conversation removes them with it. They are deliberately not in
+`quick-actions.json`: that file is the person's own list, and one chat's guesses
+would grow it forever with nothing to prune them.
 
 **Two more files live in the same directory, and neither is per-conversation.**
 `quick-actions.json` holds the shortcut card's entries; `panel-prefs.json` holds

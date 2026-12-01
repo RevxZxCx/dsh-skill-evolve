@@ -11,7 +11,9 @@
 
 ## 2. 进行中任务（`docs/tasks/`）
 
-当前无进行中任务单。新建多 Agent 任务请复制 [`docs/tasks/_template.md`](../tasks/_template.md)。
+| 任务单 | 状态 | 阶段 | 负责人 | 标题 |
+| --- | --- | --- | --- | --- |
+| [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | in_review | Step 4/10（代码与测试已落地，变异与审查进行中） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
 
 ## 3. 待闭环真机验收 / 阻塞项
 

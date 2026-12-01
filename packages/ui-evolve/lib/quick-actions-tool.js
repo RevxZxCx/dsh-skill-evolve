@@ -1,5 +1,5 @@
 /**
- * `create_shortcut` — let the model save a reusable shortcut for the person.
+ * `create_shortcut` — let the model suggest a reusable shortcut for the person.
  *
  * ## Why this is a tool and not a button
  *
@@ -9,19 +9,28 @@
  * the same way twice. Asking them to retype it into a dialog is exactly the work
  * the shortcut was supposed to remove.
  *
- * ## Why it writes through the store and not through HTTP
+ * ## Why the suggestion strip, not the person's card
  *
- * The store is the one place that owns the file, the validation and the
- * per-scope cap. A tool that posted to its own route would be a second writer
- * with its own copy of the rules, and the two would drift. It takes the same
- * `store` the route takes, so a shortcut saved by the model and one saved by the
- * dialog are indistinguishable afterwards.
+ * A shortcut the model saves is a guess, and a guess does not belong in a list
+ * somebody curated by hand. It lands in this conversation's own strip — five
+ * rows, oldest replaced first — drawn in grey with a "new" mark. The person
+ * promotes the ones worth keeping; the strip disappears with the conversation.
+ * The alternative was tried in the design and rejected: writing straight into
+ * `quick-actions.json` spends the person's nineteen slots on a model's opinion,
+ * and a wrong guess then costs them a manual delete.
+ *
+ * ## Why it writes through `session-state` and not through HTTP
+ *
+ * The strip is a field of this conversation's document, and `session-state.js`
+ * is the one place that owns that file, its version gate and its cap. A tool
+ * that posted to a route would be a second writer, and the two would drift.
  *
  * ## What it deliberately is not
  *
  * Not `run_shortcut`: `command` shortcuts, when the person clicks one in the
  * card, are typed into the composer and submitted. A model-initiated run would
- * start a shell command nothing asked for. This only saves.
+ * start a shell command nothing asked for. Not `present` either: that one
+ * declares files for the conversation, this one saves an action.
  *
  * @module @revxz/dsh-ui-evolve/quick-actions-tool
  */
@@ -29,11 +38,24 @@
 import { KINDS, MAX_NAME, MAX_VALUE, QUICK_ICONS, KIND_ICONS } from './quick-actions.js'
 
 /**
+ * How many suggestions one turn may add.
+ *
+ * Two, because the strip holds five: a model that spends its whole budget in
+ * one turn makes the "new" mark meaningless (everything is new) and pushes
+ * yesterday's still-useful suggestion out for no reason the person can see.
+ *
+ * @type {number}
+ */
+export const MAX_SAVES_PER_TURN = 2
+
+/**
  * The JSON schema the model sees.
  *
- * `enum` on `kind` and `scope` rather than free strings: a model that guesses
- * "shell" or "workspace-global" would otherwise be told "refused" after spending
- * a round trip, while the enum says the answer in the schema it reads first.
+ * `enum` on `kind` rather than a free string: a model that guesses "shell" would
+ * otherwise be told "refused" after spending a round trip, while the enum says
+ * the answer in the schema it reads first. There is deliberately no `scope`
+ * here: the model does not get to decide whether a suggestion belongs to every
+ * workspace, because it is not writing to the person's card at all.
  *
  * @returns {object} the parameter schema.
  */
@@ -45,7 +67,7 @@ function shortcutParameters() {
         type: 'string',
         enum: [...KINDS],
         description:
-          'What the shortcut does when clicked. "command" is typed into the composer and submitted (a slash command or a shell command line). "web" opens an http(s) address in the side browser. "prompt" is typed into the composer but NOT sent, so the person can finish it.'
+          'What the shortcut does when clicked. "command" is typed into the composer and submitted — the shortcut card only accepts a slash command, so the value must start with "/" or promoting the suggestion will be refused. For a shell line (a build, a script, a test run) use "prompt" instead: it is typed into the composer and Enter sends it, which is the same gesture without claiming a form the card cannot keep. "web" opens an http(s) address in the side browser. "prompt" is typed into the composer but NOT sent, so the person can finish it.'
       },
       name: {
         type: 'string',
@@ -57,12 +79,6 @@ function shortcutParameters() {
         maxLength: MAX_VALUE,
         description:
           'For "command": the text to run, starting with "/" for a slash command. For "web": an absolute http or https address. For "prompt": the prompt text itself.'
-      },
-      scope: {
-        type: 'string',
-        enum: ['global', 'project'],
-        description:
-          'Where it belongs. "project" (the default) shows it only in this workspace; "global" shows it everywhere and is drawn in colour. Choose "global" for anything that is not about this repository — a habit, a preference, a site the person visits from any project.'
       },
       icon: {
         type: 'string',
@@ -83,51 +99,61 @@ function labelOf(value) {
 /**
  * Build the tool definition.
  *
- * @param {object} options
- * @param {() => object | undefined} options.store returns the shared store, or
- *   undefined when the store has not been wired up yet. A function because the
- *   store is created at assembly time and the tool is registered a moment later.
- * @param {(agent: any) => string} [options.cwdFor] the workspace of the session
- *   that is asking, so a project shortcut lands in the right scope.
+ * @param {object} options - the dependencies.
+ * @param {(agent: any) => { rememberShortcut: Function } | undefined} options.suggestionsFor
+ *   the conversation's suggestion strip, or undefined when it is not wired up.
+ * @param {(draft: { kind: string, name: string, value: string }) => boolean} [options.userHas]
+ *   whether the person's own card already holds this shortcut, so a suggestion
+ *   cannot duplicate something they saved by hand.
+ * @param {{ available: (agentId: string) => boolean, take: (agentId: string) => void }} [options.budget]
+ *   the per-turn allowance, owned by the caller because only it sees `turn/end`.
  * @param {(agentId: string) => void} [options.onChange] called after a successful
  *   write, so the panel redraws instead of waiting for its next poll.
  * @returns {object} a definition for `ctx.tools.register`.
  */
 export function createShortcutTool(options = {}) {
-  const storeOf = typeof options.store === 'function' ? options.store : () => undefined
-  const cwdFor = typeof options.cwdFor === 'function' ? options.cwdFor : () => ''
+  const suggestionsOf = typeof options.suggestionsFor === 'function' ? options.suggestionsFor : () => undefined
+  const userHas = typeof options.userHas === 'function' ? options.userHas : () => false
   const onChange = typeof options.onChange === 'function' ? options.onChange : () => {}
+  const budget = options.budget ?? { available: () => true, take: () => {} }
 
   return {
     name: 'create_shortcut',
     description:
-      'Save a reusable shortcut to the person\'s shortcut card in the session panel. Use it when a turn produced something they will plausibly want again: a command that took a few tries to get right, a web address they keep asking you to open, or a prompt they keep rewording the same way. Ask nothing first — save it, and say what you saved; they can rename or delete it from the card. Do not save one-off commands that only made sense for this turn, and do not save anything that spends money or is destructive without the person having asked for exactly that. This tool only saves; it never runs the shortcut.',
+      'Suggest a reusable shortcut for this conversation\'s panel strip. Use it when a turn produced something the person will plausibly want again: a command that took a few tries to get right, a web address they keep asking you to open, or a prompt they keep rewording the same way. The suggestion appears in a small grey strip beside the conversation, not in their own shortcut card — they keep it with one click, or it is replaced by a newer one. Ask nothing first — save it and say what you saved. Do not save one-off commands that only made sense for this turn, and do not save anything that spends money or is destructive without the person having asked for exactly that. This tool only saves; it never runs the shortcut.',
     parameters: shortcutParameters(),
     output: {
       schema: { type: 'object' },
       render(_args, value) {
+        if (value?.inUserBar === true) {
+          return [{ type: 'text', text: `${labelOf(value.name)} is already in the person's shortcut card; nothing was added.` }]
+        }
         if (value && value.ok === false) {
           return [{ type: 'text', text: `Not saved (${value.code}).\n\n${value.error}` }]
         }
         if (value?.duplicate === true) {
-          return [{ type: 'text', text: `${labelOf(value.name)} is already saved as a ${value.kind} shortcut; nothing was changed.` }]
+          return [{ type: 'text', text: `${labelOf(value.name)} is already suggested in this conversation's strip; it was not added twice.` }]
         }
         return [{
           type: 'text',
-          text: `Saved ${labelOf(value?.name)} as a ${value?.kind} shortcut (${value?.scope}). It is in the shortcut card now.`
+          text: `Suggested ${labelOf(value?.name)} as a ${value?.kind} shortcut. It is in this conversation's grey strip now — the person keeps it by clicking it.`
         }]
       }
     },
     async execute(args, exec) {
       // The host hands the tool `exec.agent`, the same object every other tool in
-      // this workspace reads. There is no `agentId` on the context: the id lives
-      // on `agent.id` (and on `agent.session.id`), which `cwdFor` already knows.
-      const store = storeOf()
-      if (store === undefined) {
+      // this workspace reads. The strip is keyed by the session, not the agent:
+      // an agent id can be reused across a resumed conversation, the session id
+      // is what the conversation document is filed under.
+      const agent = exec?.agent
+      const agentId = typeof agent?.id === 'string' ? agent.id : ''
+      const sessionId = typeof agent?.session?.id === 'string' ? agent.session.id : ''
+      const strip = sessionId.length === 0 ? undefined : suggestionsOf(agent)
+      if (strip === undefined) {
         return {
           ok: false,
-          code: 'no-store',
-          error: 'The shortcut store is not wired up in this build, so nothing can be saved. Tell the person instead of retrying.'
+          code: 'no-strip',
+          error: 'The suggestion strip is not wired up in this build, so nothing can be suggested. Tell the person instead of retrying.'
         }
       }
       const kind = args?.kind
@@ -140,45 +166,31 @@ export function createShortcutTool(options = {}) {
       }
       const name = typeof args?.name === 'string' ? args.name.trim() : ''
       if (name.length === 0) {
-        return { ok: false, code: 'no-name', error: '`name` is required: a short label of at most 12 characters.' }
+        return { ok: false, code: 'no-name', error: `\`name\` is required: a short label of at most ${MAX_NAME} characters.` }
       }
       const value = typeof args?.value === 'string' ? args.value.trim() : ''
       if (value.length === 0) {
         return { ok: false, code: 'no-value', error: '`value` is required: what the shortcut runs or opens.' }
       }
-      const scope = args?.scope === 'global' ? 'global' : 'project'
       const icon = typeof args?.icon === 'string' && QUICK_ICONS.includes(args.icon) ? args.icon : undefined
-      const agent = exec?.agent
-      const agentId = typeof agent?.id === 'string' ? agent.id : ''
-      const cwd = agent === undefined || agent === null ? '' : cwdFor(agent)
 
-      if (scope === 'project' && cwd === '') {
+      // Answered before the strip is touched: the person already owns this exact
+      // shortcut, and a grey row saying the same thing would read as a second,
+      // weaker copy of their own entry.
+      if (await userHas({ kind, name, value }, agent) === true) {
+        return { ok: false, code: 'in-user-bar', inUserBar: true, name, kind }
+      }
+      if (budget.available(agentId) === false) {
         return {
           ok: false,
-          code: 'no-workspace',
-          error: 'There is no workspace for this session, so a project shortcut has nowhere to live. Save it with scope "global" instead, or tell the person.'
+          code: 'turn-full',
+          error: `This turn already added ${MAX_SAVES_PER_TURN} shortcuts to the strip. Do not retry in this turn; the rest can wait for the next one.`
         }
       }
 
-      // The owner is the session, not the agent: `agent.id` can be reused across
-      // a resumed conversation while the session id is the one the card's "this
-      // session" filter asks with. A shortcut saved by the model has to show up
-      // there too, otherwise the model's save and the dialog's save would not be
-      // "indistinguishable afterwards" the way this file promises. `store.add`
-      // re-checks it against `SAFE_SESSION` and drops it when it does not hold.
-      const sessionId = typeof agent?.session?.id === 'string' ? agent.session.id : ''
-
       let answer
       try {
-        answer = await store.add({
-          kind,
-          name,
-          value,
-          scope,
-          icon,
-          cwd: scope === 'project' ? cwd : undefined,
-          ...(sessionId.length === 0 ? {} : { sessionId }),
-        })
+        answer = await strip.rememberShortcut(sessionId, { kind, name, value, ...(icon === undefined ? {} : { icon }) })
       } catch (failure) {
         return { ok: false, code: 'write-failed', error: String(failure?.message ?? failure) }
       }
@@ -186,16 +198,16 @@ export function createShortcutTool(options = {}) {
         return {
           ok: false,
           code: 'refused',
-          error: String(answer?.reason ?? 'the store refused the shortcut without saying why')
+          error: String(answer?.reason ?? 'the strip refused the shortcut without saying why')
         }
       }
+      budget.take(agentId)
       onChange(agentId)
       return {
         ok: true,
         duplicate: answer.duplicate === true,
         name: answer.item?.name ?? name,
         kind,
-        scope,
         id: answer.item?.id
       }
     }
