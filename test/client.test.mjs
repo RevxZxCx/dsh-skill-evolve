@@ -9596,13 +9596,20 @@ const treeNodes = (root, out = []) => {
   // left to draw. Counting against nineteen would have advertised a free slot
   // that a full card does not have.
   check('and counts them against the twenty positions a card has', textOf(counts[0]).trim() === '2/20', textOf(counts[0]).trim().slice(0, 40))
-  // A line of its own, not a member of the button group. Sitting beside the two
-  // buttons it ate the range row: at the narrow end three tabs need 140px and the
-  // buttons 47px, so the third tab was clipped and the filter read "全部 当前工作区 当".
+  // In the right-hand group, which is the card's status, not a fourth range.
+  // What keeps the filter from clipping is that the head wraps -- the tabs keep
+  // their 141px and this group drops to a second line when 178px cannot hold both.
   const headend = byClass(cards, 'dsse-qa-headend')[0]
-  check('the count is not in the button group', treeNodes(headend).every((node) => node.props?.['data-count'] !== '1'), textOf(headend).slice(0, 120))
-  const countNode = treeNodes(cards).filter((node) => node.props?.['data-count'] === '1')[0]
-  check('it has a line of its own between the head and the grid', countNode !== undefined && byClass(cards, 'dsse-qa-head')[0] !== undefined, countNode === undefined ? 'no count' : 'present')
+  check('the count sits in the button group', treeNodes(headend).some((node) => node.props?.['data-count'] === '1'), textOf(headend).slice(0, 120))
+  // The head must be allowed to wrap, or the filter clips the third tab at the
+  // narrow end and the row reads "全部 当前工作区 当".
+  const headRule = /\.dsse-qa-head{([^}]*)}/.exec(readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8'))
+  check('the head wraps instead of clipping the filter', headRule !== null && /flex-wrap:\s*wrap/.test(headRule[1]), headRule === null ? 'no head rule' : headRule[1].slice(0, 90))
+  // The count must not be the thing that gets squeezed: it is the only member of
+  // this group whose text can shrink, and a clipped "3/20" is worse than a second
+  // line. `flex:0 0 auto` is what this patch changed here.
+  const countRule = /\.dsse-qa-count{([^}]*)}/.exec(readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8'))
+  check('and the count cannot be squeezed', countRule !== null && /flex:\s*0\s*0\s*auto/.test(countRule[1]), countRule === null ? 'no count rule' : countRule[1].slice(0, 90))
   // Two shortcuts plus "+" is three cells, which is one row on the narrowest card,
   // so nothing folds and there is nothing to hint at. This fixture has no layout,
   // which is the fallback path -- the staged grids below cover the measured one.

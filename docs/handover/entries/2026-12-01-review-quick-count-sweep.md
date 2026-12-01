@@ -90,7 +90,7 @@ baseline: 4944 passed / 0 failed
 
 ## 已知限制
 
-- **220px 列宽下筛选行更挤了。** 计数在右手按钮组里占约 22px，`.dsse-qa-filter` 可用宽度从 128px 降到 105px，第三个按钮「当前会话」在 220px 下只剩约 14px 可见。宽卡（260px 以上）不受影响。按 P3 只记不修：要真正解决得重排筛选行（换行或收纳），那是独立单元，不该塞进这次改动。
+- **~~220px 列宽下筛选行更挤了~~（已修）。** 上一轮按 P3 记为「只记不修：要真正解决得重排筛选行，那是独立单元」。真机验收证明它不是锦上添花——窄卡上第三个 tab 被整块裁掉。已由本轮的 `flex-wrap` 修法解决，见下文「真机暴露的新问题」。
 - **分母是位置数，不是快捷方式上限。** `19/20` 加上「还有 N 条没显示」是自洽的，但 20 始终指"快捷方式位 + 加号位"这 20 个格子，快捷方式本身最多 19 条。文案里写的是「共 20 个位置」，没有再解释一次，是因为卡片宽度不允许。
 
 ## 教训（补充）
@@ -176,24 +176,41 @@ baseline: 4944 passed / 0 failed
 
 ### 修法（`packages/ui-evolve/lib/client.js`）
 
-- 计数移出 `.dsse-qa-headend`，成为头部与网格之间的独立一行：`display:block;margin:0 0 6px;text-align:right`。按钮组回到只有两个图标按钮（47px），三个 tab 拿回全部 178px。
-- 空卡仍然不画这一行（`ordered.length > 0` 才渲染），空态不重复说话。
-- 代价是一行 18px。比裁掉一个筛选按钮便宜：**被裁的按钮不是变窄，是不存在了**。
+第一次的修法**不成立**，记在这里因为它看起来完全合理：把计数移出 `.dsse-qa-headend`，成为头部与网格之间的独立一行（`display:block;margin:0 0 6px;text-align:right`）。理由写的是「按钮组回到 47px，三个 tab 拿回全部 178px」。
+
+用本地复刻页量了一遍就否掉了：178px 里三个 tab 需 141px、两个图标按钮 46px、间距 4px = **191px**，把计数挪走只减了 22px，仍然超出 13px，第三个 tab 依旧被 `overflow:hidden` 裁掉（复刻页实测 `filterW:128`、`filterScroll:141`、`clipped:true`）。
+
+真正的修法是让头部换行：
+
+- `.dsse-qa-head` 加 `flex-wrap:wrap`、行间距 `gap:2px 4px`。三个 tab 因此拿回完整的 141px，永远不被裁。
+- 计数留在 `.dsse-qa-headend`（它是卡片的状态，不是筛选行的第四个范围），改成 `flex:0 0 auto;margin-right:1px`。
+- 窄卡（178px）上按钮组落到第二行，头部高 43px；宽卡（438px）一行放得下，头部仍是 22px。**只有最窄的那一档多一行，而不是所有卡片都多一行。**
+- 空卡仍然不画计数（`ordered.length > 0` 才渲染），空态不重复说话。
+
+复刻页实测（`file:///…/.tmp-head2.html`）：
+
+| 卡片宽 | 头部高 | 筛选区宽 | 需要 | 裁切 | 按钮组同行 |
+| --- | --- | --- | --- | --- | --- |
+| 178px | 43px | 142px | 142px | 否 | 否（第二行） |
+| 438px | 22px | 142px | 142px | 否 | 是 |
 
 ### 断言与反向验证
 
-- 断言从「the count sits in the button group」改为两条：`the count is not in the button group`（按钮组里没有 `data-count`）+ `it has a line of its own between the head and the grid`。
-- `node test/client.test.mjs`：1193 passed / 0 failed。
-- 反向验证 2/2 击杀：计数塞回按钮组（报 `the count is not in the button group — 2/20`）、计数整块去掉（报 `the card counts the shortcuts it holds — 0`）。
-- `gate:fast` PASS；`gate:mutate --changed` 141 killed / 0 survived。
+- 三条断言，每一条都钉在本补丁真正改过的规则上：`the count sits in the button group`（`.dsse-qa-headend` 里有 `data-count`）、`the head wraps instead of clipping the filter`（正则读 `.dsse-qa-head{…}` 断言 `flex-wrap:\s*wrap`）、`and the count cannot be squeezed`（正则读 `.dsse-qa-count{…}` 断言 `flex:\s*0\s*0\s*auto`）。
+- 第三条最初钉的是 `.dsse-qa-filter` 的 `min-width:0`，审查指出**那条规则本补丁根本没碰**（HEAD 上就是那样），所以它在改动前也是绿的，测不到本补丁的任何回归；而且名字说反了——`min-width:0` 是允许收缩，不是保持满宽。已改为钉 `flex:0 0 auto`，那才是本补丁在 `.dsse-qa-count` 上加的东西。
+- `node test/client.test.mjs`：**1194 passed / 0 failed**。
+- 反向验证 **3/3 击杀**：头部不换行（`FAIL the head wraps instead of clipping the filter — display:flex;align-items:center;gap:4px;…`）、计数离开按钮组（`FAIL the card counts the shortcuts it holds — 0`）、计数丢掉 `flex:0 0 auto`（`FAIL and the count cannot be squeezed — margin-right:1px;font:inherit;…`）。
+- `gate:fast` PASS；`gate:mutate --changed` 141 killed / 0 survived / 0 not applied / 0 crashed（4 套件）。
+- 第 4 个变异（`gap:2px 4px` → `gap:4px`，只把行间距从 2px 提到 4px）**存活，且它是等价变异**：换行能力来自 `flex-wrap`，行间距只决定两行之间留多少空隙，不影响「能不能换行」这个判据。真正该被杀的是「不换行」（M1，已击杀），不是「换行后间距多少」。把它记在这里，是为了让下一个看到 3/4 的人知道这不是漏网。
 
 ### 教训
 
 15. **「只是变窄」和「消失」不是一回事。** P3 当时写的是「按钮只剩约 14px 可点」，真机上它直接整块被裁掉了。窄容器里的空间预算必须按「最小可用宽度」算，不能按「还看得见一点」算。
+18. **钉在没改过的规则上的断言是假护栏。** 第三条断言原本查 `.dsse-qa-filter` 的 `min-width:0`，那条规则 HEAD 上就是那样，本补丁没碰过——它在改动前也全绿，所以它既不能证明修复有效，也不能拦住回归。**一条新断言必须能指出「本补丁的哪一行改了它才会红」**，指不出来就说明它在测别人的代码。
 16. **真机截图的第一个价值是暴露你没在测的东西。** 折叠与光环全部按预期工作，问题出在上一轮已经知道、却被我降级为 P3 的那一处。审查意见里被记为「只记不修」的项，应该在真机验收时逐条回看。
 ### 门禁（最终）
 
-- `node test/client.test.mjs`：1192 passed / 0 failed
+- `node test/client.test.mjs`：1194 passed / 0 failed
 - `gate:fast`：PASS（含性能预算与 token 校验）
 - `gate:mutate --changed`：141 killed / 0 survived / 0 not applied / 0 crashed（4 个套件）
 
