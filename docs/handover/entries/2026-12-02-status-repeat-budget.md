@@ -53,7 +53,8 @@ baseline: 5155 passed / 0 failed → 5164 passed / 0 failed
 | 5 | 快捷方式段未被污染 | ✅ `quick-actions`：用户段 3 条（global 1 + project 2），`agent:{items:[],cap:5}` |
 | 6 | 工具是否真的在模型目录里 | ✅ 会话记录的 `request/context` 里有 `{"name":"create_shortcut","tokens":519/551/499/499}`，4 条 |
 
-**没验到的一条**：真正写入灰带/用户栏的那一瞬间。本 agent 自己的调用面没有 `create_shortcut`（目录里有，接口没暴露给这个执行器），所以这一步留给下一次自然使用。判据很简单——在新一轮里说「把 npm run gate:fast 存成快捷方式」：用户段应 3 → 4 且 `agent` 仍为 0；说「随便看看，别加」则两段都不动。
+**当时记为"没验到"的一条，当晚已验**（见下节）。当时的判断是「本 agent 的调用面没有 `create_shortcut`」——**这个判断是错的**，
+纠正记录在同一节的末尾。
 
 ## P3 收尾（2026-12-02 晚，`eef5527` + `4b28981`）
 
@@ -87,4 +88,26 @@ baseline: 5155 passed / 0 failed → 5164 passed / 0 failed
 
 **没有 HTTP 观测面能区分新旧构建**：本轮改动（分句守卫、插入序、trim、`no-session`）都不暴露在路由上，
 所以第 1 项只能证明链路在重启后正常，不能证明宿主加载的是新模块——后者由「git 干净 + 宿主已重启 +
-ESM 不缓存旧文件」推断。真正写入灰带/用户栏的那一下仍未验到（本执行器没有 `create_shortcut` 接口）。
+ESM 不缓存旧文件」推断。
+
+## 真机证据（第三轮，18:58 写入实测）
+
+**结论先说：写入本来就能用，不需要新会话。** 前两轮把「没试过」写成了「不可用」，是错的。
+
+| # | 验的什么 | 结果 |
+| --- | --- | --- |
+| 1 | `create_shortcut` 是否真的可调用 | ✅ 直接调用成功：`Suggested "Gate fast" as a command shortcut…` |
+| 2 | 落点（本轮没有被要求） | ✅ 灰带 +1：`{id:s_7b36b1, kind:command, name:"Gate fast", value:"npm run gate:fast", icon:"play", seen:false}` |
+| 3 | 用户快捷栏是否被污染 | ✅ 仍是 3 条（`global:test` / `project:新会话` / `project:test`），一条没动 |
+| 4 | 显式 `icon` 是否原样保留 | ✅ `icon:"play"`（P3 的"写入时定死图标"没有覆盖调用方给的值） |
+| 5 | `seen` 初值 | ✅ `false`，所以灰带该亮 `new` 点 |
+
+**为什么此前误判**：`ops_discover_tools('select:create_shortcut')` 返回
+`No allowed, implemented capability matched`，我把「这个工具搜不到」当成了「这个工具不存在」。
+它只搜索 OPS 自己的能力面，插件通过 `ctx.tools.register` 注册的工具根本不在那个索引里。
+对照证据当时就有：同一次 `ctx.inject(['tools'])` 里注册的 `report_output_files` 一直出现在工具表里，
+而 `create_shortcut` 与它只差一行 `agentShortcuts` 判断。**判定"有没有某个工具"只能靠实测调用**，
+不能靠某个发现接口的负结果。
+
+**仍差的一条**：`asked` 为真时的用户栏落点。判据——在新一轮里说「把 npm run gate:fast 存成快捷方式」，
+用户段应 3 → 4 且灰带不变。
