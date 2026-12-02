@@ -707,6 +707,19 @@ const mutations = [
   },
   {
     file: state,
+    label: 'the read path puts the clock back in charge of eviction',
+    suites: ['test/agent-shortcuts.test.mjs'],
+    from: `    if (shortcuts.length > MAX_AGENT_SHORTCUTS) {
+      shortcuts.splice(0, shortcuts.length - MAX_AGENT_SHORTCUTS)
+    }`,
+    to: `    if (shortcuts.length > MAX_AGENT_SHORTCUTS) {
+      shortcuts.sort((a, b) => a.at - b.at)
+      shortcuts.splice(0, shortcuts.length - MAX_AGENT_SHORTCUTS)
+    }`,
+    why: 'this is the shape before the fix, and it only shows up on an over-full file: the row dropped is the one with the smallest clock reading, which on a machine whose clock stepped back is the row that arrived last',
+  },
+  {
+    file: state,
     label: 'a hand-edited name keeps the spaces it was written with',
     suites: ['test/agent-shortcuts.test.mjs'],
     from: "  const name = typeof raw.name === 'string' ? raw.name.trim() : ''",
@@ -725,9 +738,13 @@ const mutations = [
     file: state,
     label: 'a re-suggested row keeps its old place',
     suites: ['test/agent-shortcuts.test.mjs'],
-    from: '      entry.shortcuts.splice(entry.shortcuts.indexOf(seen), 1)',
-    to: '      entry.shortcuts.splice(entry.shortcuts.indexOf(seen), 0)',
-    why: 'arriving again is arriving: left in its old slot the row is evicted before rows it is now newer than, and the person loses a suggestion the model had just repeated',
+    from: `      entry.shortcuts.splice(entry.shortcuts.indexOf(seen), 1)
+      seen.at = this.now()
+      seen.seen = false
+      entry.shortcuts.push(seen)`,
+    to: `      seen.at = this.now()
+      seen.seen = false`,
+    why: 'this is the shape before the fix: the row is refreshed in place, so it keeps a slot older than rows it is now newer than and is evicted before them',
   },
 ]
 

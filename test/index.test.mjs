@@ -714,6 +714,26 @@ try {
   }
   check('subagents get no hint', host.contexts.get('skill-evolve:hint').text({ agent: sub }) === '')
 
+  // ---- disposal clears the per-turn shortcut allowance ---------------------
+  //
+  // The two allowance maps are closure state in `lib/index.js`, so the only way
+  // to see them is through the tool that spends them. Without the clear on
+  // disposal, a resumed agent keeps the count from its previous life: the ids
+  // are reused, and `turn/end` never fired for the session that was closed.
+  {
+    const reused = fakeAgent('session-dispose-allowance', 'F:/some/project')
+    host.agents.set(reused.id, reused)
+    const shortcut = host.tools.get('create_shortcut')
+    const draft = (name) => ({ kind: 'command', name, value: 'npm test' })
+    const first = await shortcut.execute(draft('\u4e00'), { agent: reused })
+    const second = await shortcut.execute(draft('\u4e8c'), { agent: reused })
+    const third = await shortcut.execute(draft('\u4e09'), { agent: reused })
+    check('the strip allowance runs out after two', first.ok === true && second.ok === true && third.code === 'turn-full', JSON.stringify([first.ok, second.ok, third.code]))
+    host.emit('agent/disposed', { agent: reused })
+    const afterDisposal = await shortcut.execute(draft('\u56db'), { agent: reused })
+    check('disposal gives the next life its own allowance', afterDisposal.ok === true, JSON.stringify(afterDisposal))
+  }
+
   // ---- evidence gate -------------------------------------------------------
   const submit = host.tools.get('skill_candidate_submit')
   const goodEvidence = [

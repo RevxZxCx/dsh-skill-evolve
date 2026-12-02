@@ -280,17 +280,24 @@ check('five rows is the whole strip', MAX_AGENT_SHORTCUTS === 5, String(MAX_AGEN
   check('and so is its value', state?.shortcuts?.[0]?.value === 'npm test', JSON.stringify(state?.shortcuts?.[0]))
   check('a name of nothing but spaces is dropped', state?.shortcuts?.length === 1, JSON.stringify(state?.shortcuts?.length))
 
-  // The file's order is the arrival order. Reading it back through a sort made
-  // "oldest" a function of each row's wall clock, so a clock that stepped back
-  // moved the newest arrival to the front of the queue to be dropped.
+  // The file's order is the arrival order, and the ORDERING ONLY MATTERS when
+  // the cap trims: that is the one branch that used to sort. Two rows never
+  // reach it, so the fixture is over-full and its `at` values run backwards
+  // against the file order -- the row the old sort would have dropped is the
+  // last one, and the row it must drop now is the first.
   const ordered = readState({
     state: STATE_VERSION,
-    shortcuts: [
-      { id: 's_late', kind: 'command', name: 'later', value: 'a', at: 900, seen: false },
-      { id: 's_early', kind: 'command', name: 'earlier', value: 'b', at: 1, seen: false },
-    ],
+    shortcuts: Array.from({ length: 6 }, (_, index) => ({
+      id: `s_${index}`,
+      kind: 'command',
+      name: `n${index}`,
+      value: `v${index}`,
+      // File order is oldest-first; the clock says the opposite.
+      at: 100 - index,
+      seen: false,
+    })),
   })
-  check('the file order is kept, not the clock', ordered?.shortcuts?.map(row => row.id).join(',') === 's_late,s_early', JSON.stringify(ordered?.shortcuts?.map(row => row.id)))
+  check('the file order is kept, not the clock', ordered?.shortcuts?.map(row => row.id).join(',') === 's_1,s_2,s_3,s_4,s_5', JSON.stringify(ordered?.shortcuts?.map(row => row.id)))
 }
 
 // ------------------------------------------- a clock that goes backwards --
