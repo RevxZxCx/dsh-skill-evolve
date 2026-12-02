@@ -22,7 +22,7 @@ export const MUTATION_ROUTES = [
   {
     script: 'scripts/mutate-language-and-files.mjs',
     triggers: [
-      /^packages\/ui-evolve\/lib\/(deliverable|summarise|transcript|api)\.js$/,
+      /^packages\/ui-evolve\/lib\/(deliverable|summarise|transcript|api|quick-actions-tool)\.js$/,
       /^scripts\/mutate-language-and-files\.mjs$/,
     ],
   },

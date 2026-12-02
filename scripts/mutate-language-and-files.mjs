@@ -33,6 +33,7 @@ const state = path.join(repo, 'packages', 'ui-evolve', 'lib', 'session-state.js'
 const summarise = path.join(repo, 'packages', 'ui-evolve', 'lib', 'summarise.js')
 const transcript = path.join(repo, 'packages', 'ui-evolve', 'lib', 'transcript.js')
 const report = path.join(repo, 'packages', 'ui-evolve', 'lib', 'report-tool.js')
+const tool = path.join(repo, 'packages', 'ui-evolve', 'lib', 'quick-actions-tool.js')
 
 /**
  * Failures reported by a suite, or -1 when it printed no tally at all.
@@ -1685,6 +1686,8 @@ const mutations = [
     this.delivered = []
     this.produced = []
     this.commands = []
+    this.commandCounts.clear()
+    this.scriptCounts.clear()
     this.said = []`,
     to: `    this.calls.clear()
     this.delivered = []
@@ -1781,6 +1784,148 @@ const mutations = [
     to: '      this.delivered.unshift({ path: absolute, description: said })',
     why: 'a ceiling that keeps the newest entries turns the card upside down once a turn is long enough, and the two orders are only distinguishable at the boundary',
   },
+  // ---- command repetition, and the two destinations of a shortcut --------
+  //
+  // These live in this script because they mutate the same two modules the
+  // language path already owns (`transcript.js`, `index.js`) plus the shortcut
+  // tool, whose decisions are asserted by `test/command-shortcuts.test.mjs`.
+  {
+    file: transcript,
+    label: 'a command is recognised by its tool name alone',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: '  if (readCommandArgument(rawArgs) !== undefined) return true',
+    to: '  if (false) return true',
+    why: 'the whole point of the shape-first rule is a host that names its tool nothing like a shell; without the argument check the repetition is invisible on every host but this one',
+  },
+  {
+    file: transcript,
+    label: 'whitespace inside a command is left alone',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: "  let out = String(text).replace(/\\s+/g, ' ').trim()",
+    to: '  let out = String(text).trim()',
+    why: 'a wrapped command and the same command on one line are one command; without folding they count as two and neither reaches the threshold',
+  },
+  {
+    file: transcript,
+    label: 'trailing punctuation makes two runs different commands',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: '    if (out.length <= 1) break',
+    to: '    if (true) break',
+    why: '`npm test` and `npm test;` are the same command; leaving the semicolon on hides exactly the repetition the reminder is about',
+  },
+  {
+    file: transcript,
+    label: 'the script key stops counting',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: '    if (script !== undefined) this.scriptCounts.set(script, (this.scriptCounts.get(script) ?? 0) + 1)',
+    to: '    if (script !== undefined) this.scriptCounts.clear()',
+    why: 'alternating arguments while fixing one script is the case the script key exists for; without it the model is told nothing about the three runs of one file',
+  },
+  {
+    file: transcript,
+    label: 'two runs are not enough to speak',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: 'const REPEAT_THRESHOLD = 2',
+    to: 'const REPEAT_THRESHOLD = 3',
+    why: 'once is what a turn does to everything, twice is the signal; raising the threshold makes an ordinary turn look clean',
+  },
+  {
+    file: transcript,
+    label: 'a repeated script outranks a repeated command',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: `    if (best !== undefined) return best
+    for (const [name, count] of this.scriptCounts) {`,
+    to: `    if (false) return best
+    for (const [name, count] of this.scriptCounts) {`,
+    why: 'the command is the more specific claim; reporting the script instead tells the model less about what actually repeated',
+  },
+  {
+    file: transcript,
+    label: 'an interrupted turn keeps the repetition it was told to forget',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: `      this.produced = []
+      this.commands = []
+      this.commandCounts.clear()
+      this.scriptCounts.clear()
+      this.said = []`,
+    to: `      this.produced = []
+      this.commands = []
+      this.said = []`,
+    why: 'the count is a fact about a turn; carried over it points the model at a command this turn never ran',
+  },
+  {
+    file: transcript,
+    label: 'a question counts as a request',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: '  if (SHORTCUT_NOT_ASKED.test(asked)) return false',
+    to: '  if (false) return false',
+    why: 'the negation and interrogative guard is the only thing keeping "这个怎么加快捷方式" from spending a slot in the person\'s own card',
+  },
+  {
+    file: tool,
+    label: 'a strip that already has a row keeps reminding',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: "  if (state.suggested === true) return ''",
+    to: "  if (false) return ''",
+    why: 'repeating the sentence after the model saved something reads as "save more" on every following step, and spends tokens on all of them',
+  },
+  {
+    file: tool,
+    label: 'a person who already asked is reminded anyway',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: "  if (state.asked === true) return ''",
+    to: "  if (false) return ''",
+    why: 'both later sentences promise the grey strip, which is not where a requested shortcut lands; saying it back teaches the model the wrong destination',
+  },
+  {
+    file: tool,
+    label: 'every save goes to the strip',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: '      if (askedForShortcut(agentId) === true) {',
+    to: '      if (false) {',
+    why: 'the person asked for the shortcut; answering with a grey row they must then promote makes them do the work the shortcut was meant to remove',
+  },
+  {
+    file: tool,
+    label: 'the request allowance is the strip allowance',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: 'export const MAX_USER_SAVES_PER_TURN = 3',
+    to: 'export const MAX_USER_SAVES_PER_TURN = 2',
+    why: 'the two budgets answer different questions; sharing one makes a model\'s guesses shrink the allowance the person\'s own words earned',
+  },
+  {
+    file: tool,
+    label: 'a duplicate costs an allowance',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: '      if (answer.duplicate !== true) budget.take(agentId)',
+    to: '      budget.take(agentId)',
+    why: 'a duplicate adds no row, so charging for it lets a model spend the whole turn by saving the same suggestion twice',
+  },
+  {
+    file: tool,
+    label: 'a Windows delivery reminder prints the whole path',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: "    .map((path) => (typeof path === 'string' ? path.split(/[\\\\/]/).pop() : undefined))",
+    to: "    .map((path) => (typeof path === 'string' ? path.split('/').pop() : undefined))",
+    why: 'declared paths are canonicalised to backslashes on Windows, so a slash-only split puts an absolute path into a prompt rendered on every step',
+  },
+  {
+    file: transcript,
+    label: 'a question that names its command reads as a request',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: "[^。；;！？!?，,\\n]{0,24}(?:存|保存|创建",
+    to: "[^。；;！？!?，,\\n]{0,10}(?:存|保存|创建",
+    why: 'the guard window has to reach past the command a how-question names, or the question spends a slot in the person own card',
+  },
+  {
+    file: transcript,
+    label: 'a script past the command cut is invisible',
+    suites: ['test/command-shortcuts.test.mjs'],
+    from: '    const script = scriptNameOf(key)',
+    to: '    const script = scriptNameOf(key.slice(0, 120))',
+    why: 'a long `cd ... && node tools/build.mjs` line puts the script past 120 characters; looking for it in a prefix hides exactly the repetition the script key exists for',
+  },
+
 ]
 
 // Baseline first: a workspace that already fails turns every mutation into a

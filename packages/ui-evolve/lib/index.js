@@ -34,10 +34,10 @@
 
 import { Config } from './config.js'
 import { createReportTool } from './report-tool.js'
-import { createShortcutTool, MAX_SAVES_PER_TURN } from './quick-actions-tool.js'
-import { createQuickActions } from './quick-actions.js'
+import { createShortcutTool, shortcutHint, MAX_SAVES_PER_TURN, MAX_USER_SAVES_PER_TURN } from './quick-actions-tool.js'
+import { createQuickActions, SAFE_SESSION } from './quick-actions.js'
 import { createPanelPrefs, isTopCard } from './panel-prefs.js'
-import { TranscriptStore, readToolCallBlock } from './transcript.js'
+import { TranscriptStore, readToolCallBlock, wantsShortcut } from './transcript.js'
 import { Revisions } from './revision.js'
 import { Summariser } from './summarise.js'
 import { Suggestor } from './suggest.js'
@@ -358,6 +358,35 @@ export function apply(ctx, config, options) {
   }
 
   /**
+   * The same count for writes the person asked for, kept separately.
+   *
+   * Two maps rather than one number with two limits: the budgets answer two
+   * different questions. The strip's two is about how many guesses a turn may
+   * add without making the "new" mark meaningless; this one is about how many
+   * requests one turn may honour, and letting a model's guesses eat into it
+   * would have the reminder shrink the allowance the person's own words earned.
+   *
+   * @type {Map<string, number>}
+   */
+  const userSavesThisTurn = new Map()
+
+  /**
+   * The per-turn allowance for shortcuts the person asked for.
+   *
+   * Same shape as `shortcutBudget` so the tool can take either without knowing
+   * which one it was given.
+   */
+  const userShortcutBudget = {
+    available(agentId) {
+      return (userSavesThisTurn.get(typeof agentId === 'string' ? agentId : '') ?? 0) < MAX_USER_SAVES_PER_TURN
+    },
+    take(agentId) {
+      const key = typeof agentId === 'string' ? agentId : ''
+      userSavesThisTurn.set(key, (userSavesThisTurn.get(key) ?? 0) + 1)
+    },
+  }
+
+  /**
    * The route this session is running on.
    *
    * Read from the session's own folded `request/context` events rather than from
@@ -574,6 +603,7 @@ export function apply(ctx, config, options) {
       // `turn/start` because a resumed conversation can arrive with its turn
       // already running, and then there is no start to clear it.
       savesThisTurn.delete(agentId)
+      userSavesThisTurn.delete(agentId)
       // Write the summary now rather than when somebody opens the panel.
       //
       // `record` folded this turn into `previous` on the line above, so this is
@@ -913,6 +943,10 @@ export function apply(ctx, config, options) {
         tools.register(
           createShortcutTool({
             suggestionsFor: () => sessionState,
+            // Read from the turn's opening message, not from anything the model
+            // says about its intent: see `wantsShortcut` for why the host
+            // decides which list a save belongs in.
+            askedForShortcut: (agentId) => wantsShortcut(transcripts.view(agentId)?.asked ?? ''),
             userHas: async (draft, agent) => {
               if (quickActions === undefined || typeof quickActions.list !== 'function') return false
               try {
@@ -926,6 +960,28 @@ export function apply(ctx, config, options) {
               }
             },
             budget: shortcutBudget,
+            // The person's own card, written through its store so there is one
+            // validator and one cap. `scope` is fixed to `project` and the
+            // workspace key comes from the session: a requested shortcut belongs
+            // where it was asked for, and the model does not get to widen that
+            // to every workspace.
+            userSave: async (draft, agent) => {
+              if (quickActions === undefined || typeof quickActions.add !== 'function') {
+                return { ok: false, reason: 'the personal shortcut card is not wired up in this build' }
+              }
+              const sessionId = typeof agent?.session?.id === 'string' ? agent.session.id : ''
+              try {
+                return await quickActions.add({
+                  ...draft,
+                  scope: 'project',
+                  cwd: workspaceFor(agent),
+                  ...(SAFE_SESSION.test(sessionId) ? { sessionId } : {}),
+                })
+              } catch (failure) {
+                return { ok: false, reason: String(failure?.message ?? failure) }
+              }
+            },
+            userBudget: userShortcutBudget,
             onChange: (agentId) => {
               if (typeof agentId === 'string' && agentId.length > 0) revisions.bump(agentId)
             }
@@ -938,10 +994,17 @@ export function apply(ctx, config, options) {
   // ------------------------------------------------------ shortcut hint --
   //
   // `create_shortcut` exists, but a model in the middle of a long turn does not
-  // think about it — and the one moment it would is the moment it just handed
-  // files over. This contributes a single sentence while that is true, and
-  // nothing otherwise: an empty string is dropped by the host, so an ordinary
-  // turn pays no tokens and no cache churn.
+  // think about it. Two moments are worth a sentence, and only two: a command
+  // that ran more than once, and files the turn declared. Both are evidence the
+  // model already produced — neither is an instruction to save anything.
+  //
+  // There is no "before the final answer" hook in this host: `turn/end` fires
+  // after the model has spoken, and the only channel that reaches it while it
+  // is still working is this one, rendered per step. So the sentence is
+  // published at the first step after the repetition and kept byte-identical to
+  // the end of the turn. That is what makes "at most once per turn" true, and
+  // it means the model sees it on the step where it writes its answer — the
+  // part of the turn that "about to finish" actually names.
   //
   // It is deliberately not a standing instruction. A permanent reminder is read
   // on every step of every turn — `skill-evolve`'s hint module measured 79,896
@@ -962,24 +1025,19 @@ export function apply(ctx, config, options) {
             if (liveConfig().agentShortcuts === false) return ''
             const agentId = assembly?.agent?.id
             if (typeof agentId !== 'string' || agentId.length === 0) return ''
-            // One suggestion is the whole reminder: the strip is the record, and
-            // repeating the sentence after the model already saved something
-            // would read as "save more" on every following step.
-            if (sessionState.shortcutsSeen(agentId).length > 0) return ''
-            // The declared list, not the card's chosen rows: the card also draws
-            // documents the turn merely wrote, and telling the model "this turn
-            // delivered x.md" when nobody was handed anything would spend a slot
-            // on a file the person never received.
-            const declared = transcripts.view(agentId)?.declared ?? []
-            const names = declared
-              .map(path => (typeof path === 'string' ? path.split(/[\\/]/).pop() : undefined))
-              .filter(name => typeof name === 'string' && name.length > 0)
-              .slice(0, 3)
-            if (names.length === 0) return ''
-            const listed = names.length <= 2
-              ? names.join(' and ')
-              : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
-            return `This turn delivered ${listed}. If one of them is something the person will reopen, call create_shortcut once — it lands in this conversation's grey strip, not in their shortcut card. Do not save a file that only made sense for this turn.`
+            const view = transcripts.view(agentId)
+            // The four facts, and the priority between them, are decided in
+            // `shortcutHint` so the sentence and the tool that acts on it are
+            // tested together. The declared list, not the card's chosen rows:
+            // the card also draws documents the turn merely wrote, and telling
+            // the model "this turn delivered x.md" when nobody was handed
+            // anything would spend a slot on a file the person never received.
+            return shortcutHint({
+              suggested: sessionState.shortcutsSeen(agentId).length > 0,
+              asked: wantsShortcut(view?.asked ?? ''),
+              repeat: view?.repeats,
+              declared: view?.declared ?? [],
+            })
           }
         }),
       'ui-evolve shortcut hint'

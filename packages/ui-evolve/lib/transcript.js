@@ -192,6 +192,35 @@ const ASKED_CUT_MARK = '[request ends here: the message was longer than this and
 const SHELL_TOOLS = new Set(['bash', 'ops_bash', 'shell', 'terminal', 'exec', 'run', 'pwsh', 'powershell'])
 
 /**
+ * The word shapes that name a command tool, whatever the host calls it.
+ *
+ * `SHELL_TOOLS` above is a list of the names this workspace has actually seen,
+ * and a list always ends one host short: a build that calls its tool
+ * `run_shell_command`, `execute_script` or `pwsh_session` is invisible to it.
+ * So the name is read as a *word*, split on `_`, `-`, `.` and space, and any
+ * token naming a command counts. `write`, `edit` and `read` share no token with
+ * this set, which is the property that keeps file tools out.
+ *
+ * The name is only the fallback: what a tool *is* shows in its arguments, and
+ * {@link readCommandArgument} already reads `command` / `cmd` / `script` from
+ * any host. A tool named nothing like a shell but carrying `{"command": ...}`
+ * is a command call; a tool whose name says `bash` and whose arguments say
+ * nothing contributes no command and therefore no repetition.
+ */
+const COMMAND_NAME_TOKENS = /(?:^|[_\-. ])(?:bash|shell|sh|zsh|fish|pwsh|powershell|terminal|console|exec|execute|run|command|cmd|script|process|spawn)(?:$|[_\-. ])/i
+
+/**
+ * How many times one command has to run before it is worth mentioning.
+ *
+ * Two, because once is what a turn does to everything: a single `npm test` is
+ * the task, not a habit. The threshold is the whole claim of the reminder — it
+ * says "this repeated", and nothing about whether repeating it was good.
+ *
+ * @type {number}
+ */
+const REPEAT_THRESHOLD = 2
+
+/**
  * The tools through which a turn says what it delivered.
  *
  * Two, because a turn can say it in two ways and the host gives each one a
@@ -498,6 +527,134 @@ function readCommandArgument(raw) {
   return undefined
 }
 
+/**
+ * Whether one tool call runs a command.
+ *
+ * Arguments first: a host that names its tool `shell_exec`, `run_command` or
+ * anything else still hands the command over in `command`, `cmd` or `script`,
+ * and that is the only signal this workspace has that travels between hosts.
+ * The name is a fallback for a host whose tool takes a bare string.
+ *
+ * @param {string} name - the tool name.
+ * @param {unknown} rawArgs - the call arguments.
+ * @returns {boolean} true when this call ran a command.
+ */
+function isCommandCall(name, rawArgs) {
+  if (readCommandArgument(rawArgs) !== undefined) return true
+  const toolName = typeof name === 'string' ? name : ''
+  if (SHELL_TOOLS.has(toolName)) return true
+  return COMMAND_NAME_TOKENS.test(toolName)
+}
+
+/**
+ * Fold one command into the form two runs have to share.
+ *
+ * Whitespace is folded because a wrapped line and a single line are the same
+ * command, and a trailing `;` or `&&` is left over from chaining the next one
+ * rather than part of this one. Nothing else is touched: `npm test` and
+ * `npm run test` stay different commands. Merging them would require knowing
+ * what the package manager calls its scripts, and a wrong merge hides the
+ * repetition the reminder exists to point at.
+ *
+ * @param {string} text - the command as the model wrote it.
+ * @returns {string} the key two runs must match on.
+ */
+function normalizeCommand(text) {
+  let out = String(text).replace(/\s+/g, ' ').trim()
+  // `;` and `&&` only; a trailing `&` is a background operator, not punctuation.
+  for (let pass = 0; pass < 2; pass += 1) {
+    if (out.length <= 1) break
+    const next = out.replace(/(?:;|&&)$/, '').trim()
+    if (next === out) break
+    out = next
+  }
+  return out
+}
+
+/**
+ * The script a command runs, when it runs one by path.
+ *
+ * `node tools/build.mjs --a` and `node tools/build.mjs --b` are two commands by
+ * the normalisation above and one script by this one, which is exactly the
+ * repetition worth surfacing: alternating arguments while fixing one file.
+ *
+ * @param {string} command - the normalized command.
+ * @returns {string | undefined} the script's basename, when there is one.
+ */
+function scriptNameOf(command) {
+  const tokens = String(command).split(' ')
+  for (const token of tokens) {
+    if (token.length === 0 || token.startsWith('-')) continue
+    // `./run.sh` and `tools/build.mjs` both name a script; `node` and `npm` do
+    // not, which is why the whole token list is scanned rather than the first.
+    const looksLikeScript = /(?:\.(?:mjs|cjs|jsx|tsx|ts|js|py|ps1|sh|bat|cmd|rb|pl|jar|exe)$)|(?:^\.\/|^\.\\)/i.test(token)
+    if (!looksLikeScript) continue
+    const base = token.split(/[\\/]/).pop() ?? ''
+    if (base.length === 0 || base.length > 60) continue
+    return base
+  }
+  return undefined
+}
+
+
+/**
+ * The shapes that turn a sentence into "make me a shortcut".
+ *
+ * Kept as three constants rather than one pattern because they answer three
+ * different questions: did they ask, did they ask in English, and did they ask
+ * for the opposite. Merging them would make the order of the `|` decide the
+ * meaning, and the negation has to win regardless of where it sits.
+ *
+ * The stop class (sentence punctuation and a newline) is what keeps a match
+ * inside one sentence: without it "不要加快捷方式。顺便把日志存成快捷方式" would be
+ * read as one request and the whole turn would be refused.
+ */
+const SHORTCUT_ASKED = /(?:存|保存|创建|添加|加|建|建立|做成|弄成|收录|收藏|放到|放进|记下)[^。；;！？!?，,\n]{0,8}(?:快捷方式|快捷栏|快捷卡|快捷|shortcut|quick ?action)/i
+
+const SHORTCUT_ASKED_EN = /(?:save|create|add|make|turn|put|keep)[^.;!?,\n]{0,24}(?:shortcut|quick action|quick-action)/i
+
+/**
+ * Anything in front of the request that makes it not one.
+ *
+ * Interrogatives sit here with the negations because the two behave the same
+ * way for this decision: "这个怎么加快捷方式" is a question about the feature,
+ * and saving its answer into the person's card would be answering a question
+ * nobody asked to have answered in their nineteen slots.
+ *
+ * Over-matching is the safe direction: a sentence wrongly read as "not asked"
+ * lands in the conversation's grey strip, where one click promotes it. The
+ * other mistake spends a slot in a list the person curates by hand.
+ */
+const SHORTCUT_NOT_ASKED = /(?:不要|不用|不需要|不必|无需|怎么|如何|为什么|是否|能不能|可不可以|要不要|别|don't|do not|no need|no point|how (?:do|can|should|to)|can i|should i|why)[^。；;！？!?，,\n]{0,24}(?:存|保存|创建|添加|加|建|建立|做成|弄成|收录|收藏|放到|放进|记下|save|create|add|make|turn|put|keep|快捷|shortcut|quick ?action)/i
+
+/**
+ * Whether the person asked, in their own words, for a shortcut to be created.
+ *
+ * This decides *where* a saved shortcut lands, so it is deliberately the
+ * conservative direction: a miss costs the person one click on the promote
+ * button, while a false hit spends a slot in the nineteen they curate by hand.
+ *
+ * Three shapes are rejected before the request is accepted:
+ *
+ * - a negation in front of the verb — "不要加快捷方式";
+ * - a question — "这个怎么加快捷方式" names the same verb and the same object as
+ *   the request, and only the interrogative tells them apart;
+ * - an object that is not adjacent to the verb — "加" and "快捷方式" more than
+ *   eight characters apart is a sentence about something else.
+ *
+ * English is matched separately rather than by translating the Chinese pattern:
+ * the two languages put the object on opposite sides of nothing, and one regex
+ * pretending to cover both would be a regex covering neither.
+ *
+ * @param {string} text - what the person said to open the turn.
+ * @returns {boolean} true when they asked for a shortcut in this turn.
+ */
+function wantsShortcut(text) {
+  const asked = typeof text === 'string' ? text : ''
+  if (asked.trim().length === 0) return false
+  if (SHORTCUT_NOT_ASKED.test(asked)) return false
+  return SHORTCUT_ASKED.test(asked) || SHORTCUT_ASKED_EN.test(asked)
+}
 
 /**
  * Read the text of a human message out of its content blocks.
@@ -580,6 +737,22 @@ class Transcript {
     this.produced = []
     /** @type {string[]} shell commands the turn ran, newest last. */
     this.commands = []
+    /**
+     * How often each command ran this turn, keyed by {@link normalizeCommand}.
+     *
+     * Kept beside the `commands` list rather than derived from it: the list is
+     * cut to the last eight for the summary, and a command run three times
+     * early in a long turn is exactly the one worth remembering.
+     *
+     * @type {Map<string, number>}
+     */
+    this.commandCounts = new Map()
+    /**
+     * How often each script ran this turn, keyed by its basename.
+     *
+     * @type {Map<string, number>}
+     */
+    this.scriptCounts = new Map()
     /** @type {string[]} assistant text blocks from this turn, in order. */
     this.said = []
     /** The turn that is currently open, or undefined between turns. */
@@ -654,6 +827,8 @@ class Transcript {
     this.delivered = []
     this.produced = []
     this.commands = []
+    this.commandCounts.clear()
+    this.scriptCounts.clear()
     this.said = []
     this.asked = typeof asked === 'string' ? excerptOf(asked, MAX_ASKED_CHARS, ASKED_CUT_MARK) : ''
     this.turn = this.turns
@@ -679,6 +854,8 @@ class Transcript {
       this.delivered = []
       this.produced = []
       this.commands = []
+      this.commandCounts.clear()
+      this.scriptCounts.clear()
       this.said = []
       // Cleared with the rest: this turn produces no `previous`, so a question
       // left here would ride along on whichever turn is folded next.
@@ -768,12 +945,68 @@ class Transcript {
       // duplicate that `deliver` ignores, and one that does not still works.
       for (const entry of readPresentedEntries(call.arguments)) this.deliver(entry.path, entry.description)
     }
-    if (SHELL_TOOLS.has(call.name)) {
+    if (isCommandCall(call.name, call.arguments)) {
       const command = readCommandArgument(call.arguments)
       // Kept for the summary's "what this turn ran". No paths are read out of
       // it: a redirect names a file the turn wrote, not one it handed over.
-      if (command !== undefined) this.commands.push(command.slice(0, 200))
+      if (command !== undefined) {
+        this.commands.push(command.slice(0, 200))
+        this.countCommand(command)
+      }
     }
+  }
+
+  /**
+   * Count one command, by the whole command and by the script it runs.
+   *
+   * Two keys, because two kinds of repetition are worth knowing about and only
+   * one of them is an identical string: running `npm run gate:fast` three times
+   * matches on the command, while `node build.mjs --a` then `--b` matches only
+   * on the script. Counting is all that happens here — deciding whether the
+   * repetition deserves a shortcut is the model's job, not this class's.
+   *
+   * @param {string} command - the command text, as read from the arguments.
+   * @returns {void}
+   */
+  countCommand(command) {
+    // The whole command is the key, never a prefix of it. Cutting the key at
+    // some length merges two different commands that happen to share that
+    // prefix -- a `cd ... && node ... --suite=a` and the same line ending in
+    // `--suite=b` would count as one command run twice -- and it hides a script
+    // whose path sits past the cut. Length is bounded by the turn instead:
+    // `MAX_CALLS_PER_TURN` calls, so at most that many keys.
+    const key = normalizeCommand(command)
+    if (key.length === 0) return
+    this.commandCounts.set(key, (this.commandCounts.get(key) ?? 0) + 1)
+    const script = scriptNameOf(key)
+    if (script !== undefined) this.scriptCounts.set(script, (this.scriptCounts.get(script) ?? 0) + 1)
+  }
+
+  /**
+   * The one repeated command this turn is worth mentioning, if any.
+   *
+   * A command beats a script when both repeat, because the command is the more
+   * specific claim: "this exact line ran twice" tells the model more than "some
+   * script by that name ran twice". Among several, the most-repeated wins, and
+   * a tie keeps the first one seen — the order has to be stable, because the
+   * text this feeds is rendered on every step and has to stay byte-identical.
+   *
+   * @returns {{ kind: 'command' | 'script', text: string, count: number } | undefined}
+   */
+  repeat() {
+    let best
+    for (const [text, count] of this.commandCounts) {
+      if (count < REPEAT_THRESHOLD) continue
+      // Truncated for the sentence only: 120 characters is a reading budget,
+      // not an identity. The key above stays whole.
+      if (best === undefined || count > best.count) best = { kind: 'command', text: text.slice(0, 120), count }
+    }
+    if (best !== undefined) return best
+    for (const [name, count] of this.scriptCounts) {
+      if (count < REPEAT_THRESHOLD) continue
+      if (best === undefined || count > best.count) best = { kind: 'script', text: name, count }
+    }
+    return best
   }
 
   /**
@@ -1143,6 +1376,12 @@ class TranscriptStore {
       // about files nobody was given. This is the same list `present` and
       // `report_output_files` answered with.
       declared: transcript.delivered.map((entry) => (typeof entry === 'string' ? entry : entry?.path)).filter((path) => typeof path === 'string' && path.length > 0),
+      // The turn's one repeated command, or nothing. A single object rather than
+      // a list: the reminder it feeds is one sentence, and a list would invite a
+      // longer one on every step of the turn. Deliberately not part of the
+      // snapshot: the snapshot is the panel's payload, and this field exists for
+      // the prompt.
+      repeats: transcript.repeat(),
     }
   }
 
@@ -1204,4 +1443,4 @@ class TranscriptStore {
   }
 }
 
-export { Transcript, TranscriptStore, SHELL_TOOLS, REPORT_TOOLS, PRESENT_TOOLS, PRESENTED_EVENT, MUTATION_TOOLS, chooseRows, declaredRows, producedRows, pageOf, MAX_REPORTED_PATHS, MAX_CALLS_PER_TURN, MAX_SAID_BLOCKS, MAX_SAID_CHARS, MAX_SAID_EXCERPT, SAID_CUT_MARK, MAX_ASKED_CHARS, ASKED_CUT_MARK, readPathArgument, readPathListArgument, readPresentedEntries, readPresentedEvent, readCommandArgument, readToolCallBlock, readUserText, tallyNames, excerptOf }
+export { Transcript, TranscriptStore, SHELL_TOOLS, REPORT_TOOLS, PRESENT_TOOLS, PRESENTED_EVENT, MUTATION_TOOLS, chooseRows, declaredRows, producedRows, pageOf, MAX_REPORTED_PATHS, MAX_CALLS_PER_TURN, MAX_SAID_BLOCKS, MAX_SAID_CHARS, MAX_SAID_EXCERPT, SAID_CUT_MARK, MAX_ASKED_CHARS, ASKED_CUT_MARK, readPathArgument, readPathListArgument, readPresentedEntries, readPresentedEvent, readCommandArgument, readToolCallBlock, readUserText, tallyNames, excerptOf, isCommandCall, normalizeCommand, scriptNameOf, wantsShortcut, REPEAT_THRESHOLD }

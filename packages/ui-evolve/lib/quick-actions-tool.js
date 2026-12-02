@@ -9,15 +9,28 @@
  * the same way twice. Asking them to retype it into a dialog is exactly the work
  * the shortcut was supposed to remove.
  *
- * ## Why the suggestion strip, not the person's card
+ * ## Why a guess goes to the strip, not the person's card
  *
- * A shortcut the model saves is a guess, and a guess does not belong in a list
+ * A shortcut nobody asked for is a guess, and a guess does not belong in a list
  * somebody curated by hand. It lands in this conversation's own strip — five
  * rows, oldest replaced first — drawn in grey with a "new" mark. The person
  * promotes the ones worth keeping; the strip disappears with the conversation.
  * The alternative was tried in the design and rejected: writing straight into
  * `quick-actions.json` spends the person's nineteen slots on a model's opinion,
  * and a wrong guess then costs them a manual delete.
+ *
+ * ## Two destinations, and who picks
+ *
+ * A shortcut the model saves on its own is a guess, and a guess does not
+ * belong in a list somebody curated by hand. But a shortcut the person *asked*
+ * for is not a guess, and making them click "promote" to accept their own
+ * request is the work the shortcut was supposed to remove.
+ *
+ * So the destination is decided by the person's words, read by the host from
+ * the turn's opening message — never by the model, which would choose the
+ * person's card every time because that is the one that outlives the
+ * conversation. A missed request costs one click on the strip; a false one
+ * spends a slot in a list that only nineteen entries wide.
  *
  * ## Why it writes through `session-state` and not through HTTP
  *
@@ -49,6 +62,18 @@ import { KINDS, MAX_NAME, MAX_VALUE, QUICK_ICONS, KIND_ICONS } from './quick-act
 export const MAX_SAVES_PER_TURN = 2
 
 /**
+ * How many shortcuts one turn may add straight to the person's own card.
+ *
+ * Three, and bigger than the strip's two on purpose: this budget is only spent
+ * when the person asked for the shortcut in their own words, and a turn where
+ * they asked for four of them is a turn where they are cleaning up, not one
+ * where the model guessed.
+ *
+ * @type {number}
+ */
+export const MAX_USER_SAVES_PER_TURN = 3
+
+/**
  * The JSON schema the model sees.
  *
  * `enum` on `kind` rather than a free string: a model that guesses "shell" would
@@ -78,7 +103,7 @@ function shortcutParameters() {
         type: 'string',
         maxLength: MAX_VALUE,
         description:
-          'For "command": the text to run, starting with "/" for a slash command. For "web": an absolute http or https address. For "prompt": the prompt text itself.'
+          'For "command": the text to run on one line — a slash command ("/gate:fast") or a shell line ("npm test", "./run.sh"). For "web": an absolute http or https address. For "prompt": the prompt text itself.'
       },
       icon: {
         type: 'string',
@@ -88,6 +113,94 @@ function shortcutParameters() {
     required: ['kind', 'name', 'value'],
     additionalProperties: false
   }
+}
+
+/**
+ * The one sentence that reminds the model, or nothing.
+ *
+ * This lives next to the tool rather than in `index.js` because the two have to
+ * agree: a sentence that promises one destination for a save that lands in the
+ * other is worse than no sentence, and the only way to keep them agreeing is to
+ * keep them in one file with one test.
+ *
+ * ## The priority, and why it is this order
+ *
+ * 1. **Already suggested** — the strip is the record. A second sentence after
+ *    the model saved something reads as "save more" on every following step.
+ * 2. **The person asked** — they said it louder than any reminder could, and
+ *    both texts below name the grey strip, which is not where their request
+ *    lands.
+ * 3. **A repeated command** — evidence the turn produced by itself.
+ * 4. **Declared files** — evidence the turn announced.
+ *
+ * Each condition is a fact of the turn, and none of them changes between steps,
+ * so the answer is byte-identical on every step it is true. That is what makes
+ * "at most one reminder per turn" a property of the code rather than a hope.
+ *
+ * ## What the sentences deliberately are not
+ *
+ * Not instructions. No "you must", no "always", no "remember to": whether a
+ * repeated command is worth keeping is a judgement about the person's habits,
+ * and this plugin knows the count, not the habit. The wording leads with the
+ * count, says that most repetitions are noise, and leaves the decision alone.
+ *
+ * @param {object} [state] - the turn's facts.
+ * @param {boolean} [state.suggested] - the strip already has a row.
+ * @param {boolean} [state.asked] - the person asked for a shortcut this turn.
+ * @param {{ kind: string, text: string, count: number }} [state.repeat] - the repeated command.
+ * @param {string[]} [state.declared] - paths the turn declared, in order.
+ * @returns {string} the sentence, or '' when there is nothing to say.
+ */
+export function shortcutHint(state = {}) {
+  if (state.suggested === true) return ''
+  if (state.asked === true) return ''
+  if (state.repeat !== undefined) return repeatSentence(state.repeat)
+  return deliverySentence(state.declared ?? [])
+}
+
+/**
+ * The sentence for a command that ran more than once.
+ *
+ * `{cmd}` takes two shapes because the two keys count different things: the
+ * whole command is either repeated or it is not, while a script has a count
+ * worth stating (`node build.mjs` with three different argument sets is three
+ * runs of one script, and "3 times" is the fact the model can judge).
+ *
+ * @param {{ kind: string, text: string, count: number }} repeat - the evidence.
+ * @returns {string} the sentence.
+ */
+function repeatSentence(repeat) {
+  // "more than once" for both kinds, and deliberately no count. The text is
+  // re-rendered on every step of the turn, so a number that climbs -- the third
+  // run of the same script, the fourth -- rewrites the prompt mid-turn and
+  // breaks the one property this sentence has to have: that it does not change
+  // once it has appeared. A frozen count would be a lie the moment it moved.
+  const ran = `\`${repeat.text}\` more than once`
+  return `This turn ran ${ran}. Repeats are usually just this turn's loop, so most of them are not worth keeping — save one with create_shortcut only if the person would plausibly reach for it again, and skip it otherwise. Anything saved here goes to this conversation's grey strip, not their shortcut card.`
+}
+
+/**
+ * The sentence for a turn that declared files.
+ *
+ * Three names at most, and the count is stated rather than the whole list: the
+ * reminder is about whether anything here will be reopened, and a list of ten
+ * paths answers that question no better than a list of three.
+ *
+ * @param {string[]} declared - the declared paths.
+ * @returns {string} the sentence, or '' when nothing was declared.
+ */
+function deliverySentence(declared) {
+  const all = declared
+    .map((path) => (typeof path === 'string' ? path.split(/[\\/]/).pop() : undefined))
+    .filter((name) => typeof name === 'string' && name.length > 0)
+  if (all.length === 0) return ''
+  const names = all.slice(0, 3)
+  // "and N more" counts what was declared, not what is listed: naming two of
+  // four and claiming one more left the model short by one file.
+  const listed = names.length <= 2
+    ? names.join(' and ')
+    : `${names.slice(0, 2).join(', ')} and ${all.length - 2} more`
+  return `This turn delivered ${listed}. If one of them is something the person will reopen, call create_shortcut once — it lands in this conversation's grey strip, not in their shortcut card. Do not save a file that only made sense for this turn.`
 }
 
 function labelOf(value) {
@@ -107,6 +220,15 @@ function labelOf(value) {
  *   cannot duplicate something they saved by hand.
  * @param {{ available: (agentId: string) => boolean, take: (agentId: string) => void }} [options.budget]
  *   the per-turn allowance, owned by the caller because only it sees `turn/end`.
+ * @param {(agentId: string) => boolean} [options.askedForShortcut]
+ *   whether the person asked for a shortcut in this turn, read from their own
+ *   words rather than from anything the model says about its intent.
+ * @param {(draft: object, agent: any) => Promise<{ ok: boolean, item?: object, duplicate?: boolean, reason?: string }>} [options.userSave]
+ *   writes to the person's own card. A dependency rather than an import: the
+ *   card's store, its validation and its cap live in `quick-actions.js`, and
+ *   this tool must not become a second writer to that file.
+ * @param {{ available: (agentId: string) => boolean, take: (agentId: string) => void }} [options.userBudget]
+ *   the separate per-turn allowance for writes the person asked for.
  * @param {(agentId: string) => void} [options.onChange] called after a successful
  *   write, so the panel redraws instead of waiting for its next poll.
  * @returns {object} a definition for `ctx.tools.register`.
@@ -116,11 +238,16 @@ export function createShortcutTool(options = {}) {
   const userHas = typeof options.userHas === 'function' ? options.userHas : () => false
   const onChange = typeof options.onChange === 'function' ? options.onChange : () => {}
   const budget = options.budget ?? { available: () => true, take: () => {} }
+  const askedForShortcut = typeof options.askedForShortcut === 'function' ? options.askedForShortcut : () => false
+  const userSave = typeof options.userSave === 'function'
+    ? options.userSave
+    : async () => ({ ok: false, reason: 'the personal shortcut card is not wired up in this build' })
+  const userBudget = options.userBudget ?? { available: () => true, take: () => {} }
 
   return {
     name: 'create_shortcut',
     description:
-      'Suggest a reusable shortcut for this conversation\'s panel strip. Use it when a turn produced something the person will plausibly want again: a command that took a few tries to get right, a web address they keep asking you to open, or a prompt they keep rewording the same way. The suggestion appears in a small grey strip beside the conversation, not in their own shortcut card — pressing the edit button and then the row lets them keep it (and choose a scope), and until then it is replaced by a newer one. Ask nothing first — save it and say what you saved. Do not save one-off commands that only made sense for this turn, and do not save anything that spends money or is destructive without the person having asked for exactly that. This tool only saves; it never runs the shortcut.',
+      'Suggest a reusable shortcut. Use it when a turn produced something the person will plausibly want again: a command that repeated, a web address they keep asking you to open, or a prompt they keep rewording the same way. Where it lands is decided by whether the person asked for it in their own words: if they did, it goes straight into their own shortcut card; if not, it appears in this conversation\'s grey strip, where pressing the edit button and then the row lets them keep it (and choose a scope). Ask nothing first — save it and say what you saved. Do not save one-off commands that only made sense for this turn, and do not save anything that spends money or is destructive without the person having asked for exactly that. This tool only saves; it never runs the shortcut.',
     parameters: shortcutParameters(),
     output: {
       schema: { type: 'object' },
@@ -131,8 +258,14 @@ export function createShortcutTool(options = {}) {
         if (value && value.ok === false) {
           return [{ type: 'text', text: `Not saved (${value.code}).\n\n${value.error}` }]
         }
+        if (value?.duplicate === true && value?.target === 'user') {
+          return [{ type: 'text', text: `${labelOf(value.name)} is already in the person's shortcut card; nothing was added.` }]
+        }
         if (value?.duplicate === true) {
           return [{ type: 'text', text: `${labelOf(value.name)} is already suggested in this conversation's strip; it was not added twice.` }]
+        }
+        if (value?.target === 'user') {
+          return [{ type: 'text', text: `Saved ${labelOf(value.name)} to the person's own shortcut card, in this workspace.` }]
         }
         return [{
           type: 'text',
@@ -148,14 +281,6 @@ export function createShortcutTool(options = {}) {
       const agent = exec?.agent
       const agentId = typeof agent?.id === 'string' ? agent.id : ''
       const sessionId = typeof agent?.session?.id === 'string' ? agent.session.id : ''
-      const strip = sessionId.length === 0 ? undefined : suggestionsOf(agent)
-      if (strip === undefined) {
-        return {
-          ok: false,
-          code: 'no-strip',
-          error: 'The suggestion strip is not wired up in this build, so nothing can be suggested. Tell the person instead of retrying.'
-        }
-      }
       const kind = args?.kind
       if (!KINDS.includes(kind)) {
         return {
@@ -173,6 +298,54 @@ export function createShortcutTool(options = {}) {
         return { ok: false, code: 'no-value', error: '`value` is required: what the shortcut runs or opens.' }
       }
       const icon = typeof args?.icon === 'string' && QUICK_ICONS.includes(args.icon) ? args.icon : undefined
+
+      // Which of the two lists this lands in is decided from the person's own
+      // words, and never from what the model says about its intent: see the
+      // module note. A request writes to their card; everything else is a
+      // suggestion and keeps using the strip.
+      if (askedForShortcut(agentId) === true) {
+        if (userBudget.available(agentId) === false) {
+          return {
+            ok: false,
+            code: 'user-turn-full',
+            error: `This turn already saved ${MAX_USER_SAVES_PER_TURN} shortcuts to the person's card. Do not retry in this turn.`
+          }
+        }
+        let saved
+        try {
+          saved = await userSave({ kind, name, value, ...(icon === undefined ? {} : { icon }) }, agent)
+        } catch (failure) {
+          return { ok: false, code: 'write-failed', error: String(failure?.message ?? failure) }
+        }
+        if (saved?.ok !== true) {
+          return {
+            ok: false,
+            code: 'user-refused',
+            error: String(saved?.reason ?? 'their shortcut card refused it without saying why')
+          }
+        }
+        // The card answers a duplicate with the entry the person already has,
+        // so nothing was added and nothing should be spent.
+        if (saved.duplicate !== true) userBudget.take(agentId)
+        onChange(agentId)
+        return {
+          ok: true,
+          target: 'user',
+          duplicate: saved.duplicate === true,
+          name: saved.item?.name ?? name,
+          kind,
+          id: saved.item?.id
+        }
+      }
+
+      const strip = sessionId.length === 0 ? undefined : suggestionsOf(agent)
+      if (strip === undefined) {
+        return {
+          ok: false,
+          code: 'no-strip',
+          error: 'The suggestion strip is not wired up in this build, so nothing can be suggested. Tell the person instead of retrying.'
+        }
+      }
 
       // Answered before the strip is touched: the person already owns this exact
       // shortcut, and a grey row saying the same thing would read as a second,
@@ -201,10 +374,14 @@ export function createShortcutTool(options = {}) {
           error: String(answer?.reason ?? 'the strip refused the shortcut without saying why')
         }
       }
-      budget.take(agentId)
+      // A duplicate is answered with the row already there, so the strip did
+      // not grow and the allowance should not shrink: charging for it would let
+      // a model spend the turn's budget by repeating itself.
+      if (answer.duplicate !== true) budget.take(agentId)
       onChange(agentId)
       return {
         ok: true,
+        target: 'strip',
         duplicate: answer.duplicate === true,
         name: answer.item?.name ?? name,
         kind,
