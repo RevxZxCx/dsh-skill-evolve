@@ -5,15 +5,15 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-02-status-live-verify.md`](./entries/2026-12-02-status-live-verify.md)（2026-12-02）
-- **摘要**：建议带真机通过路由层验收：agent 段与 promote 拒绝都在活宿主上确认；基线 5050 通过 / 0 失败
-- **记录基线**：gate:fast PASS（5050 通过 / 0 失败）；真机请求三条均符合预期
+- **最近状态条目**：[`2026-12-02-status-repeat-budget.md`](./entries/2026-12-02-status-repeat-budget.md)（2026-12-02）
+- **摘要**：第二期落地：命令/脚本重复提醒、跨环境形状识别、快捷方式预算分流
+- **记录基线**：5155 passed / 0 failed → 5164 passed / 0 failed
 
 ## 2. 进行中任务（`docs/tasks/`）
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
-| [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 9/10（代码、测试、变异、审查已闭环；等宿主重启做真机验收） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
+| [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 9/10（第二期「重复提醒 + 预算分流」代码、测试、变异已闭环；等独立审查与宿主重启） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
 
 ## 3. 待闭环真机验收 / 阻塞项
 
@@ -23,8 +23,11 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-02 | status | S-20261202-repeat-budget / applied | 第二期落地：命令/脚本重复提醒、跨环境形状识别、快捷方式预算分流 | [`2026-12-02-status-repeat-budget.md`](./entries/2026-12-02-status-repeat-budget.md) |
 | 2026-12-02 | status | S-20261202-live-verify / verified | 建议带真机通过路由层验收：agent 段与 promote 拒绝都在活宿主上确认；基线 5050 通过 / 0 失败 | [`2026-12-02-status-live-verify.md`](./entries/2026-12-02-status-live-verify.md) |
+| 2026-12-02 | review | R-20261202-repeat-budget / closed | 命令重复提醒与预算分流：6 单元独立审查，5 个 P2 已修、1 个 P3 只记 | [`2026-12-02-review-repeat-budget.md`](./entries/2026-12-02-review-repeat-budget.md) |
 | 2026-12-02 | review | R-20261202-command-shortcuts / applied | 命令校验放宽的独立审查：1 P2（Unicode 行分隔符）已修，3 P3 只记 | [`2026-12-02-review-command-shortcuts.md`](./entries/2026-12-02-review-command-shortcuts.md) |
+| 2026-12-02 | decision | D-20261202-repeat-budget / applied | 命令重复检测按参数形状跨环境，快捷方式预算按「谁要求」分流 | [`2026-12-02-decision-repeat-budget.md`](./entries/2026-12-02-decision-repeat-budget.md) |
 | 2026-12-02 | decision | D-20261202-command-shortcuts / applied | 放宽用户快捷栏的命令校验：/ 命令与单行 shell 行都收 | [`2026-12-02-decision-command-shortcuts.md`](./entries/2026-12-02-decision-command-shortcuts.md) |
 | 2026-12-01 | status | S-20261201-docs-audit / done | 文档审计：四处过期或缺失的登记补上，基线 4958 通过 / 0 失败 | [`2026-12-01-status-docs-audit.md`](./entries/2026-12-01-status-docs-audit.md) |
 | 2026-12-01 | status | S-20261201-agent-shortcuts / awaiting_live_verify | 建议带落地：模型快捷方式写会话文档、固化才进用户栏；基线 5045 通过 / 0 失败 | [`2026-12-01-status-agent-shortcuts.md`](./entries/2026-12-01-status-agent-shortcuts.md) |
@@ -35,9 +38,6 @@
 | 2026-11-30 | review | R-20261130-quick-dialog-css / applied | 快捷方式弹窗 22 个类零样式 + 项目键恒为空——真机截图驱动的两处修复 | [`2026-11-30-review-quick-dialog-css.md`](./entries/2026-11-30-review-quick-dialog-css.md) |
 | 2026-11-30 | review | R-20261130-quick-card-six-faults / applied | 快捷方式卡片六处缺陷（跨会话筛选、重启丢开关、空态提示、折叠失效、无删除、无渐隐） | [`2026-11-30-fix-quick-card-six-faults.md`](./entries/2026-11-30-fix-quick-card-six-faults.md) |
 | 2026-11-30 | decision | D-20261130-review-prompt / applied | 审查流程改用子代理 + 技能 + 固化 Codex 提示词模板，弃用 dsh_code_review | [`2026-11-30-decision-review-prompt-template.md`](./entries/2026-11-30-decision-review-prompt-template.md) |
-| 2026-11-30 | decision | D-20261130-review-prompt-inline / applied | Codex rubric 原文内嵌进审查技能，不依赖 docs/31 路径，并加门禁防漂移 | [`2026-11-30-decision-review-prompt-inline.md`](./entries/2026-11-30-decision-review-prompt-inline.md) |
-| 2026-11-29 | status | S-20261129-quick-actions / verified | 快捷操作卡开发完成：顶部卡二选一、摘要真停不花钱、三显示域、94 图标、模型工具 | [`2026-11-29-status-quick-actions.md`](./entries/2026-11-29-status-quick-actions.md) |
-| 2026-11-29 | review | R-20261129-quick-card-layout / applied | 快捷卡布局返工——真机测量推翻"全绿"，7 处修复全部反向验证 | [`2026-11-29-review-quick-card-layout.md`](./entries/2026-11-29-review-quick-card-layout.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

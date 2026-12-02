@@ -7,6 +7,7 @@
 
 | 编号 | 日期 | 影响范围 | 决策 | 文件 |
 | --- | --- | --- | --- | --- |
+| D-20261202-repeat-budget | 2026-12-02 | ui-evolve, test, docs | 命令重复检测按参数形状跨环境，快捷方式预算按「谁要求」分流 | [`2026-12-02-decision-repeat-budget.md`](./entries/2026-12-02-decision-repeat-budget.md) |
 | D-20261202-command-shortcuts | 2026-12-02 | ui-evolve, test, docs | 放宽用户快捷栏的命令校验：/ 命令与单行 shell 行都收 | [`2026-12-02-decision-command-shortcuts.md`](./entries/2026-12-02-decision-command-shortcuts.md) |
 | D-20261201-agent-shortcuts | 2026-12-01 | ui-evolve, test, docs | 模型的快捷方式建议写进会话文档的「建议带」，固化才进用户快捷栏 | [`2026-12-01-decision-agent-shortcuts.md`](./entries/2026-12-01-decision-agent-shortcuts.md) |
 | D-20261130-review-prompt | 2026-11-30 | docs | 审查流程改用子代理 + 技能 + 固化 Codex 提示词模板，弃用 dsh_code_review | [`2026-11-30-decision-review-prompt-template.md`](./entries/2026-11-30-decision-review-prompt-template.md) |

@@ -2,7 +2,7 @@
 id: task-20261201-agent-shortcuts
 title: 让模型把本轮可复用的动作固化进「会话建议带」
 status: awaiting_live_verify
-stage: Step 9/10（代码、测试、变异、审查已闭环；等宿主重启做真机验收）
+stage: Step 9/10（第二期「重复提醒 + 预算分流」代码、测试、变异已闭环；等独立审查与宿主重启）
 owner: impl-agent
 updated: 2026-12-01
 scope_files:
@@ -115,3 +115,32 @@ forbidden_files:
   - **待用户裁决**：shell 命令（`npm test`）不能固化——用户表 store 只收 `/` 开头（`quick-actions.js:516`）；本实现未放宽该校验
 - **下一步第一条动作**：
   - 用户确认后：读 [`docs/27`](../27-开发与集成手册.md) §2，`git diff --stat` 记下 0 行基线，从 `session-state.js` 的 `STATE_VERSION` 3→4 开始
+
+---
+
+## 5. 第二期：命令重复提醒与预算分流（2026-12-02）
+
+用户四条裁决见 [`docs/33`](../33-命令重复提醒与预算分流方案.md) §9，落地修正见同文 §10，决策记录 `D-20261202-repeat-budget`。
+
+### 5.1 改了什么
+
+| 文件 | 改动 | 断言 |
+| --- | --- | --- |
+| `transcript.js` | `isCommandCall`（参数形状优先）/ `normalizeCommand` / `scriptNameOf` / `wantsShortcut`；每轮 `commandCounts` + `scriptCounts`；`view().repeats` | `test/command-shortcuts.test.mjs` 前 250 行 |
+| `quick-actions-tool.js` | 双落点分发（用户栏 / 灰带）、两套独立预算、`shortcutHint()` 纯函数、`target` 返回值与 render | 同文件后半 |
+| `index.js` | `userSavesThisTurn` 预算 Map（`turn/end` 同点清空）、意图读取、`userSave` 经 store 写 | `test/command-shortcuts.test.mjs` + `test/index.test.mjs` |
+| `mutate-language-and-files.mjs` | 13 个新锚点，把 `quick-actions-tool.js` 纳入变异覆盖（此前无覆盖） | 200 killed / 0 survived |
+
+### 5.2 验证矩阵（第二期）
+
+- [x] `npm run gate:fast`：**5155 passed / 0 failed**（第一期基线 5050，新增 105）；perf 六项与改前一致（`payload-real` 18,076/32,768，`state-file-bytes` 41,941/65,536）
+- [x] `npm run gate:mutate -- language-and-files`：**200 killed / 0 survived / 0 not applied / 0 crashed**
+- [x] 锚点审计 `test/mutations.test.mjs`：55/0（`mutate-language-and-files` 期望值 187 → 200）
+- [ ] `bounded-diff-code-review`：6 个一次性子代理（transcript / tool / 接线 / 测试前段 / 测试后段 / 变异），结果待收
+- [ ] 宿主重启 + `npm run verify:live`
+
+### 5.3 仍未闭环（与第一期共同）
+
+- **灰带观感需要人眼看一次**：展开后的灰格、`new` 点、固化菜单、编辑态删除按钮。
+- **真机验收**：重复提醒是否真的在「写最终答复那一步」出现；用户区写入后 `/quick-actions` 的用户段是否 +1 而 `agent` 段不变。
+- **P3 待收尾**（沿用第一期清单 + 本期新增）：`readShortcutEntry` 无 trim、FIFO 按墙钟 `at`、`savesThisTurn` 未在 `agent/disposed` 清空、`budget.take` 对重复项计数（本期已在工具层修掉，`index.js` 的 Map 仍按调用计数）。
