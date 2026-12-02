@@ -169,6 +169,25 @@ archiving the conversation removes them with it. They are deliberately not in
 `quick-actions.json`: that file is the person's own list, and one chat's guesses
 would grow it forever with nothing to prune them.
 
+**Where a suggestion lands is decided by the person's words, not by the model.**
+`create_shortcut` is handed the turn's opening message by `lib/index.js`; if the
+person asked for a shortcut in their own words (`wantsShortcut` in `lib/transcript.js`
+— a negation or a question in front of the verb means they did not), the entry goes
+straight into their own card as a `project` entry, and otherwise it goes to the strip.
+Two separate per-turn allowances follow from that: two strip rows, three requested
+ones, and neither spends the other. A duplicate is answered with the row that already
+exists and costs nothing. The refusal codes name their own cause —
+`no-session` means the host did not say which conversation this is, `no-strip` means
+this build has no strip at all.
+
+**The prompt reminds the model at most once per turn.** When this turn ran one
+command more than once, or declared files, `ui-evolve:shortcut-hint` contributes one
+sentence, re-rendered on every step but byte-identical for the same facts: the wording
+reports the evidence and says most repetitions are not worth keeping, so the default
+is to save nothing. It goes quiet as soon as the strip has a row, and it goes quiet
+when the person already asked — both sentences it could say name the strip, which is
+not where a requested shortcut lands.
+
 **Two more files live in the same directory, and neither is per-conversation.**
 `quick-actions.json` holds the shortcut card's entries; `panel-prefs.json` holds
 one key, `topCard`, and nothing else (`PANEL_PREFS_VERSION = 1`). The second one

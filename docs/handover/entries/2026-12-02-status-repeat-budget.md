@@ -5,7 +5,7 @@ type: status
 status: applied
 title: 第二期落地：命令/脚本重复提醒、跨环境形状识别、快捷方式预算分流
 packages: [ui-evolve, test, scripts, docs]
-baseline: 5155 passed / 0 failed → 5164 passed / 0 failed
+baseline: 5155 passed / 0 failed → 5177 passed / 0 failed（含 P3 收尾）
 ---
 
 # 2026-12-02 · 第二期状态

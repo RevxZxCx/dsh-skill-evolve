@@ -2,12 +2,15 @@
 id: S-20261201-agent-shortcuts
 date: 2026-12-01
 type: status
-status: awaiting_live_verify
+status: verified
 title: 建议带落地：模型快捷方式写会话文档、固化才进用户栏；基线 5045 通过 / 0 失败
 packages: [ui-evolve, test, docs, scripts]
 baseline: gate:fast PASS（5045 通过 / 0 失败）；perf-budget 退出码 0；变异 187+141+70+69+141+15+14+4 killed / 0 survived
-pending_verify: 宿主重启后 verify:live 看 /quick-actions 的 agent 段与灰带
 ---
+
+> **2026-12-02 收口**：`pending_verify` 已履行——`/quick-actions` 的 `agent` 段在活宿主上出现过，
+> 灰带的创建/顺序/角标/删除/固化与「未被要求 → 进灰带」都在真机上跑过，记录见
+> [`2026-12-02-status-repeat-budget.md`](./2026-12-02-status-repeat-budget.md) 的第三、四轮证据。
 
 # 2026-12-01 · 会话建议带
 

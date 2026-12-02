@@ -2,11 +2,12 @@
 id: task-20261201-agent-shortcuts
 title: 让模型把本轮可复用的动作固化进「会话建议带」
 status: awaiting_live_verify
-stage: Step 9/10（第二期「重复提醒 + 预算分流」代码、测试、变异已闭环；等独立审查与宿主重启）
+stage: Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认）
 owner: impl-agent
-updated: 2026-12-01
+updated: 2026-12-02
 scope_files:
   - packages/ui-evolve/lib/session-state.js
+  - packages/ui-evolve/lib/transcript.js
   - packages/ui-evolve/lib/quick-actions-tool.js
   - packages/ui-evolve/lib/api.js
   - packages/ui-evolve/lib/index.js
@@ -25,7 +26,12 @@ scope_files:
   - test/persistence.test.mjs
   - test/mutations.test.mjs
   - scripts/mutate-persistence.mjs
+  - scripts/mutate-language-and-files.mjs
   - scripts/mutate-checklist-panel.mjs
+  - test/command-shortcuts.test.mjs
+  - docs/30-快捷操作方案.md
+  - docs/33-命令重复提醒与预算分流方案.md
+  - docs/prototypes/30-quick-actions.html
   - docs/handover/entries/2026-12-01-decision-agent-shortcuts.md
 forbidden_files:
   - packages/core/**

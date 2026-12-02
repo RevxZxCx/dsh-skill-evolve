@@ -7,17 +7,17 @@
 
 - **最近状态条目**：[`2026-12-02-status-repeat-budget.md`](./entries/2026-12-02-status-repeat-budget.md)（2026-12-02）
 - **摘要**：第二期落地：命令/脚本重复提醒、跨环境形状识别、快捷方式预算分流
-- **记录基线**：5155 passed / 0 failed → 5164 passed / 0 failed
+- **记录基线**：5155 passed / 0 failed → 5177 passed / 0 failed（含 P3 收尾）
 
 ## 2. 进行中任务（`docs/tasks/`）
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
-| [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 9/10（第二期「重复提醒 + 预算分流」代码、测试、变异已闭环；等独立审查与宿主重启） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
+| [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
 
 ## 3. 待闭环真机验收 / 阻塞项
 
-- **2026-12-01** [`2026-12-01-status-agent-shortcuts.md`](./entries/2026-12-01-status-agent-shortcuts.md)：宿主重启后 verify:live 看 /quick-actions 的 agent 段与灰带
+- **2026-12-02** [`2026-12-02-status-band-live-verify.md`](./entries/2026-12-02-status-band-live-verify.md)：用户在新一轮发「把 npm run gate:fast 存成快捷方式」后，用户段应 +1 且灰带不动
 
 ## 4. 最近分片记录（最多 15 条）
 
@@ -25,19 +25,19 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-02 | status | S-20261202-repeat-budget / applied | 第二期落地：命令/脚本重复提醒、跨环境形状识别、快捷方式预算分流 | [`2026-12-02-status-repeat-budget.md`](./entries/2026-12-02-status-repeat-budget.md) |
 | 2026-12-02 | status | S-20261202-live-verify / verified | 建议带真机通过路由层验收：agent 段与 promote 拒绝都在活宿主上确认；基线 5050 通过 / 0 失败 | [`2026-12-02-status-live-verify.md`](./entries/2026-12-02-status-live-verify.md) |
+| 2026-12-02 | status | S-20261202-docs-audit / done | 收尾文档审计：七处过期或缺失的登记补上，基线 5177 通过 / 0 失败 | [`2026-12-02-status-docs-audit.md`](./entries/2026-12-02-status-docs-audit.md) |
+| 2026-12-02 | status | S-20261202-band-live-verify / pending_live_verify | 灰带六项真机验收：五项通过，剩「被要求 → 进用户栏」等用户一句话触发 | [`2026-12-02-status-band-live-verify.md`](./entries/2026-12-02-status-band-live-verify.md) |
 | 2026-12-02 | review | R-20261202-repeat-budget / closed | 命令重复提醒与预算分流：6 单元独立审查，5 个 P2 已修、1 个 P3 只记 | [`2026-12-02-review-repeat-budget.md`](./entries/2026-12-02-review-repeat-budget.md) |
 | 2026-12-02 | review | R-20261202-p3-round / closed | P3 收尾轮审查：2 单元，1 P2 + 3 P3（全是空断言），已修并逐条证明会失败 | [`2026-12-02-review-p3-round.md`](./entries/2026-12-02-review-p3-round.md) |
 | 2026-12-02 | review | R-20261202-command-shortcuts / applied | 命令校验放宽的独立审查：1 P2（Unicode 行分隔符）已修，3 P3 只记 | [`2026-12-02-review-command-shortcuts.md`](./entries/2026-12-02-review-command-shortcuts.md) |
 | 2026-12-02 | decision | D-20261202-repeat-budget / applied | 命令重复检测按参数形状跨环境，快捷方式预算按「谁要求」分流 | [`2026-12-02-decision-repeat-budget.md`](./entries/2026-12-02-decision-repeat-budget.md) |
 | 2026-12-02 | decision | D-20261202-command-shortcuts / applied | 放宽用户快捷栏的命令校验：/ 命令与单行 shell 行都收 | [`2026-12-02-decision-command-shortcuts.md`](./entries/2026-12-02-decision-command-shortcuts.md) |
 | 2026-12-01 | status | S-20261201-docs-audit / done | 文档审计：四处过期或缺失的登记补上，基线 4958 通过 / 0 失败 | [`2026-12-01-status-docs-audit.md`](./entries/2026-12-01-status-docs-audit.md) |
-| 2026-12-01 | status | S-20261201-agent-shortcuts / awaiting_live_verify | 建议带落地：模型快捷方式写会话文档、固化才进用户栏；基线 5045 通过 / 0 失败 | [`2026-12-01-status-agent-shortcuts.md`](./entries/2026-12-01-status-agent-shortcuts.md) |
+| 2026-12-01 | status | S-20261201-agent-shortcuts / verified | 建议带落地：模型快捷方式写会话文档、固化才进用户栏；基线 5045 通过 / 0 失败 | [`2026-12-01-status-agent-shortcuts.md`](./entries/2026-12-01-status-agent-shortcuts.md) |
 | 2026-12-01 | review | R-20261201-quick-count-sweep / applied | 快捷方式卡片：编辑按钮旁的 n/20 计数 + 折叠时按钮上的整圈彩色流转光 | [`2026-12-01-review-quick-count-sweep.md`](./entries/2026-12-01-review-quick-count-sweep.md) |
 | 2026-12-01 | review | R-20261201-agent-shortcuts / applied | 建议带首轮审查：6 个一次性子代理，1 P1 + 10 P2 已修，12 P3 只记不修 | [`2026-12-01-review-agent-shortcuts.md`](./entries/2026-12-01-review-agent-shortcuts.md) |
 | 2026-12-01 | decision | D-20261201-agent-shortcuts / applied | 模型的快捷方式建议写进会话文档的「建议带」，固化才进用户快捷栏 | [`2026-12-01-decision-agent-shortcuts.md`](./entries/2026-12-01-decision-agent-shortcuts.md) |
 | 2026-11-30 | review | R-20261130-quick-workspace-split / applied | 快捷方式两处缺陷拆成两条台账，补上"替身比宿主更宽松"与"回退断言必须两侧都有值"两条教训 | [`2026-11-30-review-quick-workspace-split.md`](./entries/2026-11-30-review-quick-workspace-split.md) |
-| 2026-11-30 | review | R-20261130-quick-dialog-css / applied | 快捷方式弹窗 22 个类零样式 + 项目键恒为空——真机截图驱动的两处修复 | [`2026-11-30-review-quick-dialog-css.md`](./entries/2026-11-30-review-quick-dialog-css.md) |
-| 2026-11-30 | review | R-20261130-quick-card-six-faults / applied | 快捷方式卡片六处缺陷（跨会话筛选、重启丢开关、空态提示、折叠失效、无删除、无渐隐） | [`2026-11-30-fix-quick-card-six-faults.md`](./entries/2026-11-30-fix-quick-card-six-faults.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
