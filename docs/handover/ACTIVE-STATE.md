@@ -26,6 +26,7 @@
 | 2026-12-02 | status | S-20261202-repeat-budget / applied | 第二期落地：命令/脚本重复提醒、跨环境形状识别、快捷方式预算分流 | [`2026-12-02-status-repeat-budget.md`](./entries/2026-12-02-status-repeat-budget.md) |
 | 2026-12-02 | status | S-20261202-live-verify / verified | 建议带真机通过路由层验收：agent 段与 promote 拒绝都在活宿主上确认；基线 5050 通过 / 0 失败 | [`2026-12-02-status-live-verify.md`](./entries/2026-12-02-status-live-verify.md) |
 | 2026-12-02 | review | R-20261202-repeat-budget / closed | 命令重复提醒与预算分流：6 单元独立审查，5 个 P2 已修、1 个 P3 只记 | [`2026-12-02-review-repeat-budget.md`](./entries/2026-12-02-review-repeat-budget.md) |
+| 2026-12-02 | review | R-20261202-p3-round / closed | P3 收尾轮审查：2 单元，1 P2 + 3 P3（全是空断言），已修并逐条证明会失败 | [`2026-12-02-review-p3-round.md`](./entries/2026-12-02-review-p3-round.md) |
 | 2026-12-02 | review | R-20261202-command-shortcuts / applied | 命令校验放宽的独立审查：1 P2（Unicode 行分隔符）已修，3 P3 只记 | [`2026-12-02-review-command-shortcuts.md`](./entries/2026-12-02-review-command-shortcuts.md) |
 | 2026-12-02 | decision | D-20261202-repeat-budget / applied | 命令重复检测按参数形状跨环境，快捷方式预算按「谁要求」分流 | [`2026-12-02-decision-repeat-budget.md`](./entries/2026-12-02-decision-repeat-budget.md) |
 | 2026-12-02 | decision | D-20261202-command-shortcuts / applied | 放宽用户快捷栏的命令校验：/ 命令与单行 shell 行都收 | [`2026-12-02-decision-command-shortcuts.md`](./entries/2026-12-02-decision-command-shortcuts.md) |
@@ -37,7 +38,6 @@
 | 2026-11-30 | review | R-20261130-quick-workspace-split / applied | 快捷方式两处缺陷拆成两条台账，补上"替身比宿主更宽松"与"回退断言必须两侧都有值"两条教训 | [`2026-11-30-review-quick-workspace-split.md`](./entries/2026-11-30-review-quick-workspace-split.md) |
 | 2026-11-30 | review | R-20261130-quick-dialog-css / applied | 快捷方式弹窗 22 个类零样式 + 项目键恒为空——真机截图驱动的两处修复 | [`2026-11-30-review-quick-dialog-css.md`](./entries/2026-11-30-review-quick-dialog-css.md) |
 | 2026-11-30 | review | R-20261130-quick-card-six-faults / applied | 快捷方式卡片六处缺陷（跨会话筛选、重启丢开关、空态提示、折叠失效、无删除、无渐隐） | [`2026-11-30-fix-quick-card-six-faults.md`](./entries/2026-11-30-fix-quick-card-six-faults.md) |
-| 2026-11-30 | decision | D-20261130-review-prompt / applied | 审查流程改用子代理 + 技能 + 固化 Codex 提示词模板，弃用 dsh_code_review | [`2026-11-30-decision-review-prompt-template.md`](./entries/2026-11-30-decision-review-prompt-template.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

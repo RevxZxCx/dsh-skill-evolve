@@ -136,7 +136,8 @@ forbidden_files:
 - [x] `npm run gate:fast`：**5155 passed / 0 failed**（第一期基线 5050，新增 105）；perf 六项与改前一致（`payload-real` 18,076/32,768，`state-file-bytes` 41,941/65,536）
 - [x] `npm run gate:mutate -- language-and-files`：**200 killed / 0 survived / 0 not applied / 0 crashed**
 - [x] 锚点审计 `test/mutations.test.mjs`：55/0（`mutate-language-and-files` 期望值 187 → 200）
-- [ ] `bounded-diff-code-review`：6 个一次性子代理（transcript / tool / 接线 / 测试前段 / 测试后段 / 变异），结果待收
+- [x] `bounded-diff-code-review`：6 个一次性子代理（transcript / tool / 接线 / 测试前段 / 测试后段 / 变异）+ 1 轮 delta 复核，5 P2 修完（`R-20261202-repeat-budget`）
+- [x] P3 收尾：6 条代码 + 2 条文档/原型，又过一轮 2 单元审查（1 P2 + 3 P3 已修，`R-20261202-p3-round`）
 - [ ] 宿主重启 + `npm run verify:live`
 
 ### 5.3 仍未闭环（与第一期共同）
