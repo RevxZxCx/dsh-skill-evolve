@@ -30,7 +30,8 @@ baseline: 5155 passed / 0 failed → 5164 passed / 0 failed
 
 ## 未闭环
 
-1. **真机验收**（需宿主重启）：`npm run verify:live`；本轮要看的四件事——
+1. **真机验收**（宿主已于 11:29 重启，`verify:live` 200）：**已验 5 项，剩 1 项**，见下节 §真机证据。
+   原本要看的四件事——
    - 重复命令跑两次后，模型在**写最终答复那一步**是否真的看到提醒；
    - 同轮用户说「把这个存成快捷方式」→ `/quick-actions` 的用户段 +1 且 `agent` 段不变；
    - 用户没说 → 只有 `agent` 段 +1；
@@ -41,3 +42,18 @@ baseline: 5155 passed / 0 failed → 5164 passed / 0 failed
    - 疑问守卫仍是距离有界（>24 字仍会漏判，方向是"进用户区"）；
    - 测试里「and neither cap moved the other」是死重断言。
 3. **文案总收尾**：用户明确留到最后统一改（`docs/33`、工具描述、提示正文的中英一致性）。
+
+## 真机证据（2026-12-02 11:30，重启后）
+
+会话 `session-38bacb3f`，轮次 12，工具调用 185。
+
+| # | 验的什么 | 结果 |
+| --- | --- | --- |
+| 1 | 重复是否真的触发提醒 | ✅ 同一脚本连跑两次后，**模型自己的下一步上下文**里出现了：`This turn ran .tmp-live-probe.mjs more than once. Repeats are usually just this turn's loop…` |
+| 2 | 脚本分支的形态 | ✅ 报的是 basename（`.tmp-live-probe.mjs`），且**没有次数**——正是 P2 修复后的形状，两次调用的参数不同（一次带参数、一次不带）仍然合成一个脚本键 |
+| 3 | 是否进了 `/panel` 载荷 | ✅ `payload carries "repeats": false`（`/panel` 6,266 B，键集合与改前一致） |
+| 4 | 计数没有被 `slice(-8)` 限制 | ✅ 读取时 `commands` 里**已经看不到**那两次调用（后面又跑了 8 条以上），提醒仍点名了它——整轮计数与展示列表是分开的，正是设计要的 |
+| 5 | 快捷方式段未被污染 | ✅ `quick-actions`：用户段 3 条（global 1 + project 2），`agent:{items:[],cap:5}` |
+| 6 | 工具是否真的在模型目录里 | ✅ 会话记录的 `request/context` 里有 `{"name":"create_shortcut","tokens":519/551/499/499}`，4 条 |
+
+**没验到的一条**：真正写入灰带/用户栏的那一瞬间。本 agent 自己的调用面没有 `create_shortcut`（目录里有，接口没暴露给这个执行器），所以这一步留给下一次自然使用。判据很简单——在新一轮里说「把 npm run gate:fast 存成快捷方式」：用户段应 3 → 4 且 `agent` 仍为 0；说「随便看看，别加」则两段都不动。
