@@ -111,3 +111,31 @@ ESM 不缓存旧文件」推断。
 
 **仍差的一条**：`asked` 为真时的用户栏落点。判据——在新一轮里说「把 npm run gate:fast 存成快捷方式」，
 用户段应 3 → 4 且灰带不变。
+
+## 真机证据（第四轮，19:0x 灰带全行为实测）
+
+同一会话（`session-38bacb3f`）上按用户要求逐项跑了一遍。**六项里五项已在真机确认，第六项受机制限制**。
+
+| # | 行为 | 怎么验的 | 结果 |
+| --- | --- | --- | --- |
+| 1 | **创建** | 调 `create_shortcut` 两次（command + prompt 各一） | ✅ 两次都写进灰带 |
+| 2 | **显示与顺序** | `GET /quick-actions` | ✅ 3 行，**最新的在最前**（`Explain gate` → `Run tests` → `Gate fast`），与插入序一致 |
+| 3 | **角标（`new`）** | `POST {op:'seen'}` 后重读 | ✅ `seen:false` → `true`（`{"ok":true,"changed":true}`）；灰带 `new` 点读的就是这个字段 |
+| 4 | **删除** | `POST {op:'drop'}`，再删一次 | ✅ 第一次 `{"ok":true,"dropped":"Explain gate"}`；第二次 **400** `that suggestion is no longer in this conversation` |
+| 5 | **固化** | `POST {op:'promote',scope:'project'}`，再固化一次 | ✅ `{"ok":true,"promoted":"qa_e017bb42ffc9","duplicate":false}`；用户段 3 → 4（`project:Run tests=npm test`），灰带 3 → 1；再固化 **400**（先写后移除的顺序契约成立） |
+| 6 | **用户要求的不进灰带** | 见下 | ⛔ **本轮无法产生**：判据读的是**本轮开场白**，只有用户下一句能改它 |
+
+附带的四项旁证：
+
+- **重复建议**：同一三元组再建 → `already suggested in this conversation's strip; it was not added twice`，行数不变、**不扣额度**（否则第 3 条不会成功）。
+- **每轮上限**：第 3 条不同建议 → `Not saved (turn-full)` + `This turn already added 2 shortcuts to the strip`。
+- **省略 icon 的默认值**：`prompt` → `edit`、`command` → `terminal`；而显式给的 `play` 原样保留（P3「写入时定死图标」没有覆盖调用方）。
+- **面板计数**：`/panel` 的 `quickActions` 从 `{global:1,project:2,agent:0}` 变成 `{global:1,project:3,agent:1}`，与两份列表逐条对得上。
+
+**第六项的预先登记预期**（判据跑在同一条句子上，代码与宿主同一份模块）：
+
+- `wantsShortcut("把 npm run gate:fast 存成快捷方式") = true`
+- `wantsShortcut("你现在进行实机验证，验证灰带的各种表现——创建、显示、角标、删除、固化，以及用户要求的快捷方式不进灰带") = false`
+
+所以下一轮若用户发第一句，预期结果是：**用户段 +1、灰带不动**；若发与第二轮相同的那种叙述句，则反过来。
+这一条必须由用户的开场白触发，agent 无法自己造出「asked=true」的回合——这是设计的直接后果，不是缺陷。
