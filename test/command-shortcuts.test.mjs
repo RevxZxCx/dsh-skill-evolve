@@ -494,14 +494,20 @@ async function main() {
     check('the request allowance holds three', answers.slice(0, MAX_USER_SAVES_PER_TURN).every((answer) => answer.ok === true), JSON.stringify(answers.map((answer) => answer.ok)))
     check('and refuses the fourth', answers[MAX_USER_SAVES_PER_TURN]?.code === 'user-turn-full', JSON.stringify(answers[MAX_USER_SAVES_PER_TURN]))
 
-    const stripTool = toolFor({ asked: false, strip })
+    const stripBudget = allowance(MAX_SAVES_PER_TURN)
+    const requestBudget = allowance(MAX_USER_SAVES_PER_TURN)
+    const stripTool = toolFor({ asked: false, strip, budget: stripBudget.api, userBudget: requestBudget.api })
     const stripAnswers = []
     for (let index = 0; index < MAX_SAVES_PER_TURN + 1; index += 1) {
       stripAnswers.push(await stripTool.execute({ ...draft, name: `S${index}` }, { agent }))
     }
     check('the suggestion allowance holds two', stripAnswers.slice(0, MAX_SAVES_PER_TURN).every((answer) => answer.ok === true), JSON.stringify(stripAnswers.map((answer) => answer.ok)))
     check('and refuses the third', stripAnswers[MAX_SAVES_PER_TURN]?.code === 'turn-full', JSON.stringify(stripAnswers[MAX_SAVES_PER_TURN]))
-    check('and neither cap moved the other', stripAnswers[0].target === 'strip')
+    check('and each accepted one went to the strip', stripAnswers.slice(0, MAX_SAVES_PER_TURN).every((answer) => answer.target === 'strip'), JSON.stringify(stripAnswers.map((answer) => answer.target)))
+    // The one assertion this block was missing: a strip save must not touch the
+    // request allowance. It reads zero here because the tool that ran above
+    // spent its own two, and these counters are separate objects.
+    check('and none of them spent the request allowance', (requestBudget.counts.get('ag-1') ?? 0) === 0, String(requestBudget.counts.get('ag-1')))
   }
 
   {

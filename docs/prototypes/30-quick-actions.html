@@ -495,7 +495,7 @@ textarea.input{resize:vertical;min-height:76px;font-family:var(--sans);line-heig
                 <span class="kind-eg">长句</span>
               </button>
             </div>
-            <p class="field-hint" id="kindHint"><b>命令</b>：点击直接执行（填入 <code>/xxx</code> 后立即提交）。适合参数已确定的斜杠命令。</p>
+            <p class="field-hint" id="kindHint"><b>命令</b>：点击直接执行（斜杠命令如 <code>/gate:fast</code>，或单行 shell 行如 <code>npm test</code>）。参数要自己写全。</p>
           </div>
 
           <div class="field">
@@ -1081,7 +1081,7 @@ function onPointerCancel(){
 
 /* 点击反馈：命令=直接跑、网页=开 tab、提示词=只填不发 */
 function flashFor(kind, el){
-  const label = kind === 'command' ? '已直接执行（填入 /xxx 后立即提交）'
+  const label = kind === 'command' ? '已直接执行（斜杠命令或单行 shell 行）'
               : kind === 'web'     ? '已在应用内浏览器打开'
               :                      '已填入输入框，未发送';
   el.dataset.flash = 'yes';
@@ -1174,7 +1174,7 @@ function setKind(kind){
       ni.className='input input-mono'; ni.id='fValue'; ni.value = inp.value;
       ni.placeholder = m.ph;
       inp.replaceWith(ni);
-    } else inp.value = (inp.value && inp.value.startsWith('/') === (kind==='command')) ? inp.value : '';
+    } else inp.value = inp.value !== '' && inp.value.includes(String.fromCharCode(10)) === false ? inp.value : '';
   } else {
     if (inp.tagName !== 'TEXTAREA'){
       const ta = document.createElement('textarea');
@@ -1184,7 +1184,7 @@ function setKind(kind){
     }
   }
   document.getElementById('kindHint').innerHTML =
-    kind==='command' ? '<b>命令</b>：点击<b>直接执行</b>（填入 <code>/xxx</code> 后立即提交）。参数要自己写全。'
+    kind==='command' ? '<b>命令</b>：点击<b>直接执行</b>（斜杠命令如 <code>/gate:fast</code>，或单行 shell 行如 <code>npm test</code>）。参数要自己写全。'
   : kind==='web'     ? '<b>网页</b>：点击在<b>应用内浏览器</b>打开该地址。'
   :                    '<b>提示词</b>：点击<b>只填入输入框、不发送</b>，可以改完再发。';  // 换类型就换一组推荐图标：选择器默认只显示本类那 15 个
   if (curKind) drawIconPicker();

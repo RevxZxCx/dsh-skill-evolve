@@ -748,6 +748,12 @@ export function apply(ctx, config, options) {
     // about the map, not about the number — a host that runs for a week and
     // opens a thousand sessions should not hold a thousand empty windows.
     speeds.forget(agentId)
+    // The two per-turn allowances are keyed by the same id and would otherwise
+    // outlive the session they counted for: one integer per closed session, for
+    // the life of the process. `turn/end` clears them in the ordinary case; this
+    // is the case where no turn end ever arrives.
+    savesThisTurn.delete(agentId)
+    userSavesThisTurn.delete(agentId)
     // The bump comes before the forget, and it is the only notice the panel ever
     // gets that this session is gone. A browser watching a conversation that
     // ends keeps a healthy stream open -- nothing closes it, because the page is

@@ -238,8 +238,12 @@ function readState(stored) {
       const entry = readShortcutEntry(raw)
       if (entry !== undefined) shortcuts.push(entry)
     }
+    // Insertion order, never `at`. The file holds the rows oldest first, so the
+    // front is what to drop; sorting by a wall clock instead makes "oldest" a
+    // function of the system clock, and a clock that steps back (a resume, a
+    // laptop waking, a timezone change on a shared machine) then evicts the row
+    // that was just written.
     if (shortcuts.length > MAX_AGENT_SHORTCUTS) {
-      shortcuts.sort((a, b) => a.at - b.at)
       shortcuts.splice(0, shortcuts.length - MAX_AGENT_SHORTCUTS)
     }
   }
@@ -262,15 +266,20 @@ function readShortcutEntry(raw) {
   if (isRecord(raw) === false) return undefined
   if (typeof raw.id !== 'string' || raw.id.length === 0) return undefined
   if (KINDS.includes(raw.kind) === false) return undefined
-  if (typeof raw.name !== 'string' || raw.name.length === 0 || raw.name.length > MAX_NAME) return undefined
-  if (typeof raw.value !== 'string' || raw.value.length === 0 || raw.value.length > MAX_VALUE) return undefined
+  // Trimmed on the way in. The write side already trims, so the only rows this
+  // can meet are hand-edited or written by an older build -- and a name of three
+  // spaces would draw a blank cell that passes every other check.
+  const name = typeof raw.name === 'string' ? raw.name.trim() : ''
+  if (name.length === 0 || name.length > MAX_NAME) return undefined
+  const value = typeof raw.value === 'string' ? raw.value.trim() : ''
+  if (value.length === 0 || value.length > MAX_VALUE) return undefined
   if (typeof raw.at !== 'number' || Number.isFinite(raw.at) === false) return undefined
   const icon = typeof raw.icon === 'string' && QUICK_ICONS.includes(raw.icon) ? raw.icon : undefined
   return {
     id: raw.id,
     kind: raw.kind,
-    name: raw.name,
-    value: raw.value,
+    name,
+    value,
     ...(icon === undefined ? {} : { icon }),
     at: raw.at,
     seen: raw.seen === true,
@@ -879,11 +888,16 @@ class SessionState {
       // here. Memory wins for an id both sides hold, because the only thing that
       // can differ about one id is its `seen` flag, and memory is the newer
       // answer to "has the person looked at it".
-      const merged = new Map(state.shortcuts.map(item => [item.id, item]))
-      for (const item of current.shortcuts) merged.set(item.id, item)
-      current.shortcuts = [...merged.values()]
-        .sort((a, b) => a.at - b.at)
-        .slice(-MAX_AGENT_SHORTCUTS)
+      // File rows first (they are older), then the ones this process added; an
+      // id both sides hold keeps memory's copy at memory's position. Merged by
+      // id rather than concatenated so one row cannot appear twice, and kept in
+      // insertion order for the same reason the read path is: `at` is a clock,
+      // not a sequence.
+      const inMemory = new Set(current.shortcuts.map(item => item.id))
+      current.shortcuts = [
+        ...state.shortcuts.filter(item => inMemory.has(item.id) === false),
+        ...current.shortcuts,
+      ].slice(-MAX_AGENT_SHORTCUTS)
       current.sequence = shift + current.sequence
       // A snapshot already in memory is left alone here. It came from the
       // transcript, and the transcript is the only thing that may add a stored
@@ -1092,7 +1106,10 @@ class SessionState {
   shortcutsSeen(sessionId) {
     const entry = this.bySession.get(sessionId)
     if (entry === undefined || entry.shortcuts.length === 0) return []
-    return [...entry.shortcuts].sort((a, b) => b.at - a.at).map(item => ({ ...item }))
+    // Newest first by position: the stored order is oldest first, so reversing
+    // it is the whole answer. Sorting by `at` would hand the strip's order to
+    // the system clock.
+    return [...entry.shortcuts].reverse().map(item => ({ ...item }))
   }
 
   /**
@@ -1127,8 +1144,14 @@ class SessionState {
     if (Array.isArray(entry.shortcuts) === false) entry.shortcuts = []
     const seen = entry.shortcuts.find(item => item.kind === kind && item.name === name && item.value === value)
     if (seen !== undefined) {
+      // Re-suggested, so it becomes the newest row -- by position, because the
+      // strip's order is arrival order. Left in place it would be evicted before
+      // rows it is now newer than, and the person would lose a suggestion the
+      // model had just made again.
+      entry.shortcuts.splice(entry.shortcuts.indexOf(seen), 1)
       seen.at = this.now()
       seen.seen = false
+      entry.shortcuts.push(seen)
       this.schedule(sessionId)
       return { ok: true, duplicate: true, item: { ...seen } }
     }
@@ -1144,7 +1167,6 @@ class SessionState {
     entry.shortcuts.push(item)
     // Trim after the push, so the row that just arrived is never the one dropped.
     if (entry.shortcuts.length > MAX_AGENT_SHORTCUTS) {
-      entry.shortcuts.sort((a, b) => a.at - b.at)
       entry.shortcuts.splice(0, entry.shortcuts.length - MAX_AGENT_SHORTCUTS)
     }
     this.schedule(sessionId)

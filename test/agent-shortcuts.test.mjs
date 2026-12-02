@@ -263,6 +263,53 @@ check('five rows is the whole strip', MAX_AGENT_SHORTCUTS === 5, String(MAX_AGEN
   check('keeping the newest', many?.shortcuts?.some(row => row.id === 's_8') === true, JSON.stringify(many?.shortcuts?.map(row => row.id)))
 }
 
+// ------------------------------------- what a hand-edited file gets read as --
+
+{
+  // The write side trims, so the only rows this can meet are hand-edited ones or
+  // rows from a build that did not. A name of three spaces draws a blank cell
+  // that passes every other check.
+  const state = readState({
+    state: STATE_VERSION,
+    shortcuts: [
+      { id: 's_pad', kind: 'command', name: '  padded  ', value: '  npm test  ', at: 1, seen: false },
+      { id: 's_blank', kind: 'command', name: '   ', value: 'npm test', at: 2, seen: false },
+    ],
+  })
+  check('a padded name is trimmed on the way in', state?.shortcuts?.[0]?.name === 'padded', JSON.stringify(state?.shortcuts?.[0]))
+  check('and so is its value', state?.shortcuts?.[0]?.value === 'npm test', JSON.stringify(state?.shortcuts?.[0]))
+  check('a name of nothing but spaces is dropped', state?.shortcuts?.length === 1, JSON.stringify(state?.shortcuts?.length))
+
+  // The file's order is the arrival order. Reading it back through a sort made
+  // "oldest" a function of each row's wall clock, so a clock that stepped back
+  // moved the newest arrival to the front of the queue to be dropped.
+  const ordered = readState({
+    state: STATE_VERSION,
+    shortcuts: [
+      { id: 's_late', kind: 'command', name: 'later', value: 'a', at: 900, seen: false },
+      { id: 's_early', kind: 'command', name: 'earlier', value: 'b', at: 1, seen: false },
+    ],
+  })
+  check('the file order is kept, not the clock', ordered?.shortcuts?.map(row => row.id).join(',') === 's_late,s_early', JSON.stringify(ordered?.shortcuts?.map(row => row.id)))
+}
+
+// ------------------------------------------- a clock that goes backwards --
+
+{
+  // Every row here is written with a smaller `at` than the one before it. Under
+  // the old ordering the row written last looked like the oldest and was evicted
+  // first, which is the one outcome a strip must never produce.
+  const root = sandbox()
+  let now = 1_700_000_000_000
+  const state = instance(root, () => { now -= 1; return now })
+  for (let index = 0; index < MAX_AGENT_SHORTCUTS + 1; index += 1) {
+    state.rememberShortcut(ID, { kind: 'command', name: `N${index}`, value: `v${index}` })
+  }
+  const rows = state.shortcutsSeen(ID)
+  check('a clock that steps back does not evict the newest row', rows[0]?.name === `N${MAX_AGENT_SHORTCUTS}`, JSON.stringify(rows.map(row => row.name)))
+  check('and the row that arrived first is the one gone', rows.some(row => row.name === 'N0') === false, JSON.stringify(rows.map(row => row.name)))
+}
+
 // ------------------------------------------------ a strip alone is worth a file --
 
 {

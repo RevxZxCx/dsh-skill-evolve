@@ -17,7 +17,7 @@ import { join } from 'node:path'
 
 import { SessionState } from '../packages/ui-evolve/lib/session-state.js'
 import { SessionStore } from '../packages/ui-evolve/lib/session-store.js'
-import { KINDS, MAX_NAME, MAX_VALUE } from '../packages/ui-evolve/lib/quick-actions.js'
+import { KIND_ICONS, KINDS, MAX_NAME, MAX_VALUE } from '../packages/ui-evolve/lib/quick-actions.js'
 import { MAX_SAVES_PER_TURN, createShortcutTool } from '../packages/ui-evolve/lib/quick-actions-tool.js'
 
 let passed = 0
@@ -196,7 +196,36 @@ async function main() {
     const listed = rows.find(row => row.name === 'with-icon')
     const unknown = rows.find(row => row.name === 'bad-icon')
     check('a listed icon is kept', listed?.icon === 'search', JSON.stringify(listed))
-    check('an unknown icon is dropped rather than refused', unknown !== undefined && unknown.icon === undefined, JSON.stringify(unknown))
+    // Dropped, not refused -- and replaced by the kind's default, so the grey
+    // cell and the entry it becomes on promotion draw the same glyph. Leaving
+    // the field out made the strip draw its fallback and the promoted row draw
+    // the kind's icon: the cell changed shape when the person kept it.
+    check(
+      'an unknown icon is replaced by the kind default',
+      unknown !== undefined && unknown.icon === KIND_ICONS.command[0],
+      JSON.stringify(unknown),
+    )
+  }
+
+  // ---- an omitted icon is decided once, not twice -----------------------
+  {
+    const strip = stripIn(sandbox())
+    const tool = createShortcutTool({ suggestionsFor: () => strip })
+    await tool.execute({ ...draft, name: 'default-icon' }, { agent: agentFor() })
+    const row = strip.shortcutsSeen(SESSION).find(item => item.name === 'default-icon')
+    // Left out, the strip draws its fallback and the promoted row draws the
+    // kind's icon, so the cell changes glyph at the moment the person keeps it.
+    check('an omitted icon is written as the kind default', row?.icon === KIND_ICONS.command[0], JSON.stringify(row))
+  }
+
+  // ---- two different reasons for having nowhere to write -----------------
+  {
+    const tool = createShortcutTool({ userHas: () => false })
+    const noSession = await tool.execute(draft, { agent: { id: 'agent-1' } })
+    check('an agent without a session id is its own refusal', noSession.code === 'no-session', JSON.stringify(noSession))
+    check('and it does not say the strip is missing', noSession.error.includes('no conversation'), noSession.error)
+    const unwired = await tool.execute(draft, { agent: agentFor() })
+    check('an unwired strip still says the strip is missing', unwired.code === 'no-strip', JSON.stringify(unwired))
   }
 
   // ---- render text says where the row went ------------------------------

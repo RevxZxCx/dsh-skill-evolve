@@ -705,6 +705,30 @@ const mutations = [
     to: "    const restorable = isRecord(stored.previous) && PATH_VERSIONS.has(stored.state) === false\n      ? { ...stored.previous }\n      : stored.previous\n",
     why: 'The version bump exists because v1 and v2 recorded "this session touched this file" while v3 records "this session delivered this document". `readState` refuses the old rows; handing `previous` over whole lets the same records back in through the other door, and every read would `stat` them to find the few documents among them -- on this machine 74 files, 608 entries, 39 of them documents.',
   },
+  {
+    file: state,
+    label: 'a hand-edited name keeps the spaces it was written with',
+    suites: ['test/agent-shortcuts.test.mjs'],
+    from: "  const name = typeof raw.name === 'string' ? raw.name.trim() : ''",
+    to: "  const name = typeof raw.name === 'string' ? raw.name : ''",
+    why: 'the write side trims, so the only rows a read can meet are hand-edited ones; a name of three spaces passes every other check and draws a blank cell',
+  },
+  {
+    file: state,
+    label: 'the strip is ordered by the system clock',
+    suites: ['test/agent-shortcuts.test.mjs'],
+    from: '    return [...entry.shortcuts].reverse().map(item => ({ ...item }))',
+    to: '    return [...entry.shortcuts].sort((a, b) => b.at - a.at).map(item => ({ ...item }))',
+    why: 'a clock that steps back puts the newest arrival at the front of the eviction queue, so the row the model just suggested is the first one dropped',
+  },
+  {
+    file: state,
+    label: 'a re-suggested row keeps its old place',
+    suites: ['test/agent-shortcuts.test.mjs'],
+    from: '      entry.shortcuts.splice(entry.shortcuts.indexOf(seen), 1)',
+    to: '      entry.shortcuts.splice(entry.shortcuts.indexOf(seen), 0)',
+    why: 'arriving again is arriving: left in its old slot the row is evicted before rows it is now newer than, and the person loses a suggestion the model had just repeated',
+  },
 ]
 
 // The originals, read once per file, so the interrupt path can restore from

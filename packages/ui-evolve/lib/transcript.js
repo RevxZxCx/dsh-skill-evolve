@@ -614,18 +614,33 @@ const SHORTCUT_ASKED = /(?:存|保存|创建|添加|加|建|建立|做成|弄成
 const SHORTCUT_ASKED_EN = /(?:save|create|add|make|turn|put|keep)[^.;!?,\n]{0,24}(?:shortcut|quick action|quick-action)/i
 
 /**
- * Anything in front of the request that makes it not one.
+ * The clause boundaries a request cannot reach across.
  *
- * Interrogatives sit here with the negations because the two behave the same
- * way for this decision: "这个怎么加快捷方式" is a question about the feature,
- * and saving its answer into the person's card would be answering a question
- * nobody asked to have answered in their nineteen slots.
+ * A clause, not a sentence: "不用查了，把 npm test 存成快捷方式" is one sentence and
+ * two clauses, and only the first one refuses anything. The Chinese comma is in
+ * here for exactly that case.
+ */
+const SHORTCUT_CLAUSE_BREAK = /[。；;！？!?，,\n]/
+
+/**
+ * Anything in the clause before the verb that makes it not a request.
  *
- * Over-matching is the safe direction: a sentence wrongly read as "not asked"
+ * Interrogatives sit with the negations because the two decide the same way:
+ * "这个怎么加快捷方式" is a question about the feature, and saving its answer into
+ * the person's card would be answering a question nobody asked to have answered
+ * in their nineteen slots.
+ *
+ * This is checked against the whole clause prefix rather than against a fixed
+ * number of characters before the verb. A window had to be wide enough for the
+ * longest command a question can name ("怎么把 npm test 存成快捷方式" puts eleven
+ * characters between) and narrow enough not to reach into an earlier refusal --
+ * there is no width that is both, so the boundary is the clause.
+ *
+ * Over-matching is the safe direction: a clause wrongly read as "not asked"
  * lands in the conversation's grey strip, where one click promotes it. The
  * other mistake spends a slot in a list the person curates by hand.
  */
-const SHORTCUT_NOT_ASKED = /(?:不要|不用|不需要|不必|无需|怎么|如何|为什么|是否|能不能|可不可以|要不要|别|don't|do not|no need|no point|how (?:do|can|should|to)|can i|should i|why)[^。；;！？!?，,\n]{0,24}(?:存|保存|创建|添加|加|建|建立|做成|弄成|收录|收藏|放到|放进|记下|save|create|add|make|turn|put|keep|快捷|shortcut|quick ?action)/i
+const SHORTCUT_REFUSED = /(?:不要|不用|不需要|不必|无需|怎么|如何|为什么|是否|能不能|可不可以|要不要|别|don't|do not|no need|no point|how (?:do|can|should|to)|can i|should i|why)/i
 
 /**
  * Whether the person asked, in their own words, for a shortcut to be created.
@@ -652,8 +667,21 @@ const SHORTCUT_NOT_ASKED = /(?:不要|不用|不需要|不必|无需|怎么|如�
 function wantsShortcut(text) {
   const asked = typeof text === 'string' ? text : ''
   if (asked.trim().length === 0) return false
-  if (SHORTCUT_NOT_ASKED.test(asked)) return false
-  return SHORTCUT_ASKED.test(asked) || SHORTCUT_ASKED_EN.test(asked)
+  for (const pattern of [SHORTCUT_ASKED, SHORTCUT_ASKED_EN]) {
+    const found = asked.match(pattern)
+    if (found === null || typeof found.index !== 'number') continue
+    // Walk back to the clause boundary, not a fixed distance: the verb's clause
+    // is the unit a negation or a question governs.
+    let from = 0
+    for (let index = found.index - 1; index >= 0; index -= 1) {
+      if (SHORTCUT_CLAUSE_BREAK.test(asked[index]) === true) {
+        from = index + 1
+        break
+      }
+    }
+    if (SHORTCUT_REFUSED.test(asked.slice(from, found.index)) === false) return true
+  }
+  return false
 }
 
 /**

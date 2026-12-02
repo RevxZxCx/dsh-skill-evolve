@@ -297,7 +297,13 @@ export function createShortcutTool(options = {}) {
       if (value.length === 0) {
         return { ok: false, code: 'no-value', error: '`value` is required: what the shortcut runs or opens.' }
       }
-      const icon = typeof args?.icon === 'string' && QUICK_ICONS.includes(args.icon) ? args.icon : undefined
+      // Resolved now rather than at draw time, and defaulted rather than left
+      // out: a row that omits its icon is drawn with the strip's fallback and
+      // then takes the kind's default once promoted, so the cell changes glyph
+      // when the person keeps it. One answer, written once.
+      const icon = typeof args?.icon === 'string' && QUICK_ICONS.includes(args.icon)
+        ? args.icon
+        : KIND_ICONS[kind]?.[0]
 
       // Which of the two lists this lands in is decided from the person's own
       // words, and never from what the model says about its intent: see the
@@ -338,7 +344,14 @@ export function createShortcutTool(options = {}) {
         }
       }
 
-      const strip = sessionId.length === 0 ? undefined : suggestionsOf(agent)
+      if (sessionId.length === 0) {
+        return {
+          ok: false,
+          code: 'no-session',
+          error: 'This agent carries no session id, so there is no conversation to suggest into. Tell the person instead of retrying.'
+        }
+      }
+      const strip = suggestionsOf(agent)
       if (strip === undefined) {
         return {
           ok: false,
