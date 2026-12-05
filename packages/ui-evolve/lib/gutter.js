@@ -292,17 +292,23 @@ export const MONITOR_MAX_WIDTH = 460
 /**
  * Discrete width tiers offered when dragging the monitor column's resize grip.
  *
- * Symmetrical 120px steps spanning [MONITOR_MIN_WIDTH, MONITOR_MAX_WIDTH]:
- * narrow (220px), medium (340px, default fallback), and wide (460px).
+ * The middle tier is the width the column is configured to open at
+ * (`monitorWidth`'s default, and `MONITOR_DEFAULT_WIDTH` in the client). That
+ * equality is the point: a person who never touches the grip must not have their
+ * width moved by the first drag, and `snapMonitorWidth` used to pull the 300px
+ * default up to a 340px middle tier the moment anything snapped.
+ *
+ * The steps are therefore not symmetrical — narrow (220px), default (300px),
+ * wide (460px) — and the tie midpoints are 260px and 380px.
  */
-export const MONITOR_WIDTH_TIERS = Object.freeze([MONITOR_MIN_WIDTH, 340, MONITOR_MAX_WIDTH])
+export const MONITOR_WIDTH_TIERS = Object.freeze([MONITOR_MIN_WIDTH, 300, MONITOR_MAX_WIDTH])
 
 /**
  * Snap an arbitrary requested drag width to the nearest discrete tier.
  *
- * Ties at exact midpoints (280px, 400px) resolve toward the wider tier so
+ * Ties at exact midpoints (260px, 380px) resolve toward the wider tier so
  * dragging right/expanding feels responsive. Non-finite inputs fall back
- * to the medium tier.
+ * to the middle tier, which is the default width.
  *
  * @param {number} asked - candidate width in px.
  * @returns {number} one of {@link MONITOR_WIDTH_TIERS}.

@@ -41,6 +41,7 @@ import {
   MONITOR_MAX_WIDTH,
   MONITOR_MIN_PROSE
 } from '../packages/ui-evolve/lib/gutter.js'
+import { Config } from '../packages/ui-evolve/lib/config.js'
 
 const column = (overrides) => ({ left: 0, top: 0, right: 1160, bottom: 800, ...overrides })
 
@@ -201,13 +202,23 @@ check('the prose floor is below the host clamp floor', MONITOR_MIN_PROSE < 680, 
 }
 
 {
-  check('three discrete drag tiers span min..max', JSON.stringify(MONITOR_WIDTH_TIERS) === JSON.stringify([220, 340, 460]), JSON.stringify(MONITOR_WIDTH_TIERS))
+  check('three discrete drag tiers span min..max', JSON.stringify(MONITOR_WIDTH_TIERS) === JSON.stringify([220, 300, 460]), JSON.stringify(MONITOR_WIDTH_TIERS))
+  // The regression this tier list exists to prevent, bound to the *configured*
+  // default rather than to a literal: the width a column opens at has to be one
+  // of the drag tiers, or the first snap anywhere in the drag path moves a width
+  // nobody touched. When the middle tier was 340 this was `snapMonitorWidth(300)
+  // === 340`. Reading it off the schema is what makes the guard survive someone
+  // changing the default later — a literal would keep passing while the column
+  // started moving again.
+  const configuredDefault = Config({}).monitorWidth
+  check('the configured default width is one of the drag tiers', MONITOR_WIDTH_TIERS.includes(configuredDefault) === true, `${configuredDefault} vs ${JSON.stringify(MONITOR_WIDTH_TIERS)}`)
+  check('and the default width snaps to itself', snapMonitorWidth(configuredDefault) === configuredDefault, String(snapMonitorWidth(configuredDefault)))
   check('below 220 snaps to narrow tier 220', snapMonitorWidth(150) === 220 && snapMonitorWidth(220) === 220, String(snapMonitorWidth(150)))
-  check('279 snaps down to narrow tier 220', snapMonitorWidth(279) === 220, String(snapMonitorWidth(279)))
-  check('280 midpoint ties resolve to medium tier 340', snapMonitorWidth(280) === 340 && snapMonitorWidth(281) === 340, String(snapMonitorWidth(280)))
-  check('399 snaps to medium tier 340', snapMonitorWidth(399) === 340, String(snapMonitorWidth(399)))
-  check('400+ snaps to wide tier 460', snapMonitorWidth(400) === 460 && snapMonitorWidth(401) === 460 && snapMonitorWidth(600) === 460, String(snapMonitorWidth(400)))
-  check('non-finite falls back to medium tier 340', snapMonitorWidth(Number.NaN) === 340 && snapMonitorWidth(undefined) === 340, String(snapMonitorWidth(Number.NaN)))
+  check('259 snaps down to narrow tier 220', snapMonitorWidth(259) === 220, String(snapMonitorWidth(259)))
+  check('260 midpoint ties resolve to the default tier 300', snapMonitorWidth(260) === 300 && snapMonitorWidth(261) === 300, String(snapMonitorWidth(260)))
+  check('379 snaps to the default tier 300', snapMonitorWidth(379) === 300, String(snapMonitorWidth(379)))
+  check('380 midpoint ties resolve to wide tier 460', snapMonitorWidth(380) === 460 && snapMonitorWidth(381) === 460 && snapMonitorWidth(600) === 460, String(snapMonitorWidth(380)))
+  check('non-finite falls back to the default tier 300', snapMonitorWidth(Number.NaN) === 300 && snapMonitorWidth(undefined) === 300, String(snapMonitorWidth(Number.NaN)))
 }
 
 console.log(`

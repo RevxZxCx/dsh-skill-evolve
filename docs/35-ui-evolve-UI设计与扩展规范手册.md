@@ -113,7 +113,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 - 右侧监视列宽度源定义在 [`packages/ui-evolve/lib/gutter.js`](../packages/ui-evolve/lib/gutter.js)：
   - `MONITOR_MIN_WIDTH = 220`、`MONITOR_DEFAULT_WIDTH = 300`、`MONITOR_MAX_WIDTH = 460`
-  - `MONITOR_WIDTH_TIERS = Object.freeze([220, 340, 460])`，由 `snapMonitorWidth(asked)` 执行最近档位吸附。
+  - `MONITOR_WIDTH_TIERS = Object.freeze([220, 300, 460])`，由 `snapMonitorWidth(asked)` 执行最近档位吸附。**中间档必须等于默认宽度**（`monitorWidth` 默认 `300`、`MONITOR_DEFAULT_WIDTH = 300`）：中间档曾为 `340`，于是 `snapMonitorWidth(300)` 把一个没人拖过的列拉宽到 340（DEF-20261206-monitor-tier-default）。平局中点是 260 / 380，向宽档解。
 - **所有新布局必须在 `220 px` 最窄档下成立**：
   - 扣去 body 水平内边距 `10px × 2` 与卡片边线 `2px` 后，**卡片内部可用净宽仅 `198 px`**；
   - 卡片标题（`.dsse-card-title`）、计数（`.dsse-head-stats`）、长文件名（`.dsse-name`）与胶囊名必须配合 `min-width: 0` + `overflow: hidden` + `text-overflow: ellipsis` + `white-space: nowrap`；
@@ -218,7 +218,7 @@ jsx(Card, {
 
 ### 第 3 步：上线前核对清单
 
-- [ ] **三档宽 × 双主题 × 减弱动效**：在 `220px`、`340px`、`460px` 列宽与浅色、深色主题以及 `prefers-reduced-motion: reduce` 下均无文字截断失效、无横向溢出、无刺眼白边；
+- [ ] **三档宽 × 双主题 × 减弱动效**：在 `220px`、`300px`、`460px` 列宽与浅色、深色主题以及 `prefers-reduced-motion: reduce` 下均无文字截断失效、无横向溢出、无刺眼白边；
 - [ ] **门禁零异常**：`npm run gate:fast` 全绿（`test/tokens.test.mjs`、`test/gutter-drift.test.mjs`、`test/docs.test.mjs`、`scripts/perf-budget.mjs` 全部通过）；
 - [ ] **测试与变异对齐**：在 [`test/client.test.mjs`](../test/client.test.mjs) 为新组件补齐渲染、空态隐藏、折叠/展开、键盘可达性、会话切换清理及 CSS 规则断言，并在 `scripts/mutate-*.mjs`（与 [`test/mutations.test.mjs`](../test/mutations.test.mjs)）登记防退化变异点；
 - [ ] **审查、重启与台账**：经独立一次性审查子代理收敛 `0 P0/P1/P2`、重启 DSH 宿主实机验收，并在 `docs/handover/entries/` 追加分片记录后运行 `npm run handover:build`。

@@ -10385,13 +10385,15 @@ const treeNodes = (root, out = []) => {
   const grip = firstByClass(overlayTree, 'dsse-monitor-grip')
   check('monitor grip publishes current tier index', grip?.props?.['data-tier'] === '1', String(grip?.props?.['data-tier']))
   grip?.props?.onPointerDown?.({ clientX: 1300, pointerId: 1, preventDefault: () => {} })
-  // Drag right (+90px -> asked 340 - 90 = 250px -> snaps to 220px).
+  // The drag starts from the tier the configured width snaps to: 340 is not a
+  // tier, so it starts at 300. Dragging right by 90px asks for 300 - 90 = 210px,
+  // which snaps to 220px.
   grip?.props?.onPointerMove?.({ clientX: 1390 })
   grip?.props?.onPointerUp?.({ pointerId: 1 })
   await settle()
   const dragPosts = db.calls.filter((r) => String(r.url).includes('/config') && r.init?.method === 'POST').map((r) => JSON.parse(String(r.init.body)))
   check('dragging toward narrow edge snaps strictly to tier 220', dragPosts.some((p) => p.monitorWidth === 220), JSON.stringify(dragPosts))
-  // Drag left from 220 (-160px -> asked 380 -> snaps to 340, and -230px -> asked 450 -> snaps to 460).
+  // Drag left from 220 (-230px -> asked 450 -> snaps to 460).
   const grip2 = firstByClass(await db.renderer.deepRender(db.seat('cards')), 'dsse-monitor-grip')
   grip2?.props?.onPointerDown?.({ clientX: 1420, pointerId: 2, preventDefault: () => {} })
   grip2?.props?.onPointerMove?.({ clientX: 1190 })

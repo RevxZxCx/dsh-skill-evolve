@@ -24,6 +24,7 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-06 | defect | DEF-20261206-monitor-tier-default / fixed | 监视列三档宽度的中间档（340）比默认宽度（300）宽，一次吸附就把没人拖过的列拉宽 | [`2026-12-06-defect-monitor-tier-default.md`](./entries/2026-12-06-defect-monitor-tier-default.md) |
 | 2026-12-05 | status | S-20261205-ui-hover-sweep / verified | ui-evolve 一至三期紧凑布局、动效与悬停光环重构全部闭环（含桌面端真机确认） | [`2026-12-05-status-ui-hover-sweep.md`](./entries/2026-12-05-status-ui-hover-sweep.md) |
 | 2026-12-05 | status | S-20261205-ui-compact-ux-v2 / superseded | ui-evolve 二期实机打磨落地：统一顶部切换操作条、全宽渐隐、卡片悬停、单复制菜单与三档吸附 | [`2026-12-05-status-ui-compact-ux-v2.md`](./entries/2026-12-05-status-ui-compact-ux-v2.md) |
 | 2026-12-05 | status | S-20261205-speed-capsule-v2 / pending_live_verify | ui-evolve 速度胶囊计量与常驻重构落地（代码、测试、变异闭环，待重启宿主真机验收） | [`2026-12-05-status-speed-capsule-v2.md`](./entries/2026-12-05-status-speed-capsule-v2.md) |
@@ -38,7 +39,6 @@
 | 2026-12-02 | status | S-20261202-docs-audit / done | 收尾文档审计：七处过期或缺失的登记补上，基线 5177 通过 / 0 失败 | [`2026-12-02-status-docs-audit.md`](./entries/2026-12-02-status-docs-audit.md) |
 | 2026-12-02 | status | S-20261202-band-live-verify / pending_live_verify | 灰带六项真机验收：五项通过，剩「被要求 → 进用户栏」等用户一句话触发 | [`2026-12-02-status-band-live-verify.md`](./entries/2026-12-02-status-band-live-verify.md) |
 | 2026-12-02 | review | R-20261202-suggest-route / closed | 建议路由兜底的独立审查：无 P0/P1/P2，6 条 P3 只记不修 | [`2026-12-02-review-suggest-route.md`](./entries/2026-12-02-review-suggest-route.md) |
-| 2026-12-02 | review | R-20261202-repeat-budget / closed | 命令重复提醒与预算分流：6 单元独立审查，5 个 P2 已修、1 个 P3 只记 | [`2026-12-02-review-repeat-budget.md`](./entries/2026-12-02-review-repeat-budget.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

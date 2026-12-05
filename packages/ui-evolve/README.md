@@ -56,7 +56,7 @@ Nine keys, all optional. They are the panel's own; the detection settings live i
 | `summaryProvider` | `""` | Provider for the model shared by the panel summary and the next-step offer. Empty means borrow the session's own route — the one already proven to work for this account |
 | `summaryModel` | `""` | Model for that shared call. Only read together with `summaryProvider`; setting one alone pins nothing |
 | `monitorColumn` | `true` | Draw the cards in the column. This is the only layout there is: turning it off leaves no panel, which is what the header switch does |
-| `monitorWidth` | `300` | Width of that column in px. Dragging `.dsse-monitor-grip` snaps to three tiers (`220 / 340 / 460 px`, `MONITOR_WIDTH_TIERS` / `snapMonitorWidth` in `lib/gutter.js`), clamped to 220–460 |
+| `monitorWidth` | `300` | Width of that column in px. Dragging `.dsse-monitor-grip` snaps to three tiers (`220 / 300 / 460 px`, `MONITOR_WIDTH_TIERS` / `snapMonitorWidth` in `lib/gutter.js`), clamped to 220–460. **The middle tier is the default width**, so a column nobody has dragged is never moved by a snap |
 | `panelSuggestions` | `true` | Offer the next step after a turn ends: chips above the composer, and one line of ghost text inside an empty one. Default on because the offer only costs a call when a composer asks for it |
 | `suggestionCount` | `3` | How many offers to ask for. Clamped to 2–3 in `lib/suggest.js` — one chip is a button, not a choice |
 | `topCard` | `"recap"` | Which card owns the top slot: `"recap"` (the previous-turn summary) or `"quick"` (your own shortcuts). Not a display switch — `"quick"` also derives `panelSummary: false` in `lib/index.js`, so the per-turn warm-up and the on-demand summary read both stop instead of running unseen |
