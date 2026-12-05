@@ -902,7 +902,7 @@ function describeMcp(seen, recency) {
  *   the recency clock this session's skills and MCP servers share.
  * @param {(agentId: string, skill: string) => void} deps.requestProposal - queue a hint.
  * @param {(agentId: string) => Set<string>} deps.mcpTools - MCP tool names this session called.
- * @param {() => Array<{ provider: string, models: Array<{ id: string, name: string }> }>} deps.modelCatalog - available routes.
+ * @param {() => Promise<Array<{ provider: string, models: Array<{ id: string, name: string }> }>>} deps.modelCatalog - available routes.
  * @param {() => Promise<number>} [deps.pendingCandidates] - how many candidates await approval.
  * @param {() => Promise<Array<object>>} [deps.listCandidates] - the queue, shaped for the card.
  * @param {(name: string, agent: any, id?: string) => Promise<object>} [deps.approveCandidate] - approve one candidate.
@@ -1027,7 +1027,7 @@ function createPanelApi(deps) {
         openEventStream(deps, req, res, agentId, openStreams)
         return undefined
       }
-      if (path === `${ROUTE_PREFIX}/models`) return json(res, 200, { ok: true, data: { providers: deps.modelCatalog() } }, headOnly)
+      if (path === `${ROUTE_PREFIX}/models`) return json(res, 200, { ok: true, data: { providers: await deps.modelCatalog() } }, headOnly)
       // A speed is a reading of the last two seconds, not a document. It is a
       // route rather than a field on `/panel` because the two are polled on
       // different clocks: the panel changes when a turn ends, this changes while

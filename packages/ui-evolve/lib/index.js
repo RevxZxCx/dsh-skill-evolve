@@ -1438,14 +1438,39 @@ export function apply(ctx, config, options) {
        * which providers an account can actually call is the host's knowledge,
        * not this plugin's.
        */
-      modelCatalog() {
+      async modelCatalog() {
         const llm = service('llm')
         if (llm === undefined || typeof llm.listProviders !== 'function') return []
         try {
-          return llm.listProviders().map((provider) => ({
-            provider: provider.id ?? provider.name,
-            models: (provider.models ?? []).map((model) => ({ id: model.id, name: model.name ?? model.id }))
-          }))
+          const providers = llm.listProviders()
+          if (!Array.isArray(providers)) return []
+          const out = []
+          for (const provider of providers) {
+            const id = provider?.id ?? provider?.name
+            if (typeof id !== 'string' || id.length === 0) continue
+            // The host does not fill `provider.models`; the models of a provider
+            // come from a second call. This read `provider.models ?? []`, so on
+            // the live host every provider advertised an empty list and the
+            // panel's model picker had nothing to offer -- which is also why a
+            // route could never be pinned there. Both shapes are kept: a host
+            // that does publish `models` inline still works.
+            let models = []
+            if (typeof llm.listModels === 'function') {
+              try {
+                models = await llm.listModels(id)
+              } catch (error) {
+                models = []
+              }
+            }
+            if ((!Array.isArray(models) || models.length === 0) && Array.isArray(provider?.models)) models = provider.models
+            out.push({
+              provider: id,
+              models: (Array.isArray(models) ? models : [])
+                .filter((model) => typeof model?.id === 'string' && model.id.length > 0)
+                .map((model) => ({ id: model.id, name: model.name ?? model.id }))
+            })
+          }
+          return out
         } catch (error) {
           log('panel: could not list models:', error instanceof Error ? error.message : String(error))
           return []

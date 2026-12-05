@@ -156,35 +156,6 @@ export const SUGGEST_FAILURE_TTL_MS = 60000
 export const SUGGEST_TTL_MS = 15 * 60 * 1000
 
 /**
- * Turn thinking off: don't ask for any effort.
- *
- * Measured through the gateway the host uses, on the same prompt: no effort at
- * all took 221 ms with zero reasoning tokens; `low` took 12.6 s and 1657. A chip
- * that arrives twenty seconds after the turn is a chip nobody reads.
- *
- * Asking for nothing is the only spelling of "off" that every pi-ai thinking
- * dialect agrees on, because all of them write the on-switch as *truthy*:
- * `qwen-chat-template` sends `enable_thinking: !!options?.reasoningEffort`, and
- * the `deepseek` branch sends `thinking: { type: "enabled" }` for any effort and
- * `thinking: { type: "disabled" }` for none. Passing an id -- even one that
- * reads as "off" -- turns thinking back on, so nothing is passed.
- *
- * What "nothing" turns into is the profile's business, not this file's: a
- * provider that declares `compat.thinkingFormat` gets an explicit off
- * (`chat_template_kwargs.enable_thinking: false`, `thinking: {type:"disabled"}`),
- * and one that declares none gets no parameter and the server's own default.
- * See D-271 in the handover for why the profile, not this plugin, owns that.
- *
- * @param {any} controls - the sampling controls already resolved for this call.
- * @returns {any} the controls to dispatch with, with no effort named.
- */
-function withCheapestThinking(controls) {
-  const relaxed = { ...controls }
-  delete relaxed.reasoningEffort
-  return relaxed
-}
-
-/**
  * How many output tokens the answer may spend.
  *
  * Not 220, which is what this was: a reasoning model bills its thinking to the
@@ -1176,7 +1147,6 @@ export class Suggestor {
       const call = await llm.prepareCall(
         { provider: route.provider, model: route.model, maxTokens: SUGGEST_MAX_TOKENS },
         controller.signal,
-        (controls) => withCheapestThinking(controls),
       )
       const options = {
         ...call.config,
@@ -1191,18 +1161,20 @@ export class Suggestor {
         purpose: 'skill-evolve-next-prompt',
         signal: controller.signal,
       }
-      // Defence in depth for {@link withCheapestThinking}: a host may resolve the
-      // session's own effort *after* the controls callback returns, and the config
-      // about to be sent is the only place that sees what it settled on.
+      // Dispatched exactly as prepared, and that is a hard requirement rather
+      // than a style choice: `stream(options)` compares what it is given against
+      // the frozen config `prepareCall` returned -- `provider`, `model`,
+      // `reasoningEffort`, `temperature`, `maxTokens`, `stop` -- and throws
+      // `INVALID_PREPARED_CALL` on any difference, before an adapter is reached.
       //
-      // Nothing is kept, not even an id that means "off": every thinking dialect
-      // pi-ai can speak writes its on-switch as `truthy effort`, so *any* effort
-      // we pass turns thinking back on -- `qwen-chat-template` sends
-      // `enable_thinking: !!options?.reasoningEffort`, and the deepseek branch
-      // sends `thinking: { type: "enabled" }`. Asking for nothing is the only
-      // spelling of "off" that every dialect agrees on, and the profile is what
-      // makes "nothing" mean disabled (see D-271 in the handover).
-      delete options.reasoningEffort
+      // This block used to `delete options.reasoningEffort`, to force thinking
+      // off. That was right for the host of 2026-11-28 and is a guaranteed
+      // mismatch on the host of 2026-12-02, which resolves an effort of its own
+      // and then insists the dispatch carries it: every suggestion call failed
+      // in about 50 ms with a reason that named none of this, which is why no
+      // chip ever appeared. Turning thinking off belongs to the dialect --
+      // `compat.thinkingFormat` in the profile, D-271 -- and not to this file.
+      // `summarise.js` has always dispatched unchanged for the same reason.
       const { text, finish } = await collectText(call.stream(options), controller.signal)
       // The host streams `finish` as an object (`{ kind: 'length' }`), not as the
       // string the first version of this test fed in. Reading only strings made
@@ -1293,28 +1265,68 @@ export class Suggestor {
     if (sessionRoute !== undefined && typeof sessionRoute.provider === 'string' && typeof sessionRoute.model === 'string') {
       if (sessionRoute.provider.length > 0 && sessionRoute.model.length > 0) return { ...sessionRoute, pinned: false }
     }
+    // Last resort: the catalogue, in the shape the host actually exposes it.
+    //
+    // `listProviders()` names the providers and `listModels(id)` lists one
+    // provider's models -- the pair `lib/summarise.js` has always used against
+    // this same service. This method used to call `llm.modelCatalog()`, which
+    // the host's llm service does not have. `typeof` therefore answered "no",
+    // the fallback returned `undefined` on its first line, and every offer whose
+    // session route could not be borrowed replied "no model route is available":
+    // the fallback was dead code on the machine while the suite stayed green,
+    // because its fake llm answered exactly that method and nothing else. A
+    // resumed conversation, a page opened before its session has made a request,
+    // and every session this process has not loaded all land here.
     const llm = valueOf(this.llm)
-    const catalog = typeof llm?.modelCatalog === 'function' ? await llm.modelCatalog(signal) : undefined
-    if (catalog === undefined || catalog === null) return undefined
-    const providers = Array.isArray(catalog?.providers) ? catalog.providers : Array.isArray(catalog) ? catalog : []
+    if (llm === undefined || typeof llm.listProviders !== 'function') return undefined
+    let providers
+    try {
+      providers = llm.listProviders()
+    } catch (error) {
+      signal?.throwIfAborted()
+      this.log(`suggest: could not list providers: ${error?.message ?? error}`)
+      return undefined
+    }
+    if (!Array.isArray(providers) || providers.length === 0) return undefined
+    // Guarded like `listProviders`: this runs outside `run`'s try block, so a
+    // host whose service lacks it would surface as an internal error instead of
+    // as "no route available".
+    if (typeof llm.listModels !== 'function') return undefined
+    // Walk the whole catalogue rather than only the first entry. A provider is
+    // registered as soon as its adapter activates; whether it has a model this
+    // account may call is a separate fact, and on this host the first three
+    // providers advertise no reachable model at all.
+    const skipped = []
     for (const entry of providers) {
       signal?.throwIfAborted()
       if (entry === null || typeof entry !== 'object') continue
-      const id = typeof entry.id === 'string' ? entry.id : ''
+      const id = typeof entry.id === 'string' ? entry.id : typeof entry.provider === 'string' ? entry.provider : ''
       if (id.length === 0) continue
-      let models = entry.models
-      if (typeof entry.listModels === 'function') {
-        try {
-          models = await entry.listModels(signal)
-        } catch {
-          continue
-        }
+      let models
+      try {
+        models = await llm.listModels(id)
+      } catch (error) {
+        // An abort is not a catalogue failure. Without this, cancelling a
+        // suggestion reported "no model route is available" -- the caller's
+        // cancellation turned into a claim about the host's model list.
+        signal?.throwIfAborted()
+        skipped.push(`${id} (${error?.message ?? error})`)
+        continue
       }
-      if (!Array.isArray(models) || models.length === 0) continue
+      signal?.throwIfAborted()
+      if (!Array.isArray(models) || models.length === 0) {
+        skipped.push(`${id} (no models)`)
+        continue
+      }
       const chosen = models[0]
-      if (typeof chosen?.id !== 'string' || chosen.id.length === 0) continue
+      if (typeof chosen?.id !== 'string' || chosen.id.length === 0) {
+        skipped.push(`${id} (model without an id)`)
+        continue
+      }
       return { provider: id, model: chosen.id, pinned: false }
     }
+    // Naming what was tried, because "no model route" alone was unactionable.
+    if (skipped.length > 0) this.log(`suggest: no callable route; tried ${skipped.join(', ')}`)
     return undefined
   }
 

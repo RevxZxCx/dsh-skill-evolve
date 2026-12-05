@@ -420,9 +420,9 @@ const mutations = [
     file: suggest,
     suites: engine,
     label: 'the last resort is not reached',
-    from: '    const providers = Array.isArray(catalog?.providers) ? catalog.providers : Array.isArray(catalog) ? catalog : []',
-    to: '    const providers = []',
-    why: 'the catalogue walk is the only path when the session has no route of its own, which is the case for a session that has not called a model yet',
+    from: '    for (const entry of providers) {',
+    to: '    for (const entry of []) {',
+    why: 'the catalogue walk is the only path when the session has no route of its own, which is the case for a session this process has not loaded, for one opened before it made a request, and for every resumed conversation',
   },
   {
     file: suggest,
@@ -654,10 +654,14 @@ const mutations = [
     file: client,
     suites: view,
     label: 'a click on a busy composer writes the draft it cannot send',
-    from: `                onClick: () => {
-                  if (armed) sendSuggestion(props?.inputActions, item.text)
+    from: `                onClick: (event) => {
+                  if (armed) {
+                    spawnRipple(event?.currentTarget, event)
+                    sendSuggestion(props?.inputActions, item.text)
+                  }
                 },`,
-    to: `                onClick: () => {
+    to: `                onClick: (event) => {
+                  spawnRipple(event?.currentTarget, event)
                   sendSuggestion(props?.inputActions, item.text)
                 },`,
     why: 'sendSuggestion seeds the draft first and submits on a microtask, so a click the machine will refuse still replaces whatever the reader had typed with a prompt that was never sent',
@@ -1039,22 +1043,6 @@ const mutations = [
     to: "  '- Propose one thing.',",
     why: 'the prompt is where the model decides whether to join two actions; the post-processing rule in firstAction cuts at the first verb, so a model that ignores this produces chips that silently lose their second half',
   },
-  {
-    file: suggest,
-    suites: engine,
-    label: 'an effort the resolver already chose is left in place',
-    from: '  const relaxed = { ...controls }\n  delete relaxed.reasoningEffort',
-    to: '  const relaxed = { ...controls }',
-    why: 'this is the whole switch: a falsy effort is what the deepseek compat branch turns into thinking disabled, so leaving the resolved effort in place keeps thinking on and puts the 12-31 s back',
-  },
-  {
-    file: suggest,
-    suites: engine,
-        label: 'an effort id the model never offered is invented',
-    from: '  return relaxed\n}',
-    to: "  return { ...relaxed, reasoningEffort: 'low' }\n}",
-    why: 'nothing may be named: the host validates a requested id against the menu it handed over, and every dialect reads a truthy effort as thinking on, so guessing a small one restores both the validation error and the 12-31 s',
-  },
 
   // ---------------------------------------------------------------------
   // The three regions of the prompt, and the model's right to say nothing
@@ -1126,10 +1114,18 @@ const mutations = [
   {
     file: suggest,
     suites: engine,
-    label: 'a positive effort survives into the call',
-    from: '      delete options.reasoningEffort',
-    to: '      void options.reasoningEffort',
-    why: 'a truthy effort is thinking on, whatever it is called, and the host may settle on one after the controls callback -- leaving it here means every suggestion call thinks first, which on a 700 token budget can leave nothing at all',
+    label: 'the dispatch mutates the prepared config',
+    from: '        ...call.config,',
+    to: '        ...call.config,\n        reasoningEffort: undefined,',
+    why: 'the host compares the config it is dispatched with against the frozen one it prepared, on provider/model/reasoningEffort/temperature/maxTokens/stop, and throws INVALID_PREPARED_CALL on any difference -- a config edited on the way out is a call that never reaches an adapter, which is exactly how every suggestion died silently before 2026-12-02',
+  },
+  {
+    file: suggest,
+    suites: engine,
+    label: 'the dispatch changes a sampling control',
+    from: "        purpose: 'skill-evolve-next-prompt',",
+    to: "        purpose: 'skill-evolve-next-prompt',\n        temperature: 0.2,",
+    why: 'same rejection as above from a different field: the guard is the whole compared config, not the one key a test happens to be about, so the suite has to check all six fields or it stays green on this',
   },
   {
     file: suggest,

@@ -69,32 +69,52 @@ const GOOD = JSON.stringify({ suggestions: ['Run the failing cursor test.', 'Fix
  * @param {object} [options] - behaviour switches.
  * @returns {object} the fake service plus its call log.
  */
-function fakeLlm({ text = GOOD, finish = { kind: 'stop' }, prepareThrows = undefined, streamThrows = undefined, catalog = [{ id: 'cat', models: [{ id: 'model-c' }] }], delay = undefined, efforts = undefined, resolved = undefined, lateEffort = undefined } = {}) {
-  // `efforts` is the reasoning menu the prepared model reports, the way the
-  // host's `prepareCall(config, signal, configure)` hands the adapter's
-  // capabilities to the configure callback. Without it this fake cannot express
-  // "a model that will not think on demand", which is the whole point of the
-  // effort adapter.
-  const log = { prepare: [], stream: [], catalog: 0, configure: 0, configured: [] }
+function fakeLlm({ text = GOOD, finish = { kind: 'stop' }, prepareThrows = undefined, streamThrows = undefined, catalog = [{ id: 'cat', models: [{ id: 'model-c' }] }], delay = undefined, resolved = undefined, lateEffort = undefined } = {}) {
+  // `resolved` and `lateEffort` are the two moments the host can settle on an
+  // effort: before the configure callback and after it. Both exist because the
+  // suite asserts the dispatch carries whatever the host settled on, so a fake
+  // that could not express either could not see the defect.
+  //
+  // The `configure` callback itself is still supported even though no production
+  // caller passes one: `log.configure === 0` is the assertion that it stays that
+  // way, and a fake without the capability would make that check vacuous.
+  const log = { prepare: [], stream: [], catalog: 0, configure: 0, prepared: [] }
   const service = {
     log,
-    async modelCatalog(signal) {
+    // The catalogue in the shape the host actually has: `listProviders()` for the
+    // ids, `listModels(id)` for each one's models. There is no `modelCatalog()`
+    // on the host's llm service. `resolveRoute` asked for it, `typeof` said no,
+    // and on the live host every offer answered "no model route is available"
+    // while this suite stayed green -- the substitute answered a method the
+    // machine does not have, so the fallback it was guarding could never run.
+    // `lib/summarise.js` reaches the same host through `listProviders`.
+    listProviders() {
       log.catalog += 1
-      return catalog
+      return catalog.map((entry) => ({ id: entry?.id }))
+    },
+    async listModels(id) {
+      const entry = catalog.find((item) => item?.id === id)
+      if (entry === undefined) return []
+      if (typeof entry.listModels === 'function') return await entry.listModels()
+      return Array.isArray(entry.models) ? entry.models : []
     },
     async prepareCall(route, signal, configure) {
       log.prepare.push(route)
       if (prepareThrows !== undefined) throw prepareThrows
       let config = { provider: route.provider, model: route.model, maxTokens: route.maxTokens }
-      // The real host resolves an effort before handing the controls over, so a
-      // fake that starts empty cannot see code that fails to remove one.
+      // The host may settle on an effort before the controls callback runs, and
+      // again after it. Both are modelled because both reach `call.config`, and
+      // whatever reaches `call.config` is what must be dispatched unchanged.
       if (resolved !== undefined) config.reasoningEffort = resolved
       if (typeof configure === 'function') {
         log.configure += 1
-        config = configure(config, { reasoning: efforts === undefined ? undefined : { efforts } })
-        log.configured.push({ ...config })
+        config = configure(config)
       }
       if (lateEffort !== undefined) config.reasoningEffort = lateEffort
+      // What the host freezes and hands back as `call.config`. Kept so a test can
+      // assert the dispatch against the *whole* compared config rather than the
+      // one field it happens to be about.
+      log.prepared.push({ ...config })
       return {
         config,
         async *stream(options) {
@@ -136,6 +156,48 @@ const snapshot = (turn, said = 'The test fails because the fixture is stale.') =
   asks: [],
   report: said,
 })
+
+/**
+ * Whether a dispatched config is still the one the host prepared.
+ *
+ * This is `callConfigEquals` from the host's llm runtime, copied because the
+ * comparison is the contract: `stream(options)` rejects anything that differs on
+ * these fields with `INVALID_PREPARED_CALL` before an adapter is reached. A test
+ * that checked only the field it happened to be about would stay green on the
+ * exact defect this suite exists to catch -- a plugin tidying the config on its
+ * way out.
+ *
+ * @param {object} a - one config.
+ * @param {object} b - the other.
+ * @returns {boolean} whether the six compared fields agree.
+ */
+function sameCallConfig(a, b) {
+  if (a.provider !== b.provider || a.model !== b.model || a.reasoningEffort !== b.reasoningEffort) return false
+  if (a.temperature !== b.temperature || a.maxTokens !== b.maxTokens) return false
+  if (a.stop === undefined || b.stop === undefined) return a.stop === b.stop
+  return a.stop.length === b.stop.length && a.stop.every((s, i) => s === b.stop?.[i])
+}
+
+/**
+ * The six fields the host compares, for a failure line that names them.
+ *
+ * Without this the detail prints the whole rendered prompt, which buries the one
+ * field that differed under two thousand characters of instruction.
+ *
+ * @param {object} config - a prepared or dispatched config.
+ * @returns {object} the compared subset.
+ */
+function comparedFields(config) {
+  const pick = (name) => (config === null || config === undefined ? undefined : config[name])
+  return {
+    provider: pick('provider'),
+    model: pick('model'),
+    reasoningEffort: pick('reasoningEffort'),
+    temperature: pick('temperature'),
+    maxTokens: pick('maxTokens'),
+    stop: pick('stop'),
+  }
+}
 
 /** A clock a test can move. */
 function clock(start = 1000) {
@@ -883,104 +945,96 @@ const config = (over = {}) => () => ({ panelSuggestions: true, suggestionCount: 
 }
 
 {
-  // A host that has a model directory but no way to place a call: that is the
-  // only shape in which the service gate is reachable, because an env with no
-  // model service at all stops earlier, at route resolution.
-  const catalogOnly = () => ({ modelCatalog: () => [{ id: 'cat', models: [{ id: 'model-c' }] }] })
-  const suggestor = new Suggestor({ config: config(), llm: catalogOnly, now: clock().now })
+  // A host that can name a model but has no way to place a call: that is the
+  // only shape in which the service gate is reachable, because the gate is
+  // asked before any route is resolved.
+  const noCall = () => ({
+    listProviders: () => [{ id: 'cat' }],
+    async listModels() { return [{ id: 'model-c' }] },
+  })
+  const suggestor = new Suggestor({ config: config(), llm: noCall, now: clock().now })
   const answer = await suggestor.suggestions({ agentId: 'a', view: viewWith(snapshot(1)) })
   check('a host with no model service yields no chips', answer.items.length === 0, JSON.stringify(answer))
   check('and says so', answer.reason === 'no model service available', String(answer.reason))
 }
 
-// ---------------------------------------------------------------------------
-// the cheapest thinking the model admits to
-// ---------------------------------------------------------------------------
-
 {
-  // A chip that arrives twenty seconds after the turn is a chip nobody reads:
-  // measured on the host's gateway, the same prompt took 221 ms and zero
-  // reasoning tokens with no effort asked for, and 12.6 s with 1657 at `low`.
-  // Asking for nothing is how thinking gets switched off: the `"deepseek"`
-  // compat branch sends `{ type: "disabled" }` for a falsy effort and
-  // `{ type: "enabled" }` for any truthy one.
-  const llm = fakeLlm({ efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] })
-  const suggestor = new Suggestor({ config: config(), llm, now: clock().now })
-  await suggestor.suggestions({ agentId: 'a', view: viewWith(snapshot(1, 'The fixture is stale.')) })
-  check('the call is prepared and dispatched once', llm.log.prepare.length === 1 && llm.log.configure === 1, `${llm.log.prepare.length}/${llm.log.configure}`)
-  check('and asks for no effort at all', 'reasoningEffort' in (llm.log.stream[0] ?? {}) === false, JSON.stringify(llm.log.stream[0]?.reasoningEffort))
+  // The guard on the substitute itself, not on the code under test. A fake that
+  // answers a method the host does not have is exactly how the dead catalogue
+  // fallback stayed green: these two assertions fail the moment it widens again.
+  const service = fakeLlm()
+  check(
+    'the fake speaks the host catalogue API',
+    typeof service.listProviders === 'function' && typeof service.listModels === 'function',
+    JSON.stringify({ listProviders: typeof service.listProviders, listModels: typeof service.listModels }),
+  )
+  check('and has no method the host does not have', service.modelCatalog === undefined, String(typeof service.modelCatalog))
 }
 
-{
-  // A model with no reasoning menu at all must be left alone: adding a key it
-  // never declared is how a working route turns into INVALID_MODEL_REASONING.
-  const llm = fakeLlm()
-  const suggestor = new Suggestor({ config: config(), llm, now: clock().now })
-  await suggestor.suggestions({ agentId: 'a', view: viewWith(snapshot(1, 'The fixture is stale.')) })
-  check('a model without a menu is not given one', 'reasoningEffort' in (llm.log.stream[0] ?? {}) === false, JSON.stringify(llm.log.stream[0]?.reasoningEffort))
-}
+// ---------------------------------------------------------------------------
+// the prepared call is dispatched unchanged
+// ---------------------------------------------------------------------------
+//
+// `stream(options)` compares what it is given against the frozen config
+// `prepareCall` returned, on exactly these fields: provider, model,
+// reasoningEffort, temperature, maxTokens, stop. Any difference throws
+// `INVALID_PREPARED_CALL` before an adapter is reached -- in about 50 ms, with a
+// reason that names none of this.
+//
+// The blocks that used to live here asserted the opposite: that this plugin
+// deleted `reasoningEffort` to switch thinking off, once in the controls
+// callback and again on the options about to be sent. That was right for the
+// host of 2026-11-28 and is a guaranteed mismatch on the host of 2026-12-02,
+// which resolves an effort of its own and then insists the dispatch carries it.
+// The result was that every suggestion call failed before reaching a model,
+// which is why no chip appeared however long the reader waited.
+//
+// Turning thinking off is the dialect's business (`compat.thinkingFormat` in the
+// profile, D-271). This file's business is to hand back exactly what it was
+// given.
 
 {
-  // "off" is spelled five ways across providers, and none of them is asked for:
-  // in every pi-ai dialect a truthy effort is the *on* switch, so an id reading
-  // "off" would turn thinking back on. The menu is read and deliberately unused.
-  for (const spelling of ['off', 'none', 'Disabled', 'Minimal', 'disable']) {
-    const llm = fakeLlm({ efforts: [{ id: spelling, name: spelling }, { id: 'high', name: 'High' }] })
+  for (const effort of [undefined, 'low', 'high']) {
+    const llm = fakeLlm({ resolved: effort, lateEffort: effort })
     const suggestor = new Suggestor({ config: config(), llm, now: clock().now })
     await suggestor.suggestions({ agentId: 'a', view: viewWith(snapshot(1, 'The fixture is stale.')) })
-    check(`the ${spelling} entry is not asked for either`, 'reasoningEffort' in (llm.log.stream[0] ?? {}) === false, JSON.stringify(llm.log.stream[0]?.reasoningEffort))
+    const sent = llm.log.stream[0] ?? {}
+    const prepared = llm.log.prepared[0] ?? {}
+    // The whole compared config, not just the effort: a plugin that tidied
+    // `temperature` or dropped `maxTokens` on the way out would be rejected by
+    // the host exactly the same way, and a field-of-the-moment check would stay
+    // green on it.
+    check(
+      `an effort of ${String(effort)} is dispatched exactly as prepared`,
+      sameCallConfig(sent, prepared),
+      `${JSON.stringify(comparedFields(sent))} vs ${JSON.stringify(comparedFields(prepared))}`,
+    )
+    check(`and the call still happens with ${String(effort)}`, llm.log.prepare.length === 1, String(llm.log.prepare.length))
   }
 }
 
 {
-  // This is the live host's menu: `low / high / max`, no disable entry. Any
-  // effort here is read by the adapter as "thinking on", so asking for nothing
-  // is what reads as disabled -- provided the profile names a dialect (D-271).
-  const llm = fakeLlm({ efforts: [{ id: 'medium', name: 'Medium' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] })
+  // No controls callback at all. The host runs `configure` *before* it resolves
+  // the effort and the plugin dispatches `{...call.config}` afterwards, so a
+  // callback that removed an effort never reached the final config: the helper
+  // was dead code, and its presence misled a reader into thinking this plugin
+  // could still switch thinking off. It cannot -- that is the dialect's job
+  // (`compat.thinkingFormat`, D-271) -- so the seam is asserted absent.
+  const llm = fakeLlm({ resolved: 'low' })
   const suggestor = new Suggestor({ config: config(), llm, now: clock().now })
   await suggestor.suggestions({ agentId: 'a', view: viewWith(snapshot(1, 'The fixture is stale.')) })
-  check('a menu of only positive efforts is also asked for nothing', 'reasoningEffort' in (llm.log.stream[0] ?? {}) === false, JSON.stringify(llm.log.stream[0]?.reasoningEffort))
+  check('no controls callback is passed to the host', llm.log.configure === 0, String(llm.log.configure))
+  check('and the resolved effort survives to the dispatch', (llm.log.stream[0] ?? {}).reasoningEffort === 'low', JSON.stringify(llm.log.stream[0]?.reasoningEffort))
 }
 
 {
-  // A menu that exists but offers none of the ids this code knows: asking for
-  // anything here would be rejected by the host with INVALID_MODEL_REASONING,
-  // because it checks the requested id against the list it just handed over.
-  const llm = fakeLlm({ efforts: [{ id: 'high', name: 'High' }, { id: 'max', name: 'Extra' }] })
+  // A model with no reasoning menu at all must be left alone: handing it one is
+  // how a working route turns into INVALID_MODEL_REASONING.
+  const llm = fakeLlm()
   const suggestor = new Suggestor({ config: config(), llm, now: clock().now })
-  await suggestor.suggestions({ agentId: 'a', view: viewWith(snapshot(1, 'The fixture is stale.')) })
-  check('a menu with no entry this code knows is left alone', llm.log.stream[0] !== undefined && llm.log.stream[0].reasoningEffort === undefined, String(llm.log.stream[0]?.reasoningEffort))
-}
-
-{
-  // A menu that offers an id reading "off" is still not asked for it: in every
-  // pi-ai dialect a truthy effort is the *on* switch, so the off id would turn
-  // thinking back on. The menu is read for nothing at all.
-  const upper = fakeLlm({ efforts: [{ id: 'OFF', name: 'Off' }, { id: 'low', name: 'Low' }] })
-  const suggestor = new Suggestor({ config: config(), llm: upper, now: clock().now })
-  await suggestor.suggestions({ agentId: 'a', view: viewWith(snapshot(1, 'The fixture is stale.')) })
-  check('an off-looking id is not asked for either', 'reasoningEffort' in (upper.log.stream[0] ?? {}) === false, JSON.stringify(upper.log.stream[0]?.reasoningEffort))
-  check('and the call still produces suggestions', (upper.log.stream[0] ?? {}) !== undefined, 'no call')
-}
-
-{
-  // The host resolves an effort before the configure callback runs. A menu with
-  // no disable entry has to end up with no effort at all -- keeping the
-  // resolved one is what leaves thinking switched on.
-  const llm = fakeLlm({ efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], resolved: 'high' })
-  const suggestor = new Suggestor({ config: config(), llm, now: clock().now })
-  await suggestor.suggestions({ agentId: 'a', view: viewWith(snapshot(1, 'The fixture is stale.')) })
-  check('an effort the host already resolved is taken back out', 'reasoningEffort' in (llm.log.stream[0] ?? {}) === false, JSON.stringify(llm.log.stream[0]?.reasoningEffort))
-  check('the callback itself hands back no effort', 'reasoningEffort' in (llm.log.configured[0] ?? {}) === false, JSON.stringify(llm.log.configured[0]?.reasoningEffort))
-
-  // A host that resolves the effort after the controls callback returns leaves
-  // it in the config it hands back. The options about to be sent are the last
-  // place to take it out -- and a truthy effort means thinking stays on, which
-  // is how a 700-token call ends up spending all of it thinking.
-  const late = fakeLlm({ lateEffort: 'high' })
-  const lateSuggestor = new Suggestor({ config: config(), llm: late, now: clock().now })
-  await lateSuggestor.suggestions({ agentId: 'a', view: viewWith(snapshot(1, 'The fixture is stale.')) })
-  check('an effort added after the callback is also taken out', 'reasoningEffort' in (late.log.stream[0] ?? {}) === false, JSON.stringify(late.log.stream[0]?.reasoningEffort))
+  const answer = await suggestor.suggestions({ agentId: 'a', view: viewWith(snapshot(1, 'The fixture is stale.')) })
+  check('a model without a menu is not given one', 'reasoningEffort' in (llm.log.stream[0] ?? {}) === false, JSON.stringify(llm.log.stream[0]?.reasoningEffort))
+  check('and the call still produces an answer', Array.isArray(answer.items) && answer.items.length > 0, JSON.stringify(answer))
 }
 
 // ---------------------------------------------------------------------------

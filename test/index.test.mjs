@@ -364,6 +364,54 @@ try {
     check('the propose route does not report a spread failure', String(res.body).includes('not iterable') === false, res.body)
   }
 
+  // --- /models must ask the host for each provider's models ----------------
+  //
+  // The host does not fill `provider.models`; a provider's models come from a
+  // second call, `listModels(id)`. This read the inline field, so on the live
+  // host every provider advertised an empty list — verified against the running
+  // host, where `deepseek-official`, `deepseek-account` and `magpie` all
+  // answered `models: []`. The panel's model picker therefore had nothing to
+  // offer, and a route could not be pinned there: that picker is the escape
+  // hatch for a session whose own route cannot be borrowed.
+  {
+    const llm = {
+      listProviders: () => [{ id: 'prov-a' }, { id: 'prov-b' }],
+      async listModels(id) {
+        if (id === 'prov-a') return []
+        return [{ id: 'model-b', name: 'Model B' }]
+      },
+    }
+    host.ctx.services.set('llm', llm)
+    try {
+      const route = host.routes.get('/api/ui-evolve')
+      const res = {
+        statusCode: undefined,
+        writableEnded: false,
+        once() {
+          return this
+        },
+        writeHead(code) {
+          this.statusCode = code
+          return this
+        },
+        end(body) {
+          this.writableEnded = true
+          this.body = body
+          return this
+        },
+      }
+      await route.handler({ url: '/api/ui-evolve/models', method: 'GET', headers: { host: '127.0.0.1:19387' } }, res)
+      const payload = JSON.parse(res.body)
+      const listed = Array.isArray(payload.data?.providers) ? payload.data.providers : []
+      check('the models route answers', payload.ok === true, res.body)
+      check('both providers are listed', listed.length === 2, res.body)
+      check('a provider with no models advertises none', (listed.find((p) => p.provider === 'prov-a')?.models ?? [{ id: 'x' }]).length === 0, res.body)
+      check('and a provider is asked for its models', (listed.find((p) => p.provider === 'prov-b')?.models?.[0]?.id) === 'model-b', res.body)
+    } finally {
+      host.ctx.services.delete('llm')
+    }
+  }
+
   // --- the transcript must be released with the agent ----------------------
   {
     const before = host.handlers.get('agent/disposed')?.length ?? 0
