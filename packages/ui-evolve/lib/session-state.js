@@ -247,7 +247,35 @@ function readState(stored) {
       shortcuts.splice(0, shortcuts.length - MAX_AGENT_SHORTCUTS)
     }
   }
-  return { skills, tools, servers, paths, shortcuts, summary: readSummary(stored.summary), offer: readOffer(stored.offer), sequence }
+  return { skills, tools, servers, paths, shortcuts, summary: readSummary(stored.summary), offer: readOffer(stored.offer), lastSpeed: normalizeSpeedSample(stored.lastSpeed), sequence }
+}
+
+/**
+ * One persisted settled speed reading.
+ *
+ * The badge answers "how fast was that reply" for as long as nothing new is
+ * arriving, and after a restart the only thing that can answer it is this file.
+ * So the sample is validated exactly as strictly as every other field here: a
+ * torn number would put a speed nobody measured beside a conversation the reader
+ * is looking at.
+ *
+ * `tokens` and `ms` must be finite and positive — a zero duration has no rate,
+ * and a zero count is not a reading — and `at` must be a finite non-negative
+ * timestamp, because it is what decides which of two copies is newer when memory
+ * and disk disagree.
+ *
+ * @param {any} raw - the stored value.
+ * @returns {{ tokens: number, ms: number, at: number } | null} the sample, or null when unusable.
+ */
+function normalizeSpeedSample(raw) {
+  if (isRecord(raw) === false) return null
+  const tokens = raw.tokens
+  const ms = raw.ms
+  const at = raw.at
+  if (typeof tokens !== 'number' || Number.isFinite(tokens) === false || tokens <= 0) return null
+  if (typeof ms !== 'number' || Number.isFinite(ms) === false || ms <= 0) return null
+  if (typeof at !== 'number' || Number.isFinite(at) === false || at < 0) return null
+  return { tokens: Math.round(tokens), ms: Math.round(ms), at }
 }
 
 /**
@@ -453,6 +481,15 @@ function blankRecord() {
      * else), which is how a "cannot be reached" argument usually ends.
      */
     offer: undefined,
+    /**
+     * The settled speed of the last step that finished.
+     *
+     * Kept for the same reason `offer` is: the badge is the one widget in the
+     * panel that has to answer a question about a reply that is already over, and
+     * after a restart nothing but this file can answer it. `null` means "no step
+     * has settled", which is what an untouched file says too.
+     */
+    lastSpeed: null,
     sequence: 0,
     snapshot: undefined,
     timer: undefined,
@@ -516,6 +553,11 @@ function keepsDocument(facts) {
   // shape of it. Leaving it out of this answer would let a sweep delete the file
   // that holds the only copy.
   if (facts.offer !== undefined && facts.offer !== null) return true
+  // A settled speed is a number the badge still has to show: a conversation that
+  // was opened after a restart, with no live event yet, is exactly the case the
+  // persistence exists for. Leaving it out would let a sweep delete the file that
+  // holds the only copy of the answer.
+  if (facts.lastSpeed !== undefined && facts.lastSpeed !== null) return true
   // A turn that was stopped is the fact that explains why the panel says
   // nothing about the next step. It cannot be rebuilt from live events after a
   // restart -- no event says "the last thing you did was stop me" -- so a file
@@ -551,6 +593,7 @@ function hasFacts(entry) {
     shortcuts: entry.shortcuts,
     summary: entry.summary,
     offer: entry.offer,
+    lastSpeed: entry.lastSpeed,
     previous: entry.snapshot?.previous,
     turns: entry.snapshot?.turns,
     interrupted: entry.snapshot?.interrupted,
@@ -920,6 +963,16 @@ class SessionState {
       // bought since. Memory wins because it describes the turn the reader is
       // actually looking at.
       if (current.offer === undefined) current.offer = state.offer
+      // The settled speed merges by `at`, not by "memory wins". Both copies are
+      // wall-clock samples of a step that finished, and the only honest question
+      // is which one describes the later step: a process that restarted and read
+      // the file before any event arrived has the file's copy as the newest fact
+      // it owns, and a process that settled a step before its first read has its
+      // own. Neither side can be assumed newer by where it lives.
+      const mine = current.lastSpeed
+      const theirs = state.lastSpeed
+      if (mine === null || mine === undefined) current.lastSpeed = theirs ?? null
+      else if (theirs !== null && theirs !== undefined && theirs.at > mine.at) current.lastSpeed = theirs
       current.empty = false
       current.loaded = true
     }
@@ -1392,6 +1445,58 @@ class SessionState {
   }
 
   /**
+   * Remember the settled speed of the step that just finished.
+   *
+   * Written for the badge and nothing else: the live reading is a fact about the
+   * last two seconds and is never persisted, but "how fast was that reply" is a
+   * fact about a reply that is over, and it is the one the reader looks for
+   * exactly when the host has nothing left to stream. Nothing else in the panel
+   * consumes it, so this write deliberately does not bump the panel revision —
+   * it rides the existing one-second coalescing write instead.
+   *
+   * @param {string} sessionId - the session.
+   * @param {{ tokens: number, ms: number, at: number } | null} sample - what the meter settled.
+   * @returns {void}
+   */
+  rememberSpeed(sessionId, sample) {
+    const clean = normalizeSpeedSample(sample)
+    if (clean === null) return
+    const entry = this.entry(sessionId)
+    if (entry === undefined) return
+    // An identical sample is not a change: a settle that produced the same
+    // numbers twice in a row would otherwise keep a session dirty forever.
+    const current = entry.lastSpeed
+    if (current !== null && current !== undefined && current.tokens === clean.tokens && current.ms === clean.ms && current.at === clean.at) return
+    // The newest reading wins, wherever it lives — the same rule `readInto`
+    // applies when memory and disk disagree. A settle whose timestamp is older
+    // than what is already remembered describes an earlier step, and writing it
+    // would put a stale speed beside the conversation the reader is looking at.
+    if (current !== null && current !== undefined && current.at > clean.at) return
+    entry.lastSpeed = clean
+    this.schedule(sessionId)
+  }
+
+  /**
+   * The settled speed remembered for a session, if any.
+   *
+   * Synchronous and side-effect free: the speed route answers inside one call
+   * and cannot await a disk read, so this answers from memory only. Starting the
+   * one-shot `load` is the caller's job — it needs the promise, because the
+   * route has already answered by the time the file has been read and the
+   * reading has to be installed afterwards.
+   *
+   * @param {string} sessionId - the session.
+   * @returns {{ tokens: number, ms: number, at: number } | null} the sample, or null when none is in memory.
+   */
+  readSpeed(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return null
+    const entry = this.bySession.get(sessionId)
+    if (entry === undefined) return null
+    const stored = entry.lastSpeed
+    return stored === null || stored === undefined ? null : { tokens: stored.tokens, ms: stored.ms, at: stored.at }
+  }
+
+  /**
    * The skills a session loaded, as `describeSkills` wants them.
    *
    * @param {string} sessionId - the session.
@@ -1487,6 +1592,7 @@ class SessionState {
       // this field.
       summary: entry.summary,
       offer: entry.offer,
+      lastSpeed: entry.lastSpeed ?? null,
       sequence: entry.sequence,
     }
   }
@@ -1702,6 +1808,12 @@ class SessionState {
       // the file the strip was written to survive a restart in.
       shortcuts: stored.shortcuts,
       summary: stored.summary,
+      // The fourth reader of the same question, and the one that was missing:
+      // a document whose only content is a settled speed is a document worth
+      // keeping, and this sweep would otherwise delete the file the badge reads
+      // after a restart. The three readers have to agree even in the case that
+      // never happens, or the one time it does the file is judged an orphan.
+      lastSpeed: stored.lastSpeed,
       previous: found.value.previous,
       turns: found.value.turns,
     })
@@ -1829,4 +1941,4 @@ class SessionState {
   }
 }
 
-export { SessionState, STATE_VERSION, MAX_AGENT_SHORTCUTS, WRITE_DELAY_MS, readState }
+export { SessionState, STATE_VERSION, MAX_AGENT_SHORTCUTS, WRITE_DELAY_MS, readState, normalizeSpeedSample }

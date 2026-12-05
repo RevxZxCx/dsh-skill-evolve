@@ -17,6 +17,7 @@
 
 ## 3. 待闭环真机验收 / 阻塞项
 
+- **2026-12-05** [`2026-12-05-status-speed-capsule-v2.md`](./entries/2026-12-05-status-speed-capsule-v2.md)：宿主已于 2026-12-06 00:27:55 重启（监听 19387 的 PID 39688），服务端与客户端新代码均已实证加载；剩四项**目视**验收需在真实对话里看：流式平滑、30s+ 工具执行期不出现 —、切回/重启后直接显示最近一步速度、后台标签页 Network 无 /speed 请求
 - **2026-12-02** [`2026-12-02-status-band-live-verify.md`](./entries/2026-12-02-status-band-live-verify.md)：用户在新一轮发「把 npm run gate:fast 存成快捷方式」后，用户段应 +1 且灰带不动
 
 ## 4. 最近分片记录（最多 15 条）
@@ -25,8 +26,11 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-05 | status | S-20261205-ui-hover-sweep / verified | ui-evolve 一至三期紧凑布局、动效与悬停光环重构全部闭环（含桌面端真机确认） | [`2026-12-05-status-ui-hover-sweep.md`](./entries/2026-12-05-status-ui-hover-sweep.md) |
 | 2026-12-05 | status | S-20261205-ui-compact-ux-v2 / superseded | ui-evolve 二期实机打磨落地：统一顶部切换操作条、全宽渐隐、卡片悬停、单复制菜单与三档吸附 | [`2026-12-05-status-ui-compact-ux-v2.md`](./entries/2026-12-05-status-ui-compact-ux-v2.md) |
+| 2026-12-05 | status | S-20261205-speed-capsule-v2 / pending_live_verify | ui-evolve 速度胶囊计量与常驻重构落地（代码、测试、变异闭环，待重启宿主真机验收） | [`2026-12-05-status-speed-capsule-v2.md`](./entries/2026-12-05-status-speed-capsule-v2.md) |
 | 2026-12-05 | review | R-20261205-ui-hover-sweep / closed | ui-evolve 元素悬停与总结展开光环补充打磨独立审查：0 P0/P1/P2，1 条既有 P3 只记不修 | [`2026-12-05-review-ui-hover-sweep.md`](./entries/2026-12-05-review-ui-hover-sweep.md) |
 | 2026-12-05 | review | R-20261205-ui-compact-ux-v2 / closed | ui-evolve 二期打磨独立审查：3 单元首轮 2 P1 + 5 P2 + 1 P3，全修后增量收敛至 0 P0/P1/P2 | [`2026-12-05-review-ui-compact-ux-v2.md`](./entries/2026-12-05-review-ui-compact-ux-v2.md) |
+| 2026-12-05 | review | R-20261205-speed-capsule-v2 / closed | 速度胶囊计量与常驻重构独立审查：8 单元首轮 2 P1 + 14 P2 + 11 P3，全修后增量复核收敛 | [`2026-12-05-review-speed-capsule-v2.md`](./entries/2026-12-05-review-speed-capsule-v2.md) |
+| 2026-12-05 | decision | D-20261205-speed-v2 / applied | 速度胶囊改用全量 decode 同口径 + 线性估算 + 固定分母 + EWMA，并持久化单步权威速度 | [`2026-12-05-decision-speed-v2.md`](./entries/2026-12-05-decision-speed-v2.md) |
 | 2026-12-04 | status | S-20261204-ui-compact-ux / superseded | ui-evolve 紧凑布局、6 项交互重构与 GPU 合成动效落地（待重启宿主真机验收） | [`2026-12-04-status-ui-compact-ux.md`](./entries/2026-12-04-status-ui-compact-ux.md) |
 | 2026-12-04 | review | R-20261204-ui-compact-ux / closed | ui-evolve 紧凑交互与动效重构独立审查：4 单元首轮 2 P1 + 8 P2 + 2 P3，修复后增量收敛至 0 P0/P1/P2 | [`2026-12-04-review-ui-compact-ux.md`](./entries/2026-12-04-review-ui-compact-ux.md) |
 | 2026-12-02 | status | S-20261202-repeat-budget / applied | 第二期落地：命令/脚本重复提醒、跨环境形状识别、快捷方式预算分流 | [`2026-12-02-status-repeat-budget.md`](./entries/2026-12-02-status-repeat-budget.md) |
@@ -35,9 +39,6 @@
 | 2026-12-02 | status | S-20261202-band-live-verify / pending_live_verify | 灰带六项真机验收：五项通过，剩「被要求 → 进用户栏」等用户一句话触发 | [`2026-12-02-status-band-live-verify.md`](./entries/2026-12-02-status-band-live-verify.md) |
 | 2026-12-02 | review | R-20261202-suggest-route / closed | 建议路由兜底的独立审查：无 P0/P1/P2，6 条 P3 只记不修 | [`2026-12-02-review-suggest-route.md`](./entries/2026-12-02-review-suggest-route.md) |
 | 2026-12-02 | review | R-20261202-repeat-budget / closed | 命令重复提醒与预算分流：6 单元独立审查，5 个 P2 已修、1 个 P3 只记 | [`2026-12-02-review-repeat-budget.md`](./entries/2026-12-02-review-repeat-budget.md) |
-| 2026-12-02 | review | R-20261202-p3-round / closed | P3 收尾轮审查：2 单元，1 P2 + 3 P3（全是空断言），已修并逐条证明会失败 | [`2026-12-02-review-p3-round.md`](./entries/2026-12-02-review-p3-round.md) |
-| 2026-12-02 | review | R-20261202-command-shortcuts / applied | 命令校验放宽的独立审查：1 P2（Unicode 行分隔符）已修，3 P3 只记 | [`2026-12-02-review-command-shortcuts.md`](./entries/2026-12-02-review-command-shortcuts.md) |
-| 2026-12-02 | defect | DEF-20261202-suggest-route / fixed-pending-live-verify | 建议芯片几乎不产出——路由兜底调了宿主没有的 modelCatalog，替身比宿主宽松；关思考的 profile 补丁在同日重写中丢失 | [`2026-12-02-defect-suggestion-route.md`](./entries/2026-12-02-defect-suggestion-route.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply as applyPanel, Config as PanelConfig } from '../packages/ui-evolve/lib/index.js'
 import { SessionStore, VERSION } from '../packages/ui-evolve/lib/session-store.js'
+import { normalizeSpeedSample } from '../packages/ui-evolve/lib/session-state.js'
 
 let passed = 0
 let failed = 0
@@ -1288,6 +1289,448 @@ async function attachMidTurn(tag) {
   // garbage collected mid-test and lets the handler run against a store the test
   // is about to drop — which is the honest shape of "the panel already answered".
   if (hang !== undefined) hang({ paths: [], coverage: 'complete' })
+}
+
+// ---------------------------------------------------------------------------
+// The settled speed, and what a restart does with it
+// ---------------------------------------------------------------------------
+//
+// The live reading is a fact about the last two seconds and is never written
+// down. The settled reading of the step that finished is: it is the number the
+// badge shows for as long as nothing new is arriving, and after a restart nothing
+// in the process can answer it. These blocks are about that one field.
+
+/** One finished step, timed by the host, as the panel's speed handler sees it. */
+function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 'provider-a', turn = 1, step = 1 }) {
+  const start = Date.now() - ms
+  host.emit('agent/assistant-stream', {
+    agent: { session: { id: session.id } },
+    frame: { type: 'start', attemptId: `attempt-${turn}-${step}`, revision: 0, turn, step }
+  })
+  host.emit('agent/assistant-stream', {
+    agent: { session: { id: session.id } },
+    frame: { type: 'chunk', attemptId: `attempt-${turn}-${step}`, revision: 0, index: 0, time: start, chunk: { type: 'text-delta', text: 'x'.repeat(40) } }
+  })
+  host.emit('session/event', session.session, {
+    type: 'assistant/message',
+    seq: turn * 100 + step,
+    time: start + ms,
+    data: {
+      turn,
+      step,
+      message: { role: 'assistant', content: [{ type: 'text', text: 'done' }], source: { provider, model } },
+      usage: { inputTokens: 5, outputTokens: tokens },
+      stream: [{ time: start }]
+    }
+  })
+}
+
+{
+  const root = await makeTempRoot('dsse-persist-speed-')
+  process.env.DSH_HOME = root
+
+  const host = fakeHost()
+  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  const session = fakeSession('session-speed-written')
+  host.agents.set(session.id, session)
+  work(host, session, { said: 'a turn that finished' })
+  settledStep(host, session, { tokens: 240, ms: 2000 })
+
+  const path = join(stateDir(root), `${session.id}.json`)
+  check('a settled step is written down with the session', await waitForFile(path), `no file at ${path}`)
+  const stored = await new SessionStore({ root: stateDir(root) }).read(session.id)
+  check('and the file carries the reading', stored?.lastSpeed?.tokens === 240, JSON.stringify(stored?.lastSpeed))
+  check('with the span the host measured', stored?.lastSpeed?.ms === 2000, JSON.stringify(stored?.lastSpeed))
+  check('and the moment it was taken', typeof stored?.lastSpeed?.at === 'number' && stored.lastSpeed.at > 0, JSON.stringify(stored?.lastSpeed))
+  check('and it keeps the state version it had', stored?.state === 4, String(stored?.state))
+
+  // A second host on the same home is what a restart looks like from here: no
+  // memory of the first one's events, and only the file to answer with.
+  const second = fakeHost()
+  applyPanel(second.ctx, PanelConfig({ panelSummary: false }))
+  const reloaded = second.agents
+  reloaded.set(session.id, session)
+  const readSpeed = async () => {
+    const route = second.routes.get('/api/ui-evolve')
+    const res = {
+      statusCode: undefined,
+      writableEnded: false,
+      once() {
+        return this
+      },
+      writeHead(code) {
+        this.statusCode = code
+        return this
+      },
+      end(body) {
+        this.writableEnded = true
+        this.body = body
+        return this
+      }
+    }
+    await route.handler(
+      { url: `/api/ui-evolve/speed?agent=${encodeURIComponent(session.id)}`, method: 'GET', headers: { host: '127.0.0.1:19387' } },
+      res
+    )
+    return JSON.parse(res.body)
+  }
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const probe = await readSpeed()
+    if (probe.data?.last !== null) break
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  const restored = await readSpeed()
+  check('a restarted host answers with the step the file remembers', restored.data?.last?.tokens === 240, JSON.stringify(restored.data?.last))
+  check('at the rate those two numbers describe', restored.data?.last?.tps === 120, JSON.stringify(restored.data?.last))
+  check('and it is not a live reading', restored.data?.active === false, JSON.stringify(restored.data))
+}
+
+{
+  // An unusable sample is dropped rather than coerced. A torn number would put a
+  // speed nobody measured beside a conversation the reader is looking at.
+  const root = await makeTempRoot('dsse-persist-speed-invalid-')
+  process.env.DSH_HOME = root
+  const dir = stateDir(root)
+  await mkdir(dir, { recursive: true })
+
+  const cases = [
+    ['a sample that is not an object', 'nonsense'],
+    ['a sample with no tokens', { ms: 1000, at: 1 }],
+    ['a sample with no duration', { tokens: 100, at: 1 }],
+    ['a sample with a zero duration', { tokens: 100, ms: 0, at: 1 }],
+    ['a sample with a negative count', { tokens: -5, ms: 1000, at: 1 }],
+    ['a sample with a NaN count', { tokens: Number.NaN, ms: 1000, at: 1 }],
+    ['a sample with an unusable timestamp', { tokens: 100, ms: 1000, at: 'yesterday' }]
+  ]
+  let index = 0
+  for (const [label, lastSpeed] of cases) {
+    index += 1
+    const id = `session-speed-bad-${index}`
+    await writeFile(join(dir, `${id}.json`), JSON.stringify({ version: VERSION, session: id, state: 4, lastSpeed }), 'utf8')
+    const host = fakeHost()
+    applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+    const session = fakeSession(id)
+    host.agents.set(session.id, session)
+    const route = host.routes.get('/api/ui-evolve')
+    const read = async () => {
+      const res = {
+        statusCode: undefined,
+        writableEnded: false,
+        once() {
+          return this
+        },
+        writeHead(code) {
+          this.statusCode = code
+          return this
+        },
+        end(body) {
+          this.writableEnded = true
+          this.body = body
+          return this
+        }
+      }
+      await route.handler({ url: `/api/ui-evolve/speed?agent=${id}`, method: 'GET', headers: { host: '127.0.0.1:19387' } }, res)
+      return JSON.parse(res.body)
+    }
+    await read()
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    const answer = await read()
+    check(`${label} is refused`, answer.data?.last === null, JSON.stringify(answer.data?.last))
+  }
+
+  // The positive control for the loop above. Without it those seven assertions
+  // cannot fail: the meter validates the sample a second time on its own way in,
+  // so a reader that stopped validating would still answer null and the loop
+  // would stay green. This proves the harness can see a restore at all.
+  {
+    const id = 'session-speed-good'
+    await writeFile(
+      join(dir, `${id}.json`),
+      JSON.stringify({ version: VERSION, session: id, state: 4, lastSpeed: { tokens: 120, ms: 2000, at: 1 } }),
+      'utf8'
+    )
+    const host = fakeHost()
+    applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+    const session = fakeSession(id)
+    host.agents.set(session.id, session)
+    const route = host.routes.get('/api/ui-evolve')
+    const read = async () => {
+      const res = {
+        statusCode: undefined,
+        writableEnded: false,
+        once() {
+          return this
+        },
+        writeHead(code) {
+          this.statusCode = code
+          return this
+        },
+        end(body) {
+          this.writableEnded = true
+          this.body = body
+          return this
+        }
+      }
+      await route.handler({ url: `/api/ui-evolve/speed?agent=${id}`, method: 'GET', headers: { host: '127.0.0.1:19387' } }, res)
+      return JSON.parse(res.body)
+    }
+    await read()
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const probe = await read()
+      if (probe.data?.last !== null) break
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    const answer = await read()
+    check('and a usable sample in the same shape does come back', answer.data?.last?.tokens === 120, JSON.stringify(answer.data?.last))
+  }
+
+  // A file written before this field existed reads as "no step has settled",
+  // which is what an untouched file says too.
+  await writeFile(
+    join(dir, 'session-speed-old.json'),
+    JSON.stringify({ version: VERSION, session: 'session-speed-old', state: 3, skills: {}, tools: [], servers: {}, paths: {}, sequence: 0 }),
+    'utf8'
+  )
+  const readOld = async (id) => {
+    const host = fakeHost()
+    applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+    const session = fakeSession(id)
+    host.agents.set(session.id, session)
+    const route = host.routes.get('/api/ui-evolve')
+    const read = async () => {
+      const res = {
+        statusCode: undefined,
+        writableEnded: false,
+        once() {
+          return this
+        },
+        writeHead(code) {
+          this.statusCode = code
+          return this
+        },
+        end(body) {
+          this.writableEnded = true
+          this.body = body
+          return this
+        }
+      }
+      await route.handler({ url: `/api/ui-evolve/speed?agent=${id}`, method: 'GET', headers: { host: '127.0.0.1:19387' } }, res)
+      return JSON.parse(res.body)
+    }
+    // The route answers synchronously and the file has not been read yet, so the
+    // first answer says nothing. Waiting for the load to land is what makes the
+    // assertion about the *file* rather than about the timing.
+    await read()
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const probe = await read()
+      if (probe.data?.last !== null) break
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    return read()
+  }
+  const oldAnswer = await readOld('session-speed-old')
+  check('a file written before this field reads as no reading at all', oldAnswer.data?.last === null, JSON.stringify(oldAnswer.data?.last))
+
+  // The control for the line above: the same v3 shape *with* the field does come
+  // back, so a null there is a statement about the missing field rather than
+  // about a read that never happened.
+  await writeFile(
+    join(dir, 'session-speed-old-with.json'),
+    JSON.stringify({
+      version: VERSION,
+      session: 'session-speed-old-with',
+      state: 3,
+      skills: {},
+      tools: [],
+      servers: {},
+      paths: {},
+      sequence: 0,
+      lastSpeed: { tokens: 90, ms: 1000, at: 2 }
+    }),
+    'utf8'
+  )
+  const withAnswer = await readOld('session-speed-old-with')
+  check('and an old file that does carry it still restores', withAnswer.data?.last?.tokens === 90, JSON.stringify(withAnswer.data?.last))
+}
+
+{
+  // Two copies of one conversation: the file's and this process's. Neither is
+  // newer by where it lives, so the one that describes the later step wins —
+  // compared by the moment it was taken, not by which side holds it.
+  const root = await makeTempRoot('dsse-persist-speed-merge-')
+  process.env.DSH_HOME = root
+  const dir = stateDir(root)
+  await mkdir(dir, { recursive: true })
+  const id = 'session-speed-merge'
+
+  await writeFile(
+    join(dir, `${id}.json`),
+    JSON.stringify({
+      version: VERSION,
+      session: id,
+      state: 4,
+      skills: {},
+      tools: [],
+      servers: {},
+      paths: {},
+      sequence: 0,
+      lastSpeed: { tokens: 900, ms: 1000, at: 1_000 }
+    }),
+    'utf8'
+  )
+
+  const host = fakeHost()
+  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  const session = fakeSession(id)
+  host.agents.set(session.id, session)
+  // An event arrives before anything has read the file: the ordinary
+  // "events first, poll later" order, and the one the merge exists for.
+  settledStep(host, session, { tokens: 100, ms: 1000 })
+
+  const path = join(dir, `${id}.json`)
+  const store = new SessionStore({ root: dir })
+  // The write is behind the one-second coalescing delay, and the seeded file is
+  // already there — so waiting for the file to exist proves nothing. Wait for
+  // the *content* to change.
+  let stored = await store.read(id)
+  for (let attempt = 0; attempt < 100 && stored?.lastSpeed?.tokens !== 100; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    stored = await store.read(id)
+  }
+  check('a step settled before the first read wins over the file', stored?.lastSpeed?.tokens === 100, JSON.stringify(stored?.lastSpeed))
+  check('and the file keeps the moment that step settled', (stored?.lastSpeed?.at ?? 0) > 1_000, JSON.stringify(stored?.lastSpeed))
+}
+
+{
+  // The other direction: the file's reading is newer than anything this process
+  // has settled, and the merge must not overwrite it with an older one.
+  const root = await makeTempRoot('dsse-persist-speed-merge-old-')
+  process.env.DSH_HOME = root
+  const dir = stateDir(root)
+  await mkdir(dir, { recursive: true })
+  const id = 'session-speed-merge-old'
+
+  await writeFile(
+    join(dir, `${id}.json`),
+    JSON.stringify({
+      version: VERSION,
+      session: id,
+      state: 4,
+      skills: {},
+      tools: [],
+      servers: {},
+      paths: {},
+      sequence: 0,
+      lastSpeed: { tokens: 900, ms: 1000, at: Date.now() + 60_000 }
+    }),
+    'utf8'
+  )
+
+  const host = fakeHost()
+  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  const session = fakeSession(id)
+  host.agents.set(session.id, session)
+  // The panel is read first, so the file is in memory before any event arrives.
+  await host.panel(id)
+  settledStep(host, session, { tokens: 100, ms: 1000 })
+
+  const path = join(dir, `${id}.json`)
+  const store = new SessionStore({ root: dir })
+  // The seeded file has no `updated` stamp; the panel's own write adds one. A
+  // refused sample schedules no write at all, so the honest check is to wait
+  // past the one-second coalescing delay and find the file untouched — waiting
+  // for a change that should never come would pass for the wrong reason.
+  let stored = await store.read(id)
+  for (let attempt = 0; attempt < 75; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    stored = await store.read(id)
+  }
+  check("a newer reading on disk is not replaced by an older one in memory", stored?.lastSpeed?.tokens === 900, JSON.stringify(stored?.lastSpeed))
+  check('and no write was scheduled to carry the older one', stored?.updated === undefined, JSON.stringify(stored)?.slice(0, 160))
+}
+
+{
+  // A conversation whose only output is a measured step. Nothing was said, no
+  // skill was loaded, no file was delivered — and the file still has to exist,
+  // because the reading in it is the only answer the badge has after a restart.
+  // The three readers of "is this worth a file" have to agree about it, or a
+  // sweep deletes the document the panel needs.
+  const root = await makeTempRoot('dsse-persist-speed-only-')
+  process.env.DSH_HOME = root
+
+  const host = fakeHost()
+  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  const session = fakeSession('session-speed-only')
+  host.agents.set(session.id, session)
+  settledStep(host, session, { tokens: 90, ms: 1000 })
+
+  const path = join(stateDir(root), `${session.id}.json`)
+  check('a session whose only fact is a settled speed is still written down', await waitForFile(path), `no file at ${path}`)
+  const stored = await new SessionStore({ root: stateDir(root) }).read(session.id)
+  check('and the file carries the reading', stored?.lastSpeed?.tokens === 90, JSON.stringify(stored?.lastSpeed))
+}
+
+{
+  // The field's own contract, asked directly. The route-level cases above cannot
+  // see it: the meter refuses a sample with no duration on its own way in, so a
+  // reader that stopped validating here would still show a dash and every
+  // end-to-end assertion would stay green.
+  check('a usable sample is normalised', JSON.stringify(normalizeSpeedSample({ tokens: 120.4, ms: 2000.6, at: 5 })) === JSON.stringify({ tokens: 120, ms: 2001, at: 5 }), JSON.stringify(normalizeSpeedSample({ tokens: 120.4, ms: 2000.6, at: 5 })))
+  check('a sample with no duration is refused', normalizeSpeedSample({ tokens: 100, ms: 0, at: 1 }) === null, 'accepted')
+  check('a sample with a negative duration is refused', normalizeSpeedSample({ tokens: 100, ms: -1000, at: 1 }) === null, 'accepted')
+  check('a sample with a NaN duration is refused', normalizeSpeedSample({ tokens: 100, ms: Number.NaN, at: 1 }) === null, 'accepted')
+  check('a sample with no token count is refused', normalizeSpeedSample({ tokens: 0, ms: 1000, at: 1 }) === null, 'accepted')
+  check('a sample with a negative token count is refused', normalizeSpeedSample({ tokens: -5, ms: 1000, at: 1 }) === null, 'accepted')
+  check('a sample with a NaN token count is refused', normalizeSpeedSample({ tokens: Number.NaN, ms: 1000, at: 1 }) === null, 'accepted')
+  check('a sample with an unusable timestamp is refused', normalizeSpeedSample({ tokens: 100, ms: 1000, at: 'yesterday' }) === null, 'accepted')
+  check('a sample with a negative timestamp is refused', normalizeSpeedSample({ tokens: 100, ms: 1000, at: -5 }) === null, 'accepted')
+  check('a sample that is not an object is refused', normalizeSpeedSample('nonsense') === null && normalizeSpeedSample(null) === null && normalizeSpeedSample([1, 2]) === null, 'accepted')
+}
+
+{
+  // The merge in the other direction: the file's reading is newer than the one
+  // this process settled, and the read that follows the first write must not
+  // overwrite it. `rememberSpeed` refuses on the write side; this is the read
+  // side, where memory and disk meet for the first time.
+  const root = await makeTempRoot('dsse-persist-speed-merge-disk-')
+  process.env.DSH_HOME = root
+  const dir = stateDir(root)
+  await mkdir(dir, { recursive: true })
+  const id = 'session-speed-merge-disk'
+
+  await writeFile(
+    join(dir, `${id}.json`),
+    JSON.stringify({
+      version: VERSION,
+      session: id,
+      state: 4,
+      skills: {},
+      tools: [],
+      servers: {},
+      paths: {},
+      sequence: 0,
+      lastSpeed: { tokens: 900, ms: 1000, at: Date.now() + 60_000 }
+    }),
+    'utf8'
+  )
+
+  const host = fakeHost()
+  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  const session = fakeSession(id)
+  host.agents.set(session.id, session)
+  // No panel read first: the event arrives, the write is scheduled, and the load
+  // that precedes the write is where memory and disk meet.
+  settledStep(host, session, { tokens: 100, ms: 1000 })
+
+  const store = new SessionStore({ root: dir })
+  let stored = await store.read(id)
+  for (let attempt = 0; attempt < 100 && stored?.updated === undefined; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    stored = await store.read(id)
+  }
+  check("a newer reading on disk wins the merge", stored?.lastSpeed?.tokens === 900, JSON.stringify(stored?.lastSpeed))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

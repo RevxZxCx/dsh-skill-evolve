@@ -746,6 +746,90 @@ const mutations = [
       seen.seen = false`,
     why: 'this is the shape before the fix: the row is refreshed in place, so it keeps a slot older than rows it is now newer than and is evicted before them',
   },
+
+  // ---------------------------------------------------------------------
+  // The settled speed: the one field the badge reads after a restart
+  // ---------------------------------------------------------------------
+  {
+    file: state,
+    label: 'a stored speed with no duration is accepted',
+    suites: ['test/persistence.test.mjs'],
+    from: '  if (typeof ms !== \'number\' || Number.isFinite(ms) === false || ms <= 0) return null',
+    to: '  if (typeof ms !== \'number\' || Number.isFinite(ms) === false) return null',
+    why: 'a zero duration has no rate, and installing one would put a speed nobody measured beside a conversation the reader is looking at',
+  },
+  {
+    file: state,
+    label: 'a stored speed with no token count is accepted',
+    suites: ['test/persistence.test.mjs'],
+    from: '  if (typeof tokens !== \'number\' || Number.isFinite(tokens) === false || tokens <= 0) return null',
+    to: '  if (typeof tokens !== \'number\' || Number.isFinite(tokens) === false) return null',
+    why: 'a negative or zero count is not a reading, and the badge would print a rate computed from it',
+  },
+  {
+    file: state,
+    label: 'a stored speed with an unusable timestamp is accepted',
+    suites: ['test/persistence.test.mjs'],
+    from: '  if (typeof at !== \'number\' || Number.isFinite(at) === false || at < 0) return null',
+    to: '  if (typeof at !== \'number\') return null',
+    why: '`at` is what decides which of two copies is newer; a string in that field makes the merge compare a string with a number and silently keep the wrong one',
+  },
+  {
+    file: state,
+    label: 'a stored speed is never read back',
+    suites: ['test/persistence.test.mjs'],
+    from: 'lastSpeed: normalizeSpeedSample(stored.lastSpeed), sequence }',
+    to: 'lastSpeed: null, sequence }',
+    why: 'the file would carry a reading the reader never sees, and after a restart the badge would show a dash for a conversation that has already produced a step',
+  },
+  {
+    file: state,
+    label: 'a settled speed is never written down',
+    suites: ['test/persistence.test.mjs'],
+    from: '      lastSpeed: entry.lastSpeed ?? null,',
+    to: '      lastSpeed: null,',
+    why: 'nothing survives a restart, which is the one thing this field exists for',
+  },
+  {
+    file: state,
+    label: 'the file never wins a merge',
+    suites: ['test/persistence.test.mjs'],
+    from: '      else if (theirs !== null && theirs !== undefined && theirs.at > mine.at) current.lastSpeed = theirs',
+    to: '      // the file never wins',
+    why: 'a process that restarted and read the file before any event arrived would then lose the newer reading on disk to an older one in memory, and the badge would go backwards',
+  },
+  {
+    file: state,
+    label: 'memory never wins a merge',
+    suites: ['test/persistence.test.mjs'],
+    from: '      if (mine === null || mine === undefined) current.lastSpeed = theirs ?? null\n      else if (theirs !== null && theirs !== undefined && theirs.at > mine.at) current.lastSpeed = theirs',
+    to: '      current.lastSpeed = theirs ?? null',
+    why: 'a step settled before the first read would be overwritten by the file, and the reading the reader just watched would be replaced by an older one',
+  },
+  {
+    file: state,
+    label: 'a settle overwrites a newer stored reading',
+    suites: ['test/persistence.test.mjs'],
+    from: '    if (current !== null && current !== undefined && current.at > clean.at) return',
+    to: '    // a newer sample is replaced anyway',
+    why: 'the same rule the merge applies, broken on the write side: a stale in-memory settle would then clobber a newer reading that is already on disk',
+  },
+  {
+    file: state,
+    label: 'a settled speed is not a fact worth a file',
+    suites: ['test/persistence.test.mjs'],
+    from: '  if (facts.lastSpeed !== undefined && facts.lastSpeed !== null) return true',
+    to: '  // a settled speed is not a fact',
+    why: 'a conversation whose only output is a measured step would be judged empty by one reader and populated by another, and the sweep would delete the file that holds the only answer the badge has',
+  },
+  {
+    file: state,
+    label: 'a speed read always answers nothing',
+    suites: ['test/persistence.test.mjs'],
+    from: '    return stored === null || stored === undefined ? null : { tokens: stored.tokens, ms: stored.ms, at: stored.at }',
+    to: '    return null',
+    why: 'the whole restore path would then be dead code: the field would be written, read from disk, merged, and never handed to the meter',
+  },
 ]
 
 // The originals, read once per file, so the interrupt path can restore from

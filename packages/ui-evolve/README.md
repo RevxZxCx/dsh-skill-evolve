@@ -667,28 +667,45 @@ always on screen should not scroll its controls away with the cards.
 
 Between settings and review sits the **output-speed readout**. It answers one
 question at a time and always answers it about something the reader just watched.
-While text is arriving it shows the last two seconds — "how fast is this going
-right now". Once the reply stops, the same badge becomes **the rate of the whole
-reply that just finished**, labelled 上一轮, and stays there until the next turn
-starts. Nothing is averaged across earlier messages: a reader who just watched one
-answer wants that answer's number, and a mean over five replies describes a
-history they did not read. It also differs from the host's own capsule, which
-averages the whole conversation: by the twentieth turn that mostly describes the
-first nineteen.
+While output is arriving it shows the last two seconds, smoothed — "how fast is
+this going right now". Once the step stops, the same badge becomes **the rate of
+the step that just finished**, and stays there until the next one starts. Nothing
+is averaged across earlier steps: a reader who just watched one answer wants that
+answer's number, and a mean over five replies describes a history they did not
+read. It also differs from the host's own capsule, which averages the whole
+conversation: by the twentieth turn that mostly describes the first nineteen, and
+this badge deliberately never falls back to it.
 
 It reads from the `speed` route, which is a route of its own rather than a field on
 `/panel`: the panel changes at turn boundaries, the speed changes while a turn
 is running, and one refresh cadence cannot serve both. Nothing in the event stream
 carries a token count during generation — the `usage` block arrives once, after
-`message_stop` — so the live number is `ceil(characters / 4)` per `text-delta` over
-a two-second window, rescaled by a ratio learned from the provider's real count
-each time a message settles. The ratio is clamped to 0.25..4, because one odd turn
-should not redefine every number after it. Text only: `reasoningTokens` are
-subtracted and a message that called a tool teaches no ratio at all — its
-`argumentsDelta` counts toward `outputTokens` but never flowed as text. The divisor
-is floored at 500ms, because the first delta of a reply arrives with almost no
-elapsed time and dividing by it would print three hundred tokens a second at
-exactly the moment somebody looks.
+`message_stop` — so the live number is an estimate over a two-second window,
+rescaled by a density learned from the provider's real count each time a step
+settles. Four properties of that estimate are load-bearing:
+
+* **It is linear in characters.** CJK runs about 0.75 tokens per character, ASCII
+  words and spaces 0.25, punctuation 0.4. Rounding each chunk up on its own made
+  the same text estimate four times as many tokens when it arrived one character
+  at a time, so the number moved with how the network sliced the stream.
+* **All three delta kinds count.** `text-delta`, `reasoning-delta` and
+  `tool-call-delta` are the model generating tokens, and the host's own
+  `isTokenDelta` counts all three. A meter blind to two of them read zero for the
+  twenty seconds a reasoning model spends thinking and for the whole time a large
+  `write` call is assembled — which is most of a coding session.
+* **The divisor cannot collapse.** It is measured from the step's first token and
+  capped at the window, never from "how far back the oldest surviving mark is":
+  that older divisor fell from two seconds to the floor the moment one mark slid
+  out, and turned 25 tok/s into 100 between two reads twenty milliseconds apart.
+  A pause freezes the reading rather than stretching the divisor into a fake
+  slowdown.
+* **The density is learned slowly and dropped on a change of model.** It lives in
+  0.4..2.5, moves 30% of the way towards each new sample rather than being
+  overwritten, is only learned from a step of at least 20 tokens over 500ms, and
+  is reset when `provider/model` changes — the tokenizer is the model's. A step
+  that arrives in one frame (a cached reply flushed at once) settles nothing and
+  teaches nothing, and a reply under four tokens may not replace a reading the
+  reader actually watched.
 
 **How the badge learns that something happened.** Polling on a fixed clock was the
 first version, and it failed for a reason worth writing down: a reply takes three to
@@ -697,12 +714,13 @@ the thing it measures had already ended. A readout that only exists while a repl
 arriving is one nobody can find. The route therefore takes an `after=<revision>`
 parameter and **holds the request open** until the meter moves or twenty-five
 seconds pass — one request instead of thirty, and the answer arrives when the fact
-does, not up to a period later. The revision moves on the first `text-delta` and
-again when the message settles, so the wait ends at both ends of a reply. The
-client's first request carries no `after` and comes back immediately, so the badge
-draws on the first frame; every later one carries the revision it last saw. While
-the window still holds text the client polls at 250ms instead, because there the
-answer is changing faster than any hold could report it.
+does, not up to a period later. The revision moves on the first delta, again when
+the step settles, and again when a reading is restored from disk. The client's
+first request carries no `after` and comes back immediately, so the badge draws on
+the first frame; every later one carries the revision it last saw. While the window
+still holds output the client polls at 500ms instead: two readings a second still
+reads as a rate, and over a remote tunnel it is half the requests for a number
+that moves at the same cadence.
 
 **What decides the next delay is the last answer's duration, not a constant.** Every
 scheduling call happens after the response has arrived, so a number chosen there is
@@ -716,25 +734,41 @@ host gets the idle spacing. A failed request retries after ten seconds: a missin
 route or a restarting host is worth knocking on again, but not at either of the other
 two rates.
 
-The number is held for four seconds past the end of the window before the reply's
-own rate replaces it, because the moment a person most wants to read the speed is
-the moment the text stops. That repaint is armed for every reading, live ones
-included: a reply goes quiet between paragraphs and while a tool call is being
-assembled, and with a held request the next answer can be half a minute away, so
-without it the last live number would sit there in the live style long after it
-stopped being true. That rate is drawn in a slightly quieter style, so it
-reads as a description of the reply rather than of this instant. A dash appears only
-when no message has ever settled: a zero is a measurement, and the honest statement
-about a session that has produced nothing yet is that there is no number. The badge
-stays in the header for the life of the session. Only a host that has never once
-answered draws nothing: no `/speed` route at all, a first request that failed, or a
-`200` carrying `ok: false` because that host cannot measure. Switching conversations
-keeps the badge — whether a host can measure is a fact about the host — but clears
-the number, and aborts the request still in flight so an abandoned conversation
-does not keep a connection open until the hold expires. It is deliberately not a
-`role="status"`: a value that changes four times a second would be read aloud over
-the answer itself, so it is `aria-live="off"` with the number in `aria-label` for
-anyone who wants it.
+The number is held for two seconds past the end of the window, and only while the
+settled reading for that step has not arrived: the linger is a bridge across the gap
+between the last delta and the settle, and the moment the settle is here the badge
+switches to it rather than pulsing blue for a reply that is over. That repaint is
+armed for every reading, live ones included: a reply goes quiet between paragraphs
+and while a tool call is being assembled, and with a held request the next answer
+can be half a minute away, so without it the last live number would sit there in
+the live style long after it stopped being true. The settled rate is drawn in a
+slightly quieter style, so it reads as a description of the step rather than of
+this instant, and its tooltip carries the two numbers behind it (`120 tok / 2.0s`).
+While output is arriving the tooltip and the label say *what* is being measured —
+thinking, or generating a tool call — because the body has room for a number and a
+unit only. A dash appears only when no step has ever settled: a zero is a
+measurement, and the honest statement about a session that has produced nothing yet
+is that there is no number. The badge stays in the header for the life of the
+session. Only a host that has never once answered draws nothing: no `/speed` route
+at all, a first request that failed, or a `200` carrying `ok: false` because that
+host cannot measure. Switching conversations keeps the badge — whether a host can
+measure is a fact about the host — but clears the number, and aborts the request
+still in flight so an abandoned conversation does not keep a connection open until
+the hold expires. It is deliberately not a `role="status"`: a value that changes
+twice a second would be read aloud over the answer itself, so it is
+`aria-live="off"` with the number in `aria-label` for anyone who wants it.
+
+**The settled reading survives a restart.** The live number is a fact about the
+last two seconds and is never written down; the settled reading of the last step
+is, in the session file's `lastSpeed` field (`{ tokens, ms, at }`, `null` when
+nothing has settled). It is written behind the existing one-second coalescing
+write — the speed is not part of the `/panel` payload, so this never bumps the
+panel revision — and read back through the same one-shot `load` the panel uses, so
+a restart, a reload or a conversation reopened from last week still answers "how
+fast was that reply" instead of falling back to a dash. When memory and disk
+disagree, the reading with the later `at` wins. A backgrounded tab asks nothing at
+all: `document.visibilityState === 'hidden'` clears the timers and aborts the
+request in flight, and coming back asks at once.
 
 The last-turn card carries its counts in the header, not in a strip below the
 text: calls, commands, and files as labelled numbers, aligned on the title's

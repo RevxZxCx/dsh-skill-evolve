@@ -222,12 +222,12 @@ window.__ModuleLoader__.load({
     /**
      * How often the speed badge asks while the model is writing.
      *
-     * A quarter of a second: the number moves once per delta, and anything
-     * slower than about four updates a second reads as a stutter rather than as
-     * a rate. It is also cheap — the answer is two integers computed from a
-     * two-second window, not a document.
+     * Half a second. Two updates a second still reads as a rate rather than as a
+     * series of guesses, and it halves the requests this badge makes over a
+     * remote tunnel — which, for a panel that is open all day, is the difference
+     * between roughly 1.4 MB and 0.7 MB an hour of ordinary work.
      */
-    const SPEED_FAST_MS = 250
+    const SPEED_FAST_MS = 500
 
     /**
      * How often it asks back while a reply is arriving but no text is.
@@ -277,9 +277,12 @@ window.__ModuleLoader__.load({
      * How long the last real number stays on screen after the window empties.
      *
      * The moment a person most wants to read the speed is the moment the reply
-     * stops, and clearing it on the last delta takes it away exactly then.
+     * stops, and clearing it on the last delta takes it away exactly then. Two
+     * seconds is enough for that — and it is only a bridge: the moment the
+     * server's settled reading for that step arrives it takes over, so the badge
+     * stops showing a live-styled number for a reply that is already over.
      */
-    const SPEED_LINGER_MS = 4000
+    const SPEED_LINGER_MS = 2000
 
     /**
      * Resolve a plugin route against the page's own base.
@@ -3715,7 +3718,7 @@ function openQuickUrl(value) {
       // that moment: the pending long poll is waiting on the meter, and an idle
       // meter does not move.
       const [, setTick] = React.useState(0)
-      const held = React.useRef({ tps: 0, at: 0 })
+      const held = React.useRef({ tps: 0, at: 0, revision: null })
       const request = React.useRef(0)
       // The revision the server last reported. Sent back as `after`, this is what
       // turns the next request into a long poll: the server holds it until the
@@ -3736,30 +3739,53 @@ function openQuickUrl(value) {
         // in a row leaves the new conversation's first request queued behind
         // them.
         let pending = null
+        // A backgrounded tab is a tab nobody is looking at, and a badge that keeps
+        // asking over a remote tunnel is paying for answers nobody reads. Only an
+        // explicit `visibilityState === 'hidden'` counts: a document stub or an
+        // older host without the field must keep its badge, not lose it.
+        let hidden = false
         // A different conversation shares this component instance, so anything
         // held from the previous one has to go before the first request: the
         // badge would otherwise show the last conversation's number for up to
         // the linger, which reads as this one's speed and is not. The revision
         // goes with it — it names a position in another conversation's meter.
-        held.current = { tps: 0, at: 0 }
+        held.current = { tps: 0, at: 0, revision: null }
         revision.current = null
         setReading(null)
         // `known` deliberately survives the reset: the question it answers is
         // about the host, not the conversation.
 
         const schedule = (ms) => {
-          if (stopped) return
+          if (stopped || hidden) return
+          // One ask timer, always. `timer` holds the newest one, so an older one
+          // left armed here would be unreachable by the cleanup and would keep
+          // polling for the life of the component.
+          if (timer !== null) {
+            clearTimeout(timer)
+            timer = null
+          }
           timer = setTimeout(ask, ms)
         }
 
         const ask = async () => {
+          if (hidden === true) return
+          // One ask at a time, whatever asked for it. A timer armed by an answer
+          // that is still in flight, or one left behind by the direct call on
+          // the way back from a background tab, would otherwise become a second
+          // poll beside this one — and `schedule` keeps a single variable, so
+          // the older timer would be unreachable by the cleanup.
+          if (timer !== null) {
+            clearTimeout(timer)
+            timer = null
+          }
           const ticket = ++request.current
+          let flight = null
           try {
             // The first request has no revision to name, so it is answered at
             // once — the panel must paint. Every later one waits for a change.
             const after = revision.current
             const query = after === null ? '' : `&after=${after}`
-            const flight = new AbortController()
+            flight = new AbortController()
             pending = flight
             const askedAt = Date.now()
             const answer = await call(`/speed?agent=${encodeURIComponent(sessionId)}${query}`, { signal: flight.signal })
@@ -3769,7 +3795,13 @@ function openQuickUrl(value) {
             if (typeof next?.revision === 'number' && Number.isFinite(next.revision)) revision.current = next.revision
             const now = Date.now()
             if (next?.active === true && typeof next.tps === 'number' && Number.isFinite(next.tps) && next.tps > 0) {
-              held.current = { tps: next.tps, at: now }
+              // The revision travels with the number: it is the only clock the
+              // badge and the server share. `last.at` is stamped by the host and
+              // compared here against a client timestamp taken after the
+              // response, so over a remote tunnel the two can disagree by the
+              // whole round trip — which is exactly the case the settle is
+              // supposed to win.
+              held.current = { tps: next.tps, at: now, revision: typeof next.revision === 'number' ? next.revision : null }
             }
             setReading(next)
             setKnown(true)
@@ -3782,7 +3814,7 @@ function openQuickUrl(value) {
             // tool call is assembled, and without this the last live number would
             // stay on screen in the live style until the next answer arrives —
             // which, with a held request, can be most of a minute.
-            if (held.current.at !== 0) {
+            if (held.current.at !== 0 && hidden === false) {
               if (repaint !== null) clearTimeout(repaint)
               repaint = setTimeout(() => { repaint = null; setTick((count) => count + 1) }, SPEED_LINGER_MS)
             }
@@ -3808,6 +3840,11 @@ function openQuickUrl(value) {
             schedule(warm === true ? SPEED_SLOW_MS : SPEED_IDLE_MS)
           } catch {
             if (live === false) return
+            // A request that was taken back — by a backgrounded tab, or by the
+            // next ask — is not a failure of this badge. Scheduling from it would
+            // put a second poll beside one that is already running, or wake a tab
+            // nobody is looking at.
+            if (flight !== null && pending !== flight) return
             // A panel that vanishes because one request failed is worse than a
             // stale number: keep the last reading and try again on the idle
             // clock, which is also what happens when the route is simply absent
@@ -3818,13 +3855,47 @@ function openQuickUrl(value) {
           }
         }
 
-        ask()
+        const watchesVisibility = typeof document !== 'undefined' && typeof document.addEventListener === 'function'
+        const onVisibility = () => {
+          const nowHidden = document.visibilityState === 'hidden'
+          if (nowHidden === hidden) return
+          hidden = nowHidden
+          if (hidden === true) {
+            // Nothing is scheduled and nothing is in flight once this returns: the
+            // timers are cleared and the long poll is taken back, so a tab left in
+            // the background costs zero requests until somebody looks at it again.
+            if (timer !== null) {
+              clearTimeout(timer)
+              timer = null
+            }
+            if (repaint !== null) {
+              clearTimeout(repaint)
+              repaint = null
+            }
+            if (pending !== null) {
+              pending.abort()
+              pending = null
+            }
+            return
+          }
+          // Coming back: ask at once rather than waiting out whatever the last
+          // answer scheduled, because the meter may have moved several times
+          // while nobody was looking.
+          if (pending === null) ask()
+        }
+        if (watchesVisibility === true) {
+          document.addEventListener('visibilitychange', onVisibility)
+          hidden = document.visibilityState === 'hidden'
+        }
+
+        if (hidden === false) ask()
         return () => {
           live = false
           stopped = true
           request.current += 1
           if (timer !== null) clearTimeout(timer)
           if (repaint !== null) clearTimeout(repaint)
+          if (watchesVisibility === true) document.removeEventListener('visibilitychange', onVisibility)
           // Aborting wakes the server's `close` listener, which is the one path
           // out of the wait that does not cost the deadline.
           if (pending !== null) pending.abort()
@@ -3843,7 +3914,23 @@ function openQuickUrl(value) {
       // the gap between two replies by design.
       const liveReading = reading?.active === true ? reading : null
       const last = reading?.last !== null && typeof reading?.last?.tps === 'number' && Number.isFinite(reading.last.tps) && reading.last.tps > 0 ? reading.last : null
-      const heldFresh = held.current.at !== 0 && now - held.current.at < SPEED_LINGER_MS
+      // The settled reading of the step that just ended outranks the held live
+      // number the moment it arrives. The linger exists to cover the gap between
+      // the last delta and the settle; once the settle is here there is no gap
+      // left, and keeping the live number would leave a blue pulsing badge
+      // describing a reply that is over — for the whole linger.
+      //
+      // "Arrived" is decided by the revision, not by a timestamp: `last.at` is
+      // stamped on the host and would have to be compared with a client clock
+      // read after the response, so over a remote tunnel the two disagree by the
+      // whole round trip — the one environment this badge was tuned for. The
+      // revision is the only counter both sides share, and it moves exactly when
+      // a settle lands.
+      const settledAfterHeld = last !== null
+        && typeof held.current.revision === 'number'
+        && typeof reading?.revision === 'number'
+        && reading.revision > held.current.revision
+      const heldFresh = held.current.at !== 0 && now - held.current.at < SPEED_LINGER_MS && settledAfterHeld === false
       if (known === false) return null
       const shown = liveReading !== null ? liveReading.tps : heldFresh === true ? held.current.tps : last !== null ? last.tps : 0
       const measured = typeof shown === 'number' && Number.isFinite(shown) === true && shown > 0
@@ -3853,16 +3940,28 @@ function openQuickUrl(value) {
       // because it describes a finished reply, and `aria-label` says so — a
       // reader who lands on it should not think the reply is still going.
       const previous = liveReading === null && last !== null && heldFresh === false
+      // What the number is a measurement *of* differs by phase, and the tooltip is
+      // the only place with room to say so: the body stays a number and a unit so
+      // the badge keeps fitting a 220px column.
+      const phase = liveReading?.phase
       const label = idle === true
         ? '输出速度：当前没有输出'
         : previous === true
-          ? `上一轮输出速度 ${formatSpeed(shown)} tok/s`
-          : `输出速度 ${formatSpeed(shown)} tok/s`
+          ? `最近一次生成速度 ${formatSpeed(shown)} tok/s`
+          : phase === 'reasoning'
+            ? `思考输出速度 ${formatSpeed(shown)} tok/s`
+            : phase === 'tool'
+              ? `工具调用生成速度 ${formatSpeed(shown)} tok/s`
+              : `输出速度 ${formatSpeed(shown)} tok/s`
       const hint = idle === true
         ? '当前没有输出'
         : previous === true
-          ? '上一轮这条回复的平均速度'
-          : '最近两秒的输出速度'
+          ? `最近一次模型生成 ${formatSpeed(shown)} tok/s（${last?.tokens ?? 0} tok / ${((last?.ms ?? 0) / 1000).toFixed(1)}s）`
+          : phase === 'reasoning'
+            ? '最近窗口平滑速度（思考中）'
+            : phase === 'tool'
+              ? '最近窗口平滑速度（生成工具调用）'
+              : '最近两秒平滑输出速度'
       return jsxs('span', {
         className: idle === true ? 'dsse-speed dsse-speed-idle' : previous === true ? 'dsse-speed dsse-speed-previous' : 'dsse-speed',
         'data-live': idle === false && previous === false ? 'true' : 'false',

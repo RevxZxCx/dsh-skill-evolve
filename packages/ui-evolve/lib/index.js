@@ -37,7 +37,7 @@ import { createReportTool } from './report-tool.js'
 import { createShortcutTool, shortcutHint, MAX_SAVES_PER_TURN, MAX_USER_SAVES_PER_TURN } from './quick-actions-tool.js'
 import { createQuickActions, SAFE_SESSION } from './quick-actions.js'
 import { createPanelPrefs, isTopCard } from './panel-prefs.js'
-import { TranscriptStore, readToolCallBlock, wantsShortcut } from './transcript.js'
+import { TranscriptStore, wantsShortcut } from './transcript.js'
 import { Revisions } from './revision.js'
 import { Summariser } from './summarise.js'
 import { Suggestor } from './suggest.js'
@@ -66,6 +66,32 @@ export const name = 'ui-evolve'
 export const inject = ['webServer']
 
 export { Config }
+
+/**
+ * The time the host recorded for a message's first token.
+ *
+ * `assistant/message` carries the stream it was assembled from, and the host's
+ * own speed calculation starts at the first of those entries rather than at
+ * anything this process observed. Reading it here is what lets a step be timed
+ * on the host's clock instead of on ours — a step whose deltas arrived while
+ * this process was busy would otherwise be measured from the wrong start.
+ *
+ * @param {any} stream - `event.data.stream`, whatever shape it has.
+ * @returns {number | null} the first usable timestamp, or null when there is none.
+ */
+function extractFirstTokenTime(stream) {
+  if (Array.isArray(stream) === false) return null
+  for (const entry of stream) {
+    if (entry === null || typeof entry !== 'object') continue
+    const time = typeof entry.time === 'number' && Number.isFinite(entry.time)
+      ? entry.time
+      : typeof entry.time0 === 'number' && Number.isFinite(entry.time0)
+        ? entry.time0
+        : null
+    if (time !== null) return time
+  }
+  return null
+}
 
 /**
  * Mount the panel.
@@ -275,6 +301,19 @@ export function apply(ctx, config, options) {
   const speeds = new SpeedMeter()
 
   /**
+   * Sessions whose persisted speed has been looked up once.
+   *
+   * The badge asks for a reading several times a second while a reply arrives and
+   * holds a long poll the rest of the time, so a read path that went back to the
+   * session file on every call would be a file read per poll. The lookup is also
+   * useless to repeat: the file only changes when this process writes it, and a
+   * write goes through the meter first.
+   *
+   * @type {Set<string>}
+   */
+  const hydratedSpeed = new Set()
+
+  /**
    * When the panel's payload could have changed, per session.
    *
    * Nothing in this process knew the answer before: the client asked every eight
@@ -474,14 +513,33 @@ export function apply(ctx, config, options) {
       speeds.begin(agentId)
       return
     }
+    // An attempt that ended without a message never settles. Without this the
+    // text it streamed would still be counted when the retry's usage arrives, and
+    // the badge would keep reporting a stream that stopped.
+    if (frame?.type === 'end') {
+      if (frame?.outcome?.kind === 'abandoned') speeds.abandon(agentId)
+      return
+    }
     if (frame?.type !== 'chunk') return
     const chunk = frame.chunk
-    // Only text deltas count. Reasoning deltas stream at their own rate and the
-    // panel is describing how fast the answer is appearing, not how fast the
-    // model is thinking — a reader watching an empty reply does not want to be
-    // told it is going well.
-    if (chunk?.type !== 'text-delta') return
-    speeds.push(agentId, chunk.text)
+    const time = frame.time
+    // All three delta kinds are the model generating tokens, and the host's own
+    // `isTokenDelta` counts all three. A meter blind to reasoning and tool-call
+    // arguments read zero for the twenty seconds a reasoning model spends
+    // thinking and for the whole time a large `write` call is assembled — which
+    // is most of a coding session.
+    if (chunk?.type === 'text-delta') {
+      speeds.push(agentId, chunk.text, 'text', time)
+      return
+    }
+    if (chunk?.type === 'reasoning-delta') {
+      speeds.push(agentId, chunk.text, 'reasoning', time)
+      return
+    }
+    if (chunk?.type === 'tool-call-delta') {
+      const piece = `${typeof chunk.name === 'string' ? chunk.name : ''}${typeof chunk.argumentsDelta === 'string' ? chunk.argumentsDelta : ''}`
+      if (piece.length > 0) speeds.push(agentId, piece, 'tool', time)
+    }
   }))
 
   ctx.on('session/event', safe('speed', (session, event) => {
@@ -496,23 +554,28 @@ export function apply(ctx, config, options) {
     if (usage === undefined || usage === null) return
     const output = usage.outputTokens
     if (typeof output !== 'number') return
-    // A message that also asked for a tool is not a pure-text sample. The count
-    // covers everything the step generated — the tool's arguments included — while
-    // the deltas behind it are text only, so one long `str_replace` in the same
-    // message would push the learned scale to the ceiling and leave every later
-    // reading several times too high. Waiting for a text-only message costs
-    // nothing: a turn has one of those eventually.
-    const content = event?.data?.message?.content
-    if (Array.isArray(content) && content.some((block) => readToolCallBlock(block) !== undefined)) return
-    // `outputTokens` counts the reasoning blocks too — the host's own usage
-    // dialog shows them as `（其中推理 N）`, a subset. This meter counts text
-    // only, so settling on the whole completion would inflate the scale by
-    // however much the model thought, and a reasoning-heavy turn would leave
-    // every later reading several times too high. Subtract when the provider
-    // says how much of the total was reasoning.
-    const reasoning = usage.reasoningTokens
-    const text = typeof reasoning === 'number' && Number.isFinite(reasoning) && reasoning > 0 ? output - reasoning : output
-    speeds.settle(agentId, text)
+    // The whole completion, reasoning and tool-call arguments included: the meter
+    // now counts all three kinds of delta, so subtracting `reasoningTokens` or
+    // skipping a message that called a tool would compare a full count against a
+    // partial estimate and push the learned density straight to its ceiling.
+    const source = event?.data?.message?.source
+    const provider = typeof source?.provider === 'string' ? source.provider : ''
+    const model = typeof source?.model === 'string' ? source.model : ''
+    const modelKey = `${provider}/${model}`
+    // The host knows when this step's first token arrived and when the message
+    // was committed, and those two timestamps describe the same clock. Preferring
+    // them over this process's own arithmetic is what keeps a step that streamed
+    // while the host was busy from being timed against the wrong start.
+    const firstTokenTime = extractFirstTokenTime(event?.data?.stream)
+    const decodeMsOverride = typeof event?.time === 'number' && Number.isFinite(event.time) && firstTokenTime !== null
+      ? Math.max(0, event.time - firstTokenTime)
+      : undefined
+    const settled = speeds.settle(agentId, output, decodeMsOverride, modelKey)
+    // Only a real settled reading is written down. The file is what answers
+    // "how fast was that reply" after a restart, and a refused settle (a burst
+    // frame, a two-token answer with a number already on screen) must not replace
+    // the reading the reader actually watched.
+    if (settled !== null) sessionState.rememberSpeed(agentId, settled)
   }))
 
   // ------------------------------------------------------------ transcript --
@@ -748,6 +811,9 @@ export function apply(ctx, config, options) {
     // about the map, not about the number — a host that runs for a week and
     // opens a thousand sessions should not hold a thousand empty windows.
     speeds.forget(agentId)
+    // The lookup guard is keyed by the same id: a session that is reopened later
+    // in this process must be allowed to read its file again.
+    hydratedSpeed.delete(agentId)
     // The two per-turn allowances are keyed by the same id and would otherwise
     // outlive the session they counted for: one integer per closed session, for
     // the life of the process. `turn/end` clears them in the ordinary case; this
@@ -1202,7 +1268,30 @@ export function apply(ctx, config, options) {
        * whose whole meaning is "this is what arrived".
        */
       speedOf(agentId) {
-        return speeds.read(agentId)
+        const current = speeds.read(agentId)
+        // A session this process has already settled needs nothing from disk.
+        if (current.last !== null) return current
+        if (hydratedSpeed.has(agentId)) return current
+        hydratedSpeed.add(agentId)
+        // The route answers synchronously, so the session file is read through
+        // the existing one-shot loader rather than a second reader: `readSpeed`
+        // answers from memory at once and starts the load when the record has
+        // never been read. Nothing here falls back to the host's session average
+        // — the badge describes the last step or the last two seconds, never the
+        // whole conversation.
+        const stored = sessionState.readSpeed(agentId)
+        if (stored !== null) {
+          speeds.hydrateLast(agentId, stored)
+          return speeds.read(agentId)
+        }
+        // The load `readSpeed` started has not landed yet. When it does, install
+        // what it found and let `hydrateLast` move the revision, which is what
+        // wakes the long poll already waiting on this session.
+        void Promise.resolve(sessionState.load(agentId)).then(() => {
+          const late = sessionState.readSpeed(agentId)
+          if (late !== null) speeds.hydrateLast(agentId, late)
+        }, () => { /* a session whose file cannot be read keeps its live reading */ })
+        return current
       },
 
       /**

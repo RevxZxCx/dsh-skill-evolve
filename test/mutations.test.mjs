@@ -201,8 +201,8 @@ for (const [label, source, want] of [
 // cannot see.
 for (const [name, expected] of [
   ["mutate-language-and-files.mjs", 218],
-  ['mutate-speed.mjs', 69],
-  ['mutate-persistence.mjs', 74],
+  ['mutate-speed.mjs', 74],
+  ['mutate-persistence.mjs', 84],
   ['mutate-suggest.mjs', 140],
 ]) {
   const script = readFileSync(join(repo, 'scripts', name), 'utf8')

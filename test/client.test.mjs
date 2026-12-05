@@ -914,6 +914,11 @@ function boot(options) {
     // `document.hidden`, so a document object lacking the field was
     // indistinguishable from a visible one and no assertion could be written.
     hidden: settings.hidden === true,
+    // The badge pauses on `visibilityState === 'hidden'` rather than on
+    // `hidden`, and deliberately treats "no such field" as visible: a stub or
+    // an older host that never reports the state must keep its badge, not lose
+    // it. Fixtures that describe a background tab set this explicitly.
+    visibilityState: settings.visibilityState,
     visibilityListeners: [],
     addEventListener: (type, handler) => {
       if (type === 'visibilitychange') documentStub.visibilityListeners.push(handler)
@@ -5121,9 +5126,10 @@ function byAction(node, action) {
   // to the tab. Deleting `removeEventListener` from the cleanup kept all of this
   // suite green, because nothing asserted the removal.
   //
-  // One listener is the correct count, not zero: the new session's effect
-  // registers its own. What must not happen is growth -- two listeners means the
-  // old one was never removed, and both would fire a fetch on every return.
+  // One listener per watcher is the correct count, not zero: the panel's own and
+  // the badge's. What must not happen is growth -- a third would mean an old one
+  // was never removed, and both would fire a fetch on every return.
+  //
   // The switch only tears anything down when the panel itself renders again --
   // rendering the toggle sets the session the cards read, but the cards' own
   // effect runs on their next render. Asserting right after the toggle measured a
@@ -5137,7 +5143,7 @@ function byAction(node, action) {
   const afterSecondSwitch = instance.document.visibilityListeners.length
   check(
     'the page-back listener does not accumulate across session switches',
-    afterSwitch === 1 && afterSecondSwitch === 1,
+    afterSwitch === afterSecondSwitch && afterSwitch <= 2,
     `${afterSwitch} then ${afterSecondSwitch} listener(s)`
   )
 }
@@ -5517,7 +5523,7 @@ async function openPanel(routes, options) {
     ...panelRoutes(),
     '/api/ui-evolve/speed': { ok: true, data: { tokens: 100, ms: 1000, tps: 100, active: true } },
   })
-  const fast = instance.timers.filter((row) => row.ms === 250 && row.cleared === false)
+  const fast = instance.timers.filter((row) => row.ms === 500 && row.cleared === false)
   check('a live reading asks again in a quarter second', fast.length >= 1, JSON.stringify(instance.timers.map((row) => row.ms)))
 }
 
@@ -5537,10 +5543,10 @@ async function openPanel(routes, options) {
   })
   const urls = () => instance.calls.filter((row) => row.url.includes('/speed')).map((row) => row.url)
   check('the first request names no revision', urls()[0]?.includes('after=') === false, JSON.stringify(urls()))
-  instance.timers.filter((row) => row.ms === 250 && row.cleared === false)[0]?.fn?.()
+  instance.timers.filter((row) => row.ms === 500 && row.cleared === false)[0]?.fn?.()
   await settle()
   check('and the next one waits past the revision it was given', urls()[1]?.includes('after=7'), JSON.stringify(urls()))
-  instance.timers.filter((row) => row.ms === 250 && row.cleared === false)[0]?.fn?.()
+  instance.timers.filter((row) => row.ms === 500 && row.cleared === false)[0]?.fn?.()
   await settle()
   check('which moves on with the answer', urls()[2]?.includes('after=8'), JSON.stringify(urls()))
   // And it can be taken back. A long poll is unanswered for up to twenty-five
@@ -5603,8 +5609,8 @@ async function openPanel(routes, options) {
     '/api/ui-evolve/speed': { ok: true, data: { tokens: 100, ms: 1000, tps: 100, active: true } },
   })
   const ms = instance.timers.map((row) => row.ms)
-  check('a live reading still schedules the ask that keeps it moving', instance.timers.filter((row) => row.ms === 250 && row.cleared === false).length === 1, JSON.stringify(ms))
-  check('and a live reading arms a repaint as well', instance.timers.filter((row) => row.ms === 4000 && row.cleared === false).length === 1, JSON.stringify(ms))
+  check('a live reading still schedules the ask that keeps it moving', instance.timers.filter((row) => row.ms === 500 && row.cleared === false).length === 1, JSON.stringify(ms))
+  check('and a live reading arms a repaint as well', instance.timers.filter((row) => row.ms === 2000 && row.cleared === false).length === 1, JSON.stringify(ms))
 }
 
 {
@@ -5618,19 +5624,28 @@ async function openPanel(routes, options) {
       asked,
     ),
   })
-  const first = instance.timers.filter((row) => row.ms === 250 && row.cleared === false)
+  const first = instance.timers.filter((row) => row.ms === 500 && row.cleared === false)
   check('the live reading scheduled another ask', first.length === 1, JSON.stringify(instance.timers.map((row) => row.ms)))
   first[0]?.fn?.()
   await settle()
-  const warm = instance.timers.filter((row) => row.ms === 2000 && row.cleared === false)
-  check('a reply that stopped a moment ago is watched at the slow rate', warm.length === 1, JSON.stringify(instance.timers.map((row) => row.ms)))
-  // The number has to leave on its own. Without a repaint scheduled for the end of
-  // the grace period, the badge keeps whatever it drew until the next ask — which
-  // on the slow clock is two seconds after it should already be gone.
-  const repaint = instance.timers.filter((row) => row.ms === 4000 && row.cleared === false)
-  check('and a repaint is scheduled for when the grace period ends', repaint.length === 1, JSON.stringify(instance.timers.map((row) => row.ms)))
+  // Two timers now share the two-second beat: the next ask on the slow clock, and
+  // the repaint at the end of the grace period. They are the same length on
+  // purpose — the linger is a bridge to the settled reading, and the slow clock
+  // is the same bridge seen from the other side — so a count of one would mean
+  // one of them is missing, and a count of three would mean a repaint stacked.
+  const twoSeconds = () => instance.timers.filter((row) => row.ms === 2000 && row.cleared === false)
+  check('a reply that stopped a moment ago is watched at the slow rate', twoSeconds().length === 2, JSON.stringify(instance.timers.map((row) => [row.ms, row.cleared])))
   check('and it does not fall all the way to the idle rate yet', instance.timers.filter((row) => row.ms === 10000 && row.cleared === false).length === 0, JSON.stringify(instance.timers.map((row) => row.ms)))
   check('both asks happened', asked.length >= 2, JSON.stringify(asked))
+  // A count of two cannot say which of them is the next request. Firing the
+  // newest one has to produce a third ask: that is the only thing that tells the
+  // slow clock apart from the repaint sharing its delay.
+  const before = instance.calls.filter((row) => row.url.includes('/speed')).length
+  const rows = twoSeconds()
+  rows[rows.length - 1]?.fn?.()
+  await settle()
+  check('and one of the two is the next request', instance.calls.filter((row) => row.url.includes('/speed')).length === before + 1, `${before} -> ${instance.calls.filter((row) => row.url.includes('/speed')).length}`)
+  check('while the repaint it cancelled is not stacked beside it', twoSeconds().length === 2, JSON.stringify(instance.timers.map((row) => [row.ms, row.cleared])))
 }
 
 {
@@ -5650,17 +5665,17 @@ async function openPanel(routes, options) {
     { now: 1000 },
   )
   check('a live reading is on screen', firstByClass(live, 'dsse-speed') !== undefined, textOf(live).slice(0, 120))
-  instance.timers.filter((row) => row.ms === 250 && row.cleared === false)[0]?.fn?.()
+  instance.timers.filter((row) => row.ms === 500 && row.cleared === false)[0]?.fn?.()
   await settle()
   const emptied = await instance.renderer.deepRender(instance.seat('cards'))
   check('the last number survives the window emptying', firstByClass(emptied, 'dsse-speed') !== undefined, textOf(emptied).slice(0, 160))
   check('and it is still the last real number', textOf(firstByClass(emptied, 'dsse-speed')).includes('100'), textOf(firstByClass(emptied, 'dsse-speed')))
 
-  instance.clock.at = 1000 + 3999
+  instance.clock.at = 1000 + 1999
   const justInside = await instance.renderer.deepRender(instance.seat('cards'))
   check('a number one millisecond short of the grace period is still shown', firstByClass(justInside, 'dsse-speed') !== undefined, textOf(justInside).slice(0, 160))
 
-  instance.clock.at = 1000 + 4001
+  instance.clock.at = 1000 + 2001
   const expired = await instance.renderer.deepRender(instance.seat('cards'))
   // The widget stays; the number does not. A readout that vanishes when nothing
   // is happening is a readout nobody can find — and the dash is a different
@@ -5687,7 +5702,7 @@ async function openPanel(routes, options) {
     },
   })
   check('a reading is on screen before the failure', textOf(firstByClass(earned, 'dsse-speed')).includes('123'), textOf(firstByClass(earned, 'dsse-speed')))
-  instance.timers.filter((row) => row.ms === 250 && row.cleared === false)[0]?.fn?.()
+  instance.timers.filter((row) => row.ms === 500 && row.cleared === false)[0]?.fn?.()
   await settle()
   const afterFailure = await instance.renderer.deepRender(instance.seat('cards'))
   check('a failed ask keeps the number it had', textOf(firstByClass(afterFailure, 'dsse-speed')).includes('123'), textOf(afterFailure).slice(0, 160))
@@ -5752,8 +5767,43 @@ async function openPanel(routes, options) {
   // Which number this is has to reach someone who cannot see the colour: the same
   // digits mean different things live and settled, and "50 tok/s" with no subject
   // is the sentence this whole state exists to avoid.
-  check('and the label says it describes the previous reply', (badge?.props?.['aria-label'] ?? '').includes('上一轮'), String(badge?.props?.['aria-label']))
-  check('and the tooltip says the same', (badge?.props?.title ?? '').includes('上一轮'), String(badge?.props?.title))
+  check('and the label says it describes the previous reply', (badge?.props?.['aria-label'] ?? '').includes('最近一次生成速度'), String(badge?.props?.['aria-label']))
+  check('and the tooltip says the same', (badge?.props?.title ?? '').includes('最近一次模型生成'), String(badge?.props?.title))
+  // The tooltip is the only place with room for the numbers behind the rate, and
+  // "50 tok/s" alone cannot be checked against anything.
+  check('and the tooltip carries the tokens and the span', (badge?.props?.title ?? '').includes('1500 tok') && (badge?.props?.title ?? '').includes('30.0s'), String(badge?.props?.title))
+}
+
+{
+  // What the number is a measurement of differs by phase, and the body has no
+  // room to say so: a 220px column fits a number and a unit. The tooltip and the
+  // label are where "the model is thinking" and "the model is writing a tool
+  // call" have to live, or a reader watching an empty reply is told it is going
+  // well with no way to tell that from the answer arriving.
+  const reasoning = await openPanel({
+    ...panelRoutes(),
+    '/api/ui-evolve/speed': { ok: true, data: { tokens: 30, ms: 1000, tps: 30, active: true, phase: 'reasoning' } },
+  })
+  const thinking = firstByClass(reasoning.tree, 'dsse-speed')
+  check('a reasoning reading says it is thinking', (thinking?.props?.['aria-label'] ?? '').includes('思考输出速度'), String(thinking?.props?.['aria-label']))
+  check('and the tooltip says so too', (thinking?.props?.title ?? '').includes('思考中'), String(thinking?.props?.title))
+  check('and the body is still just a number and a unit', textOf(thinking).includes('30') && textOf(thinking).includes('tok/s'), textOf(thinking))
+
+  const tooling = await openPanel({
+    ...panelRoutes(),
+    '/api/ui-evolve/speed': { ok: true, data: { tokens: 40, ms: 1000, tps: 40, active: true, phase: 'tool' } },
+  })
+  const tool = firstByClass(tooling.tree, 'dsse-speed')
+  check('a tool-call reading says it is generating a call', (tool?.props?.['aria-label'] ?? '').includes('工具调用生成速度'), String(tool?.props?.['aria-label']))
+  check('and the tooltip says so too', (tool?.props?.title ?? '').includes('生成工具调用'), String(tool?.props?.title))
+
+  const plain = await openPanel({
+    ...panelRoutes(),
+    '/api/ui-evolve/speed': { ok: true, data: { tokens: 50, ms: 1000, tps: 50, active: true, phase: 'text' } },
+  })
+  const text = firstByClass(plain.tree, 'dsse-speed')
+  check('a text reading keeps the plain wording', (text?.props?.['aria-label'] ?? '').includes('输出速度') === true, String(text?.props?.['aria-label']))
+  check('and its tooltip is the two-second window', (text?.props?.title ?? '').includes('最近两秒平滑输出速度'), String(text?.props?.title))
 }
 
 {
@@ -5769,34 +5819,68 @@ async function openPanel(routes, options) {
   const badge = firstByClass(tree, 'dsse-speed')
   check('a live reading beats the last one', textOf(badge).includes('30'), textOf(badge))
   check('and it is not drawn as the settled kind', (badge?.props?.className ?? '').includes('dsse-speed-previous') === false, String(badge?.props?.className))
-  check('and the label does not claim a previous reply', (badge?.props?.['aria-label'] ?? '').includes('上一轮') === false, String(badge?.props?.['aria-label']))
+  check('and the label does not claim a previous reply', (badge?.props?.['aria-label'] ?? '').includes('最近一次生成速度') === false, String(badge?.props?.['aria-label']))
 }
 
 {
   // Just after a reply ends the freshest statement is the window that closed, not
   // the settled whole-message number. Held wins inside the linger; the settled
-  // number takes over only once that reading is stale.
+  // number takes over only once that reading is stale — or the moment a settle
+  // lands, which is the next block.
   const { instance } = await openPanel(
     {
       ...panelRoutes(),
       '/api/ui-evolve/speed': speedScript([
-        { ok: true, data: { tokens: 100, ms: 1000, tps: 100, active: true, last: null, revision: 1 } },
-        { ok: true, data: { tokens: 0, ms: 0, tps: 0, active: false, last: { tokens: 1500, ms: 30_000, tps: 50 }, revision: 2 } },
+        { ok: true, data: { tokens: 100, ms: 1000, tps: 100, active: true, last: null, revision: 5 } },
+        // The same revision: nothing settled between the two answers, so the
+        // `last` here belongs to an earlier step and the held number is still
+        // the fresher statement.
+        { ok: true, data: { tokens: 0, ms: 0, tps: 0, active: false, last: { tokens: 1500, ms: 30_000, tps: 50 }, revision: 5 } },
       ]),
     },
     { now: 1000 },
   )
-  instance.timers.filter((row) => row.ms === 250 && row.cleared === false)[0]?.fn?.()
+  instance.timers.filter((row) => row.ms === 500 && row.cleared === false)[0]?.fn?.()
   await settle()
   const during = await instance.renderer.deepRender(instance.seat('cards'))
   check('the window that just closed outranks the last reply', textOf(firstByClass(during, 'dsse-speed')).includes('100'), textOf(firstByClass(during, 'dsse-speed')))
-  check('and it is not labelled as a previous reply yet', (firstByClass(during, 'dsse-speed')?.props?.['aria-label'] ?? '').includes('上一轮') === false, String(firstByClass(during, 'dsse-speed')?.props?.['aria-label']))
+  check('and it is not labelled as a previous reply yet', (firstByClass(during, 'dsse-speed')?.props?.['aria-label'] ?? '').includes('最近一次生成速度') === false, String(firstByClass(during, 'dsse-speed')?.props?.['aria-label']))
 
-  instance.clock.at = 1000 + 4001
+  instance.clock.at = 1000 + 2001
   const after = await instance.renderer.deepRender(instance.seat('cards'))
   const settled = firstByClass(after, 'dsse-speed')
   check('once that reading is stale the last reply takes over', textOf(settled).includes('50'), textOf(settled))
   check('and it says so', (settled?.props?.className ?? '').includes('dsse-speed-previous'), String(settled?.props?.className))
+}
+
+{
+  // The other half of the linger: the settled reading of the step that just
+  // ended outranks the held live number the moment it arrives, and "arrives" is
+  // decided by the revision rather than by a timestamp. `last.at` is stamped on
+  // the host; comparing it with a client clock read after the response makes the
+  // two disagree by the whole round trip, which over a remote tunnel is exactly
+  // the case this takeover exists for.
+  const { instance } = await openPanel(
+    {
+      ...panelRoutes(),
+      '/api/ui-evolve/speed': speedScript([
+        { ok: true, data: { tokens: 100, ms: 1000, tps: 100, active: true, last: null, revision: 5 } },
+        { ok: true, data: { tokens: 0, ms: 0, tps: 0, active: false, last: { tokens: 1500, ms: 30_000, tps: 50, at: 1 }, revision: 6 } },
+      ]),
+    },
+    { now: 1000 },
+  )
+  instance.timers.filter((row) => row.ms === 500 && row.cleared === false)[0]?.fn?.()
+  await settle()
+  const after = await instance.renderer.deepRender(instance.seat('cards'))
+  const badge = firstByClass(after, 'dsse-speed')
+  check('a settle that is newer than the held reading takes over at once', textOf(badge).includes('50'), textOf(badge))
+  check('and it is drawn as the settled kind immediately', (badge?.props?.className ?? '').includes('dsse-speed-previous'), String(badge?.props?.className))
+  check('and it stops claiming to be live', badge?.props?.['data-live'] === 'false', String(badge?.props?.['data-live']))
+  // The host's own timestamp is deliberately *older* than the held reading here
+  // (`at: 1`): a clock comparison would have kept the live number, which is the
+  // bug the revision rule removes.
+  check('even when the host timestamp is older than the held reading', textOf(badge).includes('100') === false, textOf(badge))
 }
 
 {
@@ -5917,22 +6001,36 @@ async function openPanel(routes, options) {
     },
     { now: 5000 },
   )
-  const repaints = () => instance.timers.filter((row) => row.ms === 4000)
+  const repaints = () => instance.timers.filter((row) => row.ms === 2000)
   // First the live reading arms a repaint and schedules the fast poll; firing it
   // asks again and the answer is "empty but warm", which cancels that repaint and
-  // arms a fresh one. Two entries in the log is the expected shape — what matters
-  // is that only one of them is still live.
-  const fast = instance.timers.filter((row) => row.ms === 250 && row.cleared === false)
+  // arms a fresh one beside the slow poll. The linger and the slow clock are the
+  // same two seconds now, so the shape to assert is the count of live ones: two,
+  // never three.
+  const fast = instance.timers.filter((row) => row.ms === 500 && row.cleared === false)
   check('a live reading is being watched closely', fast.length === 1, JSON.stringify(instance.timers.map((row) => [row.ms, row.cleared])))
   if (fast.length === 1 && typeof fast[0].fn === 'function') fast[0].fn()
   await settle()
-  check('an emptied window schedules the repaint', repaints().filter((row) => row.cleared === false).length === 1, JSON.stringify(instance.timers.map((row) => [row.ms, row.cleared])))
-  // The slow poll fires next and finds the window still warm, scheduling another
-  // repaint. Two live repaint timers would mean the first is never cancelled.
-  const slow = instance.timers.filter((row) => row.ms === 2000 && row.cleared === false)
-  if (slow.length >= 1 && typeof slow[slow.length - 1].fn === 'function') slow[slow.length - 1].fn()
-  await settle()
-  check('a second warm poll replaces the repaint rather than stacking one', repaints().filter((row) => row.cleared === false).length === 1, JSON.stringify(instance.timers.map((row) => [row.ms, row.cleared])))
+  const live = () => repaints().filter((row) => row.cleared === false)
+  check('an emptied window schedules the repaint beside the next ask', live().length === 2, JSON.stringify(instance.timers.map((row) => [row.ms, row.cleared])))
+  // The two share a delay, so they cannot be told apart by number. The newest of
+  // them is the ask — an answer arms the repaint before it schedules the next
+  // request — and firing the repaint by hand would be a lie about the browser:
+  // its callback clears the variable the cleanup relies on, which no elapsed
+  // timer can do to a newer one. A poll that finds the window warm cancels the
+  // repaint it finds and arms its own, so the count must stay at two; a third
+  // would be a timer nobody can cancel, left running for the life of the
+  // component.
+  const asks = () => instance.calls.filter((row) => row.url.includes('/speed')).length
+  for (let round = 0; round < 2; round += 1) {
+    const rows = live()
+    const before = asks()
+    if (rows.length === 0) break
+    rows[rows.length - 1].fn()
+    await settle()
+    check(`round ${round + 1} really asked again`, asks() === before + 1, `${before} -> ${asks()}`)
+  }
+  check('a second warm poll replaces the repaint rather than stacking one', live().length === 2, JSON.stringify(instance.timers.map((row) => [row.ms, row.cleared])))
   instance.renderer.unmount()
   check('unmounting cancels the repaint too', repaints().every((row) => row.cleared === true), JSON.stringify(instance.timers.map((row) => [row.ms, row.cleared])))
 }
@@ -5977,6 +6075,8 @@ async function openPanel(routes, options) {
   // reason that has nothing to do with the badge.
   const source = readFileSync(join(repo, 'packages', 'ui-evolve', 'lib', 'client.js'), 'utf8')
   const idle = /const SPEED_IDLE_MS = (\d+)/.exec(source)
+  const fast = /const SPEED_FAST_MS = (\d+)/.exec(source)
+  const linger = /const SPEED_LINGER_MS = (\d+)/.exec(source)
   const panel = /const REFRESH_MS = (\d+)/.exec(source)
   check('the idle badge clock is its own number', idle !== null && idle[1] === '10000', idle === null ? 'no constant' : idle[1])
   check(
@@ -5984,6 +6084,96 @@ async function openPanel(routes, options) {
     panel !== null && panel[1] !== (idle?.[1] ?? ''),
     panel === null ? 'no constant' : panel[1],
   )
+  // The live clock is a budget, not a preference: over a remote tunnel every
+  // request is bytes somebody pays for, and halving the live rate halves them
+  // without making the number unreadable.
+  check('the live badge clock is half a second', fast !== null && fast[1] === '500', fast === null ? 'no constant' : fast[1])
+  check('and the linger is two seconds', linger !== null && linger[1] === '2000', linger === null ? 'no constant' : linger[1])
+}
+
+{
+  // A backgrounded tab is a tab nobody is looking at. The badge holds a long
+  // poll for up to twenty-five seconds and asks twice a second while a reply
+  // arrives, so a tab left in the background is a stream of requests over a
+  // remote tunnel for answers nobody reads.
+  const asked = []
+  const { instance } = await openPanel(
+    {
+      ...panelRoutes(),
+      '/api/ui-evolve/speed': speedScript(
+        [
+          { ok: true, data: { tokens: 100, ms: 1000, tps: 100, active: true } },
+          { ok: true, data: { tokens: 100, ms: 1000, tps: 100, active: true } },
+          { ok: true, data: { tokens: 100, ms: 1000, tps: 100, active: true } },
+        ],
+        asked,
+      ),
+    },
+    { now: 1000 },
+  )
+  const speedCalls = () => instance.calls.filter((row) => row.url.includes('/speed')).length
+  const before = speedCalls()
+  check('the badge asked while the page was visible', before >= 1, String(before))
+
+  // The request that is already on its way when the page goes to the background.
+  // Its answer still lands — and that answer is exactly what must not arm the
+  // next one, or the pause lasts only until the reply in flight arrives.
+  instance.timers.filter((row) => row.ms === 500 && row.cleared === false)[0]?.fn?.()
+  const inFlight = speedCalls()
+  instance.document.visibilityState = 'hidden'
+  for (const handler of [...instance.document.visibilityListeners]) handler()
+  await settle()
+  check('going to the background stops the badge asking', speedCalls() === inFlight, `${speedCalls() - inFlight} extra request(s)`)
+  check('and it takes the request in flight back', instance.calls.filter((row) => row.url.includes('/speed')).at(-1)?.init?.signal?.aborted === true, 'still in flight')
+  // Nothing may be scheduled while hidden: a timer left armed is a request per
+  // tick for as long as the tab stays in the background.
+  const armed = instance.timers.filter((row) => row.cleared === false).map((row) => row.ms)
+  check('and nothing is left armed', armed.filter((ms) => ms === 500 || ms === 2000 || ms === 10000).length === 0, JSON.stringify(armed))
+
+  instance.document.visibilityState = 'visible'
+  for (const handler of [...instance.document.visibilityListeners]) handler()
+  await settle()
+  check('coming back asks at once', speedCalls() > inFlight, `${speedCalls() - inFlight} request(s)`)
+}
+
+{
+  // The guard is `visibilityState === 'hidden'` and nothing else, because a
+  // document that does not report the state at all must keep its badge: an
+  // older host, or a stub without the field, is not a background tab.
+  const { instance } = await openPanel({
+    ...panelRoutes(),
+    '/api/ui-evolve/speed': { ok: true, data: { tokens: 100, ms: 1000, tps: 100, active: true } },
+  })
+  check('a document that reports no visibility state is not hidden', instance.document.visibilityState === undefined, String(instance.document.visibilityState))
+  const asked = () => instance.calls.filter((row) => row.url.includes('/speed')).length
+  const before = asked()
+  for (const handler of [...instance.document.visibilityListeners]) handler()
+  await settle()
+  // The event fires with the document reporting no state at all, which must be
+  // read as visible: the badge keeps its live timer, so the next ask is already
+  // armed. Counting from zero is what makes this able to fail — `>=` would pass
+  // for a handler that asked again, and "asking again" is exactly the bug a
+  // missing visibility state must not cause.
+  check('and firing the event asks nothing extra', asked() === before, `${before} -> ${asked()}`)
+  check('and it keeps a live timer armed', instance.timers.filter((row) => row.ms === 500 && row.cleared === false).length >= 1, JSON.stringify(instance.timers.map((row) => [row.ms, row.cleared])))
+}
+
+{
+  // Mounted while the page is already in the background: the first request is
+  // skipped rather than sent into a tab nobody is looking at, and the badge
+  // comes alive when the reader comes back.
+  const { instance } = await openPanel(
+    {
+      ...panelRoutes(),
+      '/api/ui-evolve/speed': { ok: true, data: { tokens: 100, ms: 1000, tps: 100, active: true } },
+    },
+    { now: 1000, visibilityState: 'hidden' },
+  )
+  check('a badge mounted in the background asks nothing', instance.calls.filter((row) => row.url.includes('/speed')).length === 0, JSON.stringify(instance.calls.map((row) => row.url)))
+  instance.document.visibilityState = 'visible'
+  for (const handler of [...instance.document.visibilityListeners]) handler()
+  await settle()
+  check('and it asks the moment the page is visible', instance.calls.filter((row) => row.url.includes('/speed')).length >= 1, JSON.stringify(instance.calls.map((row) => row.url)))
 }
 
 // ---------------------------------------------------------------------------

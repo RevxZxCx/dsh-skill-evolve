@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply, Config } from '../packages/skill-evolve/lib/index.js'
 import { apply as applyPanel, Config as PanelConfig } from '../packages/ui-evolve/lib/index.js'
+import { VERSION as STORE_VERSION } from '../packages/ui-evolve/lib/session-store.js'
 
 let pass = 0
 let fail = 0
@@ -544,10 +545,19 @@ try {
   // fed it `assistant/chunk`, an event the agent loop never appends, so the
   // suite passed against a channel that does not exist in the host and the badge
   // was dead on every real machine.
-  {
+  //
+  // Its own host and its own `DSH_HOME`: the settled reading is now written to
+  // the session file, so a block that ran against the real state directory would
+  // both pollute it and read back whatever an earlier run left there.
+  const speedHome = await makeTempRoot('dsse-index-speed-')
+  const previousHome = process.env.DSH_HOME
+  process.env.DSH_HOME = speedHome
+  try {
+    const speedHost = fakeHost()
+    applyPanel(speedHost.ctx, PanelConfig({ panelSummary: false }))
     const watcher = fakeAgent('session-speed', 'F:/some/project')
-    host.agents.set(watcher.id, watcher)
-    const readSpeed = async () => {
+    speedHost.agents.set(watcher.id, watcher)
+    const readSpeed = async (host = speedHost) => {
       const res = {
         statusCode: undefined,
         writableEnded: false,
@@ -572,111 +582,87 @@ try {
     }
     const frames = (chunk, count = 1) => {
       for (let index = 0; index < count; index += 1) {
-        host.emit('agent/assistant-stream', { agent: watcher, frame: { type: 'chunk', attemptId: 'attempt-1', revision: index, index, time: Date.now(), chunk } })
+        speedHost.emit('agent/assistant-stream', { agent: watcher, frame: { type: 'chunk', attemptId: 'attempt-1', revision: index, index, time: Date.now(), chunk } })
       }
+    }
+    const message = (data, time = Date.now()) => {
+      speedHost.emit('session/event', watcher, { type: 'assistant/message', seq: 211, time, data })
     }
 
     const idle = await readSpeed()
     check('a session that has not streamed reads as inactive', idle.data?.active === false, JSON.stringify(idle))
     check('and it reports no speed rather than an error', idle.ok === true && idle.data?.tps === 0, JSON.stringify(idle))
-    check('and it has nothing from a previous message', idle.data?.last === null, JSON.stringify(idle.data?.last))
+    check('and it has nothing from a previous step', idle.data?.last === null, JSON.stringify(idle.data?.last))
     check('and its revision starts at nothing', idle.data?.revision === 0, String(idle.data?.revision))
 
     // The frames around a delta are not deltas. A start marker opens the attempt
     // and an end marker closes it; counting either as text would make the number
     // jump every time a message begins or finishes. The start comes before its
     // own deltas here because that is the order the host sends them in.
-    host.emit('agent/assistant-stream', { agent: watcher, frame: { type: 'start', attemptId: 'attempt-1', revision: 0, turn: 1, step: 1 } })
-    host.emit('agent/assistant-stream', { agent: watcher, frame: { type: 'end', attemptId: 'attempt-1', revision: 1, index: 0, outcome: { kind: 'abandoned' } } })
+    speedHost.emit('agent/assistant-stream', { agent: watcher, frame: { type: 'start', attemptId: 'attempt-1', revision: 0, turn: 1, step: 1 } })
+    speedHost.emit('agent/assistant-stream', { agent: watcher, frame: { type: 'end', attemptId: 'attempt-1', revision: 1, index: 0, outcome: { kind: 'abandoned' } } })
     const afterMarkers = await readSpeed()
     check('a frame that opens or closes an attempt is not text', afterMarkers.data?.active === false, JSON.stringify(afterMarkers))
+    check('and an attempt that streamed nothing has nothing to abandon', afterMarkers.data?.revision === 0, String(afterMarkers.data?.revision))
 
-    // Forty characters is ten tokens by the host's own four-characters-per-token
-    // rule, so three deltas have to come back as thirty-odd tokens over some
-    // non-zero span. Asserting a range rather than an exact rate keeps this a
-    // test of the wiring: the arithmetic belongs to `speed.test.mjs`.
+    // An attempt that *did* stream and then ended without a message is the case
+    // that matters: nothing will ever settle it, so without an explicit abandon
+    // its text would still be counted when the retry's usage arrives, and a
+    // waiting long poll would never learn that the stream stopped.
+    frames({ type: 'text-delta', index: 0, text: 'x'.repeat(40) }, 2)
+    const streaming = await readSpeed()
+    check('two deltas are a live reading', streaming.data?.active === true && streaming.data?.revision === 2, JSON.stringify(streaming))
+    speedHost.emit('agent/assistant-stream', { agent: watcher, frame: { type: 'end', attemptId: 'attempt-1', revision: 2, index: 2, outcome: { kind: 'abandoned' } } })
+    const abandoned = await readSpeed()
+    check('an abandoned attempt clears the step it was measuring', abandoned.data?.active === false && abandoned.data?.tokens === 0, JSON.stringify(abandoned))
+    check('and it wakes a waiting long poll', abandoned.data?.revision === 3, String(abandoned.data?.revision))
+
+    // Forty characters is ten estimated tokens, so three deltas have to come
+    // back as thirty tokens over some non-zero span. Asserting a range rather
+    // than an exact rate keeps this a test of the wiring: the arithmetic belongs
+    // to `speed.test.mjs`.
     frames({ type: 'text-delta', index: 0, text: 'x'.repeat(40) }, 3)
     const streamed = await readSpeed()
     check('a text delta becomes a live reading', streamed.data?.active === true, JSON.stringify(streamed))
     check('and the reading counts the deltas', streamed.data?.tokens >= 20, JSON.stringify(streamed))
     check('and it is a positive speed', streamed.data?.tps > 0, JSON.stringify(streamed))
+    check('and it says which kind of output it is', streamed.data?.phase === 'text', JSON.stringify(streamed.data?.phase))
     // The revision is what the long poll watches. A request sitting open with
     // `after=<n>` returns the moment this number changes, so the first delta of a
     // reply is the event that wakes the badge — not the end of the reply, which is
     // all the two-second window would have to say by then.
-    check('and each delta moved the revision', streamed.data?.revision === 3, String(streamed.data?.revision))
+    check('and each delta moved the revision', streamed.data?.revision === 6, String(streamed.data?.revision))
 
-    // Reasoning deltas are deliberately not counted: thinking streams at its own
-    // rate, and folding it in reports a speed nobody is reading.
+    // Reasoning is decode output too. A meter blind to it read zero for the
+    // twenty seconds a reasoning model spends thinking, which is most of a
+    // coding session — and the badge has to say what it is measuring.
     const beforeReasoning = (await readSpeed()).data?.tokens
     frames({ type: 'reasoning-delta', index: 1, text: 'y'.repeat(400) })
-    const afterReasoning = (await readSpeed()).data?.tokens
-    check('thinking is not counted as output', afterReasoning === beforeReasoning, `${beforeReasoning} -> ${afterReasoning}`)
+    const afterReasoning = await readSpeed()
+    check('thinking counts as output', (afterReasoning.data?.tokens ?? 0) > (beforeReasoning ?? 0), `${beforeReasoning} -> ${afterReasoning.data?.tokens}`)
+    check('and the reading says it is thinking', afterReasoning.data?.phase === 'reasoning', JSON.stringify(afterReasoning.data?.phase))
+
+    // So does assembling a tool call: a large `write` streams its arguments for
+    // seconds, and that is the model generating tokens.
+    const beforeTool = afterReasoning.data?.tokens
+    frames({ type: 'tool-call-delta', index: 2, name: 'write', argumentsDelta: '{"path":"a.js","content":"' + 'z'.repeat(400) + '"}' })
+    const afterTool = await readSpeed()
+    check('a tool call being assembled counts as output', (afterTool.data?.tokens ?? 0) > (beforeTool ?? 0), `${beforeTool} -> ${afterTool.data?.tokens}`)
+    check('and the reading says it is a tool call', afterTool.data?.phase === 'tool', JSON.stringify(afterTool.data?.phase))
 
     // A frame with no agent, or one whose chunk is not a delta at all, must not
     // throw out of the event bus — this handler sees every frame of every agent.
-    host.emit('agent/assistant-stream', { agent: undefined, frame: { type: 'chunk', chunk: { type: 'text-delta', text: 'z'.repeat(40) } } })
-    host.emit('agent/assistant-stream', undefined)
-    check('a malformed frame is ignored rather than thrown', (await readSpeed()).data?.tokens === afterReasoning, 'reading moved')
+    speedHost.emit('agent/assistant-stream', { agent: undefined, frame: { type: 'chunk', chunk: { type: 'text-delta', text: 'z'.repeat(40) } } })
+    speedHost.emit('agent/assistant-stream', undefined)
+    speedHost.emit('agent/assistant-stream', { agent: watcher, frame: { type: 'chunk', chunk: { type: 'usage', usage: { outputTokens: 5 } } } })
+    check('a malformed frame is ignored rather than thrown', (await readSpeed()).data?.tokens === afterTool.data?.tokens, 'reading moved')
 
-    // The provider's real count arrives with the finished message and rescales
-    // later estimates. A meter that ignored it would report a permanent
-    // four-characters-per-token fiction. The count here is ten times the estimate
-    // on purpose: the scale is clamped (`RATIO_CEILING`), so the reading may only
-    // grow fourfold — an unbounded ratio would let one odd turn redefine every
-    // later number, and `speed.test.mjs` owns the clamp's own assertions.
-    host.emit('session/event', watcher, {
-      type: 'assistant/message',
-      seq: 211,
-      time: Date.now(),
-      data: { turn: 1, step: 1, message: { role: 'assistant', content: [] }, usage: { inputTokens: 5, outputTokens: 300 } }
-    })
-    const settled = await readSpeed()
-    check('a real token count rescales the estimate', settled.data?.tokens === streamed.data?.tokens * 4, `${streamed.data?.tokens} -> ${settled.data?.tokens}`)
-    // Settling also moves the revision: the number the badge shows changes from a
-    // live reading to "the last message", and a poll waiting on the old revision
-    // has to be told. It carries the provider's own count, not the estimate.
-    check('and settling moved the revision too', settled.data?.revision === 4, String(settled.data?.revision))
-    check('and it left the finished message behind', settled.data?.last?.tokens === 300, JSON.stringify(settled.data?.last))
-    check('and the last message knows how long it took', settled.data?.last?.ms > 0, JSON.stringify(settled.data?.last))
-
-    // `outputTokens` counts reasoning too, and this meter counts text only. A
-    // settle that used the whole completion would inflate the scale by however
-    // much the model thought, which on a reasoning-heavy turn is most of it.
-    //
-    // Three more deltas first: `settle` divides by what has arrived since the
-    // last settle, so a second settle with nothing behind it is ignored by design
-    // and would prove nothing here.
-    frames({ type: 'text-delta', index: 0, text: 'x'.repeat(40) }, 3)
-    const beforeSubtract = (await readSpeed()).data?.tokens
-    host.emit('session/event', watcher, {
-      type: 'assistant/message',
-      seq: 212,
-      time: Date.now(),
-      data: { turn: 1, step: 1, message: { role: 'assistant', content: [] }, usage: { inputTokens: 5, outputTokens: 400, reasoningTokens: 390 } }
-    })
-    const afterSubtract = (await readSpeed()).data?.tokens
-    // Ten text tokens reported against the thirty estimated ones that arrived
-    // since the previous settle is a scale of a third, so the sixty-token window
-    // now reads as twenty. Settling on the whole 400 instead would clamp the
-    // scale at four and read as 240 — the difference between "the answer is being
-    // written" and "the model is thinking", priced into every later reading.
-    check('reasoning tokens are taken out of the count before it settles', afterSubtract < beforeSubtract, `${beforeSubtract} -> ${afterSubtract}`)
-    check('and the scale it learns is the text-only one', afterSubtract === 20, `${beforeSubtract} -> ${afterSubtract}`)
-
-    // A message that also called a tool is not a pure-text sample: its count
-    // covers the tool's arguments, which never streamed as text. Learning from it
-    // would clamp the scale to the ceiling — one long file write is enough — and
-    // every later reading would be several times too fast. Deltas arrive first
-    // because that is what streaming means; then the message lands carrying both a
-    // text block and a tool-call block.
-    frames({ type: 'text-delta', index: 0, text: 'x'.repeat(40) }, 3)
-    const beforeToolSettle = (await readSpeed()).data?.tokens
-    host.emit('session/event', watcher, {
-      type: 'assistant/message',
-      seq: 213,
-      time: Date.now(),
-      data: {
+    // The provider's real count arrives with the finished message. The host's
+    // own timestamps are preferred over this process's arithmetic, so the step
+    // is timed on the clock the host measured it on.
+    const stepStart = Date.now() - 2000
+    message(
+      {
         turn: 1,
         step: 1,
         message: {
@@ -684,51 +670,248 @@ try {
           content: [
             { type: 'text', text: 'Let me write that file.' },
             { type: 'tool-call', id: 'call-1', name: 'write', arguments: '{"path":"a.js","content":"x"}' }
-          ]
+          ],
+          source: { provider: 'provider-a', model: 'model-a' }
         },
-        usage: { inputTokens: 5, outputTokens: 5000 }
-      }
-    })
-    const afterToolSettle = (await readSpeed()).data?.tokens
-    check('a message that called a tool teaches no scale', afterToolSettle === beforeToolSettle, `${beforeToolSettle} -> ${afterToolSettle}`)
+        usage: { inputTokens: 5, outputTokens: 500, reasoningTokens: 200 },
+        stream: [{ time: stepStart }]
+      },
+      stepStart + 2000
+    )
+    const settled = await readSpeed()
+    check('a message that called a tool still settles', settled.data?.last?.tokens === 500, JSON.stringify(settled.data?.last))
+    check('over the span the host measured', settled.data?.last?.ms === 2000, JSON.stringify(settled.data?.last))
+    check('at the rate those two numbers describe', settled.data?.last?.tps === 250, JSON.stringify(settled.data?.last))
+    check('and settling moved the revision too', (settled.data?.revision ?? 0) > (afterTool.data?.revision ?? 0), `${afterTool.data?.revision} -> ${settled.data?.revision}`)
+    check('and the step is over, so nothing is live', settled.data?.active === false, JSON.stringify(settled.data))
 
-    // A second attempt starts (the retry path, or the next step after a tool
-    // result). Whatever the first one streamed is not part of this message's
-    // token count, so the accumulator behind the learned scale is cleared — but
-    // the window is about the last two seconds of text arriving, and those
-    // deltas really did arrive, so the reading must not blink out.
-    host.emit('agent/assistant-stream', { agent: watcher, frame: { type: 'start', attemptId: 'attempt-2', revision: 0, turn: 1, step: 2 } })
-    const restarted = await readSpeed()
-    const beforeRestart = afterToolSettle
-    check('a new attempt does not erase the last two seconds', restarted.data?.active === true && restarted.data?.tokens === beforeRestart, `${beforeRestart} -> ${restarted.data?.tokens}`)
+    // Reasoning is counted now, so it must not be subtracted on the way out. A
+    // step whose output is almost all thinking is the case that used to teach a
+    // density a third of the truth: this one has its own message, so it can fail
+    // on its own.
+    frames({ type: 'text-delta', index: 0, text: 'x'.repeat(40) }, 2)
+    const reasoningStart = Date.now() - 1000
+    message(
+      {
+        turn: 1,
+        step: 2,
+        message: { role: 'assistant', content: [], source: { provider: 'provider-a', model: 'model-a' } },
+        usage: { inputTokens: 5, outputTokens: 400, reasoningTokens: 390 },
+        stream: [{ time: reasoningStart }]
+      },
+      reasoningStart + 1000
+    )
+    const reasoned = await readSpeed()
+    check('a step that is almost all thinking settles on the whole count', reasoned.data?.last?.tokens === 400, JSON.stringify(reasoned.data?.last))
 
-    // Clearing the window and clearing the accumulator are different things, and
-    // only the second one is right. The reading above proves the window survived;
-    // this proves the *scale* the retry learns comes from the retry alone. The
-    // window at this point reads a third of its estimate (`settle(10)` against
-    // thirty estimated tokens), so the estimate it holds is three times the
-    // reading. Thirty more estimated tokens arrive, and ninety reported against
-    // thirty measured is a scale of three — but only if the abandoned attempt's
-    // thirty estimated tokens were dropped first. Left in place they make the
-    // denominator sixty, the scale one and a half, and every later number half
-    // the truth for the rest of the session.
-    const windowBefore = (restarted.data?.tokens ?? 0) * 3
-    frames({ type: 'text-delta', index: 0, text: 'x'.repeat(40) }, 3)
-    host.emit('session/event', watcher, {
-      type: 'assistant/message',
-      seq: 214,
-      time: Date.now(),
-      data: { turn: 1, step: 2, message: { role: 'assistant', content: [] }, usage: { inputTokens: 5, outputTokens: 90 } }
-    })
-    const afterRestartSettle = (await readSpeed()).data?.tokens
-    const expectedRestart = Math.round((windowBefore + 30) * 3)
-    check('and the retry learns its scale from its own text', afterRestartSettle === expectedRestart, `${afterRestartSettle} vs ${expectedRestart}`)
+    // A long tool execution is the case the badge used to fail: the window
+    // empties, the linger runs out, and the badge fell back to a dash for the
+    // whole minute the command took. Driving a step that starts and is then
+    // abandoned — no message will ever settle it — is what makes this a
+    // statement about the badge rather than a second read of the answer above.
+    speedHost.emit('agent/assistant-stream', { agent: watcher, frame: { type: 'start', attemptId: 'attempt-3', revision: 0, turn: 1, step: 3 } })
+    frames({ type: 'tool-call-delta', index: 0, name: 'bash', argumentsDelta: '{"command":"sleep 60"}' })
+    speedHost.emit('agent/assistant-stream', { agent: watcher, frame: { type: 'end', attemptId: 'attempt-3', revision: 1, index: 0, outcome: { kind: 'abandoned' } } })
+    const during = await readSpeed()
+    check('a long tool run keeps the last step on screen', during.data?.last !== null && during.data?.last?.tps === 400, JSON.stringify(during.data?.last))
+    check('and it does not claim to be live', during.data?.active === false && during.data?.tps === 0, JSON.stringify(during.data))
 
-    // And the entry does not outlive the session it describes.
-    host.emit('agent/disposed', { agent: watcher })
+    // A change of model drops the density the previous one taught: the
+    // tokenizer is the model's, and scaling the next estimate by another
+    // model's vocabulary is how every later reading ends up wrong.
+    frames({ type: 'text-delta', index: 0, text: 'x'.repeat(40) }, 10)
+    const beforeCalibration = await readSpeed()
+    message(
+      {
+        turn: 1,
+        step: 2,
+        message: { role: 'assistant', content: [], source: { provider: 'provider-a', model: 'model-a' } },
+        usage: { inputTokens: 5, outputTokens: 200 },
+        stream: [{ time: Date.now() - 1000 }]
+      },
+      Date.now()
+    )
+    frames({ type: 'text-delta', index: 0, text: 'x'.repeat(40) }, 1)
+    const scaled = await readSpeed()
+    check('a settled step teaches a density for the next one', (scaled.data?.tokens ?? 0) > (beforeCalibration.data?.tokens ?? 0) / 10, `${beforeCalibration.data?.tokens} -> ${scaled.data?.tokens}`)
+    message(
+      {
+        turn: 1,
+        step: 3,
+        message: { role: 'assistant', content: [], source: { provider: 'provider-b', model: 'model-b' } },
+        usage: { inputTokens: 5, outputTokens: 10 },
+        stream: [{ time: Date.now() - 1000 }]
+      },
+      Date.now()
+    )
+    frames({ type: 'text-delta', index: 0, text: 'x'.repeat(40) }, 1)
+    const unscaled = await readSpeed()
+    check('and a different model drops it', unscaled.data?.tokens === 10, JSON.stringify(unscaled.data))
+
+    // And the entry does not outlive the session it describes. The settled
+    // reading is no longer purely a memory fact: it is written to the session
+    // file, so a session that is disposed and later reopened still has an
+    // answer. What disposal must drop is the live window and the memory copy.
+    const sessionFile = join(speedHome, 'plugin-data', 'skill-evolve', 'sessions', `${watcher.id}.json`)
+    for (let attempt = 0; attempt < 100 && existsSync(sessionFile) === false; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    check('a settled step is written down with the session', existsSync(sessionFile) === true, sessionFile)
+    speedHost.emit('agent/disposed', { agent: watcher })
     const gone = await readSpeed()
-    check('disposal forgets the speed too', gone.data?.active === false && gone.data?.tokens === 0, JSON.stringify(gone))
-    check('and it forgets the last message with it', gone.data?.last === null, JSON.stringify(gone.data?.last))
+    check('disposal forgets the live speed', gone.data?.active === false && gone.data?.tokens === 0, JSON.stringify(gone))
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const probe = await readSpeed()
+      if (probe.data?.last !== null) break
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    const reopened = await readSpeed()
+    check('and what comes back is the step the file remembers', reopened.data?.last?.tokens === 10, JSON.stringify(reopened.data?.last))
+    check('at the rate the file describes', reopened.data?.last?.tps === 10, JSON.stringify(reopened.data?.last))
+    check('and never a live reading', reopened.data?.active === false, JSON.stringify(reopened.data))
+
+    // --- a restart restores the reading the file holds -----------------------
+    //
+    // The badge answers "how fast was that reply" for as long as nothing new is
+    // arriving, and after a restart nothing in this process can answer it. The
+    // session file can, and the read path has to go and get it — without ever
+    // falling back to the host's whole-session average, which is the number this
+    // badge exists to replace.
+    const dir = join(speedHome, 'plugin-data', 'skill-evolve', 'sessions')
+    await mkdir(dir, { recursive: true })
+    await writeFile(
+      join(dir, 'session-restored.json'),
+      JSON.stringify({
+        version: STORE_VERSION,
+        session: 'session-restored',
+        state: 4,
+        skills: {},
+        tools: [],
+        servers: {},
+        paths: {},
+        sequence: 0,
+        lastSpeed: { tokens: 120, ms: 2000, at: 1700000000000 }
+      }),
+      'utf8'
+    )
+    const second = fakeHost()
+    applyPanel(second.ctx, PanelConfig({ panelSummary: false }))
+    const restored = fakeAgent('session-restored', 'F:/some/project')
+    second.agents.set(restored.id, restored)
+    const readRestored = async () => {
+      const res = {
+        statusCode: undefined,
+        writableEnded: false,
+        once() {
+          return this
+        },
+        writeHead(code) {
+          this.statusCode = code
+          return this
+        },
+        end(body) {
+          this.writableEnded = true
+          this.body = body
+          return this
+        }
+      }
+      await second.routes.get('/api/ui-evolve').handler(
+        { url: `/api/ui-evolve/speed?agent=${restored.id}`, method: 'GET', headers: { host: '127.0.0.1:19387' } },
+        res
+      )
+      return JSON.parse(res.body)
+    }
+    // The panel is what normally reads a session's file first, and it does so
+    // long before the badge asks. With the record already in memory the badge's
+    // own read has to answer at once: a route that answers synchronously cannot
+    // wait for a disk read it does not need.
+    const panelRes = {
+      statusCode: undefined,
+      writableEnded: false,
+      once() {
+        return this
+      },
+      writeHead(code) {
+        this.statusCode = code
+        return this
+      },
+      end(body) {
+        this.writableEnded = true
+        this.body = body
+        return this
+      }
+    }
+    await second.routes.get('/api/ui-evolve').handler(
+      { url: `/api/ui-evolve/panel?agent=${restored.id}`, method: 'GET', headers: { host: '127.0.0.1:19387' } },
+      panelRes
+    )
+    const atOnce = await readRestored()
+    check('a badge whose session was already read restores at once', atOnce.data?.last?.tokens === 120, JSON.stringify(atOnce.data?.last))
+    check('at the rate those two numbers describe', atOnce.data?.last?.tps === 60, JSON.stringify(atOnce.data?.last))
+    check('and it is not a session average', atOnce.data?.active === false && atOnce.data?.tps === 0, JSON.stringify(atOnce.data))
+
+    // The other order: a session nobody has read yet. The route still answers at
+    // once, so the first reading has nothing — and the hydration that lands when
+    // the file has been read moves the revision, which is what wakes the long
+    // poll already waiting on that session.
+    await writeFile(
+      join(dir, 'session-restored-late.json'),
+      JSON.stringify({
+        version: STORE_VERSION,
+        session: 'session-restored-late',
+        state: 4,
+        skills: {},
+        tools: [],
+        servers: {},
+        paths: {},
+        sequence: 0,
+        lastSpeed: { tokens: 240, ms: 2000, at: 1700000000000 }
+      }),
+      'utf8'
+    )
+    const late = fakeAgent('session-restored-late', 'F:/some/project')
+    second.agents.set(late.id, late)
+    const readLate = async () => {
+      const res = {
+        statusCode: undefined,
+        writableEnded: false,
+        once() {
+          return this
+        },
+        writeHead(code) {
+          this.statusCode = code
+          return this
+        },
+        end(body) {
+          this.writableEnded = true
+          this.body = body
+          return this
+        }
+      }
+      await second.routes.get('/api/ui-evolve').handler(
+        { url: `/api/ui-evolve/speed?agent=${late.id}`, method: 'GET', headers: { host: '127.0.0.1:19387' } },
+        res
+      )
+      return JSON.parse(res.body)
+    }
+    // The route has to answer at once: a session whose file has not been read
+    // yet answers "nothing settled", and the restore lands afterwards. An
+    // implementation that awaited the read before answering would still satisfy
+    // the loop below, so the first answer is asserted on its own.
+    const firstLate = await readLate()
+    check('a session nobody has read answers at once, with nothing', firstLate.data?.last === null, JSON.stringify(firstLate.data?.last))
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const probe = await readLate()
+      if (probe.data?.last !== null) break
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    const afterRestart = await readLate()
+    check('a restarted host shows the step the file remembers', afterRestart.data?.last?.tokens === 240, JSON.stringify(afterRestart.data?.last))
+    check('at the rate those two numbers describe', afterRestart.data?.last?.tps === 120, JSON.stringify(afterRestart.data?.last))
+    check('and it is not a session average', afterRestart.data?.active === false && afterRestart.data?.tps === 0, JSON.stringify(afterRestart.data))
+  } finally {
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
   }
   check('five commands registered', host.commands.size === 5, [...host.commands.keys()].join(','))
   check('hint context registered', host.contexts.has('skill-evolve:hint'))

@@ -8,17 +8,18 @@
 // the wrong conversation. None of those throw, and none of them are visible in a
 // screenshot taken a second after the reply stopped.
 //
-// Three layers, three suites:
+// Four layers, four suites:
 //
-//   * `speed.js` — the arithmetic. Windows, the divisor floor, and the ratio the
-//     meter learns from the provider. `test/speed.test.mjs`.
-//   * `api.js` + `index.js` — the wire. A reading has to reach the route, and
-//     the route has to refuse the requests it cannot answer.
-//     `test/api.test.mjs` and `test/index.test.mjs`.
-//   * `client.js` — the three clocks. A live reading is asked for four times a
-//     second, a just-finished one every two seconds, an idle one every ten, and
-//     the number outlives the reading by a few seconds instead of blinking out
-//     the instant the window empties. `test/client.test.mjs`.
+//   * `speed.js` — the arithmetic. A linear estimate, a divisor that cannot
+//     collapse, time-weighted smoothing, and the guards that refuse a reading
+//     nobody should believe. `test/speed.test.mjs`.
+//   * `api.js` — the wire. A reading has to reach the route, and the route has
+//     to refuse the requests it cannot answer. `test/api.test.mjs`.
+//   * `index.js` — the wiring. Which frames feed the meter, what a finished step
+//     settles, and where a reading comes from after a restart.
+//     `test/index.test.mjs`.
+//   * `client.js` — the clocks. How often it asks, when the settled reading takes
+//     over, and what a backgrounded tab costs. `test/client.test.mjs`.
 //
 // The two failure modes this repo's mutation scripts have been burned by are
 // handled the way every other script here handles them: an anchor that no
@@ -74,7 +75,8 @@ function run(suites) {
 }
 
 const meter = ['test/speed.test.mjs']
-const wire = ['test/api.test.mjs', 'test/index.test.mjs']
+const wire = ['test/api.test.mjs']
+const wiring = ['test/index.test.mjs']
 const view = ['test/client.test.mjs']
 
 const mutations = [
@@ -100,578 +102,570 @@ const mutations = [
   {
     file: speed,
     suites: meter,
+    label: 'the divisor floor is gone',
+    from: 'const MIN_SPAN_MS = 800',
+    to: 'const MIN_SPAN_MS = 1',
+    why: 'the first delta of a message has no time behind it, and dividing one token by three milliseconds prints three hundred a second at the one moment a person is most likely to be looking',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a mark on the window boundary is counted twice',
+    from: '    while (drop < entry.marks.length && entry.marks[drop].at <= cutoff) drop += 1',
+    to: '    while (drop < entry.marks.length && entry.marks[drop].at < cutoff) drop += 1',
+    why: 'a stream that flushes every 400ms then holds six batches inside a two-second window, and the reading is a fifth faster than the stream really is',
+  },
+  {
+    file: speed,
+    suites: meter,
     label: 'marks that fell out of the window are kept',
-    from: '    while (drop < entry.marks.length && entry.marks[drop].at < cutoff) drop += 1',
+    from: '    while (drop < entry.marks.length && entry.marks[drop].at <= cutoff) drop += 1',
     to: '    while (false) drop += 1',
     why: 'a window that only ever grows reports the average since the session opened, so the number stops responding and the entry grows without bound',
   },
   {
     file: speed,
     suites: meter,
-    label: 'the span is not floored, so the first delta reads as a thousand tokens a second',
-    from: '    const ms = Math.max(MIN_SPAN_MS, at - oldest)',
-    to: '    const ms = Math.max(1, at - oldest)',
-    why: 'one delta divided by the three milliseconds since it arrived is the largest number the meter can ever print, and it prints it at the one moment a person is most likely to be looking',
+    label: 'the live span is measured against the clock rather than the last delta',
+    from: '    const window = this.windowOf(entry, ratio, entry.lastDeltaAt)',
+    to: '    const window = this.windowOf(entry, ratio, now)',
+    why: 'a pause would stretch the divisor until the number collapses, which is the fake slowdown a pause must never produce',
   },
   {
     file: speed,
     suites: meter,
-    label: 'the span is floored at a whole window',
-    from: '    const ms = Math.max(MIN_SPAN_MS, at - oldest)',
-    to: '    const ms = WINDOW_MS',
-    why: 'dividing by a fixed two seconds makes the reading a lagging average rather than a measurement: a reply that doubles its rate takes two seconds to say so, and a reply that stops takes two seconds longer to stop',
+    label: 'the live span is not capped at the window',
+    from: '    const spanMs = Math.max(MIN_SPAN_MS, Math.min(WINDOW_MS, anchor - entry.firstTokenAt))',
+    to: '    const spanMs = Math.max(MIN_SPAN_MS, Math.min(60000, anchor - entry.firstTokenAt))',
+    why: 'a cap of a minute turns a two-second reading into the average since the step began, which is the session average this badge exists to replace',
   },
   {
     file: speed,
     suites: meter,
-    label: 'every character counts as a token',
-    from: 'const CHARS_PER_TOKEN = 4',
-    to: 'const CHARS_PER_TOKEN = 1',
-    why: 'the divisor is the whole estimate: four characters per token is what the host itself assumes, and a meter that assumes something else disagrees with the number the provider reports one second later',
+    label: 'the live token count is not scaled by the density',
+    from: '      tokens: Math.round(window.winEst * ratio),',
+    to: '      tokens: Math.round(window.winEst),',
+    why: 'the badge would print a token count from one scale beside a rate from another, and the two would disagree by exactly the density the meter learned',
   },
   {
     file: speed,
     suites: meter,
-    label: 'the estimate rounds down to nothing',
-    from: '  return Math.ceil(text.length / CHARS_PER_TOKEN)',
-    to: '  return Math.floor(text.length / CHARS_PER_TOKEN)',
-    why: 'a stream of one- and two-character deltas rounds to zero tokens each, so a reply that is visibly typing measures as idle',
+    label: 'reading a session creates the session it read',
+    from: '    const entry = this.sessions.get(agentId)\n    if (entry === undefined) return { tokens: 0, ms: 0, tps: 0, active: false, phase: null, last: null, revision: 0 }',
+    to: '    const entry = this.entryOf(agentId)\n    if (entry === undefined) return { tokens: 0, ms: 0, tps: 0, active: false, phase: null, last: null, revision: 0 }',
+    why: 'the map would then grow with every id a health check, a stale panel or a route probe asks about, and nothing would ever take those entries back',
   },
   {
     file: speed,
     suites: meter,
-    label: 'a delta of no tokens still moves the window',
-    from: '    if (tokens === 0) return',
-    to: '    if (false) return',
-    why: 'an empty delta would push a mark with no tokens, moving the oldest timestamp forward and lowering the reported speed with no text to explain it',
+    label: 'an inactive session reports no last step',
+    from: '      return { tokens: 0, ms: 0, tps: 0, active: false, phase: null, last, revision: entry.revision }',
+    to: '      return { tokens: 0, ms: 0, tps: 0, active: false, phase: null, last: null, revision: entry.revision }',
+    why: 'the settled reading is the only number the badge can show between replies, and dropping it turns every quiet moment into a dash',
   },
   {
     file: speed,
     suites: meter,
-    label: 'a real token count is not remembered',
-    from: '    this.ratios.set(agentId, Math.min(RATIO_CEILING, Math.max(RATIO_FLOOR, ratio)))',
-    to: '    this.ratios.set(agentId, 1)',
-    why: 'this is the only thing standing between the estimate and a permanent four-characters-per-token fiction; ignoring it makes every future reading wrong by however far the tokenizer differs, and wrong in the same direction forever',
+    label: 'a step stays live for ever',
+    from: 'const ACTIVE_TIMEOUT_MS = 2500',
+    to: 'const ACTIVE_TIMEOUT_MS = 600000',
+    why: 'a reply that stopped an hour ago would still be drawn as arriving, and the badge would keep claiming a live number for a conversation that is over',
   },
   {
     file: speed,
     suites: meter,
-    label: 'the scale is unbounded',
-    from: '    this.ratios.set(agentId, Math.min(RATIO_CEILING, Math.max(RATIO_FLOOR, ratio)))',
-    to: '    this.ratios.set(agentId, ratio)',
-    why: 'one message the host assembled differently — a replay, a resumed turn, a provider reporting cached tokens — would redefine every later reading by that factor, and a single bad turn would poison the session',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'the scale has no floor',
-    from: '    this.ratios.set(agentId, Math.min(RATIO_CEILING, Math.max(RATIO_FLOOR, ratio)))',
-    to: '    this.ratios.set(agentId, Math.min(RATIO_CEILING, ratio))',
-    why: 'a provider reporting almost no tokens for a long message drives the scale to zero, and every later reading divides the estimate down to a number that never appears',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'a negative token count is recorded as a scale',
-    from: "    if (!Number.isFinite(ratio) || ratio <= 0) return",
-    to: "    if (!Number.isFinite(ratio)) return",
-    why: 'a negative count is not a measurement, and letting it through clamps to the floor and shrinks every later reading by four',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'a settle with nothing behind it is recorded as a scale',
-    from: "    if (!Number.isFinite(ratio) || ratio <= 0) return",
-    to: "    if (!Number.isFinite(ratio) || ratio < 0) return",
-    why: 'a message the host assembled without streaming anything lands on a ratio of exactly zero, and recording that as the scale pushes every later reading under the floor',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'a settle for a session that never streamed creates one',
-    from: '    const entry = this.sessions.get(agentId)\n    if (entry === undefined) return\n    const measured = entry.message',
-    to: '    const entry = this.entryOf(agentId)\n    if (entry === undefined) return\n    const measured = entry.message',
-    why: '`settle` runs for every finished message in the process; creating an entry to divide nothing by leaves one session per agent that ever produced a message, and `forget` only clears those that were disposed',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'the measured scale is never applied',
-    from: '    const scaled = estimated * (this.ratios.get(agentId) ?? 1)',
-    to: '    const scaled = estimated',
-    why: 'the ratio is recorded and then ignored, which is worse than not recording it: the correction exists and nothing benefits from it',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'a forgotten session keeps its scale',
-    from: '    this.ratios.delete(agentId)',
-    to: '    if (false) this.ratios.delete(agentId)',
-    why: 'a session id reused after a restart would inherit a scale learned in a different conversation, and the map grows for the life of the process',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'a forgotten session keeps its window',
-    from: '    this.sessions.delete(agentId)',
-    to: '    if (false) this.sessions.delete(agentId)',
-    why: 'the same unbounded growth, and the worse half: a reused id starts with the previous conversation\'s marks and reports a speed for text it never saw',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'an idle session still reads as active',
-    from: '    if (entry.marks.length === 0) return { tokens: 0, ms: 0, tps: 0, active: false, last, revision }',
-    to: '    if (entry.marks.length === 0) return { tokens: 0, ms: 0, tps: 0, active: true, last, revision }',
-    why: '`active: true` is the client\'s instruction to keep asking four times a second; an idle session that claims it is live is a poll a quarter second for the life of the window',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'a session that never streamed allocates an entry to say so',
-    from: '    const entry = this.sessions.get(agentId)\n    if (entry === undefined) return { tokens: 0, ms: 0, tps: 0, active: false, last: null, revision: 0 }',
-    to: '    const entry = this.entryOf(agentId)\n    if (entry === undefined) return { tokens: 0, ms: 0, tps: 0, active: false, last: null, revision: 0 }',
-    why: 'reading is the most frequent thing that happens to a meter — four times a second per open panel — and a read that writes makes the map grow with every conversation the user merely looked at',
+    label: 'a step is never live',
+    from: 'const ACTIVE_TIMEOUT_MS = 2500',
+    to: 'const ACTIVE_TIMEOUT_MS = 0',
+    why: 'the meter would read inactive between every two deltas, so the badge would never show a live number at all',
   },
 
   // ---------------------------------------------------------------------
-  // The wire: from the event stream to the route
+  // The estimator: linear, additive, and weighted by what a tokenizer does
   // ---------------------------------------------------------------------
   {
-    file: index,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/index.test.mjs'],
-    label: 'text deltas are never fed to the meter',
-    from: '    speeds.push(agentId, chunk.text)',
-    to: '    if (false) speeds.push(agentId, chunk.text)',
-    why: 'the meter is constructed and wired and never fed, so every reading is inactive and the badge never appears — a feature that looks absent rather than broken',
-  },
-  {
-    file: index,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/index.test.mjs'],
-    label: 'thinking counts as output',
-    from: '    if (chunk?.type !== \'text-delta\') return',
-    to: '    if (chunk?.type !== \'text-delta\' && chunk?.type !== \'reasoning-delta\') return',
-    why: 'reasoning streams at its own rate and is not what the reader is watching; folding it in makes the number jump when the model starts thinking and drop when it starts answering',
-  },
-  {
-    file: index,
-        // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/index.test.mjs'],
-    label: 'the provider\'s count never corrects the estimate',
-    from: '    speeds.settle(agentId, text)',
-    to: '    if (false) speeds.settle(agentId, text)',
-    why: 'without this the estimate is the answer forever: a tokenizer that disagrees by a third disagrees by a third in every reading for the rest of the session',
-  },
-  {
-    file: index,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/index.test.mjs'],
-    label: 'reasoning tokens are counted as text',
-    from: '    speeds.settle(agentId, text)',
-    to: '    speeds.settle(agentId, output)',
-    why: '`outputTokens` includes reasoning, and this meter counts only what the reader sees; settling on the whole completion scales every later reading by however much the model thought, which on a reasoning-heavy turn is most of the token budget',
-  },
-  {
-    file: index,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/index.test.mjs'],
-    label: 'a tool-call message teaches the scale too',
-    from: '    if (Array.isArray(content) && content.some((block) => readToolCallBlock(block) !== undefined)) return',
-    to: '    if (false) return',
-    why: 'a message that also called a tool reports the tool arguments in `outputTokens` while the deltas behind it are text only, so one long file write in the same message clamps the learned scale to the ceiling and leaves every later reading several times too fast',
-  },
-  {
-    file: index,
-        // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/index.test.mjs'],
-    label: 'a new attempt keeps the abandoned one\'s text',
-    from: '    if (frame?.type === \'start\') {\n      speeds.begin(agentId)\n      return\n    }',
-    to: '    if (frame?.type === \'start\') return',
-    why: 'an attempt the user abandons never produces a usage block, so its deltas would still be in the accumulator when the retry settles and the scale would come out a quarter of the truth for the rest of the session',
+    file: speed,
+    suites: meter,
+    label: 'the estimate rounds each call up',
+    from: '  return tokens\n}',
+    to: '  return Math.ceil(tokens)\n}',
+    why: 'rounding per chunk is what made the same text estimate four times as many tokens when it arrived one character at a time',
   },
   {
     file: speed,
     suites: meter,
-    label: 'starting again throws away the last two seconds',
-    from: '    const entry = this.sessions.get(agentId)\n    if (entry === undefined) return\n    entry.message = 0',
-    to: '    this.sessions.delete(agentId)\n    return',
-    why: 'the window holds text that really did arrive; clearing it makes the badge blink out on every retry and every second step, which is exactly when someone is watching',
+    label: 'a CJK character costs the same as a letter',
+    from: '      tokens += 0.75\n    } else if (code < 0x80) {',
+    to: '      tokens += 0.25\n    } else if (code < 0x80) {',
+    why: 'CJK runs about three quarters of a token per character in real vocabularies; pricing it like ASCII under-reports a Chinese reply by three times',
   },
   {
     file: speed,
     suites: meter,
-    label: 'a begin for a session that never streamed creates one',
-    from: '    const entry = this.sessions.get(agentId)\n    if (entry === undefined) return\n    entry.message = 0',
-    to: '    const entry = this.entryOf(agentId)\n    entry.message = 0',
-    why: 'this runs for every agent frame in the process, and an entry per agent that ever emitted a start frame is an unbounded map of nothing',
+    label: 'punctuation costs the same as a letter',
+    from: '      tokens += isWordOrSpace ? 0.25 : 0.4',
+    to: '      tokens += 0.25',
+    why: 'code and punctuation are denser than prose, and pricing them like words under-reports exactly the output a coding session produces',
   },
   {
-    file: index,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/index.test.mjs'],
-    label: 'chunk frames are the ones skipped',
-    from: '    if (frame?.type !== \'chunk\') return',
-    to: '    if (frame?.type === \'chunk\') return',
-    why: 'inverting the frame filter keeps every start and end frame and throws away every delta, so the meter never hears about text at all — the same silence as not wiring it, reached from the other side',
+    file: speed,
+    suites: meter,
+    label: 'the estimate is not text at all',
+    from: "  if (typeof text !== 'string' || text.length === 0) return 0\n  let tokens = 0",
+    to: "  if (typeof text !== 'string' || text.length === 0) return 0\n  let tokens = text.length",
+    why: 'a character count is a token count only by accident, and the density correction learned from it would be nonsense',
   },
   {
-    file: index,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/index.test.mjs'],
-    label: 'a disposed session keeps its window',
-    from: '    speeds.forget(agentId)',
-    to: '    if (false) speeds.forget(agentId)',
-    why: 'the entry and its learned scale outlive the conversation, and a host running for a week holds one for every session it ever opened',
+    file: speed,
+    suites: meter,
+    label: 'an unknown phase is dropped rather than named',
+    from: "  return PHASES.has(phase) ? phase : 'text'",
+    to: "  return 'text'",
+    why: 'the badge would then tell a reader that a reasoning stream is the answer arriving, which is the one thing the phase exists to prevent',
   },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a delta with no tokens still becomes a mark',
+    from: '    const tokens = estimateTokens(text)\n    if (tokens === 0) return',
+    to: '    const tokens = estimateTokens(text)\n    if (tokens < 0) return',
+    why: 'an empty frame would then keep the window alive and report a speed for a stream that carries nothing',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a backwards timestamp shortens the span',
+    from: '    const at = entry.lastDeltaAt > 0 ? Math.max(rawAt, entry.lastDeltaAt) : rawAt',
+    to: '    const at = rawAt',
+    why: 'a frame stamped earlier than the one before it would produce a negative span, and the reading would go to infinity or below zero',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: "a frame's own timestamp is ignored",
+    from: '    const rawAt = typeof timestamp === \'number\' && Number.isFinite(timestamp) ? timestamp : this.now()',
+    to: '    const rawAt = this.now()',
+    why: 'the host stamps the frame when the token arrived; timing it against this process instead measures the queue between them',
+  },
+
+  // ---------------------------------------------------------------------
+  // Smoothing: a real change is followed, a single burst is not
+  // ---------------------------------------------------------------------
+  {
+    file: speed,
+    suites: meter,
+    label: 'the reading is not smoothed at all',
+    from: '      const alpha = 1 - Math.exp(-dt / EWMA_TAU_MS)',
+    to: '      const alpha = 1',
+    why: 'the raw window rate jumps with every flush, which is the 20 to 200 flicker the badge was rebuilt to remove',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'the smoothing never advances',
+    from: '      const alpha = 1 - Math.exp(-dt / EWMA_TAU_MS)',
+    to: '      const alpha = 0',
+    why: 'the number would freeze at whatever the first warm-up sample said, so a reply that speeds up would be reported at its starting rate for good',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a short-interval burst is not clamped',
+    from: '      if (dt < 500 && entry.smoothedTps > 0) {',
+    to: '      if (false) {',
+    why: 'one frame carrying a whole paragraph would then move the smoothed number as far as a real change of speed does',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'the live span is measured from the oldest surviving mark',
+    from: '    const spanMs = Math.max(MIN_SPAN_MS, Math.min(WINDOW_MS, anchor - entry.firstTokenAt))',
+    to: '    const spanMs = Math.max(MIN_SPAN_MS, Math.min(WINDOW_MS, anchor - entry.marks[0].at))',
+    why: 'that is the collapse this rebuild removed: one mark sliding out shrinks the divisor to the floor and multiplies the reading, and it only shows up once a frame arrives after the old mark has really left the window',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a single frame with no time behind it is not capped',
+    from: '    if (marks === 1 && anchor - entry.firstTokenAt < MIN_SETTLE_MS) tps = Math.min(tps, BURST_LIVE_TPS)',
+    to: '    if (false) tps = Math.min(tps, BURST_LIVE_TPS)',
+    why: 'a cached reply flushed in one frame would read as thousands of tokens a second and hold that number for the whole active timeout, because nothing else arrives to smooth it away',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'the clamp has no upper bound',
+    from: '        bounded = Math.min(entry.smoothedTps * 2.5, Math.max(entry.smoothedTps * 0.4, winTps))',
+    to: '        bounded = Math.max(entry.smoothedTps * 0.4, winTps)',
+    why: 'one frame carrying a whole paragraph would then move the smoothed number as far as a real change of speed does',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'the smoothing never records when it last moved',
+    from: '      entry.smoothedTps = entry.smoothedTps + alpha * (bounded - entry.smoothedTps)\n      entry.smoothedAt = at',
+    to: '      entry.smoothedTps = entry.smoothedTps + alpha * (bounded - entry.smoothedTps)',
+    why: 'the weight of the next sample would be computed from the whole step rather than from the gap since the last delta, so the smoothing would collapse into the raw window rate and the number would jump with every flush',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'the smoothed reading is never initialised',
+    from: '      if (at - entry.firstTokenAt >= MIN_WARMUP_MS || entry.stepTokens >= MIN_WARMUP_TOKENS) {',
+    to: '      if (false) {',
+    why: 'the badge would fall back to the raw window rate for the whole step, which is exactly the unfiltered number the smoothing exists to tame',
+  },
+
+  // ---------------------------------------------------------------------
+  // Settling: the authoritative reading and the density it teaches
+  // ---------------------------------------------------------------------
+  {
+    file: speed,
+    suites: meter,
+    label: 'a one-frame flush is settled as a speed',
+    from: '    if (rawSpanMs < MIN_SETTLE_MS && outputTokens >= BURST_SETTLE_TOKENS) {',
+    to: '    if (false) {',
+    why: 'a cached reply delivered in one frame reports thousands of tokens a second, and it would replace the reading the reader actually watched',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a two-token reply replaces the reading on screen',
+    from: '    if (outputTokens >= MIN_SETTLE_TOKENS || entry.last === null) {',
+    to: '    if (true) {',
+    why: 'a two-token answer has a duration made almost entirely of overhead, and it would overwrite the speed of the reply the reader watched',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a tiny first reply is refused too',
+    from: '    if (outputTokens >= MIN_SETTLE_TOKENS || entry.last === null) {',
+    to: '    if (outputTokens >= MIN_SETTLE_TOKENS) {',
+    why: 'a conversation made of short answers would then never show a number at all, because nothing it says is long enough to be recorded',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a density is learned from any step at all',
+    from: '    if (measured >= MIN_CALIBRATE_TOKENS && outputTokens >= MIN_CALIBRATE_TOKENS && rawSpanMs >= MIN_CALIBRATE_MS) {',
+    to: '    if (measured > 0) {',
+    why: 'a handful of estimated tokens against a provider count is noise, and one noisy quotient would redefine every later reading',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'the density is not clamped',
+    from: '      const sample = Math.min(RATIO_CEILING, Math.max(RATIO_FLOOR, outputTokens / measured))',
+    to: '      const sample = outputTokens / measured',
+    why: 'a provider counting something else entirely would then scale every later reading by that factor, for the rest of the session',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'one step overwrites the density',
+    from: '      this.ratios.set(agentId, previous * (1 - RATIO_EWMA_ALPHA) + sample * RATIO_EWMA_ALPHA)',
+    to: '      this.ratios.set(agentId, sample)',
+    why: 'one odd turn would then redefine the scale for every later reading, which is how a single tool-heavy step used to make the badge read four times too fast',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a change of model keeps the old density',
+    from: '      this.modelKeys.set(agentId, modelKey)\n      this.ratios.delete(agentId)',
+    to: '      this.modelKeys.set(agentId, modelKey)',
+    why: 'the tokenizer is the model\'s; scaling the next estimate by another model\'s vocabulary is how every later reading ends up wrong',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a settle with nothing behind it creates a session',
+    from: '      if (usable === false) return null',
+    to: '      if (false) return null',
+    why: 'every agent frame in the process would then leave an entry behind, and nothing would ever take it back',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: "the host's own duration is ignored",
+    from: '    const rawSpanMs = override !== undefined\n      ? override\n      : entry.firstTokenAt > 0\n        ? Math.max(0, now - entry.firstTokenAt)\n        : Number.NaN',
+    to: '    const rawSpanMs = entry.firstTokenAt > 0 ? Math.max(0, now - entry.firstTokenAt) : Number.NaN',
+    why: 'a step whose deltas arrived while this process was busy would then be timed from the wrong start, and the host measured it correctly',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a settled step leaves the stream state behind',
+    from: '    // The step is over whatever happens next, so its stream state is cleared\n    // first: a settle that is refused below must not leave the session looking\n    // live for the rest of the active timeout.\n    resetStep(entry)',
+    to: '    // The step is over whatever happens next, so its stream state is cleared\n    // first: a settle that is refused below must not leave the session looking\n    // live for the rest of the active timeout.\n    // resetStep(entry)',
+    why: 'a finished step would keep reporting a live number, and the abandoned text would be counted into the next step\'s density',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'an abandoned attempt does not wake the long poll',
+    from: '    resetStep(entry)\n    entry.revision += 1\n  }',
+    to: '    resetStep(entry)\n  }',
+    why: 'a request waiting on the old revision would sit out the whole deadline while the stream it was watching has already stopped',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a new attempt erases the settled reading',
+    from: '  begin(agentId) {\n    const entry = this.sessions.get(agentId)\n    if (entry === undefined) return\n    resetStep(entry)\n  }',
+    to: '  begin(agentId) {\n    const entry = this.sessions.get(agentId)\n    if (entry === undefined) return\n    resetStep(entry)\n    entry.last = null\n  }',
+    why: 'the badge would lose the only number it can show between replies, and the reader looking up after a step would see a dash',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a stored reading replaces one this process settled',
+    from: '    if (entry.last !== null) return\n    entry.last = {',
+    to: '    entry.last = {',
+    why: 'the file is older than this process by construction, and letting it win would put a stale speed beside the conversation',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'a stored reading is installed without checking it',
+    from: '    if (typeof tokens !== \'number\' || Number.isFinite(tokens) === false || tokens <= 0) return',
+    to: '    if (typeof tokens !== \'number\') return',
+    why: 'a torn file would then install a speed nobody measured, and a zero duration would divide by zero',
+  },
+  {
+    file: speed,
+    suites: meter,
+    label: 'forgetting a session keeps its model',
+    from: '    this.modelKeys.delete(agentId)',
+    to: '    // this.modelKeys.delete(agentId)',
+    why: 'a session id can be reused, and the next conversation would then start with another model\'s density guard already tripped',
+  },
+
+  // ---------------------------------------------------------------------
+  // The route: a reading has to reach it, and it has to refuse what it cannot answer
+  // ---------------------------------------------------------------------
   {
     file: api,
-    // Measured: both suites fail under this mutation. They are not
-    // alternates -- one reads the wire, the other reads the session
-    // the wire answers for -- so neither can be dropped.
     suites: wire,
-    label: 'the speed route answers a session it was not asked about',
-    from: '        return json(res, 200, { ok: true, data: deps.speedOf(agentId) }, headOnly)',
-    to: '        return json(res, 200, { ok: true, data: { tokens: 0, ms: 0, tps: 0, active: false } }, headOnly)',
-    why: 'a route that always answers "idle" is indistinguishable from a quiet conversation, so every panel shows nothing and nothing anywhere reports a fault',
+    label: 'the speed route answers without a session',
+    from: "        if (typeof agentId !== 'string' || agentId.length === 0) {\n          return json(res, 400, { ok: false, code: 'error.agent.missing', error: 'the speed route needs a session id' }, headOnly)\n        }",
+    to: '        if (false) {\n          return json(res, 400, { ok: false, code: \'error.agent.missing\', error: \'the speed route needs a session id\' }, headOnly)\n        }',
+    why: 'a request naming no session would read whatever the meter happens to hold, and the badge would show another conversation\'s speed',
   },
   {
     file: api,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/api.test.mjs'],
-    label: 'the speed route accepts a request with no session',
-    from: '        if (typeof agentId !== \'string\' || agentId.length === 0) {\n          return json(res, 400, { ok: false, code: \'error.agent.missing\', error: \'the speed route needs a session id\' }, headOnly)',
-    to: '        if (false) {\n          return json(res, 400, { ok: false, code: \'error.agent.missing\', error: \'the speed route needs a session id\' }, headOnly)',
-    why: '`speedOf(undefined)` reads an entry keyed by a non-existent session; at best it answers zero and at worst it grows the map with a key that is not an id',
+    suites: wire,
+    label: 'the speed route answers a host that cannot measure',
+    from: "        if (typeof deps.speedOf !== 'function') {\n          return json(res, 200, { ok: false, code: 'error.speed.absent', error: 'this panel does not measure output speed' }, headOnly)\n        }",
+    to: '        if (false) {\n          return json(res, 200, { ok: false, code: \'error.speed.absent\', error: \'this panel does not measure output speed\' }, headOnly)\n        }',
+    why: 'the route would throw on a host half that has no meter, and the badge would retry a broken route every ten seconds for ever',
   },
   {
     file: api,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/api.test.mjs'],
-    label: 'a host with no meter answers as though it had one',
-    from: '        if (typeof deps.speedOf !== \'function\') {\n          return json(res, 200, { ok: false, code: \'error.speed.absent\', error: \'this panel does not measure output speed\' }, headOnly)',
-    to: '        if (false) {\n          return json(res, 200, { ok: false, code: \'error.speed.absent\', error: \'this panel does not measure output speed\' }, headOnly)',
-    why: 'the absent-meter answer exists so a client can tell "no speed" from "speed zero"; without it the route throws into the host\'s error path and the badge cannot distinguish the two either',
-  },
-  {
-    file: api,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/api.test.mjs'],
-    label: 'the wait is skipped entirely',
+    suites: wire,
+    label: 'the speed route never waits',
     from: '        if (headOnly !== true) await speedWait(deps, req, agentId, url.searchParams)',
     to: '        if (false) await speedWait(deps, req, agentId, url.searchParams)',
-    why: 'every request is then answered at once, so the client is back to asking on a timer — and a timer slow enough to be polite is slower than most replies, which is the whole reason the wait exists',
+    why: 'the badge would fall back to polling on a timer, which is exactly the mechanism the long poll replaced: a reply starting is discovered up to one interval late',
   },
   {
     file: api,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/api.test.mjs'],
-    label: 'a head request holds the socket open',
-    from: '        if (headOnly !== true) await speedWait(deps, req, agentId, url.searchParams)',
-    to: '        await speedWait(deps, req, agentId, url.searchParams)',
-    why: 'a health check or a curl -I would then hold a connection for twenty-five seconds with no body to be fresher for, once per probe',
-  },
-  {
-    file: api,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/api.test.mjs'],
-    label: 'the wait compares against the meter rather than the caller',
-    from: `  const moved = () => read() !== after`,
-    to: `  const started = read()
-  const moved = () => read() !== started`,
-    why: 'the caller names the revision it last saw, and that number is what a change is measured against. Comparing with the meter as it stands when the request arrives makes a change that landed between two polls invisible — which is what happening at the end of a reply looks like from the other side of a 250ms gap — so the request sits out the whole deadline for a number that was already final when it asked',
-  },
-  {
-    file: api,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/api.test.mjs'],
-    label: 'a wait that starts up to date is answered anyway',
-    from: '  if (moved() === true) return Promise.resolve()',
-    to: '  if (false) return Promise.resolve()',
-    why: 'a caller already at the current revision has nothing to collect, and answering it returns the old fast polling with an open connection bolted on: the panel asks again at once, sees the same revision, and asks again',
-  },
-  {
-    file: api,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/api.test.mjs'],
-    label: 'a host with no revision holds every request',
-    from: '  if (typeof deps.speedRevision !== \'function\') return Promise.resolve()',
-    to: '  if (typeof deps.speedRevision !== \'function\') return new Promise(() => {})',
-    why: 'an older host half has no counter to watch, and a promise that never settles is a panel that never paints again — the badge would hang on the first request against such a host',
-  },
-  {
-    file: api,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/api.test.mjs'],
-    label: 'the wait ignores the deadline',
-    from: '  const deadline = Date.now() + limit',
-    to: '  const deadline = Infinity',
-    why: 'a conversation that never produces text would then hold a request forever, so the panel would never learn that the reply it is waiting for was abandoned',
-  },
-  {
-    file: api,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/api.test.mjs'],
-    label: 'a change before the deadline is not enough to end the wait',
-    from: '      if (moved() === true || Date.now() >= deadline) finish()',
-    to: '      if (moved() === true && Date.now() >= deadline) finish()',
-    why: 'with an `and` the loop only ends when both are true at once, so a change seen before the deadline is not enough to end the wait — every request sits out its full twenty-five seconds whatever happens',
-  },
-  {
-    file: api,
-    // Measured: only this suite fails under the mutation. The other
-    // one passed with it in place, so it was paying for a run and
-    // covering nothing.
-    suites: ['test/api.test.mjs'],
-    label: 'a wait that is never answered keeps its timer',
-    from: '    const finish = () => {\n      clearInterval(timer)\n      resolve()\n    }',
-    to: '    const finish = () => {\n      resolve()\n    }',
-    why: 'the interval is not unref\'d in a running host, so an abandoned wait leaves a hundred-millisecond timer ticking for the life of the process — one per request, and a closed panel produces one',
+    suites: wire,
+    label: 'the long poll ignores the revision it was given',
+    from: '  const moved = () => read() !== after',
+    to: '  const moved = () => true',
+    why: 'every request would be answered at once, and the badge would ask four times a second for a number that had not changed',
   },
 
   // ---------------------------------------------------------------------
-  // The badge: three clocks and a number that outlives its reading
+  // The wiring: which frames feed the meter and what a finished step settles
+  // ---------------------------------------------------------------------
+  {
+    file: index,
+    suites: wiring,
+    label: 'a text delta is recorded as reasoning',
+    from: "      speeds.push(agentId, chunk.text, 'text', time)",
+    to: "      speeds.push(agentId, chunk.text, 'reasoning', time)",
+    why: 'the badge would tell a reader watching the answer arrive that the model is thinking, which is the one claim the phase exists to get right',
+  },
+  {
+    file: index,
+    suites: wiring,
+    label: 'reasoning is not fed to the meter',
+    from: "    if (chunk?.type === 'reasoning-delta') {\n      speeds.push(agentId, chunk.text, 'reasoning', time)\n      return\n    }",
+    to: "    if (chunk?.type === 'reasoning-delta') {\n      return\n    }",
+    why: 'a reasoning model spends most of a step thinking, and a meter blind to it reads zero for the whole time — which is the dash this work removed',
+  },
+  {
+    file: index,
+    suites: wiring,
+    label: 'a tool call being assembled is not fed to the meter',
+    from: "      if (piece.length > 0) speeds.push(agentId, piece, 'tool', time)",
+    to: "      if (false) speeds.push(agentId, piece, 'tool', time)",
+    why: 'the seconds a large write spends streaming its arguments are the model generating tokens, and the badge would show a dash through all of them',
+  },
+  {
+    file: index,
+    suites: wiring,
+    label: 'an abandoned attempt is never told to the meter',
+    from: "      if (frame?.outcome?.kind === 'abandoned') speeds.abandon(agentId)",
+    to: "      if (false) speeds.abandon(agentId)",
+    why: 'the abandoned text would be counted into the retry\'s density, and a waiting long poll would never learn the stream stopped',
+  },
+  {
+    file: index,
+    suites: wiring,
+    label: 'reasoning tokens are taken out of the settled count',
+    from: '    const settled = speeds.settle(agentId, output, decodeMsOverride, modelKey)',
+    to: '    const settled = speeds.settle(agentId, output - (typeof usage.reasoningTokens === \'number\' ? usage.reasoningTokens : 0), decodeMsOverride, modelKey)',
+    why: 'the meter now counts reasoning deltas too, so subtracting them compares a full count against a partial estimate and pushes the density to its ceiling',
+  },
+  {
+    file: index,
+    suites: wiring,
+    label: 'the model is never named',
+    from: '    const modelKey = `${provider}/${model}`',
+    to: "    const modelKey = ''",
+    why: 'a session that switches models mid-conversation would keep the density the previous model taught, and every later reading would be scaled by the wrong vocabulary',
+  },
+  {
+    file: index,
+    suites: wiring,
+    label: "the host's own decode duration is thrown away",
+    from: "    const decodeMsOverride = typeof event?.time === 'number' && Number.isFinite(event.time) && firstTokenTime !== null\n      ? Math.max(0, event.time - firstTokenTime)\n      : undefined",
+    to: '    const decodeMsOverride = undefined',
+    why: 'the step would then be timed by this process, which may have seen its first delta seconds after the host did',
+  },
+  {
+    file: index,
+    suites: wiring,
+    label: 'a settled reading is never written down',
+    from: '    if (settled !== null) sessionState.rememberSpeed(agentId, settled)',
+    to: '    if (false) sessionState.rememberSpeed(agentId, settled)',
+    why: 'after a restart the badge would have nothing to show for the step that finished, which is the dash this work removed',
+  },
+  {
+    file: index,
+    suites: wiring,
+    label: 'a stored reading is never restored',
+    from: '        if (stored !== null) {\n          speeds.hydrateLast(agentId, stored)\n          return speeds.read(agentId)\n        }',
+    to: '        if (false) {\n          speeds.hydrateLast(agentId, stored)\n          return speeds.read(agentId)\n        }',
+    why: 'a restarted host would show a dash for every conversation that has already produced a step',
+  },
+  {
+    file: index,
+    suites: wiring,
+    label: 'a late restore never happens',
+    from: '        void Promise.resolve(sessionState.load(agentId)).then(() => {\n          const late = sessionState.readSpeed(agentId)\n          if (late !== null) speeds.hydrateLast(agentId, late)\n        }, () => { /* a session whose file cannot be read keeps its live reading */ })',
+    to: '        void Promise.resolve(sessionState.load(agentId)).then(() => {}, () => {})',
+    why: 'the first read after a restart answers before the file has been read, so without this the badge would keep a dash until the meter moved on its own',
+  },
+  {
+    file: index,
+    suites: wiring,
+    label: 'disposal leaves the restore guard behind',
+    from: '    hydratedSpeed.delete(agentId)',
+    to: '    // hydratedSpeed.delete(agentId)',
+    why: 'a session that is reopened later in this process would be refused its own file, because the guard says it was already looked up',
+  },
+
+  // ---------------------------------------------------------------------
+  // The client: three clocks, one takeover, and a background tab that costs nothing
   // ---------------------------------------------------------------------
   {
     file: client,
     suites: view,
-    label: 'a live reading is asked for twice a second',
-    from: '    const SPEED_FAST_MS = 250',
-    to: '    const SPEED_FAST_MS = 500',
-    why: 'the number has to move faster than the eye reads it or it reads as a series of unrelated samples; twice a second is visibly stepped at the speeds a reply actually runs',
+    label: 'the badge asks four times a second again',
+    from: '    const SPEED_FAST_MS = 500',
+    to: '    const SPEED_FAST_MS = 250',
+    why: 'over a remote tunnel this doubles the requests for a number that moves twice a second either way, and the budget was halved on purpose',
   },
   {
     file: client,
     suites: view,
-    label: 'a live reading is asked for once every two seconds',
-    from: '    const SPEED_FAST_MS = 250',
-    to: '    const SPEED_FAST_MS = 2000',
-    why: 'the fast clock is the feature: at the slow rate the badge shows the same average the host already shows, one more time, in a place that costs a request',
+    label: 'the linger is four seconds again',
+    from: '    const SPEED_LINGER_MS = 2000',
+    to: '    const SPEED_LINGER_MS = 4000',
+    why: 'the held live number would then outlive the settle it is bridging to, and the badge would keep pulsing blue for a reply that is over',
   },
   {
     file: client,
     suites: view,
-    label: 'an active reading is scheduled on the idle clock',
-    from: '              schedule(SPEED_FAST_MS)',
-    to: '              schedule(SPEED_IDLE_MS)',
-    why: 'the reading says the model is typing and the client goes quiet for ten seconds, so the number freezes while the text keeps arriving',
+    label: 'the settled reading never takes over from the held one',
+    from: "      const settledAfterHeld = last !== null\n        && typeof held.current.revision === 'number'\n        && typeof reading?.revision === 'number'\n        && reading.revision > held.current.revision",
+    to: '      const settledAfterHeld = false',
+    why: 'the badge would keep the live-styled number for the whole linger after the authoritative reading for that step has already arrived',
   },
   {
     file: client,
     suites: view,
-    label: 'a just-finished reply is watched at the idle rate',
-    from: '            schedule(warm === true ? SPEED_SLOW_MS : SPEED_IDLE_MS)',
-    to: '            schedule(SPEED_IDLE_MS)',
-    why: 'the moment after a paragraph ends is exactly when the next one may start; dropping straight to the idle clock misses the beginning of every second paragraph',
+    label: 'a background tab is treated as visible',
+    from: "          hidden = document.visibilityState === 'hidden'\n        }",
+    to: "          hidden = false\n        }",
+    why: 'a tab left in the background would keep polling a route for a number nobody is reading, which is the tunnel traffic this change removed',
   },
   {
     file: client,
     suites: view,
-    label: 'a session that never streamed polls as though it had',
-    from: '            schedule(warm === true ? SPEED_SLOW_MS : SPEED_IDLE_MS)',
-    to: '            schedule(SPEED_SLOW_MS)',
-    why: 'every open panel would ask for a speed every two seconds for a conversation that has never produced one; the long poll is what makes an idle badge cost one request per deadline instead of a request per two seconds',
+    label: 'a background tab keeps its request in flight',
+    from: '            if (pending !== null) {\n              pending.abort()\n              pending = null\n            }',
+    to: '            if (pending !== null) {\n              pending = null\n            }',
+    why: 'the server would keep one connection and one interval alive for up to twenty-five seconds per conversation the reader has left',
   },
   {
     file: client,
     suites: view,
-    label: 'the long poll never names a revision',
-    from: "            const query = after === null ? '' : `&after=${after}`",
-    to: "            const query = ''",
-    why: 'without the revision the server has nothing to wait for and answers at once, so the client is back to a timer with a two-second floor — the exact behaviour the long poll replaced, at the exact moment a reply begins',
+    label: 'a background tab keeps its timers',
+    from: '            if (timer !== null) {\n              clearTimeout(timer)\n              timer = null\n            }\n            if (repaint !== null) {\n              clearTimeout(repaint)\n              repaint = null\n            }',
+    to: '            if (timer !== null) {\n              timer = null\n            }\n            if (repaint !== null) {\n              repaint = null\n            }',
+    why: 'the badge would resume asking on its own while the page is hidden, and the pause would be a pause in nothing',
   },
   {
     file: client,
     suites: view,
-    label: 'the badge keeps waiting on the revision it first saw',
-    from: "            if (typeof next?.revision === 'number' && Number.isFinite(next.revision)) revision.current = next.revision",
-    to: '            if (false) revision.current = next.revision',
-    why: 'a wait that names a stale revision is answered immediately and forever after, so every request turns into a spin: the panel asks, is told the same old thing changed, and asks again with no delay at all',
+    label: 'coming back does not ask',
+    from: '          if (pending === null) ask()',
+    to: '          if (false) ask()',
+    why: 'the badge would wait out whatever the last answer scheduled, and the meter may have moved several times while nobody was looking',
   },
   {
     file: client,
     suites: view,
-    label: 'the last number vanishes the instant the window empties',
-    from: '      const heldFresh = held.current.at !== 0 && now - held.current.at < SPEED_LINGER_MS',
-    to: '      const heldFresh = false',
-    why: 'the moment the reply stops is the moment the reader looks up; a badge that blinks out exactly then reports nothing at the only time it was wanted',
+    label: 'the visibility listener is never removed',
+    from: "          if (watchesVisibility === true) document.removeEventListener('visibilitychange', onVisibility)",
+    to: '          // the listener stays for the life of the page',
+    why: 'every session switch would add another listener, and each of them would ask on every return to the tab',
   },
   {
     file: client,
     suites: view,
-    label: 'the last number never expires',
-    from: '      const heldFresh = held.current.at !== 0 && now - held.current.at < SPEED_LINGER_MS',
-    to: '      const heldFresh = held.current.at !== 0',
-    why: 'a number that never expires is a badge that is always there, reporting the speed of a reply that finished an hour ago',
+    label: 'a hidden tab still schedules its next ask',
+    from: '          if (stopped || hidden) return\n          // One ask timer, always.',
+    to: '          if (stopped) return\n          // One ask timer, always.',
+    why: 'the pause would be a pause in nothing: an answer that lands while the page is hidden would arm the next request, and the badge would keep polling a tab nobody is looking at',
   },
   {
     file: client,
     suites: view,
-    label: 'a new conversation inherits the last one\'s number',
-    from: '        held.current = { tps: 0, at: 0 }\n        revision.current = null\n        setReading(null)',
-    to: '        held.current = held.current\n        revision.current = revision.current',
-    why: 'this component instance is reused across conversations, so the held number outlives the one it belongs to and paints for up to four seconds as the next conversation\'s speed — and a stale revision makes the next long poll name a position in a meter the user is no longer looking at',
+    label: 'a reasoning reading is announced as the answer',
+    from: "            ? `思考输出速度 ${formatSpeed(shown)} tok/s`",
+    to: "            ? `输出速度 ${formatSpeed(shown)} tok/s`",
+    why: 'a reader watching an empty reply would be told the answer is arriving, which is the one thing the phase exists to prevent',
   },
   {
     file: client,
     suites: view,
-    label: 'an abandoned request keeps its connection',
-    from: `          if (pending !== null) pending.abort()`,
-    to: `          if (pending !== null) pending = null`,
-    why: 'a long poll is unanswered for up to twenty-five seconds on purpose, so one left behind by a conversation the reader has left holds a socket and a hundred-millisecond interval on the server until the deadline — and switching a few times in a row stacks them in front of the new conversation',
+    label: 'a settled reading is announced as a live one',
+    from: "          ? `最近一次生成速度 ${formatSpeed(shown)} tok/s`",
+    to: "          ? `输出速度 ${formatSpeed(shown)} tok/s`",
+    why: 'the same digits mean different things live and settled, and a reader who lands on the badge would think the reply is still going',
   },
   {
     file: client,
     suites: view,
-    label: 'the repaint timer outlives the panel',
-    from: '          if (timer !== null) clearTimeout(timer)\n          if (repaint !== null) clearTimeout(repaint)',
-    to: '          if (timer !== null) clearTimeout(timer)',
-    why: 'the cleanup is the only place that knows about this timer; leaving it behind means a fired repaint calls a setState on an unmounted component every time a conversation is closed inside the grace period',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'each warm poll stacks another repaint timer',
-    from: '              if (repaint !== null) clearTimeout(repaint)\n              repaint = setTimeout(',
-    to: '              repaint = setTimeout(',
-    why: 'a warm window is polled every two seconds and the grace period is four, so two timers are always in flight; without the clear the older one fires first and the second one is the only one that can ever be cancelled',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'an expired number is never repainted away',
-    from: '            if (held.current.at !== 0) {',
-    to: '            if (false) {',
-    why: 'nothing else fires at that moment — the next poll is two seconds away — so without this timer the number stays on screen until something unrelated re-renders the panel',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a live reading does not arm the repaint',
-    from: '            if (held.current.at !== 0) {',
-    to: '            if (next?.active !== true && held.current.at !== 0) {',
-    why: 'a reply goes quiet between paragraphs and while a tool call is assembled, and with a held request the next answer can be half a minute away; with the repaint armed only on the non-active path the last live number stays on screen in the live style for the whole pause',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a held request is followed by a wait as long as the hold',
-    from: '            const wasHeld = heldFor >= SPEED_WAIT_MS / 2',
-    to: '            const wasHeld = false',
-    why: 'schedule() runs after the answer arrives, so a delay chosen there is not a margin around the server deadline but a second quiet period of the same length; a reply that lands inside it is one the badge never sees, which is the symptom this whole change exists to remove',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'every answer is treated as if it had been held',
-    from: '            const wasHeld = heldFor >= SPEED_WAIT_MS / 2',
-    to: '            const wasHeld = true',
-    why: 'a host that answers at once and ignores `after` would then be asked again with no delay at all, turning the badge into a spin loop against a route that never waits',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the hold is measured from the wrong end',
-    from: '            const heldFor = Date.now() - askedAt',
-    to: '            const heldFor = 0',
-    why: 'a request that really was held then looks instant, so the client falls back to a timer and stops using the long poll it just proved works — the delay is back to being chosen by the client instead of by the event',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a zero reading is shown as a number',
-    from: "      const idle = measured === false",
-    to: "      const idle = false",
-    why: 'a dash and a zero are different statements: the first says nothing is arriving, the second says something arrived at a rate of nothing. Here the number is zero, so the last real reading is replaced by a claim that output is happening at zero speed — a stale number kept on screen is a different mutation, and a different failure',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a host that has no speed route gets a permanent dash',
-    from: "      if (known === false) return null",
-    to: "      if (false) return null",
-    why: 'an older host half has the panel but not the route, and a permanent dash in its header is a widget that will never say anything — the one case where drawing nothing is the honest answer',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'a message that arrived at once is the fastest ever',
-    from: '    const span = Math.max(MIN_SPAN_MS, this.now() - startedAt)',
-    to: '    const span = Math.max(1, this.now() - startedAt)',
-    why: 'a four-delta message can arrive inside twenty milliseconds, and dividing by that reports five thousand tokens a second — one such message makes the standing number claim a speed the provider never reached, which is the same floor the live window already applies',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'a settle with no text behind it is recorded as a message',
-    from: `    const ratio = outputTokens / measured
-    if (!Number.isFinite(ratio) || ratio <= 0) return`,
-    to: `    const ratio = outputTokens / measured
-    if (!Number.isFinite(ratio) || ratio <= 0) {
-      entry.last = { tokens: outputTokens, ms: span }
-      return
-    }`,
-    why: 'a settle nothing streamed behind has no duration to divide by, so recording it would put a message on the badge whose speed is a number the provider never ran at — and it would replace the real last message while doing it',
-  },
-  {
-    file: speed,
-    suites: meter,
-    label: 'the last message outlives the session that produced it',
-    from: `    this.sessions.delete(agentId)
-    this.ratios.delete(agentId)`,
-    to: `    this.sessions.delete(agentId)`,
-    why: 'the ratios map is keyed by session too, so one leaked entry per conversation ever opened, and a reused id inherits a scale learned in a different conversation',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the last message outranks the reading that just stopped',
-    from: '      const shown = liveReading !== null ? liveReading.tps : heldFresh === true ? held.current.tps : last !== null ? last.tps : 0',
-    to: '      const shown = liveReading !== null ? liveReading.tps : last !== null ? last.tps : heldFresh === true ? held.current.tps : 0',
-    why: 'the freshest statement about a reply that just ended is that reply own window, not the previous message; putting the previous message first makes a fast answer look slower the moment it finishes',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a failed ask blanks the badge',
-    from: '            schedule(SPEED_IDLE_MS)\n          }\n        }',
-    to: '            held.current = { tps: 0, at: 0 }\n            setReading(null)\n            schedule(SPEED_IDLE_MS)\n          }\n        }',
-    why: 'one failed request — a reload mid-request, a route that is briefly absent while the host reloads the plugin — would take the number away until the next successful read, and the retry is ten seconds out',
+    label: 'the settled tooltip drops the numbers behind the rate',
+    from: "          ? `最近一次模型生成 ${formatSpeed(shown)} tok/s（${last?.tokens ?? 0} tok / ${((last?.ms ?? 0) / 1000).toFixed(1)}s）`",
+    to: "          ? `最近一次模型生成 ${formatSpeed(shown)} tok/s`",
+    why: 'a rate with nothing behind it cannot be checked, and the tooltip is the only place with room for the two numbers it came from',
   },
   {
     file: client,
@@ -695,7 +689,7 @@ const mutations = [
     label: 'a fast reading keeps a decimal',
     from: '      if (value >= 10) return String(Math.round(value))\n      return String(Math.round(value * 10) / 10)',
     to: '      return String(Math.round(value * 10) / 10)',
-    why: 'at four readings a second a decimal place is a digit that changes for no reason the reader can see, and it makes the badge jump between two widths',
+    why: 'at two readings a second a decimal place is a digit that changes for no reason the reader can see, and it makes the badge jump between two widths',
   },
   {
     file: client,
@@ -732,6 +726,9 @@ const backups = new Map()
 const known = [
   '`estimateTokens` on a non-string is covered by `speed.test.mjs` but not mutated here: the only caller passes `chunk.text`, whose type the host already validated',
   'the `title` attribute on the badge is not mutated: it is decoration, and `test/client.test.mjs` asserts the `aria-label` instead',
+  'the warm-up thresholds (`MIN_WARMUP_MS`, `MIN_WARMUP_TOKENS`) are not mutated: every fixture here streams ten or twenty tokens a delta, so both branches initialise on the first mark and no assertion can tell them apart',
+  'the lower half of the short-interval clamp (`smoothedTps * 0.4`) is not mutated: it cannot bind. The clamp only applies when `dt < 500`, and the window rate can only fall below 0.4x of the smoothed value once the old marks have aged out — which takes the full two-second window, and a gap that long is `dt >= 500` by definition. Measured: removing the lower bound leaves every suite green',
+  '`schedule` clearing the timer it is about to replace is not mutated: reaching it needs two answers landing while a timer is already armed, and the client has no path that arms a second one — `ask` clears the armed timer before it runs, and the visibility handler refuses to ask while a request is out. It is defence against a shape that cannot happen yet, not a behaviour a suite can stage',
 ]
 
 try {
