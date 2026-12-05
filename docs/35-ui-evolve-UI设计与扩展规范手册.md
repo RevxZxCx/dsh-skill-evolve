@@ -1,0 +1,224 @@
+# 35 · `ui-evolve` UI 更新、动效设计与新卡片扩展规范手册
+
+> **状态**：**最新**（活手册，随 `packages/ui-evolve` UI 演进就地维护）  
+> **前置必读**：[`27-开发与集成手册.md`](./27-开发与集成手册.md)（十步开发流程与注册点）、[`28-性能审查手册.md`](./28-性能审查手册.md)（7 条性能预算）  
+> **配套参考**：[`34-ui-evolve-紧凑交互与动效重构方案.md`](./34-ui-evolve-紧凑交互与动效重构方案.md)、[`packages/ui-evolve/README.md`](../packages/ui-evolve/README.md)、[`prototypes/34-ui-evolve-compact-ux.html`](./prototypes/34-ui-evolve-compact-ux.html)
+
+---
+
+本手册总结 [`packages/ui-evolve`](../packages/ui-evolve/README.md) 在多轮真机重构与审查中沉淀出的工程方法论，回答四个长期问题：
+
+1. **怎么改**：后续更新插件 UI 的标准流程、Token 契约与常见 CSS/DOM 深坑；
+2. **怎么做特效**：缓动物理曲线、合成层策略、内置动效原语与无障碍降级；
+3. **哪里做 / 哪里不做**：不同交互与刷新路径的动效分级决策矩阵；
+4. **怎么排与怎么扩**：三档宽度下的卡片布局规范，以及新增一张卡片部件时的完整设计思路与代码骨架。
+
+---
+
+## 1 · 更新插件 UI 的标准方法与工程红线
+
+### 1.1 六步 UI 迭代闭环
+
+UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`），仍必须走完以下闭环：
+
+1. **先原后码（较大改动适用）**：视觉与动效变化较大时，先在 [`docs/prototypes/`](./prototypes/34-ui-evolve-compact-ux.html) 用零依赖单文件 HTML 原型固定交互与双主题效果，避免在 `client.js` 7600+ 行上下文里盲调。
+2. **遵守源码边界**：
+   - `packages/ui-evolve/lib/client.js` 是**无构建手写 bundle**，禁止使用 `import`/构建语法。
+   - 列宽与定位几何唯一源码是 [`packages/ui-evolve/lib/gutter.js`](../packages/ui-evolve/lib/gutter.js)，禁止手改 `client.js` 中的内联几何块；改 `gutter.js` 后必须执行 `npm run sync`，由 [`test/gutter-drift.test.mjs`](../test/gutter-drift.test.mjs) 校验字节级一致。
+3. **补齐测试与变异锚点**：`npm run gate:fast` 全绿只是底线，涉及 CSS 规则字面量（如 `.dsse-row`、`.dsse-row-open`、`.dsse-fileicon`）时，必须检查 `scripts/mutate-*.mjs` 中对应的精确替换锚点是否失配。
+4. **串行运行受影响变异**：运行 `npm run gate:mutate -- --changed`（或在 `gutter.js` 有未提交改动时串行直跑 `node scripts/mutate-language-and-files.mjs`、`node scripts/mutate-checklist-panel.mjs`、`node test/mutate-panel.mjs`），逃逸数必须为 0。
+5. **一次性子代理独立审查**：遵循 `bounded-diff-code-review` 派发一次性 `research` 子代理（严禁复用、严禁降级自审），收敛至 `0 P0 / 0 P1 / 0 P2`（P3 只记不修）。
+6. **重启宿主真机核验**：主进程与客户端 bundle 均存在启动缓存，**改任何 `lib/*.js` 必须重启 `DeepSeek Harness.exe`**。
+   - 若本机启用了 Remote Web UI 鉴权，`npm run verify:live` 回环请求可能返回 `401 error.auth.required`，可通过 `POST /api/pair/issue` 获取局域网配对链接在浏览器中核验布局、动效与拖拽；
+   - **安全上下文限制**：非 HTTPS 的局域网源（如 `http://192.168.x.x:19387`）下浏览器不暴露 `navigator.clipboard`，剪贴板与复制下拉菜单等依赖安全上下文的交互必须在 Electron 桌面端窗口实机确认。
+
+### 1.2 宿主 `--dsw-*` Token 契约（`test/tokens.test.mjs` 强制执行）
+
+- **禁止自造色板**：颜色一律复用 [`test/host-tokens.txt`](../test/host-tokens.txt) 中定义好的宿主 `--dsw-*` 变量，确保浅色/深色主题自动跟随切换。
+- **必须带兜底色**：每处 `var(--dsw-..., fallback)` 都必须写回退色，禁止出现无回退的裸 `var(--dsw-...)`（`test/tokens.test.mjs` 直接拦截）。
+- **透明度混色统一用 `color-mix`**：深浅双主题下需要主色调透明底色或渐变停靠点时，优先使用 `color-mix(in srgb, var(--dsw-alias-state-business-primary, #2f4bd8) 14%, transparent)`，不要硬编码仅在浅色模式下成立的白色/黑色 `rgba`。
+- **挂载到 `document.body` 的元素自带曲线回退**：例如 `.dsse-spark` 直接追加到 `document.body` 上，处于 `.dsse-monitor` / `.dsse-layer` / `.dsse-suggest` 作用域外，动画声明必须写成 `var(--dsse-ease-out, cubic-bezier(0.22,1,0.36,1))`。
+
+### 1.3 本仓库已踩过的 CSS / DOM 深坑清单
+
+| 坑点 | 症状 | 规范写法 |
+| --- | --- | --- |
+| `animation-fill-mode: both` 锁死常态 `transform` | `.dsse-card` 入场动画结束后，`forwards` 压住常规 `:hover { transform: translateY(-1px) }` 导致卡片悬停不浮起 | 入场动画统一用 `backwards`（如 `.dsse-card { animation: dsse-card-enter 280ms ... backwards }`） |
+| 规则书写顺序覆盖 `:hover` | `.dsse-monitor-body .dsse-card { box-shadow: none }` 特异性高于 `.dsse-card:hover`，压掉阴影与描边 | 必须在其后紧跟更高或同权重的 `.dsse-monitor-body .dsse-card:hover` |
+| `filter` 与 `mask` 同节点合成 | 把 `drop-shadow` 写在带 `mask-composite: exclude` 的 `::before` 伪元素上，光晕会被裁回 2 px 环带内部导致平直无光 | 旋转彩环写在 `::before` + `mask`，外发光 `filter: drop-shadow(...)` 写在宿主按钮本身（如 `.dsse-qa-expand[data-sweep="true"]`） |
+| WAAPI 动画中途读高度 | `Clip` 收起/展开动画尚未结束时再次测量 `scrollHeight` / `clientHeight`，读到过渡中途帧高度 | 测量前先执行 `animRef.current?.cancel?.()` 清掉在途动画 |
+| 注释早闭破坏整段样式 | CSS 注释中误放 `*/` 导致紧随其后的第一条规则被当成语法错误吞掉 | `CSS` 模板内注释严禁嵌套 `*/`，单测需用正则校验注释后首条规则可解析 |
+| `padding` 留在 `.dsse-card-body` 造成渐隐“白条” | 当列表本身带有 `overflow:hidden` 与 `::after` 底部渐隐时，父容器外围 padding 会在底部留出一截透明/白条缝隙 | 启用 `Card` 的 `flush: true`（`data-flush="true"` 令 `.dsse-card-body` 零内边距），将 `padding` 下沉至可滚动/渐隐子容器内部（如 `.dsse-pill-wrap`、`.dsse-files`） |
+| 会话切换时 `useEffect` 覆盖 `useLayoutEffect` | 切换会话引发的异步 `useEffect` 把折叠行数复位，打掉子组件刚刚测出来的真实网格行数 | 由子组件 `useLayoutEffect` 报告行数，父级仅在非当前视图时重置（如 `if (topCard !== "quick") setQuickRows(1)`） |
+
+---
+
+## 2 · 特效与动效设计体系
+
+### 2.1 三条物理曲线与非对称时序
+
+在 `.dsse-monitor,.dsse-layer,.dsse-suggest` 上统一声明三条标准缓动曲线，禁止散落自定义线性或乱跳的 `cubic-bezier`：
+
+| Token | 值 | 物理手感与用途 |
+| --- | --- | --- |
+| `--dsse-ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | **快启柔停**：卡片入场、内容切换（`.dsse-morph`）、列表 `max-height` 展开、水波纹/火花散开 |
+| `--dsse-ease-spring` | `cubic-bezier(0.34, 1.52, 0.64, 1)` | **轻过冲弹簧**：分段器滑块 `.dsse-seg-thumb`、胶囊/图标悬停微弹、弹窗入场、开关拨片与按压回弹 |
+| `--dsse-ease-smooth` | `cubic-bezier(0.4, 0, 0.2, 1)` | **平滑过渡**：背景色、边框色、透明度、聚光灯淡入淡出 |
+
+**非对称时长建议**：
+- 按压回弹（`:active { transform: scale(0.95~0.985) }`）：`120–140 ms`；
+- 悬停反馈与开关切换：`140–200 ms`；
+- 入场 / 切卡 / 弹窗显现：`220–280 ms`（退场应更干脆，约 `150–180 ms`）；
+- 流光掠过（`.dsse-pill::after` / `.dsse-suggest-item::after`）：`460–520 ms`。
+
+### 2.2 属性选择原则：合成层优先
+
+1. **高频与悬停动效只改 `transform` 和 `opacity`**（配合 `border-color` / `box-shadow` 小范围使用），严禁动画 `width`、`height`、`top`、`left`、`margin`、`padding`。
+2. **折叠高度例外边界**：`max-height` 仅用于可预测上限的容器展开/收起（如 `.dsse-pill-wrap`、` .dsse-files`、`.dsse-qa-grid` `260–280 ms`），`Clip` 长文本使用 WAAPI `node.animate`；长列表内部滚动条严禁绑定逐帧滚动动画。
+3. **零悬停零开销**：全卡片跟随聚光灯 `.dsse-spot::before` 在不悬停时保持 `opacity: 0`，仅在指针进入且移动时通过事件回调更新坐标。
+
+### 2.3 内置可复用特效原语（优先复用，不重复造轮子）
+
+[`packages/ui-evolve/lib/client.js`](../packages/ui-evolve/lib/client.js#L144-L220) 已封装好四项基础原语与若干通用 CSS 类，新增交互或卡片时直接复用：
+
+1. **`reducedMotion()`**：检查 `(prefers-reduced-motion: reduce)`；JS 触发瞬时 DOM 特效前先调用，命中则直接跳过。
+2. **`trackSpotlight(event)` + `.dsse-spot`**：使用 `WeakMap`（`spotlightFrames`）+ `requestAnimationFrame` 将每帧多次 `pointermove` 合成为最多 1 次 `getBoundingClientRect()` 读取与 `--dsse-mx` / `--dsse-my` 写入，配合 `.dsse-spot::before` 绘制 `240px` 辐射聚光灯。
+3. **`spawnRipple(container, event)` + `.dsse-ripple`**：在点击坐标生成点击水波纹，利用 `.unref()` 定时器在 `460 ms` 后自动 `.remove()` 清理 DOM。
+4. **`spawnSparks(anchorEl)` + `.dsse-spark`**：在锚点元素中心迸发 `6` 颗微光粒子（交替 `data-tone="success"|"brand"`），`400 ms` 后自动移除且定时器 `.unref()` 不阻塞进程退出。
+5. **通用样式态**：
+   - `.dsse-morph`（视图切换时的柔焦浮入）；
+   - `.dsse-qa-expand[data-sweep="true"]`（待展开状态下的 `conic-gradient` 旋转彩色流光环 + 外发光，用于顶栏「快捷」与「总结」折叠态）。
+
+### 2.4 双重无障碍降级纪律
+
+所有新特效必须同时满足 CSS 与 JS 两层降级（见 `client.js` `@media (prefers-reduced-motion: reduce)`）：
+- CSS 层覆盖 `.dsse-monitor`、`.dsse-layer`、`.dsse-suggest` 下全部元素及其 `::before`/`::after`（动画/过渡压缩至 `0.001ms`），隐藏装饰性伪元素动画（`.dsse-spot::before`、`.dsse-pill::after`、`.dsse-queue[data-pending="true"]::after`、`.dsse-spark`、`.dsse-ripple`）。
+- **关键区别**：承载状态信息的指示器不能整个抹掉，例如 `.dsse-qa-expand[data-sweep="true"]::before` 在 `reduced-motion` 下**保留一圈静态彩色环、只停止旋转**（`animation: none`），让关掉动效的用户仍能看清「这里还有折叠内容」。
+
+---
+
+## 3 · 动效分级矩阵：哪些地方该做、哪些地方绝不做
+
+| 级别 | 适用场景 | 推荐特效做法 | 仓库现例 |
+| --- | --- | --- | --- |
+| **Ⅰ 应该做**（高频直接反馈） | 用户主动悬停、点击、拖拽、切换页签、弹窗打开、复制成功 | 微浮缩放 + 边框/光柱亮起 + 图标轻歪、点击水波纹、成功粒子、滑块弹簧位移、内容 `.dsse-morph` | `.dsse-pill:hover`、`.dsse-row:hover`、`spawnRipple`、`spawnSparks`、`.dsse-seg-thumb` |
+| **Ⅱ 克制做**（可消退状态提示） | 待处理队列、流式输出实时状态、折叠态待展开引导 | 柔和低频扫描或小圆点呼吸，**状态一结束立刻停止动画** | `.dsse-queue[data-pending="true"]`、`.dsse-speed[data-live="true"]`、`.dsse-qa-expand[data-sweep="true"]`、`.dsse-qa-del[data-confirm="true"]` |
+| **Ⅲ 严禁做**（反模式与性能禁忌） | **1. SSE 增量刷新**<br>**2. 流式输出高频路径与幽灵提示**<br>**3. 会顶动他人坐标的布局动画**<br>**4. 不可交互/已失效条目** | 禁止后台刷新重播 `.dsse-rail[data-enter="true"]`；禁止在 `childList` 上做每 token 动画，**已定稿不做 `SuggestGhost` 流光或键帽呼吸**；禁止在按钮自身上做高度变化导致连点偏移；禁止给失效行加可点击悬停假象 | `entered` 仅随首次就绪/切会话触发；`test/client.test.mjs` 断言 `dsse-text-shimmer`/`dsse-key-breathe` 保持排除；`.dsse-row[data-status="missing\|invalid\|unresolved\|folder"]` 屏蔽光柱与图标倾斜 |
+
+---
+
+## 4 · 卡片布局规范与三档宽度适配
+
+### 4.1 三档监视列宽度与拖拽契约
+
+- 右侧监视列宽度源定义在 [`packages/ui-evolve/lib/gutter.js`](../packages/ui-evolve/lib/gutter.js)：
+  - `MONITOR_MIN_WIDTH = 220`、`MONITOR_DEFAULT_WIDTH = 300`、`MONITOR_MAX_WIDTH = 460`
+  - `MONITOR_WIDTH_TIERS = Object.freeze([220, 340, 460])`，由 `snapMonitorWidth(asked)` 执行最近档位吸附。
+- **所有新布局必须在 `220 px` 最窄档下成立**：
+  - 扣去 body 水平内边距 `10px × 2` 与卡片边线 `2px` 后，**卡片内部可用净宽仅 `198 px`**；
+  - 卡片标题（`.dsse-card-title`）、计数（`.dsse-head-stats`）、长文件名（`.dsse-name`）与胶囊名必须配合 `min-width: 0` + `overflow: hidden` + `text-overflow: ellipsis` + `white-space: nowrap`；
+  - 工具/胶囊容器禁止定死大于 `198 px` 的不可折行宽度，优先采用 `flex-wrap: wrap` 或自适应 Grid。
+
+### 4.2 上下双区结构
+
+1. **吸顶顶部主卡（`.dsse-col-top` > `.dsse-col-card.dsse-spot`）**：
+   - **第一行 `.dsse-top-row`**：左侧为高频/动作入口（`.dsse-queue` 待审建议），中间靠 `margin-left: auto` 的状态徽标（`SpeedBadge`）隔开右侧工具图标（刷新、设置），**变化宽度的数字绝不能插在两个固定点击按钮中间**。
+   - **第二行 `.dsse-top-switch`**：左侧为互斥视图分段开关 `.dsse-seg`（`总结 | 快捷`），右侧为 `.dsse-top-actions`。操作按钮按当前激活子视图动态精简，共用的折叠开关 `.dsse-qa-expand`（切至总结时叠加 `.dsse-recap-expand`）在可折叠且未展开时点亮 `data-sweep="true"`。
+2. **下半区滚动列表（`.dsse-monitor-body` > `.dsse-rail[data-embedded="true"]`）**：
+   - 卡片间统一间距 `gap: 8px`；
+   - **空即隐藏原则**：没有任何可展示内容时整张卡片返回 `null` 不占位（严禁画出一张空卡片写“暂无数据”）。
+
+### 4.3 三种标准高密度正文模板
+
+| 模板类型 | 代表卡片 | 关键几何参数 | 默认折叠门槛 |
+| --- | --- | --- | --- |
+| **流式胶囊流**（`.dsse-pill-flow`） | 技能与 MCP | `gap: 4px`，单枚 `.dsse-pill` 最小高 `24px`，圆角 `999px`，图标 + 单行缩略名 + 紧凑徽标 | `SKILLS_FOLD_COUNT = 6`，折叠态 `.dsse-pill-wrap` 高 `66px` |
+| **高密度单行列表**（`.dsse-files`） | 产出文件 | `.dsse-row` 最小高 `24px`、`gap: 2px`，文件大小常态靠右占位、悬停隐退让位给 `.dsse-row-actions` | `FOLDED_FILES = 7`，折叠高度 `calc(7 * 26px + 16px)`（`198px`），展开上限 `FILE_LIST_MAX_PX = 310px` |
+| **自适应图标格**（`.dsse-qa-grid`） | 快捷操作 | `grid-template-columns: repeat(auto-fill, minmax(48px, 1fr))`，`48px × 48px`、`gap: 4px` | 默认 1 行 `48px`，展开上限 4 行 `204px` |
+
+### 4.4 标准 `Card` 外壳与全宽渐隐准则
+
+- **头部固定，不放悬浮底角遮挡按钮**：下层卡片的折叠开关使用头部右侧常驻 `.dsse-head-toggle`，保证展开与收起前后鼠标坐标完全不动、且不遮挡列表最后一行内容。
+- **`flush: true` 全宽渐隐**：凡内容存在折叠与底部渐变遮罩（`::after`）的卡片，**务必**传入 `flush: true`（`data-flush="true"`），把内边距 `6px 8px` 放在内部的滚动/裁剪包裹器上，令 `::after` 渐隐渐变左右贴齐卡片边线 `left: 0; right: 0; bottom: 0`，杜绝内容区域与边框之间出现内部“白条”错层。
+
+---
+
+## 5 · 新增卡片部件的设计思路与落地模板
+
+当你准备在面板中新增一块卡片功能时，严格按下面四步推进：
+
+### 第 0 步：先过准入与落位决策（先于写代码）
+
+1. **走 `docs/27` §7 四问**：归属哪个包、是否有现成先例、是否给每轮/每事件增加额外路径、量化验收标准是什么。
+2. **决定它放在哪一层**：
+   - **能并入既有卡片分组或顶栏切换就不要单开新卡**：监视列默认首屏空间极其宝贵（300 px 宽桌面视口通常只能舒适容纳「顶卡 + 2 张紧凑卡片」）；若信息与已有主题同源（如更细分的文件状态、工具子统计），优先做成现有卡片内的子分组（`.dsse-group`）或顶卡内部状态。
+   - **只有满足三项独立性才单建一张下层 `Card`**：有独立生命周期/关闭开关、数据量可动态折叠、与现有「总结/快捷」「技能/MCP」「产出文件」语义正交。
+3. **不触发热路径放大**：禁止因新卡片增加对宿主状态目录的全量扫描、禁止在 SSE 流式 token 期间每秒读写文件，载荷预算须经 [`docs/28-性能审查手册.md`](./28-%E6%80%A7%E8%83%BD%E5%AE%A1%E6%9F%A5%E6%89%8B%E5%86%8C.md) 与 `node scripts/perf-budget.mjs` 守卫（参见 `scripts/perf-budget.mjs` 实测预算）。
+
+### 第 1 步：先画状态机与会话生命周期
+
+新卡片组件必须在实现前明确四种状态的表现：
+1. **未就绪 / 无内容**：返回 `null`，绝不提前画空白占位框；
+2. **精简折叠态**（默认态）：控制首屏垂直占用 ≤ 2–4 行，超限由尾部全宽渐变引导 + 头部 `.dsse-head-toggle` 展开，且只有真的超出上限才渲染 `.dsse-head-toggle`；
+3. **展开滚动态**：设好明确的 `max-height` 滚动封顶（如 `<= 320px`）与 `overscroll-behavior: contain`，防止一张超长卡片把其余卡片推离视口；
+4. **错误 / 不可用态**：不可点条目置 `cursor: default`、降灰（`--dsw-alias-label-tertiary`）并屏蔽 hover 微动效；破坏性操作（删除/清空）复用 `2500 ms` 原地二次确认 + 组件卸载/切会话清理定时器。
+
+**切换会话必清清单**：在 `Cards` / 组件内随 `sessionId` 变化时，重置展开态/编辑态/临时菜单 `menuFor`/确认态定时器，防止上一会话的 UI 残影带进下一会话。
+
+### 第 2 步：标准卡片 JSX + CSS 复用模板
+
+下层新卡片直接复用 `Card(props)` 组件，不要手写第二套卡片容器和聚光灯绑定：
+
+```js
+// 1) 计算折叠阈值与是否需要头部开关
+const foldable = items.length > MY_FOLD_COUNT
+const expanded = myOpen === true || foldable === false
+
+// 2) 为空不渲染
+if (items.length === 0) return null
+
+// 3) 复用标准 Card + flush + headAction
+jsx(Card, {
+  title: '部件标题',
+  meta: `${items.length} 项`, // 或传自定义 head: jsxs('div', { className: 'dsse-head-stats', ... })
+  flush: true,                 // 底部有渐隐时必传，消除边缘白条
+  headAction: foldable === false
+    ? undefined
+    : jsxs('button', {
+        type: 'button',
+        className: 'dsse-head-toggle',
+        'aria-expanded': myOpen === true,
+        title: myOpen === true ? '收起' : `展开全部 ${items.length} 项`,
+        onClick: () => setMyOpen((v) => !v),
+        children: [
+          jsx('span', { children: myOpen === true ? '收起' : `+${items.length - MY_FOLD_COUNT}` }),
+          jsx(Icon, { name: 'chevron', up: myOpen === true }),
+        ],
+      }),
+  children: jsx('div', {
+    className: 'dsse-my-wrap',
+    'data-open': expanded === true ? 'true' : 'false',
+    'data-has-more': foldable === true && myOpen === false ? 'true' : 'false',
+    children: items.map((item) => /* 行或胶囊，交互行加 spawnRipple / min-width: 0 */),
+  }),
+})
+```
+
+配套 CSS 最简骨架（全部走 `--dsw-*` + 兜底色，`2px` 边线内全宽渐隐）：
+
+```css
+.dsse-my-wrap{position:relative;padding:6px 8px;box-sizing:border-box;max-height:310px;overflow-y:auto;overscroll-behavior:contain;transition:max-height 280ms var(--dsse-ease-out,ease-out)}
+.dsse-my-wrap[data-open="false"]{max-height:112px;overflow:hidden}
+.dsse-my-wrap[data-open="false"][data-has-more="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:30px;pointer-events:none;background:linear-gradient(to bottom,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 0%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 58%,transparent) 52%,var(--dsw-alias-bg-layer-1,#fff) 96%)}
+```
+
+交互细节补充：
+- 若行内需要次级弹窗菜单（类似 `.dsse-row-menu`）：用内嵌相对流式或行下展开，挂 `menuRef` 调用 `scrollIntoView({ block: 'nearest' })`，并监听 `window` 的 `mousedown`（使用 `target.closest` 避开触发按钮自身）与 `Escape` 键；选定后将焦点归还触发按钮；
+- 图标按钮必须提供准确的 `aria-label`、`aria-expanded` / `aria-pressed` 与 `title`，非禁用且可点击的 `<div role="button">` 必须响应 `Enter` / `Space`。
+
+### 第 3 步：上线前核对清单
+
+- [ ] **三档宽 × 双主题 × 减弱动效**：在 `220px`、`340px`、`460px` 列宽与浅色、深色主题以及 `prefers-reduced-motion: reduce` 下均无文字截断失效、无横向溢出、无刺眼白边；
+- [ ] **门禁零异常**：`npm run gate:fast` 全绿（`test/tokens.test.mjs`、`test/gutter-drift.test.mjs`、`test/docs.test.mjs`、`scripts/perf-budget.mjs` 全部通过）；
+- [ ] **测试与变异对齐**：在 [`test/client.test.mjs`](../test/client.test.mjs) 为新组件补齐渲染、空态隐藏、折叠/展开、键盘可达性、会话切换清理及 CSS 规则断言，并在 `scripts/mutate-*.mjs`（与 [`test/mutations.test.mjs`](../test/mutations.test.mjs)）登记防退化变异点；
+- [ ] **审查、重启与台账**：经独立一次性审查子代理收敛 `0 P0/P1/P2`、重启 DSH 宿主实机验收，并在 `docs/handover/entries/` 追加分片记录后运行 `npm run handover:build`。

@@ -22,6 +22,7 @@ npm run gate:fast                       # 建立当前基线（单测 + 契约 +
 | 修 Bug（复现、定因、防回归） | `docs/27-开发与集成手册.md` §8（先走 B1–B5，再走 §2 十步） |
 | 改 `/panel`、状态文件、SSE、轮询、摘要或 `MAX_*` | `docs/28-性能审查手册.md` + `node scripts/perf-budget.mjs` |
 | 改 `skill-evolve` / `ui-evolve` / `core` | 对应包的 `packages/<pkg>/README.md` |
+| 改面板 UI、动效、卡片布局或新增卡片部件 | `docs/35-ui-evolve-UI设计与扩展规范手册.md` + `packages/ui-evolve/README.md` |
 | 查当前生效的架构决策 | `docs/handover/ACTIVE-DECISIONS.md`（历史见 `02-decisions.md`） |
 | 查历史调研、逆向、旧方案 | `docs/00-文档索引.md`（按状态栏按需翻阅，勿全量加载） |
 

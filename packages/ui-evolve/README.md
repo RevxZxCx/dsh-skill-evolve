@@ -18,7 +18,8 @@ draws the **建议** entry in its header, which opens the candidate queue, becau
 `@revxz/dsh-skill-evolve` publishes that queue as a service and this package only
 consumes it. Without that service the entry is absent, not broken.
 
-**Changing this package:** read [`docs/27-开发与集成手册.md`](../../docs/27-开发与集成手册.md) first, and
+**Changing this package:** read [`docs/27-开发与集成手册.md`](../../docs/27-开发与集成手册.md) first,
+[`docs/35-ui-evolve-UI设计与扩展规范手册.md`](../../docs/35-ui-evolve-UI设计与扩展规范手册.md) before changing panel UI/layout/effects or adding a card widget, and
 [`docs/28-性能审查手册.md`](../../docs/28-性能审查手册.md) before touching the panel's
 assembly path — one `/panel` call has a measured budget and a command that enforces it.
 
