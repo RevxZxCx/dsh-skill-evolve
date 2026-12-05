@@ -55,7 +55,7 @@ Nine keys, all optional. They are the panel's own; the detection settings live i
 | `summaryProvider` | `""` | Provider for the model shared by the panel summary and the next-step offer. Empty means borrow the session's own route — the one already proven to work for this account |
 | `summaryModel` | `""` | Model for that shared call. Only read together with `summaryProvider`; setting one alone pins nothing |
 | `monitorColumn` | `true` | Draw the cards in the column. This is the only layout there is: turning it off leaves no panel, which is what the header switch does |
-| `monitorWidth` | `300` | Width of that column in px. The grip writes it back; the ends are clamped to 220–460 in `lib/gutter.js` |
+| `monitorWidth` | `300` | Width of that column in px. Dragging `.dsse-monitor-grip` snaps to three tiers (`220 / 340 / 460 px`, `MONITOR_WIDTH_TIERS` / `snapMonitorWidth` in `lib/gutter.js`), clamped to 220–460 |
 | `panelSuggestions` | `true` | Offer the next step after a turn ends: chips above the composer, and one line of ghost text inside an empty one. Default on because the offer only costs a call when a composer asks for it |
 | `suggestionCount` | `3` | How many offers to ask for. Clamped to 2–3 in `lib/suggest.js` — one chip is a button, not a choice |
 | `topCard` | `"recap"` | Which card owns the top slot: `"recap"` (the previous-turn summary) or `"quick"` (your own shortcuts). Not a display switch — `"quick"` also derives `panelSummary: false` in `lib/index.js`, so the per-turn warm-up and the on-demand summary read both stop instead of running unseen |
@@ -272,32 +272,8 @@ Five consequences worth knowing, because each one is a deliberate choice:
   band of card floating over a strip of page. So the wrapper is edge to edge and the card is
   inside it, which is what makes its width match the cards below it instead of being 20px
   wider than them.
-- **The expand badge waits to be looked at, and changes places with the state.** It starts
-  invisible and fades in when the pointer reaches the card, when the card has keyboard focus,
-  or once the card is open. Folded, it floats on the fade at the list's foot — a folded list
-  has no spare line to give it, and the disc marks how many rows are behind the fold. Open, it
-  becomes a centred row under the revealed content, because floating there would park it on
-  the last file name and a row that shifts down reads as the list having gained an item.
-  One shared placement for both states is what kept putting the circle on a file name.
-  The placement is keyed on `data-open`, which every card publishes, and not on
-  `aria-expanded`: the files card hands its expansion to a real button, so it never carries
-  `aria-expanded` itself, and rules hung on that attribute matched nothing on the one card
-  that needed them.
-  The summary block is a twin, not a card: it is `.dsse-recap` and carries `data-expanded`
-  instead of `data-open`, so the card's rules never reached it and it kept drifting back to
-  one placement for both states. It now has the same pair of rules under its own attribute.
-  Two elements holding the same state is exactly where a rule set goes half-missing -- the
-  assertion that guards it is `ruleOf('.dsse-recap .dsse-expand') === ''`, because both of
-  the two-state rules can be correct while a leftover unconditional rule still wins.
-  While hidden it also gives up `pointer-events`, because a disc at `opacity:0` would
-  otherwise swallow the click meant for the file row underneath it. The reveal covers
-  `.dsse-col-top` as well as `.dsse-card`, since the summary now lives inside the header card
-  and a pointer on the queue row is still a pointer on the card that answers it.
-- **A folded file list says it is folded.** Four rows and a fade under them, then the badge.
-  The `max-height` only became a fold once it came with `overflow:hidden`: before that the
-  cap cut nothing, every row was still drawn, and the badge landed on the last one. The fade
-  is a `::after` on the list itself, on `bg-layer-1` so it reads as the card turning
-  transparent rather than a grey bar.
+- **A shared header bar for the top slot (`总结 | 快捷`) and unified fold controls.** The top card switches between the previous-turn recap and quick actions via `.dsse-top-switch` (`总结 | 快捷`), with right-side `.dsse-top-actions` holding quick count/edit when in quick mode and a shared `.dsse-qa-expand` control whose `data-sweep="true"` conic-gradient halo lights up whenever the active top view (`总结` `.dsse-recap-expand` or `快捷`) is folded. Lower cards (`技能与 MCP` and `产出文件`) place permanent `.dsse-head-toggle` expand buttons in their card headers so clicks stay at fixed coordinates and never cover list rows.
+- **Full-bleed fades and compact density.** Both `.dsse-pill-wrap` (`SKILLS_FOLD_COUNT = 6` compact `.dsse-pill-flow` pills) and `.dsse-files` (`FOLDED_FILES = 7` rows at 24 px with 2 px gap) render inside `data-flush="true"` card bodies with padding inside the scroller wrapper so folded bottom fades span flush to the card border. Rows expose a single `.dsse-row-copy` button that opens an inline `.dsse-row-menu` dropdown for absolute or relative paths.
 - **A folded card says nothing about a partial directory listing.** The note about the
   directory not being read to the end is about a list the reader cannot see yet, so it is
   drawn only while the card is open — or when the folded card really does have rows left over.
@@ -573,28 +549,13 @@ Three modules, top to bottom:
    relative path in `previous.paths` compares unequal to the absolute path in the
    map and every file reads as "not touched this turn".
 
-   **Four rows, and the way out is not inside the list.** `FOLDED_FILES = 4`,
-   matching the Host's own changed-files card. The control that reveals the rest
-   is the *same round badge* the 上一轮 card already draws, in the same place and
-   the same size — two cards in one column should not teach the reader two shapes
-   for one gesture. It is nonetheless a real `<button>` here, while the 上一轮
-   card's badge is decoration: that card lets the whole card take the click, so
-   its badge is a `role="img"` div with `pointer-events: none`; this card cannot
-   copy that, because every row in it is already a button and a card that
-   answered clicks too would swallow the row presses. So `Card` takes an optional
-   `badgeAction` and the badge becomes the control itself, with its own focus
-   ring, its own `aria-expanded` and a chevron that turns over when it opens.
-   Both shapes are still `.dsse-expand`, so the geometry stays in one rule —
-   including `box-sizing: border-box`, without which a `div` and a `button`
-   render the same declaration two pixels apart.
-
-   Because the badge is pinned to the card rather than laid out in the list, it
-   cannot be clipped with the list it reveals — which is how "5 of 10" became
-   "only 5" (`DEF-51`). Opening the card gives the list
-   `max-height: FILE_LIST_MAX_PX` and `overflow-y: auto`, so expanding it never
-   pushes the other two cards out of view. Only a card that actually draws a badge
-   reserves the strip for it (`data-badge`), so a card that fits keeps its own
-   padding. The header stops repeating the total once the list is showing it.
+   **Seven rows, header toggle, and dropdown copy menu.** `FOLDED_FILES = 7` at
+   24 px row height (`FILE_LIST_MAX_PX = 12 * 24 + 11 * 2 = 310` when expanded).
+   Every row's main area is an opener `<button class="dsse-row-open">`, paired
+   with a sibling `.dsse-row-copy` button that opens `.dsse-row-menu` for
+   choosing absolute or relative paths. The permanent header `.dsse-head-toggle`
+   control (`.dsse-expand-action`, `显示其余 N 个` / `收起`) expands `.dsse-files`
+   with a full-bleed `data-flush="true"` fade over the folded foot.
 
    Once open, the list is two groups rather than one: this turn, then 更早, each
    with its own small heading and none drawn when empty. The 更早 heading only

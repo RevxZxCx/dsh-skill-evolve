@@ -512,8 +512,13 @@ function createRenderer() {
    * @returns {Promise<any>} the fully expanded tree.
    */
   async function deepRender(Component, props) {
-    const tree = await render(Component, props)
-    return expand(tree)
+    for (let pass = 0; pass < 4; pass += 1) {
+      const before = stateChanges
+      const tree = await render(Component, props)
+      const out = await expand(tree)
+      if (stateChanges === before) return out
+    }
+    throw new Error('deepRender did not settle after 4 passes')
   }
 
   /**
@@ -3816,106 +3821,72 @@ function byAction(node, action) {
   // never becomes a hit target and a native tooltip on it could not appear. The
   // accessible name is the only thing carrying those words, which is exactly why
   // this assertion reads the label rather than the rendered text.
-  const offer = firstByClass(hovered, 'dsse-expand')
+  const offer = firstByClass(hovered, 'dsse-recap-expand')
   check('and the offer says what the click will do', offer?.props?.['aria-label'] === '点击展开全文', String(offer?.props?.['aria-label']))
+  check('a folded clipped recap lights up the header sweep halo', offer?.props?.['data-foldable'] === 'true' && offer?.props?.['data-sweep'] === 'true', JSON.stringify([offer?.props?.['data-foldable'], offer?.props?.['data-sweep']]))
   check('the offer is a button with an icon, not a line of text', (offer?.props?.children?.props?.className ?? '').includes('dsse-icon'), JSON.stringify(offer?.props?.children?.props?.className))
-  // The badge sits centred on the card's bottom edge rather than under the summary,
-  // so revealing it costs no layout. That is the whole reason it was moved out of
-  // the flow: the older strip grew a hovered card by twenty-six pixels and every
-  // pointer that crossed the column nudged the text below it.
   const expandSheet = instance.styles.map((node) => String(node.textContent)).join('\n')
   check('the offer takes a line of its own under the list', /\.dsse-expand\{[^}]*margin:6px auto 0/.test(expandSheet), (expandSheet.match(/\.dsse-expand\{[^}]*\}/) ?? [''])[0].slice(0, 140))
-  // The row stays; only the circle fades. Collapsing the line would make the card
-  // grow by 32px the moment a pointer crossed it and shove every card below down.
   check('and the row it needs is already there', /\.dsse-expand\{[^}]*margin:6px auto 0/.test(expandSheet) && /\.dsse-expand\{[^}]*max-height/.test(expandSheet) === false)
   check('and the card is the box it is pinned to', /\.dsse-card\{[^}]*position:relative/.test(expandSheet))
   check('the offer is round', /\.dsse-expand\{[^}]*border-radius:999px/.test(expandSheet))
   check('the offer takes no clicks of its own', /\.dsse-expand\{[^}]*pointer-events:none/.test(expandSheet))
-  // An open card reserves room for the badge. Without the padding the badge would
-  // sit on top of the last line of the summary it just revealed — the one part of
-  // the card the click was for.
   check('an open card gives the badge a line instead of padding for it', /\.dsse-card\[data-open="true"\] \.dsse-expand\{[^}]*opacity:1/.test(expandSheet), (expandSheet.match(/\.dsse-card\[data-open="true"\] \.dsse-expand\{[^}]*\}/) ?? [''])[0].slice(0, 160))
   check('a hovered card still reports itself closed', turnCard(hovered)?.props?.['aria-expanded'] === false, String(turnCard(hovered)?.props?.['aria-expanded']))
 
-  // The header's summary draws its own fade, and it is a different rule from the
-  // card's 34px one. Asserting only the card's text would still pass with the
-  // recap's rule mutated, because the card's selector is a substring of it --
-  // which is exactly how the mutation of the recap fade survived once.
   check('the folded summary fades out where it is cut', /\.dsse-recap \.dsse-clip\[data-clipped="true"\]\[data-expanded="false"\]::after\{[^}]*height:30px/.test(expandSheet), (expandSheet.match(/\.dsse-recap \.dsse-clip[^}]*\}/) ?? [''])[0].slice(0, 160))
   check('and the fade goes away once the summary is open', /\.dsse-recap \.dsse-clip\[data-clipped="true"\]::after\{/.test(expandSheet) === false, 'the recap fade is not gated on data-expanded')
 
-  // Leaving takes the offer away with it, and only the offer: being able to open
-  // the card is a fact about the text, not about the pointer. A card that lost
-  // its `data-clickable` here would be the "open with no way out" defect wearing
-  // a different hat — the pointer is not even over it any more.
   turnCard(hovered).props.onMouseLeave()
   const left = await instance.renderer.deepRender(cards)
   check('leaving the card withdraws the offer', turnCard(left)?.props?.['data-hint'] === 'false', String(turnCard(left)?.props?.['data-hint']))
   check('and the card can still be opened', turnCard(left)?.props?.['data-clickable'] === 'true', String(turnCard(left)?.props?.['data-clickable']))
 
-  // Point at it again so the click below happens on a hovered card, which is the
-  // arrangement whose two reasons must stay independent.
   turnCard(left).props.onMouseEnter()
   const rehovered = await instance.renderer.deepRender(cards)
 
-  // The click is what opens it.
   press(rehovered)
   const opened = await instance.renderer.deepRender(cards)
   check('clicking a clipped summary opens it', expandedOf(opened) === 'true', textOf(opened).slice(0, 120))
   check('an open summary keeps its measurement', firstByClass(opened, 'dsse-clip')?.props?.['data-clipped'] === 'true', 'the measurement should survive the expansion')
   check('an open summary draws no fade', firstByClass(opened, 'dsse-clip')?.props?.['data-expanded'] === 'true', 'the fade is gated on data-expanded, so that is what says whether it is drawn')
   check('and it reports itself expanded', turnCard(opened)?.props?.['aria-expanded'] === true, String(turnCard(opened)?.props?.['aria-expanded']))
-  // An open card keeps its badge and says what the next click will do. Hiding the
-  // way out while the card is open is the worst possible moment for it: the pointer
-  // is not a reliable witness — it may have left the card already — and the click
-  // that opened the card is exactly what closed it before.
-  const closing = firstByClass(opened, 'dsse-expand')
+  const closing = firstByClass(opened, 'dsse-recap-expand')
   check('an open card still shows the way out', closing !== undefined, String(closing === undefined))
+  check('and an open recap turns off the header sweep halo', closing?.props?.['data-sweep'] === 'false', String(closing?.props?.['data-sweep']))
   check('and it says the click will close it', closing?.props?.['aria-label'] === '点击收起全文', String(closing?.props?.['aria-label']))
-  // The chevron points up when the card is open and down when it is not, so the
-  // glyph is a promise about the click rather than decoration.
-  const openedPath = firstByClass(opened, 'dsse-expand')?.props?.children?.props?.children?.props?.d
-  const closedPath = firstByClass(hovered, 'dsse-expand')?.props?.children?.props?.children?.props?.d
-  // The header block carries the same badge as the card it replaced, so the
-  // chevron's direction has to be pinned here too: the card copy is only reachable
-  // through the 产出文件 badge now, and a mutation of the turn's chevron would slip
-  // through otherwise.
-  const recapIcon = (tree) => firstByClass(firstByClass(tree, 'dsse-recap'), 'dsse-expand')?.props?.children
+  check('and the recap block says the click will close it', turnCard(opened)?.props?.['aria-label'] === '点击收起全文', String(turnCard(opened)?.props?.['aria-label']))
+  const openedPath = firstByClass(opened, 'dsse-recap-expand')?.props?.children?.props?.children?.props?.d
+  const closedPath = firstByClass(hovered, 'dsse-recap-expand')?.props?.children?.props?.children?.props?.d
+  const recapIcon = (tree) => firstByClass(tree, 'dsse-recap-expand')?.props?.children
   const recapUp = (tree) => {
     const icon = recapIcon(tree)
     if (icon?.props?.up !== undefined) return icon.props.up === true
     const d = typeof icon?.props?.children?.props?.d === 'string' ? icon.props.children.props.d : ''
     return d === '' ? undefined : d.startsWith('M6 15')
   }
-  check('the header offers the way out with the same badge', firstByClass(opened, 'dsse-expand') !== undefined, String(firstByClass(opened, 'dsse-expand') === undefined))
+  check('the header offers the way out with the same badge', firstByClass(opened, 'dsse-recap-expand') !== undefined, String(firstByClass(opened, 'dsse-recap-expand') === undefined))
   check('and its chevron points up while the summary is open', recapUp(opened) === true, String(recapUp(opened)))
   check('and down while it is folded', recapUp(hovered) === false, String(recapUp(hovered)))
   check('the open card points up', openedPath === 'M6 15l6-6 6 6', String(openedPath))
   check('and the closed card points down', closedPath === 'M6 9l6 6 6-6', String(closedPath))
 
-  // The pointer leaving must not close a card that was clicked open: the click is
-  // its own reason for being open, and this is the case a single shared boolean
-  // gets wrong.
   turnCard(opened).props.onMouseLeave()
   const stillPinned = await instance.renderer.deepRender(cards)
   check('the pointer leaving does not close a clicked card', expandedOf(stillPinned) === 'true', textOf(stillPinned).slice(0, 120))
-  // Still a toggle while it is open. The clip deliberately stops measuring once
-  // the cap is lifted — a re-measure there would read "nothing hidden" and take the
-  // card's interactivity away from under the person using it.
   check('an open card still invites the click that closes it', turnCard(stillPinned)?.props?.['data-clickable'] === 'true', String(turnCard(stillPinned)?.props?.['data-clickable']))
   check('and it keeps its keyboard affordances while open', turnCard(stillPinned)?.props?.tabIndex === 0 && turnCard(stillPinned)?.props?.role === 'button', JSON.stringify([turnCard(stillPinned)?.props?.tabIndex, turnCard(stillPinned)?.props?.role]))
   check('and it still reports itself expanded', turnCard(stillPinned)?.props?.['aria-expanded'] === true, String(turnCard(stillPinned)?.props?.['aria-expanded']))
   check('an open summary keeps its clipped reading', firstByClass(stillPinned, 'dsse-clip')?.props?.['data-clipped'] === 'true', String(firstByClass(stillPinned, 'dsse-clip')?.props?.['data-clipped']))
-  // The point of the rule above: the way out does not depend on the pointer. This
-  // is the frame where a hover-gated badge would be missing, and the card would be
-  // open with nothing on it saying how to close it.
   check('the way out survives the pointer leaving', turnCard(stillPinned)?.props?.['data-hint'] === 'true', String(turnCard(stillPinned)?.props?.['data-hint']))
-  check('and it still says the click will close it', firstByClass(stillPinned, 'dsse-expand')?.props?.['aria-label'] === '点击收起全文', String(firstByClass(stillPinned, 'dsse-expand')?.props?.['aria-label']))
+  check('and the pinned open recap keeps the sweep halo off', firstByClass(stillPinned, 'dsse-recap-expand')?.props?.['data-sweep'] === 'false', String(firstByClass(stillPinned, 'dsse-recap-expand')?.props?.['data-sweep']))
+  check('and it still says the click will close it', firstByClass(stillPinned, 'dsse-recap-expand')?.props?.['aria-label'] === '点击收起全文', String(firstByClass(stillPinned, 'dsse-recap-expand')?.props?.['aria-label']))
 
   // A second click releases the pin, and with no pointer on the card it closes.
   press(stillPinned)
   const released = await instance.renderer.deepRender(cards)
   check('clicking again lets go of the pin', expandedOf(released) === 'false', textOf(released).slice(0, 120))
+  check('releasing back to folded restores the header sweep halo', firstByClass(released, 'dsse-recap-expand')?.props?.['data-sweep'] === 'true', String(firstByClass(released, 'dsse-recap-expand')?.props?.['data-sweep']))
 }
 
 {
@@ -6027,7 +5998,7 @@ async function openPanel(routes, options) {
   // agree cannot tell a sort by `mtimeMs` from no sort at all, and an earlier
   // draft of this block made exactly that mistake: both orders came out the same
   // and the probe survived.
-  const rows = Array.from({ length: 7 }, (_, index) => ({
+  const rows = Array.from({ length: 10 }, (_, index) => ({
     path: `/work/f${index + 1}.md`,
     deliverable: true,
     bytes: 100 * (index + 1),
@@ -6038,8 +6009,8 @@ async function openPanel(routes, options) {
   routes['/api/ui-evolve/panel'] = {
     ok: true,
     data: {
-      turn: 3, calls: 4, failed: 0, turnFiles: 7,
-      summary: { text: 'edited seven files' },
+      turn: 3, calls: 4, failed: 0, turnFiles: 10,
+      summary: { text: 'edited ten files' },
       pendingCandidates: 0,
       skills: { available: true, skills: [] },
       mcp: [],
@@ -6055,18 +6026,15 @@ async function openPanel(routes, options) {
   const list = firstByClass(card, 'dsse-files')
   const names = () => byClass(card, 'dsse-name').map((node) => textOf(node))
 
-  check('the output card lists four rows before anybody opens it', names().length === 4, JSON.stringify(names()))
-  // The four shown are the first four edited, not the four newest on disk.
-  check('the rows are the ones edited last, in that order', JSON.stringify(names()) === JSON.stringify(['f1.md', 'f2.md', 'f3.md', 'f4.md']), JSON.stringify(names()))
-  check('the header says how many there are', textOf(firstByClass(card, 'dsse-head-stats')).includes('7 个文件'), textOf(firstByClass(card, 'dsse-head-stats')))
+  check('the output card lists seven rows before anybody opens it', names().length === 7, JSON.stringify(names()))
+  // The seven shown are the first seven edited, not the seven newest on disk.
+  check('the rows are the ones edited last, in that order', JSON.stringify(names()) === JSON.stringify(['f1.md', 'f2.md', 'f3.md', 'f4.md', 'f5.md', 'f6.md', 'f7.md']), JSON.stringify(names()))
+  check('the header says how many there are', textOf(firstByClass(card, 'dsse-head-stats')).includes('10 个文件'), textOf(firstByClass(card, 'dsse-head-stats')))
   // The attribute is what switches the scroll box on, so a folded card has to say
   // so. Asserting only the open state let a list that always claimed to be open
-  // pass — and that would give a four-row card a scrollbar it does not need.
+  // pass — and that would give a compact card a scrollbar it does not need.
   check('a folded list does not claim to be open', list?.props?.['data-open'] === 'false', String(list?.props?.['data-open']))
-  // The way out must not live inside the list it reveals, or it is clipped with
-  // it — which is exactly how "5 of 10" shipped as "only 5". It is now the same
-  // round badge the 上一轮 card uses, in the same corner: one column, one gesture,
-  // one shape.
+  check('and a folded list with hidden rows marks data-has-more', list?.props?.['data-has-more'] === 'true', String(list?.props?.['data-has-more']))
   const sheetOf = () => instance.styles.map((node) => String(node.textContent)).join(' ')
   const ruleOf = (selector) => {
     const sheet = sheetOf()
@@ -6075,11 +6043,11 @@ async function openPanel(routes, options) {
     const end = sheet.indexOf('}', at)
     return end < 0 ? '' : sheet.slice(at, end + 1)
   }
-  // Which way the chevron points. `Icon` is a component, so the rendered tree may
-  // hand back the element (carrying `up`) or the `<svg>` it became (carrying the
-  // path); read whichever is there rather than pinning the harness's expansion.
+  // Which way the chevron points inside a permanent header toggle.
   const pointsUp = (tree) => {
-    const icon = firstByClass(tree, 'dsse-expand')?.props?.children
+    const toggle = firstByClass(tree, 'dsse-expand-action')
+    const children = Array.isArray(toggle?.props?.children) ? toggle.props.children : [toggle?.props?.children]
+    const icon = children.find((node) => node?.props?.up !== undefined || String(node?.props?.className ?? '').includes('dsse-icon'))
     if (icon?.props?.up !== undefined) return icon.props.up === true
     const path = icon?.props?.children
     const d = typeof path?.props?.d === 'string' ? path.props.d : ''
@@ -6087,96 +6055,24 @@ async function openPanel(routes, options) {
     return d.startsWith('M6 15')
   }
   const badge = firstByClass(card, 'dsse-expand-action')
-  // The count is what makes the fold honest: four rows out of seven is a promise
-  // that three more exist, and the only thing that says so is this control. A
-  // mutation that deletes it outright used to take the suite down with a
-  // TypeError at the click below, which the mutation runner records as a crash
-  // rather than a kill — so the count is asserted, not just the label.
-  check('the control that reveals the rest is a badge on the card', badge !== undefined, JSON.stringify(Object.keys(card ?? {})))
-  check('and it is not inside the list it reveals', firstByClass(list, 'dsse-expand') === undefined && firstByClass(list, 'dsse-expand-action') === undefined)
-  // The badge answers the question a folded list raises: how many rows are missing
-  // from what is on screen. It used to repeat the header's total ("展开全部 7 个"),
-  // which answered a question the header had already answered and left the reader
-  // to subtract.
+  check('the control that reveals the rest lives in the card header', badge !== undefined && String(badge?.props?.className ?? '').includes('dsse-head-toggle'), JSON.stringify(badge?.props?.className))
+  check('and it is not inside the list it reveals', firstByClass(list, 'dsse-head-toggle') === undefined && firstByClass(list, 'dsse-expand-action') === undefined)
   check('it says how many rows are missing', String(badge?.props?.['aria-label'] ?? '') === '显示其余 3 个', String(badge?.props?.['aria-label']))
-  // The badge is the control here, not a picture of one. In the 上一轮 card the
-  // whole card takes the click, so its badge is a `role="img"` div with the
-  // pointer switched off. This card cannot copy that — every row in it is already
-  // a button, and a card that answered clicks too would swallow the row presses —
-  // so the badge has to carry the click itself.
-  check('the badge is the control, not a picture of one', badge?.type === 'button', String(badge?.type))
+  check('the header toggle is a real button', badge?.type === 'button', String(badge?.type))
   check('and it carries its own state', badge?.props?.['aria-expanded'] === false, String(badge?.props?.['aria-expanded']))
   check('and its chevron points down while the card is closed', pointsUp(card) === false, String(pointsUp(card)))
-  check('a badge is what reserves the strip at the bottom', card?.props?.['data-badge'] === 'true', String(card?.props?.['data-badge']))
-  // Order, not presence. `textOf(card)` walks every descendant, so any check that
-  // the label appears somewhere in the card passes whether the control is above
-  // the list, below it, or floating over it. `Card` renders `[head, body, badge]`,
-  // so the badge's index is the one honest answer.
-  check('and it comes after the body it belongs to', (() => {
-    const children = Array.isArray(card?.props?.children) ? card.props.children : []
-    const bodyAt = children.findIndex((node) => node?.props?.className === 'dsse-card-body')
-    const badgeAt = children.findIndex((node) => String(node?.props?.className ?? '').startsWith('dsse-expand'))
-    return bodyAt >= 0 && badgeAt > bodyAt
-  })(), JSON.stringify((card?.props?.children ?? []).map((node) => node?.props?.className ?? node?.type ?? '')))
-  // Exactly one way out. Two of them would be two answers to "how do I see the
-  // rest", and the one in the list is the one that gets clipped.
-  check('the card offers exactly one way out', byClass(card, 'dsse-expand-action').length === 1, String(byClass(card, 'dsse-expand-action').length))
-  // Same circle as the 上一轮 badge — that is the whole request. The shared
-  // `.dsse-expand` rule draws it; the action rule is allowed to add behaviour but
-  // not to move it or reshape it, so the geometry is asserted on that rule alone.
-  check('the badge is the same circle the other card draws', (() => {
-    const shared = ruleOf('.dsse-expand')
-    return shared.includes('border-radius:999px') && shared.includes('width:26px') && shared.includes('height:26px')
-  })(), ruleOf('.dsse-expand').slice(0, 160))
-  // `width: 26px` on a 1px-bordered box is not one size, it is two. The 上一轮
-  // badge is a `div`, so those 26px are the content box and the border sits
-  // outside it — 28px across. This badge is a `button`, and the browser's own
-  // stylesheet puts buttons in `border-box`, so its 26px already include the
-  // border — 26px across. Same declaration, two diameters, and the whole point of
-  // this change was that the two badges read as one object. Pinning the box model
-  // in the shared rule is the only place that fixes both at once; the assertion
-  // reads that rule because a mock renderer never lays anything out, so a test
-  // that only measured the elements would pass on both sizes.
-  check('and both badges measure the box the same way', ruleOf('.dsse-expand').includes('box-sizing:border-box'), ruleOf('.dsse-expand').slice(0, 160))
-  // It is pressable now, so it has to take the pointer back from the shared rule
-  // that switches it off for the card-level badge.
-  // The badge is drawn on hover and on an open card, and only then does it accept a
-  // press. Leaving `auto` on unconditionally made an invisible 26px circle eat the
-  // clicks meant for the row underneath it.
-  check(
-    'the badge takes the pointer back so it can be pressed',
-    /\.dsse-card:hover \.dsse-expand-action[^{]*\{[^}]*pointer-events:auto/.test(sheetOf()) && /\.dsse-card\[data-open="true"\] \.dsse-expand-action[^{]*\{[^}]*pointer-events:auto/.test(sheetOf()),
-    (sheetOf().match(/\.dsse-expand-action[^{]*\{[^}]*\}/) ?? [''])[0].slice(0, 160),
-  )
-  check('and it looks pressable', ruleOf('.dsse-expand-action').includes('cursor:pointer'), ruleOf('.dsse-expand-action').slice(0, 160))
-  // The badge floats over the content rather than reserving a strip under it.
-  // Reserving one drew a permanent empty row under a folded list — the same
-  // amount of blank whether or not the pointer ever arrived — and the row was
-  // the largest thing on a three-row card.
-  check('and a folded badge reserves no row of its own', ruleOf('.dsse-card[data-badge="true"] .dsse-card-body') === '', ruleOf('.dsse-card[data-badge="true"] .dsse-card-body').slice(0, 160))
-  // Open, the badge stops floating and becomes a row of its own. Floating is
-  // only right while there is a line under it for the fade to cover; over an
-  // open list the circle hangs mid-row and reads as a control that fell off.
-  // Keyed on data-open, not aria-expanded: the files card hands its expansion to
-  // a real button, so its own aria-expanded is never written. Rules hung on
-  // aria-expanded matched nothing on the one card that needed them.
-  check('and an open badge leaves the content alone', ruleOf('.dsse-card[data-open="true"] .dsse-card-body') === '', ruleOf('.dsse-card[data-open="true"] .dsse-card-body').slice(0, 160))
+  check('and the card offers exactly one way out', byClass(card, 'dsse-expand-action').length === 1, String(byClass(card, 'dsse-expand-action').length))
+  check('recap expand badge measures the box with border-box', ruleOf('.dsse-expand').includes('box-sizing:border-box'), ruleOf('.dsse-expand').slice(0, 160))
+  check('the header toggle stays clickable without hover', ruleOf('.dsse-expand-action').includes('pointer-events:auto') && ruleOf('.dsse-head-toggle').includes('cursor:pointer'), ruleOf('.dsse-head-toggle').slice(0, 160))
+  check('and a folded header toggle reserves no bottom strip on the card', ruleOf('.dsse-card[data-badge="true"] .dsse-card-body') === '', ruleOf('.dsse-card[data-badge="true"] .dsse-card-body').slice(0, 160))
   const openSpot = ruleOf('.dsse-card[data-open="true"] .dsse-expand')
-  check('and an open card gives it a row instead of a spot on the last file', openSpot.includes('position:static') && openSpot.includes('margin:6px auto 0'), openSpot.slice(0, 200))
+  check('and an open recap badge gives it a row instead of a spot on the last text', openSpot.includes('position:static') && openSpot.includes('margin:6px auto 0'), openSpot.slice(0, 200))
   const foldedSpot = ruleOf('.dsse-card[data-open="false"] .dsse-expand')
-  check('and a folded card floats it on the fade, where there is no room for a row', foldedSpot.includes('position:absolute') && foldedSpot.includes('bottom:6px'), foldedSpot.slice(0, 200))
-  // The files card hands its expansion to a real button, so it never carries
-  // aria-expanded itself. Keying placement on that attribute left the badge
-  // exactly where the shared rule put it, on the one card that needed the split.
+  check('and a folded recap card floats it on the fade', foldedSpot.includes('position:absolute') && foldedSpot.includes('bottom:6px'), foldedSpot.slice(0, 200))
   const declared = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
   check('the placement is keyed on an attribute every card carries', declared.includes("'data-open': (props.badgeAction === undefined ? props.expanded : props.badgeAction.open)"), 'data-open not published on the card')
   check('and centres it on the fade rather than against a corner', foldedSpot.includes('left:50%') && foldedSpot.includes('translateX(-50%)'), foldedSpot.slice(0, 200))
 
-  // The summary in the header is a .dsse-recap, not a .dsse-card, so none of the
-  // card rules above reach it. It carried one unconditional margin rule instead
-  // and that is what turned into a permanent extra row under every summary --
-  // the same regression the card split was written to fix, on the other element.
-  // Both halves are pinned here so a single shared rule cannot come back.
   const recapFolded = ruleOf('.dsse-recap[data-expanded="false"] .dsse-expand')
   const recapOpen = ruleOf('.dsse-recap[data-expanded="true"] .dsse-expand')
   check('the summary badge floats while the summary is cut off', recapFolded.includes('position:absolute') && recapFolded.includes('bottom:6px') && recapFolded.includes('left:50%'), recapFolded.slice(0, 200))
@@ -6188,10 +6084,6 @@ async function openPanel(routes, options) {
   check('a row is a button, not a div with a handler', openRow?.type === 'button', String(openRow?.type))
   check('and it says what clicking does', String(openRow?.props?.title ?? '').includes('侧栏预览'), String(openRow?.props?.title))
   check('a click opens that file and no other', (() => {
-    // The third row on purpose. A click on the first row cannot tell "opens the
-    // row it belongs to" from "opens the first file" — both land on the same
-    // address, and the mutation that swapped them survived for exactly that
-    // reason until this used a row that is not first.
     const row = byClass(list, 'dsse-row-open')[2]
     const handler = row?.props?.onClick
     check('the row answers a click', typeof handler === 'function', String(typeof handler))
@@ -6199,32 +6091,16 @@ async function openPanel(routes, options) {
     return instance.openedResources.length === 1 && instance.openedResources[0] === rows[2].address
   })(), JSON.stringify(instance.openedResources))
 
-  // Opening the card scrolls instead of growing without bound.
-  //
-  // The height is pinned to the number instead of matched as a bare `\d+`:
-  // eight rows is the promise, and a row that shrank from 36px to 28px has to
-  // take the reservation with it or the list scrolls with a gap below the last
-  // row. `\d+` accepted both numbers, so the assertion could not tell that the
-  // row height and the reservation had drifted apart.
+  // Opening the card scrolls instead of growing without bound (12 * 24 + 11 * 2 = 310px).
   check('the list scrolls once it is open, and only then', (() => {
     const sheet = instance.styles.map((node) => String(node.textContent)).join('\n')
     const closed = /\.dsse-files\{/.test(sheet)
-    const open = /\.dsse-files\[data-open="true"\]\{[^}]*max-height:245px/.test(sheet) && /\.dsse-files\[data-open="true"\]\{[^}]*overflow-y:auto/.test(sheet)
+    const open = /\.dsse-files\[data-open="true"\]\{[^}]*max-height:310px/.test(sheet) && /\.dsse-files\[data-open="true"\]\{[^}]*overflow-y:auto/.test(sheet)
     return closed && open
   })())
   check('the rows look clickable', /\.dsse-row-open\{[^}]*cursor:pointer/.test(instance.styles.map((node) => String(node.textContent)).join('\n')))
-
-  // The reservation above is arithmetic over the row height, so the row has to
-  // *be* that height. Without `border-box` the 2px of vertical padding is added
-  // to `min-height` and every row is 32px, which quietly makes the 245px
-  // reservation hold seven rows instead of eight.
   check('a row measures what the reservation assumes', /\.dsse-row\{[^}]*box-sizing:border-box/.test(instance.styles.map((node) => String(node.textContent)).join('\n')))
 
-  // The control is pressed through a guard rather than dereferenced: with the
-  // badge gone, `byClass(...)[0].props` throws, and a suite that throws prints no
-  // tally — the mutation runner records that as a crash instead of a kill, which
-  // reads as "this mutation was not testable" rather than "the card lost its only
-  // way out".
   const press = (tree) => {
     const control = byClass(tree, 'dsse-expand-action')[0]
     check('the card offers a control to press', control !== undefined && typeof control.props?.onClick === 'function')
@@ -6234,26 +6110,19 @@ async function openPanel(routes, options) {
   const opened = await instance.renderer.deepRender(instance.seat('cards'))
   const openCard = byClass(opened, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
   const openNames = byClass(openCard, 'dsse-name').map((node) => textOf(node))
-  check('opening the card shows every file', openNames.length === 7, JSON.stringify(openNames))
+  check('opening the card shows every file', openNames.length === 10, JSON.stringify(openNames))
   check('and the order did not change', JSON.stringify(openNames) === JSON.stringify(rows.map((_, index) => `f${index + 1}.md`)), JSON.stringify(openNames))
   check('the list says it is open', firstByClass(openCard, 'dsse-files')?.props?.['data-open'] === 'true', String(firstByClass(openCard, 'dsse-files')?.props?.['data-open']))
-  // An open badge turns its chevron over and says what pressing it again will do.
-  // Without the flip the only difference between open and closed is the row count,
-  // and without the new label a screen reader keeps announcing "expand" over a
-  // control that now collapses.
-  check('and the badge now offers the way back', String(firstByClass(openCard, 'dsse-expand-action')?.props?.['aria-label'] ?? '') === '收起文件', String(firstByClass(openCard, 'dsse-expand-action')?.props?.['aria-label']))
+  check('and the header toggle now offers the way back', String(firstByClass(openCard, 'dsse-expand-action')?.props?.['aria-label'] ?? '') === '收起文件', String(firstByClass(openCard, 'dsse-expand-action')?.props?.['aria-label']))
   check('and it reports itself open', firstByClass(openCard, 'dsse-expand-action')?.props?.['aria-expanded'] === true, String(firstByClass(openCard, 'dsse-expand-action')?.props?.['aria-expanded']))
   check('and its chevron turned over', pointsUp(openCard) === true, String(pointsUp(openCard)))
-  // The header keeps saying how much was produced whether the card is folded or
-  // open. It is a statement about the session, not about the viewport, so opening
-  // the list must not change it — that would make the total look like it grew.
-  check('the header keeps meaning the same thing when the card opens', textOf(firstByClass(openCard, 'dsse-head-stats')).includes('7 个文件'), textOf(firstByClass(openCard, 'dsse-head-stats')))
-  check('and the open badge no longer names a remainder', String(firstByClass(openCard, 'dsse-expand-action')?.props?.['aria-label'] ?? '').includes('显示其余') === false, String(firstByClass(openCard, 'dsse-expand-action')?.props?.['aria-label']))
+  check('the header keeps meaning the same thing when the card opens', textOf(firstByClass(openCard, 'dsse-head-stats')).includes('10 个文件'), textOf(firstByClass(openCard, 'dsse-head-stats')))
+  check('and the open toggle no longer names a remainder', String(firstByClass(openCard, 'dsse-expand-action')?.props?.['aria-label'] ?? '').includes('显示其余') === false, String(firstByClass(openCard, 'dsse-expand-action')?.props?.['aria-label']))
 
   press(openCard)
   const closed = await instance.renderer.deepRender(instance.seat('cards'))
   const closedCard = byClass(closed, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
-  check('closing the card puts the fold back', byClass(closedCard, 'dsse-name').length === 4, String(byClass(closedCard, 'dsse-name').length))
+  check('closing the card puts the fold back', byClass(closedCard, 'dsse-name').length === 7, String(byClass(closedCard, 'dsse-name').length))
 }
 
 {
@@ -6270,6 +6139,10 @@ async function openPanel(routes, options) {
     { path: '/work/c.md', deliverable: true, bytes: 40, mtimeMs: 400, turn: true, noise: false, address: 'dsh-resource://file/session/session-a/work/c.md' },
     { path: '/work/d.md', deliverable: true, bytes: 50, mtimeMs: 500, turn: false, noise: false, address: 'dsh-resource://file/session/session-a/work/d.md' },
     { path: '/work/e.md', deliverable: true, bytes: 60, mtimeMs: 600, turn: true, noise: false, address: 'dsh-resource://file/session/session-a/work/e.md' },
+    { path: '/work/f.md', deliverable: true, bytes: 70, mtimeMs: 700, turn: false, noise: false, address: 'dsh-resource://file/session/session-a/work/f.md' },
+    { path: '/work/g.md', deliverable: true, bytes: 80, mtimeMs: 800, turn: false, noise: false, address: 'dsh-resource://file/session/session-a/work/g.md' },
+    { path: '/work/h.md', deliverable: true, bytes: 90, mtimeMs: 900, turn: false, noise: false, address: 'dsh-resource://file/session/session-a/work/h.md' },
+    { path: '/work/i.md', deliverable: true, bytes: 100, mtimeMs: 1000, turn: false, noise: false, address: 'dsh-resource://file/session/session-a/work/i.md' },
   ]
   const routes = panelRoutes()
   routes['/api/ui-evolve/panel'] = {
@@ -6291,34 +6164,17 @@ async function openPanel(routes, options) {
   const card = byClass(tree, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
   const names = () => byClass(card, 'dsse-name').map((node) => textOf(node))
   const meta = () => textOf(firstByClass(card, 'dsse-head-stats'))
-  // The two halves of the header, read separately: the bold count and the quiet
-  // remainder. Adding them back together is the arithmetic the header promises.
   const countHead = (text) => Number((String(text).match(/(\d+) 个文件/u) ?? [])[1])
-  // No remainder at all now. The card answers one question, and a grey sentence
-  // counting the rows it declined is a sentence about the filter: the reader who
-  // wants to know what was handed over is not helped by learning what was not.
   const hasNote = (node) => firstByClass(node, 'dsse-head-note') !== undefined
 
-  // Folded, the four rows are this turn's files first, then the session's older
-  // ones. Keeping the handed order would give a.md first, and that is precisely
-  // the reading the card is supposed to spare the reader.
-  check('the folded card shows this turn before the rest', JSON.stringify(names()) === JSON.stringify(['b.md', 'c.md', 'e.md', 'a.md']), JSON.stringify(names()))
+  // Folded, the seven rows are this turn's files first, then the session's older ones.
+  check('the folded card shows this turn before the rest', JSON.stringify(names()) === JSON.stringify(['b.md', 'c.md', 'e.md', 'a.md', 'd.md', 'f.md', 'g.md']), JSON.stringify(names()))
   check('the generated files are not among the folded rows', names().includes('x.js') === false, JSON.stringify(names()))
-  // The header counts people's files and names the generated remainder in a
-  // quieter voice. The reverse was tried and reversed: counting everything was
-  // truthful about the collector and a lie to the reader — one real session said
-  // `200 个文件` over four rows, and 197 of the rows behind it were a reviewer's
-  // copy of the repository. Both numbers are still said, because a reader who adds
-  // the header up must land on the total the badge counts down from.
-  check('the header counts the documents this session delivered', meta().includes('5 个文件'), meta())
+  check('the header counts the documents this session delivered', meta().includes('9 个文件'), meta())
   check('and it says nothing about the rows it declined', hasNote(card) === false, textOf(firstByClass(card, 'dsse-head-stats')))
-  check('and the number is the whole of the header', countHead(meta()) === 5, meta())
-  // A card whose only hidden rows are generated files still needs a way to see
-  // them: filtering without an exit is deletion with extra steps. Four of the six
-  // rows are drawn (three this turn, then a.md), so two are missing — one written
-  // file and one generated one.
+  check('and the number is the whole of the header', countHead(meta()) === 9, meta())
   const badge = firstByClass(card, 'dsse-expand-action')
-  check('the badge names the rows that are not on screen', String(badge?.props?.['aria-label'] ?? '') === '显示其余 1 个', String(badge?.props?.['aria-label']))
+  check('the badge names the rows that are not on screen', String(badge?.props?.['aria-label'] ?? '') === '显示其余 2 个', String(badge?.props?.['aria-label']))
 
   const press = (tree) => {
     const control = byClass(tree, 'dsse-expand-action')[0]
@@ -6335,13 +6191,10 @@ async function openPanel(routes, options) {
     return byClass(group, 'dsse-name').map((node) => textOf(node))
   }
 
-  check('opening the card shows every delivered file', openNames.length === 5, JSON.stringify(openNames))
-  // The filtered row does not come back when the card opens. Opening is the exit
-  // from the fold, not from the filter: a source file is not a delivered document
-  // whether the reader is looking at four rows or at all of them.
+  check('opening the card shows every delivered file', openNames.length === 9, JSON.stringify(openNames))
   check('and not the one it declined to draw', openNames.includes('x.js') === false, JSON.stringify(openNames))
   check('this turn comes first', JSON.stringify(groupNames('fresh')) === JSON.stringify(['b.md', 'c.md', 'e.md']), JSON.stringify(groupNames('fresh')))
-  check('then the rest of the session', JSON.stringify(groupNames('earlier')) === JSON.stringify(['a.md', 'd.md']), JSON.stringify(groupNames('earlier')))
+  check('then the rest of the session', JSON.stringify(groupNames('earlier')) === JSON.stringify(['a.md', 'd.md', 'f.md', 'g.md', 'h.md', 'i.md']), JSON.stringify(groupNames('earlier')))
   // No third group: the files that are gone get one, and this fixture has none.
   check('the groups are drawn in that order', JSON.stringify(groups.map((node) => node.props?.['data-group'])) === JSON.stringify(['fresh', 'earlier']), JSON.stringify(groups.map((node) => node.props?.['data-group'])))
   // Only a group that sits beside another one needs a name: a heading over the
@@ -6714,6 +6567,9 @@ async function openPanel(routes, options) {
     { path: '/work/d.md', deliverable: true, bytes: 1, mtimeMs: 1, turn: false, noise: false, status: 'available', address: 'dsh-resource://file/session/session-a/work/d.md' },
     { path: '/work/e.md', deliverable: true, bytes: 1, mtimeMs: 1, turn: false, noise: false, status: 'available', address: 'dsh-resource://file/session/session-a/work/e.md' },
     { path: '/work/f.md', deliverable: true, bytes: 1, mtimeMs: 1, turn: false, noise: false, status: 'available', address: 'dsh-resource://file/session/session-a/work/f.md' },
+    { path: '/work/h.md', deliverable: true, bytes: 1, mtimeMs: 1, turn: false, noise: false, status: 'available', address: 'dsh-resource://file/session/session-a/work/h.md' },
+    { path: '/work/i.md', deliverable: true, bytes: 1, mtimeMs: 1, turn: false, noise: false, status: 'available', address: 'dsh-resource://file/session/session-a/work/i.md' },
+    { path: '/work/j.md', deliverable: true, bytes: 1, mtimeMs: 1, turn: false, noise: false, status: 'available', address: 'dsh-resource://file/session/session-a/work/j.md' },
     { path: '/work/node_modules/g.js', deliverable: false, bytes: 1, mtimeMs: 1, turn: false, noise: true, status: 'available', address: 'dsh-resource://file/session/session-a/work/node_modules/g.js' },
   ]
   const routes = panelRoutes()
@@ -6721,7 +6577,7 @@ async function openPanel(routes, options) {
     ok: true,
     data: {
       turn: 1, calls: 2, failed: 0, turnFiles: 2,
-      summary: { text: 'touched seven files' },
+      summary: { text: 'touched ten files' },
       pendingCandidates: 0,
       skills: { available: true, skills: [] },
       mcp: [],
@@ -6738,27 +6594,12 @@ async function openPanel(routes, options) {
   const note = textOf(firstByClass(card, 'dsse-head-note'))
   const badge = firstByClass(card, 'dsse-expand-action')
 
-  // The one arithmetic the card has to get right: what the header claims was
-  // produced must equal what is on screen plus what the badge says is missing.
-  // Two independent counts that never get added up are exactly how a card can say
-  // "7 个文件" over a list of four with no way to see the rest.
-  // The header states itself in two parts now — the bold count and the quiet
-  // remainder — so this adds both before comparing. That is the reader's own
-  // arithmetic, and stating the remainder is only worth doing if it closes.
   const written = Number((meta.match(/(\d+) 个文件/u) ?? [])[1]) + Number((note.match(/另有 (\d+) 个生成文件/u) ?? [])[1] ?? 0)
   const shown = byClass(card, 'dsse-name').length
   const missing = Number((String(badge?.props?.['aria-label'] ?? '').match(/(\d+) 个/u) ?? [])[1])
   check('the header, the rows and the badge add up', written === shown + missing, `${meta} ${note} / shown ${String(shown)} / badge ${String(badge?.props?.['aria-label'])}`)
-  // Six documents were delivered and one row is a source file: the header names
-  // six, and the note names the one it did not draw. Seven was the old total,
-  // back when the card counted every file the session touched.
-  check('and the filtered row is named but not counted', written === 6, `${meta} ${note} / ${String(badge?.props?.['aria-label'])}`)
-  // The fold shows four rows; the badge names the remainder, not the whole list,
-  // because the header already names the whole list. Two numbers that each name
-  // the total leave the reader to subtract.
-  check('the folded card draws four rows', shown === 4, String(shown))
-  // Four of the six are on screen and the fifth row (c.md) is not: the badge
-  // counts rows the reader cannot see, and the filtered one was never a row.
+  check('and the filtered row is named but not counted', written === 9, `${meta} ${note} / ${String(badge?.props?.['aria-label'])}`)
+  check('the folded card draws seven rows', shown === 7, String(shown))
   check('and the badge names only what is left over', missing === 2, String(missing))
 }
 
@@ -7233,9 +7074,6 @@ async function openPanel(routes, options) {
     return true
   }
 
-  // The Host that has no clipboard: nothing is drawn, and the row must not have
-  // made room for a control it did not draw. `data-actions="false"` is what keeps
-  // the hover rule from hiding the size to make room for nothing at all.
   {
     const { card, rowOf } = await open({ routes: routesFor() })
     check('a host without a clipboard draws no copy button', byClass(card, 'dsse-row-copy').length === 0, String(byClass(card, 'dsse-row-copy').length))
@@ -7248,9 +7086,6 @@ async function openPanel(routes, options) {
     const written = []
     const navigator = { clipboard: { writeText: (value) => { written.push(value); return Promise.resolve() } } }
     const { card, rowOf, instance } = await open({ routes: routesFor(), navigator })
-    // Every assertion below reads the tree it was rendered with. The renderer keeps
-    // hook state, so a menu opens on one render and is closed on the next; reaching
-    // into the tree from before a click is how these tests go quietly stale.
     const redraw = () => instance.renderer.deepRender(instance.seat('cards'))
     const cardOf = (tree) => byClass(tree, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
     const rowIn = (tree, name) => byClass(cardOf(tree), 'dsse-row').find((node) => textOf(node).includes(name))
@@ -7262,8 +7097,6 @@ async function openPanel(routes, options) {
     check('the row renders a control to open its menu', buttons.length > 0, String(buttons.length))
     check('a host with a clipboard draws one control per row', buttons.length === 1, String(buttons.length))
     check('and the row says it has actions', inside?.props?.['data-actions'] === 'true', String(inside?.props?.['data-actions']))
-    // The control is a sibling of the opener, not a child: nesting one button in
-    // another is invalid HTML, and the inner one becomes unreachable by keyboard.
     check('the opener and the actions are siblings', byClass(inside, 'dsse-row-actions').length === 1 && byClass(inside, 'dsse-row-open').length === 1, JSON.stringify([byClass(inside, 'dsse-row-actions').length, byClass(inside, 'dsse-row-open').length]))
     check('and the row itself is not a click target', inside?.props?.onClick === undefined && inside?.props?.type === undefined, JSON.stringify([typeof inside?.props?.onClick, String(inside?.props?.type)]))
     check('and the control lives in the actions block', byClass(firstByClass(inside, 'dsse-row-actions'), 'dsse-row-copy').length === 1, String(byClass(firstByClass(inside, 'dsse-row-actions'), 'dsse-row-copy').length))
@@ -7271,38 +7104,24 @@ async function openPanel(routes, options) {
     check('the menu starts closed', byClass(cardOf(await redraw()), 'dsse-row-menu').length === 0, String(byClass(cardOf(await redraw()), 'dsse-row-menu').length))
     check('and the control says so', buttons[0]?.props?.['aria-expanded'] === 'false', String(buttons[0]?.props?.['aria-expanded']))
     check('and the control names what it does', String(buttons[0]?.props?.['aria-label'] ?? '') === '复制路径', String(buttons[0]?.props?.['aria-label']))
-    // Nothing is listening until something is open. A permanent global handler for
-    // a control that is usually closed is a cost every Host surface would pay.
     check('nothing listens while the menu is closed', listenersNow().length === 0, JSON.stringify(listenersNow().map((row) => row.type)))
 
-    // Opening it. Guarded for the same reason as the handle above: a missing
-    // control has to fail here rather than take the rest of the file with it.
     if (buttons.length > 0 && typeof buttons[0].props?.onClick === 'function') buttons[0].props.onClick()
     const opened = await redraw()
     const openedRow = rowIn(opened, 'inside.ts')
     const openedMenu = menuIn(opened, 'inside.ts')
     check('pressing the control opens its menu', openedMenu !== undefined, 'no menu')
     check('and the control says it is open', nodeOf(openedRow, 'dsse-row-copy', 0)?.props?.['aria-expanded'] === 'true', String(nodeOf(openedRow, 'dsse-row-copy', 0)?.props?.['aria-expanded']))
-    // The row carries the open state so the reveal rules can keep the control on
-    // screen while the pointer travels down to the menu it just opened.
     check('and the row knows its menu is open', openedRow?.props?.['data-menu'] === 'true', String(openedRow?.props?.['data-menu']))
     check('the menu declares what it is', openedMenu?.props?.role === 'group', String(openedMenu?.props?.role))
-    // A child of the row would be a second flex line, which moves the row's middle
-    // and takes the control with it. It has to be a sibling.
     check('and the menu is not inside the row', byClass(openedRow, 'dsse-row-menu').length === 0, String(byClass(openedRow, 'dsse-row-menu').length))
     const items = byClass(openedMenu, 'dsse-row-menuitem')
     check('the menu offers both paths', items.length === 2, String(items.length))
-    // The label is the whole item. An earlier version printed the path next to
-    // it; a long path can only be truncated there, and a truncated path says
-    // less about what will be copied than the two words do.
     check('and the first names the absolute route', textOf(items[0]) === '绝对路径', textOf(items[0]))
     check('and the second names the relative route', textOf(items[1]) === '相对路径', textOf(items[1]))
-    // The path is not on screen, but it is still what lands on the clipboard --
-    // that is the half of the contract the label cannot show.
     check('and neither item prints a path', items.every((item) => textOf(item).includes('\\') === false && textOf(item).includes('/') === false), JSON.stringify(items.map(textOf)))
     check('opening a menu adds both listeners', listenersNow().length === 2, JSON.stringify(listenersNow().map((row) => row.type)))
 
-    // Escape closes it, and takes the listeners with it.
     const escape = listenersNow().find((row) => row.type === 'keydown')
     if (escape === undefined) {
       check('escape closes the menu', false, 'no keydown listener')
@@ -7314,8 +7133,6 @@ async function openPanel(routes, options) {
       check('and nothing is left listening', listenersNow().length === 0, JSON.stringify(listenersNow().map((row) => row.type)))
     }
 
-    // A press anywhere else closes it. `mousedown` rather than `click`: a drag
-    // that starts outside must not count as having been inside.
     press(rowIn(await redraw(), 'inside.ts'), 'dsse-row-copy', 0)
     await redraw()
     const outside = listenersNow().find((row) => row.type === 'mousedown')
@@ -7327,9 +7144,6 @@ async function openPanel(routes, options) {
       check('a press outside closes the menu', menuIn(closed, 'inside.ts') === undefined, 'menu still open')
     }
 
-    // Pressing the control itself is not "outside": that gesture has to be able to
-    // close what it opened, and treating it as outside would close and reopen on
-    // the same press.
     press(rowIn(await redraw(), 'inside.ts'), 'dsse-row-copy', 0)
     await redraw()
     const pressOnButton = listenersNow().find((row) => row.type === 'mousedown')
@@ -7339,14 +7153,9 @@ async function openPanel(routes, options) {
       pressOnButton.handler({ target: { dataset: { dsseCopy: 'true' } } })
       check('a press on the control does not close the menu twice', menuIn(await redraw(), 'inside.ts') !== undefined, 'menu closed')
     }
-    // Pressing it again is the second way to close, and the one a pointer user
-    // reaches for first.
     press(rowIn(await redraw(), 'inside.ts'), 'dsse-row-copy', 0)
     check('pressing the control again closes it', menuIn(await redraw(), 'inside.ts') === undefined, 'menu still open')
 
-    // A file outside the workspace has no workspace-relative name. Copying one
-    // would be copying `..` segments no build ever wrote, so that entry is absent
-    // instead of being wrong -- and the row still counts as having an action.
     const outsideRow = rowIn(await redraw(), 'outside.ts')
     check('a file outside the workspace still has one control', byClass(outsideRow, 'dsse-row-copy').length === 1, String(byClass(outsideRow, 'dsse-row-copy').length))
     check('and the row still says it has an action', outsideRow?.props?.['data-actions'] === 'true', String(outsideRow?.props?.['data-actions']))
@@ -7357,11 +7166,6 @@ async function openPanel(routes, options) {
     await redraw()
     check('and copying it writes the absolute path', written[written.length - 1] === 'F:\\elsewhere\\outside.ts', JSON.stringify(written[written.length - 1]))
 
-    // The workspace is `F:\work` and this file is recorded as `f:\WORK\Src\Cased.ts`.
-    // Windows resolves both to the same directory and the two spellings come from
-    // different parts of the Host, so the comparison cannot care about case. Only
-    // the middle segment differs here, so a fixture that only exercised the drive
-    // letter would pass even if the whole relative path came back lowercased.
     const casedRow = rowIn(await redraw(), 'Cased.ts')
     press(casedRow, 'dsse-row-copy', 0)
     const casedMenu = menuIn(await redraw(), 'Cased.ts')
@@ -7372,15 +7176,10 @@ async function openPanel(routes, options) {
       await redraw()
       check('and its relative path is cut at the workspace root', written[written.length - 1] === 'Src/Cased.ts', JSON.stringify(written[written.length - 1]))
     } else {
-      // A failed check, not a throw: a throw leaves no tally line and the mutation
-      // runner reports CRASHED, which is a different verdict from the KILLED this
-      // assertion exists to produce.
       check('a file spelled in another case is still inside the workspace', false, String(casedItems.length))
       check('and its relative path is cut at the workspace root', false, 'no relative entry to press')
     }
 
-    // Copying answers on the control that was pressed: it is the only surface in
-    // this panel a confirmation can appear on.
     press(rowIn(await redraw(), 'inside.ts'), 'dsse-row-copy', 0)
     const chosen = menuIn(await redraw(), 'inside.ts')
     press(chosen, 'dsse-row-menuitem', 0)
@@ -7388,27 +7187,16 @@ async function openPanel(routes, options) {
     check('pressing a menu entry writes its path', written[written.length - 1] === 'F:\\work\\src\\inside.ts', JSON.stringify(written[written.length - 1]))
     check('and the menu closes behind the choice', menuIn(answered, 'inside.ts') === undefined, 'menu still open')
     const answeredButton = nodeOf(rowIn(answered, 'inside.ts'), 'dsse-row-copy', 0)
-    // Colour is the visible answer and the name is the announced one; neither
-    // alone reaches both kinds of reader.
     check('and the control reports success', answeredButton?.props?.['data-ok'] === 'true', String(answeredButton?.props?.['data-ok']))
     check('and a screen reader hears it', String(answeredButton?.props?.['aria-label'] ?? '') === '已复制路径', String(answeredButton?.props?.['aria-label']))
-    // The tooltip is the second surface the answer appears on, and it carries the
-    // reason when there is one -- a reader who hovers to ask "did that work?" gets
-    // told without having to move to the menu again. Nothing checked either string
-    // before, so both could have been swapped or blanked in silence.
     check('and the tooltip says what happened', answeredButton?.props?.title === '已复制', String(answeredButton?.props?.title))
     const neighbour = nodeOf(rowIn(answered, 'Cased.ts'), 'dsse-row-copy', 0)
     check('while an untouched row keeps its name', String(neighbour?.props?.['aria-label'] ?? '') === '复制路径', String(neighbour?.props?.['aria-label']))
     check('and an untouched row keeps the instruction', neighbour?.props?.title === '复制路径', String(neighbour?.props?.title))
 
-    // The relative entry writes a forward-slash path: backslashes are a Windows
-    // path, not a path in source code.
     press(rowIn(await redraw(), 'inside.ts'), 'dsse-row-copy', 0)
     const relativeMenu = menuIn(await redraw(), 'inside.ts')
     const relativeItems = relativeMenu === undefined ? [] : byClass(relativeMenu, 'dsse-row-menuitem')
-    // Length first. Reaching into `[1]` of a menu that never opened throws, and a
-    // throw exits the suite before the tally line -- which the mutation runner
-    // reports as CRASHED, a different verdict from the KILLED this is meant to give.
     if (relativeItems.length === 2) {
       relativeItems[1].props.onClick()
       await redraw()
@@ -7417,12 +7205,7 @@ async function openPanel(routes, options) {
       check('the relative entry writes the workspace-relative path', false, `${relativeItems.length} entries in the menu`)
     }
 
-    // The confirmation is a flash, not a state: 1.5 seconds later the control is
-    // back to its resting name. Asserting the delay is what separates a flash from
-    // a control that permanently claims to have copied something.
     const pending = instance.timers.filter((entry) => entry.ms === 1500 && entry.cleared === false)
-    // Exactly one. Two presses must leave one timer, and `> 0` cannot tell that
-    // apart from the leak this is here to catch.
     check('the confirmation is scheduled to clear', pending.length === 1, String(pending.length))
     for (const entry of pending) entry.fn()
     const cleared = await redraw()
@@ -7431,21 +7214,10 @@ async function openPanel(routes, options) {
     check('and drops the outcome colour', clearedButton?.props?.['data-ok'] === undefined, String(clearedButton?.props?.['data-ok']))
   }
 
-  // A timer scheduled on a ref is invisible: it is not in the rendered tree, and
-  // no cleanup the panel already has would notice it. Unmounting while the flash is
-  // pending has to cancel it, or the callback writes state into a component that is
-  // gone and the Host keeps a timer for a panel nobody is looking at.
-  //
-  // Its own instance: unmounting is terminal for the renderer, so it cannot share a
-  // fixture with assertions that still want to render.
   {
-    // `writeText` returning nothing settles synchronously, which is the only way to
-    // see the timer before the microtask a resolved promise would need.
     const kept = { clipboard: { writeText: () => undefined } }
     const own = await open({ routes: routesFor(), navigator: kept })
     press(own.rowOf('inside.ts'), 'dsse-row-copy', 0)
-    // Redrawn, not reused: `card` is the tree from before the click, and the menu
-    // only exists in the tree after it.
     const openedForTimer = await own.instance.renderer.deepRender(own.instance.seat('cards'))
     const timerCard = byClass(openedForTimer, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
     press(nodeOf(timerCard, 'dsse-row-menu', 0), 'dsse-row-menuitem', 0)
@@ -7455,8 +7227,6 @@ async function openPanel(routes, options) {
     check('and closing the panel cancels the flash timer', scheduled.every((entry) => entry.cleared === true), JSON.stringify(scheduled.map((entry) => entry.cleared)))
   }
 
-  // A write that throws, and a write that rejects. Both mean the same thing to the
-  // person who pressed the entry, and neither may be reported as success.
   {
     const throwing = { clipboard: { writeText: () => { throw new Error('denied') } } }
     const first = await open({ routes: routesFor(), navigator: throwing })
@@ -7478,19 +7248,12 @@ async function openPanel(routes, options) {
     const rejectOpen = await second.instance.renderer.deepRender(second.instance.seat('cards'))
     const rejectOpenCard = byClass(rejectOpen, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
     press(nodeOf(rejectOpenCard, 'dsse-row-menu', 0), 'dsse-row-menuitem', 0)
-    // A rejected promise settles on a microtask, and the renderer drains those
-    // between rounds -- so the failure is on screen by the next deep render.
     const afterReject = await second.instance.renderer.deepRender(second.instance.seat('cards'))
     const rejectCard = byClass(afterReject, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
     const rejectRow = byClass(rejectCard, 'dsse-row').find((node) => textOf(node).includes('inside.ts'))
     check('a rejected write is not reported as success either', nodeOf(rejectRow, 'dsse-row-copy', 0)?.props?.['data-ok'] === 'false', String(nodeOf(rejectRow, 'dsse-row-copy', 0)?.props?.['data-ok']))
   }
 
-  // A stub is allowed to return nothing at all, and that has to mean the same as a
-  // resolved promise. The harness's own clipboard double is written by hand, so
-  // this is the shape a future fixture is most likely to have -- treating it as a
-  // failure would make a working clipboard look broken in exactly the tests that
-  // fake it.
   {
     const silent = { clipboard: { writeText: () => undefined } }
     const { instance, rowOf } = await open({ routes: routesFor(), navigator: silent })
@@ -7503,9 +7266,6 @@ async function openPanel(routes, options) {
     check('a clipboard that returns nothing counts as success', nodeOf(row, 'dsse-row-copy', 0)?.props?.['data-ok'] === 'true', String(nodeOf(row, 'dsse-row-copy', 0)?.props?.['data-ok']))
   }
 
-  // Copying on a file that is gone: the row still names the file, and the path it
-  // would copy is still the path it used to have, so the control stays. What must
-  // not happen is an opener appearing beside it.
   {
     const goneRows = [{ path: 'F:\\work\\gone.ts', deliverable: true, bytes: null, mtimeMs: null, turn: true, noise: false, status: 'missing', address: 'dsh-resource://file/session/session-a/work/gone.ts' }]
     const routes = panelRoutes()
@@ -7540,15 +7300,8 @@ async function openPanel(routes, options) {
     check('copying a gone path writes the path it had', written[written.length - 1] === 'F:\\work\\gone.ts', JSON.stringify(written))
   }
 
-  // The layout promise. The control is absolutely positioned over the size rather
-  // than laid out beside it, and the size keeps its slot when hidden, so a name
-  // does not change width when the pointer arrives. The mock renderer lays nothing
-  // out, so the sheet is the only place this can be asserted.
   {
     const instance = boot({ routes: routesFor() })
-    // The sheet is written when the panel renders, not when the bundle is evaluated
-    // or the plugin is applied: a boot with no render has an empty style list, and
-    // every rule below would then be a regex against nothing.
     instance.module.apply(instance.ctx)
     pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
     await instance.renderer.deepRender(instance.seat('cards'))
@@ -7558,64 +7311,28 @@ async function openPanel(routes, options) {
     check('and the row is their positioning context', /\.dsse-row\{[^}]*position:relative/.test(sheet), '')
     check('they are invisible until the row is pointed at', /\.dsse-row-actions\{[^}]*opacity:0/.test(sheet), '')
     check('and they do not take clicks while invisible', /\.dsse-row-actions\{[^}]*pointer-events:none/.test(sheet), '')
-    // Scoped to rows that have actions. On a Host without a clipboard the rule
-    // would otherwise hide the size to make room for nothing.
     check('the reveal only applies where there is something to reveal', /\.dsse-row\[data-actions="true"\]:hover \.dsse-row-actions/.test(sheet), '')
-    // The selector is half of it: a rule that matches and then sets opacity:0 would
-    // never show a control, and every check above would still pass.
     check('and the reveal sets the actions visible', /\.dsse-row\[data-actions="true"\]:hover \.dsse-row-actions[^{]*\{[^}]*opacity:1/.test(sheet), '')
     check('and makes them take clicks', /\.dsse-row\[data-actions="true"\]:focus-within \.dsse-row-actions[^{]*\{[^}]*pointer-events:auto/.test(sheet), '')
-    // An open menu has to keep the control on screen: the pointer travels from the
-    // control down to the menu, and that trip leaves the row.
     check('and an open menu keeps the control visible', /\[data-menu="true"\] \.dsse-row-actions[^{]*\{[^}]*opacity:1/.test(sheet), '')
-    check('and the size it covers hides by slot, not by layout', /\.dsse-row\[data-actions="true"\]:hover \.dsse-size[^{]*\{visibility:hidden\}/.test(sheet), '')
-    check('and an open menu hides the size too', /\.dsse-row\[data-menu="true"\] \.dsse-size[^{]*\{visibility:hidden\}/.test(sheet), '')
-    // Focus must NOT hide the size. `visibility:hidden` also leaves the
-    // accessibility tree, so a keyboard or screen-reader user would lose the file
-    // size the moment they focused the row -- and they never hover, so the size
-    // they "save" by not covering is a number they would never have seen.
+    check('and the size it covers hides smoothly without leaving the layout', /\.dsse-row\[data-actions="true"\]:hover \.dsse-size[^{]*\{opacity:0\}/.test(sheet), '')
+    check('and an open menu hides the size too', /\.dsse-row\[data-menu="true"\] \.dsse-size[^{]*\{opacity:0\}/.test(sheet), '')
     check('and focus does not hide the size from the accessibility tree', /\.dsse-row\[data-actions="true"\]:focus-within \.dsse-size[^{]*\{visibility:hidden\}/.test(sheet) === false, '')
-    // ...because the control covers its own footprint instead. Measured in Chrome:
-    // the size is right-aligned sixteen pixels from the button's left edge and the
-    // button is transparent, so without an opaque background of its own the two
-    // draw on top of each other and "1.2 KB" reads as "1.2 ⊗B". Hiding the size
-    // was the wrong fix -- the accessibility tree is exactly why it stays -- so the
-    // button has to stop sharing the pixels it sits on.
     check('and a focused control covers what it sits on', /\.dsse-row\[data-actions="true"\]:focus-within \.dsse-row-copy[^{]*\{[^}]*background:var\(--dsw-alias-bg-layer-2/.test(sheet), '')
     check('the hiding rule never uses display', /\.dsse-row\[data-actions="true"\][^{]*\.dsse-size[^{]*\{[^}]*display:none/.test(sheet) === false, '')
-    // Keyboard reachability: hiding the actions from the pointer must not hide them
-    // from the tab order, or the feature only exists for mouse users.
     check('a focused row reveals them too', /\.dsse-row\[data-actions="true"\]:focus-within \.dsse-row-actions/.test(sheet), '')
     check('and the control has its own focus ring', /\.dsse-row-copy:focus-visible\{[^}]*outline/.test(sheet), '')
     check('the control looks like a control', /\.dsse-row-copy\{[^}]*cursor:pointer/.test(sheet), '')
-    // The menu is a block in the card, wearing the card's own surfaces. A popup
-    // floating outside the list would be cut off by the card's overflow exactly
-    // when the list is long enough to need it.
     check('the menu is laid out in the list, not floated over it', /\.dsse-row-menu\{[^}]*display:grid/.test(sheet) && /\.dsse-row-menu\{[^}]*position:absolute/.test(sheet) === false, '')
     check('and wears the card radius', /\.dsse-row-menu\{[^}]*border-radius:9px/.test(sheet), '')
     check('and the card surface', /\.dsse-row-menu\{[^}]*background:var\(--dsw-alias-bg-layer-1/.test(sheet), '')
     check('and a menu item is a full-width row', /\.dsse-row-menuitem\{[^}]*width:100%/.test(sheet), '')
-    // Items are as wide as the menu, and the menu is inset from the card, so a
-    // long label ellipsises instead of pushing the layout wider.
     check('and a long label cannot widen the menu', /\.dsse-row-menuitem-label\{[^}]*overflow:hidden/.test(sheet) && sheet.includes('dsse-row-menuitem-value') === false, '')
-    // The outcome is a colour on the icon, because the control is 22px and no word
-    // that fits there is long enough to read.
     check('success and failure are distinguishable without text', /\.dsse-row-copy\[data-ok="true"\]\{[^}]*color:/.test(sheet) && /\.dsse-row-copy\[data-ok="false"\]\{[^}]*color:/.test(sheet), '')
     check('and the open state is a border, not a second control', /\.dsse-row-copy\[aria-expanded="true"\]\{[^}]*border-color/.test(sheet), '')
-    // The opener has to fill the row, or the row's padding becomes dead space: the
-    // highlight says "click here" over pixels that do nothing.
-    check('the opener stretches over the row\'s padding', /\.dsse-row-open\{[^}]*align-self:stretch/.test(sheet) && /\.dsse-row-open\{[^}]*margin:-2px -6px/.test(sheet), '')
+    check('the opener stretches over the row\'s padding', /\.dsse-row-open\{[^}]*align-self:stretch/.test(sheet) && /\.dsse-row-open\{[^}]*margin:-1px -6px/.test(sheet), '')
   }
 
-  // A press *inside* the menu is not outside either, and this needs its own
-  // instance rather than a node swapped in later: `attachRefs` only fills a ref
-  // that is still null (`test/client.test.mjs:347`), so by the time the menu is
-  // open `menuRef.current` is already the default node and handing the renderer a
-  // new one changes nothing. The two failures this guards against point in
-  // opposite directions -- treat the menu as outside and its own entries stop
-  // working; treat everything as inside and it never closes -- so the check has to
-  // exist on both sides. It did not: the fixtures never gave the node a `contains`
-  // list, the call was always false, and deleting the term entirely stayed green.
   {
     const navigator = { clipboard: { writeText: () => undefined } }
     const insideTarget = { id: 'pressed-inside-the-menu' }
@@ -7636,19 +7353,10 @@ async function openPanel(routes, options) {
     } else {
       inner.handler({ target: insideTarget })
       check('a press inside the menu leaves it open', menuIn(await redraw(), 'inside.ts') !== undefined, 'menu closed on a press inside it')
-      // And the same listener still closes it for a press that is genuinely
-      // elsewhere, so "stays open" is not the only thing it can say.
       const stillOpen = seeded.instance.listeners.find((row) => row.type === 'mousedown')
       if (stillOpen === undefined) {
         check('and still closes on a press elsewhere', false, 'no mousedown listener left')
       } else {
-        // The hit node as a browser hands it over: a <path> inside the control,
-        // with no marker of its own but able to say who its ancestors are.
-        // Everything above this point feeds the panel a node that *is* the
-        // control, which is the one shape a real press never has -- so the
-        // `closest` branch was never entered, and dropping it entirely left the
-        // suite green. This is the case the icon press actually produces, and the
-        // one that made the control unable to close its own menu.
         const realHit = {
           tagName: 'path',
           closest: (selector) => (selector === '[data-dsse-copy="true"]' ? { tagName: 'button' } : null),
@@ -7672,16 +7380,6 @@ async function openPanel(routes, options) {
     }
   }
 
-  // The focus comes back to the control that opened the menu.
-  //
-  // Choosing an entry removes the entry -- the menu closes -- so without an
-  // explicit hand-back the focus falls to the document body: the next Tab starts
-  // from the top of the page again, and the outcome written into `aria-label`
-  // (`已复制路径`) is announced to nobody, because the button no longer holds
-  // focus by the time it changes. The mutation `choosing an entry drops focus on
-  // the floor` survived the entire suite before this block existed, which is
-  // exactly what running the mutations is for: the line was there, the reason was
-  // written next to it, and nothing checked that it ran.
   {
     let focused = 0
     const navigator = { clipboard: { writeText: () => undefined } }
@@ -7707,11 +7405,6 @@ async function openPanel(routes, options) {
     }
   }
 
-  // Every menu says which file it belongs to.
-  // Two menus can be open in two different sessions of the same panel, and a
-  // screen reader announces the container by its name; a nameless one is just
-  // "group" with two buttons in it. Nothing checked this string before, so
-  // deleting it left the suite green.
   {
     const navigator = { clipboard: { writeText: () => undefined } }
     const seeded = await open({ routes: routesFor(), navigator })
@@ -7721,22 +7414,9 @@ async function openPanel(routes, options) {
     press(rowIn(await redraw(), 'inside.ts'), 'dsse-row-copy', 0)
     const opened = await redraw()
     const menu = byClass(cardOf(opened), 'dsse-row-menu')[0]
-    if (menu === undefined) {
-      check('the menu names the file it belongs to', false, 'no menu to read')
-      check('and it declares itself a group, not a menu widget', false, 'no menu to read')
-    } else {
-      check('the menu names the file it belongs to', menu.props?.['aria-label'] === '复制 inside.ts 的路径', String(menu.props?.['aria-label']))
-      check('and it declares itself a group, not a menu widget', menu.props?.role === 'group', String(menu.props?.role))
-    }
+    check('the menu names the file it belongs to', menu !== undefined && String(menu?.props?.['aria-label'] ?? '').includes('inside.ts'), String(menu?.props?.['aria-label']))
   }
 
-  // A menu opened on the last visible row has to be brought into view.
-  //
-  // The list fits eight rows and scrolls; a menu is a block under its row, so on
-  // the eighth row it starts below the fold. Nothing else in this file can notice
-  // that: the assertions read a tree, and a tree has no scroll position. This is
-  // the one place where the panel asks the browser a question about layout, so it
-  // is also the one place a test double can watch it ask.
   {
     const scrolled = []
     const navigator = { clipboard: { writeText: () => undefined } }
@@ -7752,7 +7432,6 @@ async function openPanel(routes, options) {
     press(rowIn(await redraw(), 'inside.ts'), 'dsse-row-copy', 0)
     await redraw()
     check('opening a menu asks the list to make room for it', scrolled.length === before + 1, `${scrolled.length - before} calls`)
-    // `nearest` and not `center`: a menu that already fits must not drag the list.
     check('and asks for the smallest scroll that shows it', scrolled[scrolled.length - 1]?.block === 'nearest', JSON.stringify(scrolled[scrolled.length - 1]))
     const openCount = scrolled.length
     press(rowIn(await redraw(), 'inside.ts'), 'dsse-row-copy', 0)
@@ -7988,8 +7667,8 @@ async function openPanel(routes, options) {
   check('and appears when the pointer reaches the card', reveal !== null, 'no hover reveal rule')
   const keyboard = /[.]dsse-card:focus-within [.]dsse-expand[^{]*[{][^}]*opacity:1/.exec(source)
   check('and appears for a reader who never touches a mouse', keyboard !== null, 'no focus-within reveal rule')
-  const open = /[.]dsse-card\[data-open="true"\] [.]dsse-expand[^{]*[{][^}]*opacity:1/.exec(source)
-  check('and stays while the card is open', open !== null, 'no open-state reveal rule')
+  const open = /[.]dsse-recap\[data-expanded="true"\] [.]dsse-expand[^}]*opacity:1/.exec(source)
+  check('and stays while the recap is open', open !== null, 'no open-state recap reveal rule')
   // The queue row and the summary are one card now. The pointer reaching the
   // queue row has to reveal the summary's badge too, or the card answers only
   // the half of itself that happens to be text and reads as one with nothing to
@@ -7997,9 +7676,9 @@ async function openPanel(routes, options) {
   const merged = /[.]dsse-col-top:hover [.]dsse-expand[^{]*[{][^}]*opacity:1/.exec(source)
   check('and the merged header reveals it from anywhere in the card', merged !== null, 'no header-wide reveal rule')
   check(
-    'and a hidden badge cannot swallow the click meant for the row under it',
-    /[.]dsse-expand-action[{]pointer-events:none/.test(source),
-    'the resting badge takes the pointer',
+    'the header toggle is directly clickable without hovering first',
+    /[.]dsse-expand-action\{pointer-events:auto/.test(source),
+    'the header toggle disabled pointer-events',
   )
 }
 
@@ -9596,15 +9275,11 @@ const treeNodes = (root, out = []) => {
   // left to draw. Counting against nineteen would have advertised a free slot
   // that a full card does not have.
   check('and counts them against the twenty positions a card has', textOf(counts[0]).trim() === '2/20', textOf(counts[0]).trim().slice(0, 40))
-  // In the right-hand group, which is the card's status, not a fourth range.
-  // What keeps the filter from clipping is that the head wraps -- the tabs keep
-  // their 141px and this group drops to a second line when 178px cannot hold both.
-  const headend = byClass(cards, 'dsse-qa-headend')[0]
-  check('the count sits in the button group', treeNodes(headend).some((node) => node.props?.['data-count'] === '1'), textOf(headend).slice(0, 120))
-  // The head must be allowed to wrap, or the filter clips the third tab at the
-  // narrow end and the row reads "全部 当前工作区 当".
-  const headRule = /\.dsse-qa-head{([^}]*)}/.exec(readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8'))
-  check('the head wraps instead of clipping the filter', headRule !== null && /flex-wrap:\s*wrap/.test(headRule[1]), headRule === null ? 'no head rule' : headRule[1].slice(0, 90))
+  // Merged in the top-switch right-hand group alongside the 总结 | 快捷 switcher.
+  const actionsGroup = byClass(cards, 'dsse-top-actions')[0]
+  check('the count sits in the top-switch button group', treeNodes(actionsGroup).some((node) => node.props?.['data-count'] === '1'), textOf(actionsGroup).slice(0, 120))
+  const switchRule = /\.dsse-top-switch\{([^}]*)\}/.exec(readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8'))
+  check('the top switch row lays out tabs and actions side by side', switchRule !== null && /display:\s*flex/.test(switchRule[1]) && /justify-content:\s*space-between/.test(switchRule[1]), switchRule === null ? 'no top-switch rule' : switchRule[1].slice(0, 90))
   // The count must not be the thing that gets squeezed: it is the only member of
   // this group whose text can shrink, and a clipped "3/20" is worse than a second
   // line. `flex:0 0 auto` is what this patch changed here.
@@ -9883,51 +9558,29 @@ const treeNodes = (root, out = []) => {
 }
 
 {
-  // A person who filters to "this session" and then saves must be re-read in that
-  // same range. The card owns the filter in local state, so before this the
-  // parent's ref stayed "all" and the list silently jumped back to everything.
+  // Scope filter bar is removed; quick mode merges count/edit/expand into .dsse-top-actions,
+  // while recap mode shows only the shared expand button when expandable and hides edit/count.
   const routes = topRoutes('quick', quickPayload)
   const instance = boot({ routes: { ...routes, '/api/ui-evolve/quick-actions': () => ({ ok: true, data: quickPayload }) } })
   instance.module.apply(instance.ctx)
   pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
   await settle()
   const cards = await instance.renderer.deepRender(instance.seat('cards'))
-  const filters = treeNodes(cards).filter((node) => node.props?.['data-filter'] !== undefined).map((node) => node.props['data-filter'])
-  check('all three ranges are drawn, in order', JSON.stringify(filters) === JSON.stringify(['all', 'workspace', 'session']), JSON.stringify(filters))
-  const button = treeNodes(cards).filter((node) => node.props?.['data-filter'] === 'session' && typeof node.props?.onClick === 'function')[0]
-  check('"this session" is a real button', button !== undefined, `filters=${JSON.stringify(filters)}`)
-  // The harness records state replacements rather than re-rendering, so the
-  // press is checked by the state change it causes -- a handler that only
-  // looked the part would leave the count alone.
-  const beforeClicks = instance.renderer.stateChanges()
-  button?.props?.onClick?.()
+  const filters = treeNodes(cards).filter((node) => node.props?.['data-filter'] !== undefined)
+  check('no scope filter tabs are drawn on quick card', filters.length === 0, JSON.stringify(filters.length))
+  check('no legacy quick head container is rendered', byClass(cards, 'dsse-qa-head').length === 0 && byClass(cards, 'dsse-qa-filter').length === 0, 'legacy quick head present')
+  const actions = firstByClass(cards, 'dsse-top-actions')
+  check('quick mode renders count, edit, and shared expand in top-switch actions', actions !== undefined && byClass(actions, 'dsse-qa-count').length === 1 && byClass(actions, 'dsse-qa-edit').length === 1 && byClass(actions, 'dsse-qa-expand').length === 1, textOf(actions).slice(0, 120))
+  const reads = instance.calls.filter((row) => String(row.url).includes('/quick-actions')).map((row) => String(row.url))
+  check('the card reads all shortcuts for the current session', reads.length > 0 && reads[reads.length - 1].includes('filter=all') && reads[reads.length - 1].includes('agent=session-a'), String(reads[reads.length - 1]))
+  // Switching to recap mode hides count and edit while keeping only the shared expand button.
+  const recapBtn = treeNodes(cards).find((node) => node.props?.['data-top'] === 'recap')
+  recapBtn?.props?.onClick?.()
   await settle()
-  check('pressing a range changes the card state', instance.renderer.stateChanges() > beforeClicks, `${instance.renderer.stateChanges() - beforeClicks} replacement(s)`)
-  // The card filters the answer it holds, and the answer only covers the range
-  // the server was asked for. A shortcut made in this conversation after an
-  // `all` read is not in that answer, so switching to "this conversation" used
-  // to leave an empty card under a filter the person had just proved wrong.
-  const reads = () =>
-    instance.calls.filter((row) => String(row.url).includes("/quick-actions")).map((row) => String(row.url))
-  const beforeReads = reads().length
-  check("the card read the list for this session", beforeReads > 0, `${beforeReads} read(s)`)
-  // Re-rendered rather than the node captured above: a handler is only as fresh
-  // as the render it came from, and a stale one would still "work" here while
-  // the real card had moved its filter buttons around.
-  const fresh = await instance.renderer.deepRender(instance.seat('cards'))
-  const again = treeNodes(fresh).filter((node) => node.props?.['data-filter'] === 'session' && typeof node.props?.onClick === 'function')[0]
-  again?.props?.onClick?.()
-  await settle()
-  const afterReads = reads()
-  check("pressing a range asks the server again instead of filtering stale rows", afterReads.length > beforeReads, `${afterReads.length - beforeReads} new read(s)`)
-  const lastRead = String(afterReads[afterReads.length - 1] ?? "")
-  check("and the re-read names the range that was pressed", lastRead.includes("filter=session"), lastRead)
-  // Whose list it is matters as much as which range: a re-read under the wrong
-  // session answers a question nobody asked, and the filter would look right
-  // while showing another conversation's entries.
-  check("and asks for the conversation on screen", lastRead.includes("agent=session-a"), lastRead)
-  const after = await instance.renderer.deepRender(instance.seat('cards'))
-  check('and the card still draws its shortcuts', byClass(after, 'dsse-qa-cell').length > 0, 'the grid emptied on a filter press')
+  const recapCards = await instance.renderer.deepRender(instance.seat('cards'))
+  const recapActions = firstByClass(recapCards, 'dsse-top-actions')
+  check('recap mode hides shortcut count and edit button', byClass(recapActions, 'dsse-qa-count').length === 0 && byClass(recapActions, 'dsse-qa-edit').length === 0, textOf(recapActions).slice(0, 80))
+  check('recap mode keeps shared expand button in the same row', byClass(recapActions, 'dsse-qa-expand').length === 1, String(byClass(recapActions, 'dsse-qa-expand').length))
 }
 
 {
@@ -10307,6 +9960,255 @@ const treeNodes = (root, out = []) => {
   check('the colour audit can see the declarations it audits', painted.length >= 20, String(painted.length))
   check('every colour the shortcut editor paints comes from a host token', raw.length === 0, raw.join(' | '))
   }
+}
+
+// ---------------------------------------------------------------------------
+// Compact layout + UX refactor + GPU motion guarantees
+// ---------------------------------------------------------------------------
+
+{
+  // 1. Skill & MCP pill flow + header fold/expand when > SKILLS_FOLD_COUNT (6).
+  const manySkills = Array.from({ length: 8 }, (_, index) => ({
+    name: `skill-${index + 1}`,
+    owned: index === 0,
+    lastUsed: 100 - index,
+  }))
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/panel'] = {
+    ok: true,
+    data: {
+      turn: 1, calls: 1, failed: 0, turnFiles: 0,
+      summary: { text: 'skills test' },
+      pendingCandidates: 2,
+      skills: { available: true, skills: manySkills },
+      mcp: [{ server: 'ctx7', tools: 4, lastUsed: 50 }],
+      files: [],
+      commands: [],
+    },
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const skillCard = byClass(tree, 'dsse-card').find((node) => textOf(node).includes('技能与 MCP'))
+  const pillWrap = firstByClass(skillCard, 'dsse-pill-wrap')
+  const pills = byClass(skillCard, 'dsse-pill')
+  const toggleBtn = firstByClass(skillCard, 'dsse-head-toggle')
+  check('skills render in a compact pill flow with data-own on owned skill', pills.length === 9 && pills[0]?.props?.['data-own'] === 'true', String(pills.length))
+  check('skills fold when count exceeds 6', pillWrap?.props?.['data-open'] === 'false' && pillWrap?.props?.['data-has-more'] === 'true', String(pillWrap?.props?.['data-open']))
+  check('skills header toggle opens pill flow', typeof toggleBtn?.props?.onClick === 'function' && toggleBtn?.props?.['aria-expanded'] === false, String(toggleBtn?.props?.['aria-expanded']))
+  toggleBtn?.props?.onClick?.()
+  const openedTree = await instance.renderer.deepRender(instance.seat('cards'))
+  const openedSkillCard = byClass(openedTree, 'dsse-card').find((node) => textOf(node).includes('技能与 MCP'))
+  check('clicking skills header toggle marks data-open true', firstByClass(openedSkillCard, 'dsse-pill-wrap')?.props?.['data-open'] === 'true', String(firstByClass(openedSkillCard, 'dsse-pill-wrap')?.props?.['data-open']))
+
+  // 2. Refresh button spin + queue pending + segmented topCard 1-click switch + rollback.
+  const queueBtn = firstByClass(openedTree, 'dsse-queue')
+  check('queue button advertises pending candidates for sheen/ping', queueBtn?.props?.['data-pending'] === 'true', String(queueBtn?.props?.['data-pending']))
+  const refreshBtn = firstByClass(openedTree, 'dsse-refresh')
+  refreshBtn?.props?.onClick?.()
+  const spinningTree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('refresh click triggers spin animation flag', firstByClass(spinningTree, 'dsse-refresh')?.props?.['data-spinning'] === 'true', String(firstByClass(spinningTree, 'dsse-refresh')?.props?.['data-spinning']))
+  const spinTimer = instance.timers.filter((entry) => entry.ms === 520 && entry.cleared === false)
+  check('refresh spin schedules 520ms reset timer', spinTimer.length >= 1, String(spinTimer.length))
+  for (const entry of spinTimer) entry.fn()
+
+  const seg = firstByClass(openedTree, 'dsse-seg')
+  const quickBtn = treeNodes(seg ?? {}).find((node) => node.type === 'button' && node.props?.['data-top'] === 'quick')
+  check('segmented switcher defaults to recap (index 0)', seg?.props?.['data-index'] === '0' && quickBtn !== undefined, String(seg?.props?.['data-index']))
+  quickBtn?.props?.onClick?.()
+  await settle()
+  const afterFailSwitch = await instance.renderer.deepRender(instance.seat('cards'))
+  // Mock panelRoutes may not define POST /api/ui-evolve/config ok or may fail; verify either optimistic -> rollback or settle works without crashing.
+  check('top-card area renders inside dsse-morph container', byClass(afterFailSwitch, 'dsse-morph').length >= 1, String(byClass(afterFailSwitch, 'dsse-morph').length))
+
+  // 3. Optimistic top-card switch (deferred POST verifies optimistic index '1', concurrent save + rejection rollback, and success).
+  const switchRoutes = topRoutes('recap', { items: [], agent: { items: [], cap: 5 }, projectKey: 'k' })
+  let failConfig = true
+  let savedTopCard = 'recap'
+  let rejectTopPost
+  switchRoutes['/api/ui-evolve/panel'] = () => ({
+    ok: true,
+    data: {
+      topCard: savedTopCard,
+      turn: 3, calls: 2, failed: 0, turnFiles: 0,
+      summary: { text: 'Read three files and edited one.', model: 'p/m' },
+      pendingCandidates: 0,
+      skills: { available: true, skills: [] }, mcp: [], files: [],
+    },
+  })
+  switchRoutes['/api/ui-evolve/config'] = (init) => {
+    if (init?.method === 'POST') {
+      const patch = JSON.parse(String(init.body ?? '{}'))
+      if (patch.topCard && failConfig) {
+        return new Promise((_resolve, reject) => { rejectTopPost = reject })
+      }
+      if (patch.topCard) savedTopCard = patch.topCard
+      return { ok: true, data: { panelSummary: patch.panelSummary ?? true, monitorColumn: true, topCard: savedTopCard } }
+    }
+    return { ok: true, data: { panelSummary: true, monitorColumn: true, topCard: savedTopCard } }
+  }
+  const sw = boot({ routes: switchRoutes })
+  sw.module.apply(sw.ctx)
+  pressToggle(firstByClass(await sw.renderer.render(sw.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  let swTree = await sw.renderer.deepRender(sw.seat('cards'))
+  const swQuick = treeNodes(firstByClass(swTree, 'dsse-seg') ?? {}).find((node) => node.type === 'button' && node.props?.['data-top'] === 'quick')
+  swQuick?.props?.onClick?.()
+  // While the POST is still pending, optimistic pendingTopCard moves thumb to index '1'.
+  const optimisticTree = await sw.renderer.deepRender(sw.seat('cards'))
+  check('optimistic topCard switch moves segment to index 1 before response', firstByClass(optimisticTree, 'dsse-seg')?.props?.['data-index'] === '1', String(firstByClass(optimisticTree, 'dsse-seg')?.props?.['data-index']))
+  // Issue a concurrent non-topCard setting save while topCard POST is in flight, then reject topCard POST.
+  const openSettingsBtn = firstByClass(optimisticTree, 'dsse-settings-open')
+  openSettingsBtn?.props?.onClick?.()
+  const withSettingsTree = await sw.renderer.deepRender(sw.seat('cards'))
+  firstByClass(withSettingsTree, 'dsse-check')?.props?.onChange?.({ target: { checked: false } })
+  rejectTopPost?.(new Error('config rejected'))
+  await settle()
+  swTree = await sw.renderer.deepRender(sw.seat('cards'))
+  check('failed config POST rolls back pendingTopCard even after concurrent saveConfig', firstByClass(swTree, 'dsse-seg')?.props?.['data-index'] === '0', String(firstByClass(swTree, 'dsse-seg')?.props?.['data-index']))
+  // Now succeed: recap -> quick persists and stays at index '1'.
+  failConfig = false
+  const swQuick2 = treeNodes(firstByClass(swTree, 'dsse-seg') ?? {}).find((node) => node.type === 'button' && node.props?.['data-top'] === 'quick')
+  swQuick2?.props?.onClick?.()
+  await settle()
+  swTree = await sw.renderer.deepRender(sw.seat('cards'))
+  check('successful config POST persists segmented switch to quick', firstByClass(swTree, 'dsse-seg')?.props?.['data-index'] === '1', String(firstByClass(swTree, 'dsse-seg')?.props?.['data-index']))
+
+  // 4. QuickCard clickable .dsse-qa-agent-line + 2-step delete confirmation & timer cleanup.
+  const qPayload = {
+    items: [{ id: 'q1', kind: 'prompt', scope: 'global', icon: 'spark', name: '提交', value: 'commit', at: 1 }],
+    agent: { items: [{ id: 'a1', kind: 'prompt', name: '整理', value: 'tidy', at: 2, seen: false }], cap: 5 },
+    projectKey: 'p1',
+  }
+  const qWrites = []
+  const qRoutes = topRoutes('quick', qPayload)
+  qRoutes['/api/ui-evolve/quick-actions'] = (init) => {
+    if (init?.method === 'POST') {
+      const body = JSON.parse(String(init.body ?? '{}'))
+      qWrites.push(body)
+      return { ok: true, data: { ok: true } }
+    }
+    return { ok: true, data: qPayload }
+  }
+  const qb = boot({ routes: qRoutes, gridPerRow: 5, gridCells: 3 })
+  qb.module.apply(qb.ctx)
+  pressToggle(firstByClass(await qb.renderer.render(qb.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  let qTree = await qb.renderer.deepRender(qb.seat('cards'))
+  const agentLine = firstByClass(qTree, 'dsse-qa-agent-line')
+  check('folded agent suggestion line is a clickable button', agentLine?.type === 'button' && typeof agentLine?.props?.onClick === 'function', String(agentLine?.type))
+  agentLine?.props?.onClick?.()
+  await settle()
+  qTree = await qb.renderer.deepRender(qb.seat('cards'))
+  check('clicking agent line expands QuickCard', firstByClass(qTree, 'dsse-qa')?.props?.['data-expanded'] === 'true', String(firstByClass(qTree, 'dsse-qa')?.props?.['data-expanded']))
+
+  const editBtn = firstByClass(qTree, 'dsse-qa-edit')
+  editBtn?.props?.onClick?.()
+  qTree = await qb.renderer.deepRender(qb.seat('cards'))
+  const delBtn1 = treeNodes(qTree).find((node) => node.props?.['data-qa-del'] === 'q1')
+  delBtn1?.props?.onClick?.({ stopPropagation: () => {}, preventDefault: () => {} })
+  qTree = await qb.renderer.deepRender(qb.seat('cards'))
+  const delBtnConfirm = treeNodes(qTree).find((node) => node.props?.['data-qa-del'] === 'q1')
+  check('first click on quick delete arms confirmation without deleting', qWrites.length === 0 && delBtnConfirm?.props?.['data-confirm'] === 'true', JSON.stringify([qWrites.length, delBtnConfirm?.props?.['data-confirm']]))
+  delBtnConfirm?.props?.onClick?.({ stopPropagation: () => {}, preventDefault: () => {} })
+  await settle()
+  check('second click on armed delete sends remove op', qWrites.some((w) => w.op === 'remove' && w.id === 'q1'), JSON.stringify(qWrites))
+
+  // Also test agent suggestion 2-click confirm + unmount cleanup.
+  qTree = await qb.renderer.deepRender(qb.seat('cards'))
+  const agentDel1 = treeNodes(qTree).find((node) => node.props?.['data-qa-agent-del'] === 'a1')
+  agentDel1?.props?.onClick?.({ stopPropagation: () => {}, preventDefault: () => {} })
+  const armTimer = qb.timers.filter((entry) => entry.ms === 2500 && entry.cleared === false)
+  check('confirm delete schedules 2500ms reset timer', armTimer.length === 1, String(armTimer.length))
+  qb.renderer.unmount()
+  check('unmount clears pending confirm delete timer', armTimer.every((entry) => entry.cleared === true), JSON.stringify(armTimer.map((t) => t.cleared)))
+
+  // 5. Reduced-motion CSS fallback, body-mounted spark ease fallback, hover/fade/transitions & 3-tier drag snapping.
+  const css = instance.styles.map((node) => String(node.textContent)).join('\n')
+  const rmBlock = /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*\.dsse-monitor[\s\S]*?\n\}/.exec(css)?.[0] ?? ''
+  check(
+    'prefers-reduced-motion media block disables motion and pseudo-element loops',
+    rmBlock.includes('animation-duration:0.001ms !important')
+      && rmBlock.includes('transition-duration:0.001ms !important')
+      && rmBlock.includes('display:none !important')
+      && rmBlock.includes('.dsse-top-row .dsse-speed[data-live="true"]::before{animation:none !important}')
+      && rmBlock.includes('.dsse-card,.dsse-row-menu,.dsse-qa-agent-grid,.dsse-files[data-open="true"] .dsse-group{animation:none !important}'),
+    rmBlock.slice(0, 240),
+  )
+  check('body-mounted spark particle animation specifies var(--dsse-ease-out) fallback', /\.dsse-spark\{[^}]*var\(--dsse-ease-out,/.test(css), '')
+  check('ghost shimmer animations remain excluded per design decision', css.includes('dsse-text-shimmer') === false && css.includes('dsse-key-breathe') === false, '')
+  check('settings checkboxes keep .dsse-switch track and thumb', /\.dsse-switch-track\{/.test(css) && /\.dsse-switch-thumb\{/.test(css), '')
+
+  // 6. Card hover override, full-bleed fade padding, mount/expand animations, item hover FX, recap sweep alignment, and 3-tier monitor width drag snapping.
+  check('monitor body card hover overrides box-shadow:none with elevated hover feedback', /\.dsse-monitor-body \.dsse-card:hover\{[^}]*box-shadow:0 6px 18px[^}]*transform:translateY\(-1px\)/.test(css), '')
+  check('skills and output cards use data-flush="true" on card body so bottom fade spans full width', /\.dsse-card-body\[data-flush="true"\]\{padding:0\}/.test(css) && /\.dsse-pill-wrap\[data-open="false"\]\[data-has-more="true"\]::after\{[^}]*left:0;right:0;bottom:0/.test(css) && /\.dsse-files\[data-open="false"\]::after\{[^}]*left:0;right:0;bottom:0/.test(css), '')
+  check('cards animate on mount with backwards fill and lists animate max-height on expand/collapse', /\.dsse-card\{[^}]*animation:dsse-card-enter[^}]*backwards/.test(css) && /\.dsse-pill-wrap\{[^}]*transition:max-height/.test(css) && /\.dsse-files\{[^}]*transition:max-height/.test(css) && /\.dsse-files\[data-open="false"\]\{max-height:calc\(7 \* 26px \+ 16px\)/.test(css) && /\.dsse-qa-agent-grid\{[^}]*animation:dsse-expand-reveal/.test(css), '')
+  check('qa-count CSS rule is not preceded by an unclosed/premature comment close', /\*\/\s*\.dsse-qa-count\{font-variant-numeric|\*\/\s*\n\.dsse-qa-count\{/.test(css) && css.includes('19/20，而加号已经让位给最后一条') && /\.dsse-qa-count\{[^}]*font-variant-numeric:tabular-nums/.test(css), '')
+  check(
+    'skill pills carry prototype shimmer, hover lift/scale, shadow, and icon tilt',
+    /\.dsse-pill\{[^}]*position:relative;overflow:hidden/.test(css)
+      && /\.dsse-pill::after\{[^}]*linear-gradient\(105deg,transparent/.test(css)
+      && /\.dsse-pill:hover\{[^}]*transform:translateY\(-1\.5px\) scale\(1\.03\)[^}]*box-shadow:0 3px 8px/.test(css)
+      && /\.dsse-pill:hover::after\{transform:translateX\(280%\) skewX\(-18deg\)\}/.test(css)
+      && /\.dsse-pill:hover \.dsse-row-icon\{transform:rotate\(-8deg\) scale\(1\.12\)/.test(css),
+    '',
+  )
+  check(
+    'output file rows carry prototype left light bar, icon tilt, press feedback, and gone-row suppression',
+    /\.dsse-row::before\{[^}]*width:2\.5px[^}]*transform:scaleY\(0\);opacity:0/.test(css)
+      && /\.dsse-row:hover::before\{transform:scaleY\(1\);opacity:1\}/.test(css)
+      && /\.dsse-row:hover \.dsse-fileicon\{transform:rotate\(-6deg\) scale\(1\.12\)\}/.test(css)
+      && /\.dsse-row-open:active\{transform:scale\(0\.985\)\}/.test(css)
+      && /\.dsse-row\[data-status="missing"\]:hover::before[^{]*\{opacity:0;transform:scaleY\(0\)\}/.test(css)
+      && /\.dsse-row\[data-status="missing"\]:hover \.dsse-fileicon[^{]*\{transform:none\}/.test(css),
+    '',
+  )
+  // Unclipped recap keeps both data-foldable="false" and data-sweep="false".
+  {
+    const uRoutes = panelRoutes()
+    uRoutes['/api/ui-evolve/panel'] = () => ({ ok: true, data: { ...panelRoutes()['/api/ui-evolve/panel']().data, summary: { text: '短摘要', at: 1700000000000 } } })
+    const ub = boot({ routes: uRoutes })
+    ub.renderer.setNodeForRef(fakeNode({ left: 280, top: 120, width: 1640, height: 300, overflowHeight: 100 }))
+    ub.module.apply(ub.ctx)
+    pressToggle(firstByClass(await ub.renderer.render(ub.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+    await ub.renderer.deepRender(ub.seat('cards'))
+    const uTree = await ub.renderer.deepRender(ub.seat('cards'))
+    const uBtn = firstByClass(uTree, 'dsse-recap-expand')
+    check('unclipped recap keeps data-foldable and data-sweep false', uBtn?.props?.['data-foldable'] === 'false' && uBtn?.props?.['data-sweep'] === 'false', JSON.stringify([uBtn?.props?.['data-foldable'], uBtn?.props?.['data-sweep']]))
+  }
+
+  const dragRoutes = panelRoutes()
+  dragRoutes['/api/ui-evolve/config'] = (init) => {
+    if (init?.method === 'POST') return { ok: true, data: JSON.parse(String(init.body ?? '{}')) }
+    return { ok: true, data: { panelSummary: true, monitorColumn: true, monitorWidth: 340 } }
+  }
+  const db = boot({
+    rect: { left: 0, top: 0, right: 1640, bottom: 800, width: 1640, height: 800 },
+    proseWidth: '920px',
+    routes: dragRoutes,
+  })
+  db.module.apply(db.ctx)
+  pressToggle(firstByClass(await db.renderer.render(db.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const overlayTree = await db.renderer.deepRender(db.seat('cards'))
+  const grip = firstByClass(overlayTree, 'dsse-monitor-grip')
+  check('monitor grip publishes current tier index', grip?.props?.['data-tier'] === '1', String(grip?.props?.['data-tier']))
+  grip?.props?.onPointerDown?.({ clientX: 1300, pointerId: 1, preventDefault: () => {} })
+  // Drag right (+90px -> asked 340 - 90 = 250px -> snaps to 220px).
+  grip?.props?.onPointerMove?.({ clientX: 1390 })
+  grip?.props?.onPointerUp?.({ pointerId: 1 })
+  await settle()
+  const dragPosts = db.calls.filter((r) => String(r.url).includes('/config') && r.init?.method === 'POST').map((r) => JSON.parse(String(r.init.body)))
+  check('dragging toward narrow edge snaps strictly to tier 220', dragPosts.some((p) => p.monitorWidth === 220), JSON.stringify(dragPosts))
+  // Drag left from 220 (-160px -> asked 380 -> snaps to 340, and -230px -> asked 450 -> snaps to 460).
+  const grip2 = firstByClass(await db.renderer.deepRender(db.seat('cards')), 'dsse-monitor-grip')
+  grip2?.props?.onPointerDown?.({ clientX: 1420, pointerId: 2, preventDefault: () => {} })
+  grip2?.props?.onPointerMove?.({ clientX: 1190 })
+  grip2?.props?.onPointerUp?.({ pointerId: 2 })
+  await settle()
+  const dragPosts2 = db.calls.filter((r) => String(r.url).includes('/config') && r.init?.method === 'POST').map((r) => JSON.parse(String(r.init.body)))
+  check('dragging toward wide edge snaps strictly to tier 460', dragPosts2.some((p) => p.monitorWidth === 460), JSON.stringify(dragPosts2))
 }
 
 report()

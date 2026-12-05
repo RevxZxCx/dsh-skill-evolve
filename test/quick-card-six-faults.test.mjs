@@ -143,10 +143,9 @@ const source = readFileSync(new URL('../packages/ui-evolve/lib/client.js', impor
 }
 
 {
-  // (2) "this conversation" is what this conversation made, not what it clicked.
-  // The client used to read a localStorage list of presses, so a shortcut saved a
-  // second earlier was missing from the only filter that should have shown it.
-  check('the session filter reads the entry owner', /item\.sessionId\s*===\s*thisSession/.test(source), 'the filter does not compare an owner')
+  // (2) Scope filter bar (.dsse-qa-filter) was intentionally removed in Phase 2,
+  // and quick usage log localStorage stays retired.
+  check('the scope filter bar is removed from quick card', /\.dsse-qa-filter/.test(source) === false, 'scope filter still present')
   check('and the press log is gone', source.includes('dsse.quick.used.') === false, 'the press log is still read or written')
 }
 

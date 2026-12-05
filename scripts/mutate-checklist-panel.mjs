@@ -202,10 +202,14 @@ const mutations = [
     label: 'an older config response rolls back the latest choice',
     file: 'packages/ui-evolve/lib/client.js',
     // Matched twice for the same reason as the panel loader above.
-    from: `if (request !== configRequest.current) return
-          if (saved?.ok === false) throw new Error(String(saved.reason ?? saved.error ?? 'the setting was refused'))`,
-    to: `if (false) return
-          if (saved?.ok === false) throw new Error(String(saved.reason ?? saved.error ?? 'the setting was refused'))`,
+    from: `          if (request !== configRequest.current) {
+            if (topReq !== 0 && topReq === topCardRequest.current) load(true, true)
+            return
+          }`,
+    to: `          if (false) {
+            if (topReq !== 0 && topReq === topCardRequest.current) load(true, true)
+            return
+          }`,
     suites: ['test/client.test.mjs'],
   },
   {
@@ -392,18 +396,18 @@ const mutations = [
   },
   {
     // The control disappears. This is the shape DEF-51 described: the header still
-    // says how many there are, the list shows four, and nothing says the rest exist.
+    // says how many there are, the list shows seven, and nothing says the rest exist.
     label: 'the way out is never drawn at all',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `                badgeAction: hiddenFiles > 0 || filesExpanded`,
-    to: `                badgeAction: false`,
+    from: `                headAction: hiddenFiles > 0 || filesExpanded`,
+    to: `                headAction: false`,
     suites: ['test/client.test.mjs'],
   },
   {
     label: 'a card that already fits still offers to expand',
     file: 'packages/ui-evolve/lib/client.js',
-    from: '                badgeAction: hiddenFiles > 0 || filesExpanded',
-    to: '                badgeAction: ordered.length > 0 || filesExpanded',
+    from: '                headAction: hiddenFiles > 0 || filesExpanded',
+    to: '                headAction: ordered.length > 0 || filesExpanded',
     suites: ['test/client.test.mjs'],
   },
   {
@@ -424,8 +428,14 @@ const mutations = [
   {
     label: 'a row opens the first file instead of its own',
     file: 'packages/ui-evolve/lib/client.js',
-    from: '                                    onClick: () => openFile(file.address),',
-    to: '                                    onClick: () => openFile(ordered[0].address),',
+    from: `                                    onClick: (event) => {
+                                      spawnRipple(event?.currentTarget?.parentElement, event)
+                                      openFile(file.address)
+                                    },`,
+    to: `                                    onClick: (event) => {
+                                      spawnRipple(event?.currentTarget?.parentElement, event)
+                                      openFile(ordered[0].address)
+                                    },`,
     suites: ['test/client.test.mjs'],
   },
   {
@@ -547,8 +557,8 @@ const mutations = [
   {
     label: 'a card holding only generated files offers no way in',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `                badgeAction: hiddenFiles > 0 || filesExpanded`,
-    to: `                badgeAction: ordered.length > FOLDED_FILES || filesExpanded`,
+    from: `                headAction: hiddenFiles > 0 || filesExpanded`,
+    to: `                headAction: ordered.length > FOLDED_FILES || filesExpanded`,
     suites: ['test/client.test.mjs'],
   },
   {
@@ -648,19 +658,17 @@ const mutations = [
     // label would still look right and would announce nothing.
     label: 'the expand button carries no words for a screen reader',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `                'aria-label': props.hint,`,
-    to: `                'aria-label': '',`,
+    from: `                            'aria-label': expanded === true ? '点击收起全文' : '点击展开全文',`,
+    to: `                            'aria-label': '',`,
     suites: ['test/client.test.mjs'],
   },
   {
-    // The turn's badge moved into the header block with the summary, so the
-    // chevron whose direction says "open" or "closed" lives on the recap now.
-    // Mutating the card copy would change a control no test in this file renders
-    // for the turn any more.
+    // The turn's badge moved into the header switch row, so the chevron whose
+    // direction says "open" or "closed" lives on .dsse-recap-expand now.
     label: 'the expand button is a line of text again',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `                children: jsx(Icon, { name: 'chevron', up: expanded }),`,
-    to: `                children: props.hint,`,
+    from: `                            children: jsx(Icon, { name: 'chevron', up: expanded === true }),`,
+    to: `                            children: '展开',`,
     suites: ['test/client.test.mjs'],
   },
   {
@@ -709,91 +717,75 @@ const mutations = [
     suites: ['test/client.test.mjs'],
   },
   {
-    // The badge is a real button on this card, not a picture of one. Losing the
-    // class takes it out of the lookup entirely, which is what a reader with a
-    // keyboard would experience: something on screen that cannot be reached.
     label: 'the badge stops being a control at all',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `                className: 'dsse-expand dsse-expand-action',`,
-    to: `                className: 'dsse-expand',`,
+    from: `                      className: 'dsse-head-toggle dsse-expand-action',`,
+    to: `                      className: 'dsse-head-toggle',`,
     suites: ['test/client.test.mjs'],
   },
   {
-    // Without the flip the only difference between open and closed is the row
-    // count, and the arrow keeps pointing down at a list that is already showing.
     label: 'the badge never turns its chevron over',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `                children: jsx(Icon, { name: 'chevron', up: props.badgeAction.open === true }),`,
-    to: `                children: jsx(Icon, { name: 'chevron', up: false }),`,
+    from: `                        jsx(Icon, { name: 'chevron', up: filesExpanded === true }),`,
+    to: `                        jsx(Icon, { name: 'chevron', up: false }),`,
     suites: ['test/client.test.mjs'],
   },
   {
-    // Open and closed would announce the same words over a control that does two
-    // different things, and "how many more" would stop being said anywhere.
     label: 'the badge says the same thing open and closed',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `                'aria-label': props.badgeAction.label,`,
-    to: `                'aria-label': '展开',`,
+    from: "                      'aria-label': filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,",
+    to: "                      'aria-label': '展开',",
     suites: ['test/client.test.mjs'],
   },
   {
     label: 'the badge forgets whether it is open',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `                'aria-expanded': props.badgeAction.open === true,`,
-    to: `                'aria-expanded': false,`,
+    from: `                      'aria-expanded': filesExpanded === true,`,
+    to: `                      'aria-expanded': false,`,
     suites: ['test/client.test.mjs'],
   },
   {
     label: 'the badge answers no click',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `                onClick: props.badgeAction.onClick,`,
-    to: `                onClick: undefined,`,
+    from: `                      onClick: () => setFilesOpen(filesExpanded === false),`,
+    to: `                      onClick: undefined,`,
     suites: ['test/client.test.mjs'],
   },
   {
-    // The strip is only for cards that have a badge. Reserving it unconditionally
-    // takes forty-four pixels off every card that fits, which is the empty band
-    // the 上一轮 card lost in the same round of work.
-    label: 'every card reserves a strip for a badge it may not have',
+    label: 'folded file list hides data-has-more marker',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `        'data-badge': props.badgeAction === undefined ? 'false' : 'true',`,
-    to: `        'data-badge': 'true',`,
+    from: `                    'data-has-more': hiddenFiles > 0 && filesExpanded === false ? 'true' : 'false',`,
+    to: `                    'data-has-more': 'false',`,
     suites: ['test/client.test.mjs'],
   },
   {
-    // The shared rule switches the pointer off so the card-level badge is
-    // see-through. This card's badge is the click target, so it has to take the
-    // pointer back — without it the badge is a dead patch on a live card.
-    label: 'the badge never takes the pointer back',
+    label: 'the header toggle loses pointer events',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `.dsse-card[data-open="true"] .dsse-expand-action{pointer-events:auto}`,
-    to: `.dsse-card[data-open="true"] .dsse-expand-action{`,
+    from: `.dsse-expand-action{pointer-events:auto;font:inherit}`,
+    to: `.dsse-expand-action{pointer-events:none;font:inherit}`,
     suites: ['test/client.test.mjs'],
   },
   {
-    label: 'the badge does not look pressable',
+    label: 'the header toggle does not look pressable',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `.dsse-expand-action{pointer-events:none;cursor:pointer;padding:0;font:inherit}`,
-    to: `.dsse-expand-action{pointer-events:none;padding:0;font:inherit}`,
+    from: `.dsse-head-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:max(.78em,10.5px);cursor:pointer;white-space:nowrap;pointer-events:auto;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),transform 120ms var(--dsse-ease-spring,ease)}`,
+    to: `.dsse-head-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:max(.78em,10.5px);white-space:nowrap;pointer-events:auto;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),transform 120ms var(--dsse-ease-spring,ease)}`,
     suites: ['test/client.test.mjs'],
   },
   {
-    // An open card is the one place the badge must stay on screen without the
+    // An open recap is the one place the badge must stay on screen without the
     // pointer: the way back out is not something a reader should have to hunt for.
-    label: 'an open card hides the way out until the pointer comes back',
+    label: 'an open recap hides the way out until the pointer comes back',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `.dsse-card[data-open="true"] .dsse-expand{opacity:1;pointer-events:auto}`,
-    to: `.dsse-card[data-open="true"] .dsse-expand{opacity:0;pointer-events:auto}`,
+    from: `.dsse-recap[data-expanded="true"] .dsse-expand,\n/* The summary`,
+    to: `/* The summary`,
     suites: ['test/client.test.mjs'],
   },
   {
-    // A folded file list has to look folded. Without the fade the rows simply
-    // stop after four and the only hint is a badge that is invisible until the
-    // pointer arrives.
     label: 'a folded file list stops without saying so',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `.dsse-files[data-open="false"]{max-height:calc(4 * 31px - 3px);overflow:hidden}`,
-    to: `.dsse-files[data-open="false"]{max-height:calc(4 * 31px - 3px)}`,
+    from: `.dsse-files[data-open="false"]{max-height:calc(7 * 26px + 16px);overflow:hidden}`,
+    to: `.dsse-files[data-open="false"]{max-height:calc(7 * 26px + 16px)}`,
     suites: ['test/client.test.mjs'],
   },
   {
@@ -898,8 +890,8 @@ const mutations = [
   {
     label: 'an expanded summary is measured anyway and forgets it was clipped',
     file: 'packages/ui-evolve/lib/client.js',
-    from: '        // until the card collapses and measures again.\n        if (expanded) return',
-    to: '        // until the card collapses and measures again.\n        if (false) return',
+    from: '        if (expanded === false && node !== null) {',
+    to: '        if (node !== null) {',
     suites: ['test/client.test.mjs'],
   },
   {

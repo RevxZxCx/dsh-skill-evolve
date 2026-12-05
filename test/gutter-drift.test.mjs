@@ -22,6 +22,8 @@ import { fileURLToPath } from 'node:url'
 import {
   placeNear,
   placeMonitor,
+  snapMonitorWidth,
+  MONITOR_WIDTH_TIERS,
   EDGE_MARGIN,
   PANEL_WIDTH,
   DETAIL_WIDTH,
@@ -62,7 +64,7 @@ function loadInlined() {
   const end = source.indexOf('// </gutter>')
   if (start < 0 || end < 0) throw new Error('lib/client.js has no gutter markers — run scripts/sync-gutter.mjs')
   const block = source.slice(start, end)
-  const exported = '{ placeNear, placeMonitor, EDGE_MARGIN, PANEL_WIDTH, DETAIL_WIDTH, POPOVER_GAP, MONITOR_MIN_WIDTH, MONITOR_MAX_WIDTH, MONITOR_MIN_PROSE, TURN_RAIL_WIDTH }'
+  const exported = '{ placeNear, placeMonitor, snapMonitorWidth, MONITOR_WIDTH_TIERS, EDGE_MARGIN, PANEL_WIDTH, DETAIL_WIDTH, POPOVER_GAP, MONITOR_MIN_WIDTH, MONITOR_MAX_WIDTH, MONITOR_MIN_PROSE, TURN_RAIL_WIDTH }'
   // eslint-disable-next-line no-new-func
   return new Function(`${block}\nreturn ${exported}`)()
 }
@@ -73,6 +75,8 @@ check('the inlined minimum monitor width matches the module', inlined.MONITOR_MI
 check('the inlined maximum monitor width matches the module', inlined.MONITOR_MAX_WIDTH === MONITOR_MAX_WIDTH, String(inlined.MONITOR_MAX_WIDTH))
 check('the inlined prose floor matches the module', inlined.MONITOR_MIN_PROSE === MONITOR_MIN_PROSE, String(inlined.MONITOR_MIN_PROSE))
 check('the inlined turn rail width matches the module', inlined.TURN_RAIL_WIDTH === TURN_RAIL_WIDTH, String(inlined.TURN_RAIL_WIDTH))
+check('the inlined width tiers match the module', JSON.stringify(inlined.MONITOR_WIDTH_TIERS) === JSON.stringify(MONITOR_WIDTH_TIERS), JSON.stringify(inlined.MONITOR_WIDTH_TIERS))
+check('the inlined snapMonitorWidth agrees across boundaries', [150, 220, 279, 280, 340, 399, 400, 520, Number.NaN].every((w) => inlined.snapMonitorWidth(w) === snapMonitorWidth(w)), 'snapMonitorWidth mismatch')
 check('the inlined block exposes every geometry function', ['placeNear', 'placeMonitor'].every((name) => typeof inlined[name] === 'function'))
 check('the inlined edge margin matches the module', inlined.EDGE_MARGIN === EDGE_MARGIN, String(inlined.EDGE_MARGIN))
 check('the inlined panel width matches the module', inlined.PANEL_WIDTH === PANEL_WIDTH, String(inlined.PANEL_WIDTH))

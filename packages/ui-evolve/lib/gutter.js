@@ -290,6 +290,39 @@ export const MONITOR_MIN_WIDTH = 220
 export const MONITOR_MAX_WIDTH = 460
 
 /**
+ * Discrete width tiers offered when dragging the monitor column's resize grip.
+ *
+ * Symmetrical 120px steps spanning [MONITOR_MIN_WIDTH, MONITOR_MAX_WIDTH]:
+ * narrow (220px), medium (340px, default fallback), and wide (460px).
+ */
+export const MONITOR_WIDTH_TIERS = Object.freeze([MONITOR_MIN_WIDTH, 340, MONITOR_MAX_WIDTH])
+
+/**
+ * Snap an arbitrary requested drag width to the nearest discrete tier.
+ *
+ * Ties at exact midpoints (280px, 400px) resolve toward the wider tier so
+ * dragging right/expanding feels responsive. Non-finite inputs fall back
+ * to the medium tier.
+ *
+ * @param {number} asked - candidate width in px.
+ * @returns {number} one of {@link MONITOR_WIDTH_TIERS}.
+ */
+export function snapMonitorWidth(asked) {
+  if (!Number.isFinite(asked)) return MONITOR_WIDTH_TIERS[1]
+  let best = MONITOR_WIDTH_TIERS[0]
+  let bestDist = Math.abs(asked - best)
+  for (let index = 1; index < MONITOR_WIDTH_TIERS.length; index += 1) {
+    const tier = MONITOR_WIDTH_TIERS[index]
+    const dist = Math.abs(asked - tier)
+    if (dist <= bestDist) {
+      best = tier
+      bestDist = dist
+    }
+  }
+  return best
+}
+
+/**
  * The prose width the column refuses to go below.
  *
  * The host's own clamp bottoms out at 680px (`--dsh-chat-content-width:

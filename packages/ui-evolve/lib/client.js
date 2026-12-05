@@ -124,30 +124,100 @@ window.__ModuleLoader__.load({
     /**
      * How many output files the card lists before the fold.
      *
-     * Four, the same number the Host's own changed-files card uses for the
-     * summary above a closing message. The card sits in a narrow column beside
-     * the conversation and has to leave the other two cards in view, so the
-     * folded state is the state it will be read in most of the time.
+     * Seven rows at 24px row height keep typical sessions unclipped without
+     * pushing the panel off-screen.
      */
-    const FOLDED_FILES = 4
+    const FOLDED_FILES = 7
 
     /**
      * The tallest the expanded file list may get before it scrolls.
      *
-     * Only applies once the reader has opened the card: at that point the list
-     * is the thing being read, and a session with forty files should not push
-     * the other cards off the column. Eight rows is two folded states' worth,
-     * which is enough that opening a five-file list never scrolls.
-     *
-     * Written as rows rather than pixels so it stays tied to the row height the
-     * stylesheet sets: eight rows of 28px with a 3px gap is 8 × 28 + 7 × 3.
-     *
-     * The row got shorter in S2, and this constant has to follow it: the height
-     * here is a promise about how many rows fit before the list scrolls, and a
-     * stale number would either scroll early (leaving a gap) or scroll late
-     * (hiding a row that the count says is visible).
+     * Twelve rows of 24px with a 2px gap is 12 × 24 + 11 × 2 = 310px.
      */
-    const FILE_LIST_MAX_PX = 8 * 28 + 7 * 3
+    const FILE_LIST_MAX_PX = 12 * 24 + 11 * 2
+
+    /**
+     * How many skills/MCP pills show before offering a header toggle.
+     */
+    const SKILLS_FOLD_COUNT = 6
+
+    function reducedMotion() {
+      try {
+        return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)")?.matches === true
+      } catch {
+        return false
+      }
+    }
+
+    const spotlightFrames = typeof WeakMap === "function" ? new WeakMap() : null
+
+    function trackSpotlight(event) {
+      if (reducedMotion() === true) return
+      const card = event?.currentTarget
+      if (!card || typeof card.getBoundingClientRect !== "function" || !card.style?.setProperty) return
+      const cx = event.clientX
+      const cy = event.clientY
+      if (!Number.isFinite(cx) || !Number.isFinite(cy)) return
+      if (typeof requestAnimationFrame !== "function") {
+        const rect = card.getBoundingClientRect()
+        card.style.setProperty("--dsse-mx", `${cx - rect.left}px`)
+        card.style.setProperty("--dsse-my", `${cy - rect.top}px`)
+        return
+      }
+      if (spotlightFrames !== null && spotlightFrames.get(card) === true) return
+      if (spotlightFrames !== null) spotlightFrames.set(card, true)
+      requestAnimationFrame(() => {
+        if (spotlightFrames !== null) spotlightFrames.delete(card)
+        const rect = card.getBoundingClientRect()
+        card.style.setProperty("--dsse-mx", `${cx - rect.left}px`)
+        card.style.setProperty("--dsse-my", `${cy - rect.top}px`)
+      })
+    }
+
+    function spawnRipple(container, event) {
+      if (reducedMotion() === true || typeof document === "undefined") return
+      if (!container || typeof container.getBoundingClientRect !== "function" || typeof container.appendChild !== "function") return
+      if (!Number.isFinite(event?.clientX) || !Number.isFinite(event?.clientY)) return
+      const rect = container.getBoundingClientRect()
+      const size = Math.max(rect.width, rect.height) * 1.45
+      if (!(size > 0)) return
+      const dot = document.createElement("span")
+      dot.className = "dsse-ripple"
+      dot.style.width = `${size}px`
+      dot.style.height = `${size}px`
+      dot.style.left = `${event.clientX - rect.left}px`
+      dot.style.top = `${event.clientY - rect.top}px`
+      container.appendChild(dot)
+      const timer = setTimeout(() => {
+        if (typeof dot.remove === "function") dot.remove()
+      }, 460)
+      if (typeof timer?.unref === "function") timer.unref()
+    }
+
+    function spawnSparks(anchorEl) {
+      if (reducedMotion() === true || typeof document === "undefined") return
+      if (!anchorEl || typeof anchorEl.getBoundingClientRect !== "function" || !document.body?.appendChild) return
+      const rect = anchorEl.getBoundingClientRect()
+      if (!Number.isFinite(rect.left) || !Number.isFinite(rect.top)) return
+      const cx = rect.left + rect.width / 2
+      const cy = rect.top + rect.height / 2
+      for (let i = 0; i < 6; i += 1) {
+        const angle = (Math.PI * 2 * i) / 6 + (i % 2 === 0 ? 0.14 : -0.14)
+        const dist = 16 + (i % 3) * 5
+        const spark = document.createElement("span")
+        spark.className = "dsse-spark"
+        spark.dataset.tone = i % 2 === 0 ? "success" : "brand"
+        spark.style.left = `${cx}px`
+        spark.style.top = `${cy}px`
+        spark.style.setProperty("--dsse-dx", `${Math.round(Math.cos(angle) * dist)}px`)
+        spark.style.setProperty("--dsse-dy", `${Math.round(Math.sin(angle) * dist)}px`)
+        document.body.appendChild(spark)
+        const timer = setTimeout(() => {
+          if (typeof spark.remove === "function") spark.remove()
+        }, 400)
+        if (typeof timer?.unref === "function") timer.unref()
+      }
+    }
 
     /**
      * How often the speed badge asks while the model is writing.
@@ -634,40 +704,82 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
+/* Motion timing tokens (GPU-composited curves) */
+.dsse-monitor,.dsse-layer,.dsse-suggest{--dsse-ease-out:cubic-bezier(0.22,1,0.36,1);--dsse-ease-spring:cubic-bezier(0.34,1.52,0.64,1);--dsse-ease-smooth:cubic-bezier(0.4,0,0.2,1)}
 /* A square glyph button, sized and padded to sit in the host's header action row
    without changing its height. Borderless until hover, because the host's own
    buttons in that row are borderless: a bordered box here reads as a control that
    belongs to a different toolbar. */
-.dsse-toggle{display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font-family:var(--dsse-font-family,inherit);cursor:pointer}
+.dsse-toggle{display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font-family:var(--dsse-font-family,inherit);cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),transform 120ms cubic-bezier(0.34,1.52,0.64,1)}
 .dsse-toggle:hover{background:var(--dsw-alias-bg-layer-2,rgba(15,17,21,.06));color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-toggle:active{transform:scale(0.92)}
 .dsse-toggle[data-active="true"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12));color:var(--dsw-alias-state-business-primary,#2f4bd8)}
 /* No state-business-secondary token exists in the theme, so hover keeps the
    tertiary fill rather than naming a variable that would fall through. */
 .dsse-toggle[data-active="true"]:hover{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
-.dsse-rail{position:absolute;display:flex;flex-direction:column;gap:12px;overflow-y:auto;overflow-x:hidden;padding:0 2px 0 0;scrollbar-width:thin;font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-rail{position:absolute;display:flex;flex-direction:column;gap:8px;overflow-y:auto;overflow-x:hidden;padding:0 2px 0 0;scrollbar-width:thin;font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);color:var(--dsw-alias-label-primary,#0f1115)}
+@keyframes dsse-card-enter{from{opacity:0;transform:translateY(10px) scale(0.975)}to{opacity:1;transform:translateY(0) scale(1)}}
+.dsse-rail[data-enter="true"] > *{animation:dsse-card-enter 280ms var(--dsse-ease-out,ease-out) both}
+.dsse-rail[data-enter="true"] > *:nth-child(2){animation-delay:45ms}
+.dsse-rail[data-enter="true"] > *:nth-child(3){animation-delay:90ms}
+.dsse-spot{position:relative}
+.dsse-spot::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1;background:radial-gradient(240px circle at var(--dsse-mx,50%) var(--dsse-my,50%),color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 14%,transparent),transparent 68%);opacity:0;transition:opacity 220ms var(--dsse-ease-smooth,ease)}
+.dsse-spot:hover::before{opacity:1}
+.dsse-spot > *{position:relative;z-index:2}
 .dsse-rail::-webkit-scrollbar,.dsse-candidates::-webkit-scrollbar,.dsse-detail-body::-webkit-scrollbar{width:6px}
 .dsse-rail::-webkit-scrollbar-thumb,.dsse-candidates::-webkit-scrollbar-thumb,.dsse-detail-body::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2,rgba(15,17,21,.16));border-radius:3px}
-.dsse-top-row{flex:0 0 auto;display:flex;align-items:center;gap:6px;min-height:34px;padding:0}
+.dsse-top-row{flex:0 0 auto;display:flex;align-items:center;gap:4px;min-height:30px;padding:0}
 /* The queue is first in the row, so it takes the left edge; the auto margin on
    the speed badge is what pushes the three controls to the right as one group. */
-.dsse-top-row .dsse-queue{width:auto;min-height:32px;padding:0 12px}
-.dsse-top-row .dsse-speed{flex:0 0 auto;margin-left:auto;display:inline-flex;align-items:baseline;gap:3px;min-width:44px;justify-content:center;padding:0 4px;color:var(--dsw-alias-label-secondary,#5b6270);font-size:max(.78em,11px);font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;user-select:none;white-space:nowrap}
+.dsse-top-row .dsse-queue{width:auto;min-height:28px;padding:0 10px}
+.dsse-top-row .dsse-speed{flex:0 0 auto;margin-left:auto;display:inline-flex;align-items:center;gap:4px;min-width:44px;justify-content:center;padding:2px 6px;border-radius:999px;color:var(--dsw-alias-label-secondary,#5b6270);font-size:max(.78em,11px);font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;user-select:none;white-space:nowrap;transition:background-color 180ms ease,color 180ms ease}
+.dsse-top-row .dsse-speed[data-live="true"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.10));color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-top-row .dsse-speed::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#8b92a1);opacity:.45;transition:background-color 180ms ease,opacity 180ms ease,transform 180ms ease}
+.dsse-top-row .dsse-speed[data-live="true"]::before{background:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:1;animation:dsse-speed-pulse 1.2s ease-out infinite}
+@keyframes dsse-speed-pulse{0%{box-shadow:0 0 0 0 var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.35))}70%,100%{box-shadow:0 0 0 5px transparent}}
 .dsse-top-row .dsse-speed-idle{color:var(--dsw-alias-label-tertiary,#8b92a1);opacity:.7}
 .dsse-top-row .dsse-speed-previous{opacity:.85}
 .dsse-top-row .dsse-speed-unit{color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.68em,9px)}
-.dsse-icon-btn{width:36px;height:36px;display:inline-grid;place-items:center;flex:0 0 auto;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer;transition:background-color 160ms ease,color 160ms ease}
+.dsse-icon-btn{width:28px;height:28px;display:inline-grid;place-items:center;flex:0 0 auto;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),transform 140ms var(--dsse-ease-spring,ease)}
 .dsse-icon-btn:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
-.dsse-icon{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.dsse-queue{flex:0 0 auto;min-height:44px;display:flex;align-items:center;gap:8px;width:100%;padding:8px 11px;border:1px solid var(--dsw-alias-state-business-primary,rgba(77,107,254,.25));border-radius:10px;background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.07));color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-weight:500;text-align:left;cursor:pointer;transition:background-color 160ms ease,border-color 160ms ease}
-.dsse-queue:hover{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.13));border-color:var(--dsw-alias-state-business-primary,rgba(77,107,254,.5))}
+.dsse-icon-btn:active{transform:scale(0.90)}
+.dsse-icon{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+@keyframes dsse-spin-once{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.dsse-refresh[data-spinning="true"] .dsse-icon{animation:dsse-spin-once 520ms var(--dsse-ease-out,ease-out)}
+.dsse-queue{position:relative;overflow:hidden;flex:0 0 auto;min-height:44px;display:flex;align-items:center;gap:8px;width:100%;padding:8px 11px;border:1px solid var(--dsw-alias-state-business-primary,rgba(77,107,254,.25));border-radius:10px;background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.07));color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-weight:500;text-align:left;cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth,ease),border-color 160ms var(--dsse-ease-smooth,ease),transform 140ms var(--dsse-ease-spring,ease),box-shadow 180ms ease}
+.dsse-queue[data-pending="true"]::after{content:"";position:absolute;inset:-4px;width:44%;background:linear-gradient(105deg,transparent,var(--dsw-alias-bg-layer-1,rgba(255,255,255,.55)),transparent);opacity:.45;transform:translateX(-180%) skewX(-18deg);animation:dsse-btn-sheen 4.8s ease-in-out infinite;pointer-events:none}
+@keyframes dsse-btn-sheen{0%,72%{transform:translateX(-180%) skewX(-18deg)}100%{transform:translateX(360%) skewX(-18deg)}}
+.dsse-queue:hover{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.13));border-color:var(--dsw-alias-state-business-primary,rgba(77,107,254,.5));box-shadow:0 2px 10px var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
+.dsse-queue:active{transform:scale(0.95)}
 .dsse-review-root{display:contents}
-.dsse-count{display:inline-block;min-width:22px;padding:1px 7px;border-radius:999px;background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.14));color:var(--dsw-alias-state-business-primary,#2f4bd8);font-size:max(.85em,11px);text-align:center}
+.dsse-count{position:relative;display:inline-block;min-width:22px;padding:1px 7px;border-radius:999px;background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.14));color:var(--dsw-alias-state-business-primary,#2f4bd8);font-size:max(.85em,11px);text-align:center}
+.dsse-queue[data-pending="true"] .dsse-count::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid var(--dsw-alias-state-business-primary,#2f4bd8);opacity:0;animation:dsse-ping 2.8s cubic-bezier(0,0,.2,1) infinite}
+@keyframes dsse-ping{0%{transform:scale(1);opacity:.55}70%,100%{transform:scale(1.55);opacity:0}}
+.dsse-top-switch{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.06))}
+.dsse-top-actions{margin-left:auto;display:flex;align-items:center;gap:2px;flex:0 0 auto}
+.dsse-seg{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-seg-thumb{position:absolute;top:2px;left:2px;bottom:2px;width:calc(50% - 2px);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 1px 4px rgba(15,17,21,.10);transform:translateX(0);transition:transform 260ms var(--dsse-ease-spring,ease);pointer-events:none}
+.dsse-seg[data-index="1"] .dsse-seg-thumb{transform:translateX(100%)}
+.dsse-seg button{position:relative;z-index:1;border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#8b92a1);padding:2px 9px;border-radius:6px;font:inherit;font-size:max(.78em,11px);line-height:1.45;cursor:pointer;white-space:nowrap;transition:color 160ms var(--dsse-ease-smooth,ease)}
+.dsse-seg button:hover{color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-seg button:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-1px}
+.dsse-seg button[aria-pressed="true"]{color:var(--dsw-alias-label-primary,#0f1115);font-weight:600}
+@keyframes dsse-morph-in{from{opacity:0;transform:translateY(5px) scale(0.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes dsse-expand-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+.dsse-morph{animation:dsse-morph-in 220ms var(--dsse-ease-out,ease-out) both}
 .dsse-card[data-clickable="true"]{cursor:pointer}
 .dsse-card[data-clickable="true"]:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
-.dsse-card{position:relative;flex:0 0 auto;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:11px;box-shadow:0 2px 8px rgba(15,17,21,.04);overflow:hidden}
-.dsse-card-head{display:flex;align-items:baseline;gap:8px;padding:7px 11px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.07))}
-.dsse-card-title{margin:0;font-size:.94em;line-height:1.4;font-weight:600;white-space:nowrap}
-.dsse-card-meta{margin-left:auto;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px);text-align:right}
+.dsse-card{position:relative;flex:0 0 auto;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:11px;box-shadow:0 2px 8px rgba(15,17,21,.04);overflow:hidden;animation:dsse-card-enter 280ms var(--dsse-ease-out,ease-out) backwards;transition:border-color 200ms var(--dsse-ease-smooth,ease),box-shadow 200ms var(--dsse-ease-smooth,ease),transform 200ms var(--dsse-ease-out,ease-out)}
+.dsse-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,var(--dsw-alias-border-l2,rgba(15,17,21,.14)));box-shadow:0 6px 18px rgba(15,17,21,.08);transform:translateY(-1px)}
+.dsse-card-head{display:flex;align-items:baseline;gap:6px;padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.07))}
+.dsse-card-title{margin:0;font-size:.9em;line-height:1.35;font-weight:600;white-space:nowrap}
+.dsse-card-meta{margin-left:auto;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.8em,10.5px);text-align:right;white-space:nowrap}
+.dsse-head-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:max(.78em,10.5px);cursor:pointer;white-space:nowrap;pointer-events:auto;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),transform 120ms var(--dsse-ease-spring,ease)}
+.dsse-head-stats + .dsse-head-toggle,.dsse-card-meta + .dsse-head-toggle{margin-left:6px}
+.dsse-head-toggle:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-head-toggle:active{transform:scale(0.94)}
+.dsse-head-toggle:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-1px}
+.dsse-head-toggle .dsse-icon{width:13px;height:13px;transition:transform 200ms var(--dsse-ease-spring,ease)}
 .dsse-card-head .dsse-icon-btn{width:30px;height:30px;border-radius:7px;align-self:center}
 .dsse-head-stats{display:flex;align-items:baseline;gap:8px;margin-left:auto;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px);white-space:nowrap;min-width:0;overflow:hidden}
 .dsse-head-stat{display:inline-flex;align-items:baseline;gap:3px;flex:0 0 auto}
@@ -677,7 +789,8 @@ window.__ModuleLoader__.load({
 .dsse-clip[data-clipped="true"][data-expanded="false"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:34px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--dsw-alias-bg-layer-1,#fff))}
 .dsse-clip .dsse-text{max-height:9.3em;overflow:hidden}
 .dsse-clip[data-expanded="true"] .dsse-text{max-height:none}
-.dsse-card-body{padding:11px}
+.dsse-card-body{padding:6px 8px}
+.dsse-card-body[data-flush="true"]{padding:0}
 .dsse-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .dsse-summary-title{margin:0 0 6px;font-size:1em;line-height:1.45;font-weight:500}
 .dsse-muted{color:var(--dsw-alias-label-secondary,#5b6270)}
@@ -729,120 +842,73 @@ window.__ModuleLoader__.load({
 /* Open, the text is no longer clipped, so the badge steps out of the fade and
    becomes a row under what it revealed. */
 .dsse-recap[data-expanded="true"] .dsse-expand{position:static;left:auto;bottom:auto;transform:none;margin:6px auto 0}
-/* Hidden means unreachable too: at opacity 0 a live button would still eat the
-   clicks of the row underneath it, and the row underneath it is a file. */
-.dsse-expand-action{pointer-events:none;cursor:pointer;padding:0;font:inherit}
-.dsse-card:hover .dsse-expand-action,
-.dsse-card:focus-within .dsse-expand-action,
-.dsse-card[data-open="true"] .dsse-expand-action{pointer-events:auto}
-.dsse-expand-action:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-expand-action{pointer-events:auto;font:inherit}
 .dsse-expand-action:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:2px}
 .dsse-loading{margin:0;padding:8px 4px;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px)}
-.dsse-list{display:grid;gap:3px}
-.dsse-row{position:relative;display:flex;align-items:center;gap:6px;min-width:0;min-height:28px;padding:2px 6px;border-radius:7px;box-sizing:border-box}
+.dsse-list{display:grid;gap:2px}
+.dsse-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:max(.9em,12px)}
+.dsse-pill-wrap{position:relative;padding:6px 8px;box-sizing:border-box;max-height:480px;overflow-y:auto;overscroll-behavior:contain;transition:max-height 280ms var(--dsse-ease-out,ease-out)}
+.dsse-pill-wrap[data-open="false"]{max-height:66px;overflow:hidden}
+.dsse-pill-wrap[data-open="false"][data-has-more="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:30px;pointer-events:none;background:linear-gradient(to bottom,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 0%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 58%,transparent) 52%,var(--dsw-alias-bg-layer-1,#fff) 96%)}
+.dsse-pill-flow{display:flex;flex-wrap:wrap;gap:4px}
+.dsse-pill{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:24px;padding:2px 8px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:999px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115);font-size:max(.85em,11px);box-sizing:border-box;cursor:default;transition:transform 180ms var(--dsse-ease-spring,ease),border-color 160ms var(--dsse-ease-smooth,ease),background-color 160ms var(--dsse-ease-smooth,ease),box-shadow 180ms var(--dsse-ease-smooth,ease)}
+.dsse-pill::after{content:"";position:absolute;inset:0;width:50%;background:linear-gradient(105deg,transparent,color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 20%,rgba(255,255,255,.52)),transparent);transform:translateX(-160%) skewX(-18deg);transition:transform 460ms var(--dsse-ease-out,ease-out);pointer-events:none}
+.dsse-pill:hover{z-index:1;border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 42%,transparent);transform:translateY(-1.5px) scale(1.03);box-shadow:0 3px 8px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 14%,transparent)}
+.dsse-pill:hover::after{transform:translateX(280%) skewX(-18deg)}
+.dsse-pill .dsse-row-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;opacity:.82;transition:transform 180ms var(--dsse-ease-spring,ease),color 160ms var(--dsse-ease-smooth,ease)}
+.dsse-pill .dsse-row-icon .dsse-icon{width:12px;height:12px}
+.dsse-pill:hover .dsse-row-icon{transform:rotate(-8deg) scale(1.12);color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-pill[data-own="true"]{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 28%,transparent);background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
+.dsse-pill .dsse-name{font-size:max(.85em,11px);min-width:0}
+.dsse-pill .dsse-badge{padding:1px 5px;font-size:10px;border-radius:999px}
+.dsse-row{position:relative;overflow:hidden;display:flex;align-items:center;gap:6px;min-width:0;min-height:24px;padding:1px 6px 1px 8px;border-radius:6px;box-sizing:border-box;transition:background-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-row::before{content:"";position:absolute;left:1px;top:4px;bottom:4px;width:2.5px;border-radius:99px;background:var(--dsw-alias-state-business-primary,#2f4bd8);transform:scaleY(0);opacity:0;pointer-events:none;transition:transform 200ms var(--dsse-ease-spring,ease),opacity 140ms var(--dsse-ease-smooth,ease)}
 .dsse-row:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
-/* .dsse-row-icon deliberately has no rule: it is the wrapper the skill rows put
-   around Icon, and Icon already sizes itself. An earlier pass gave this class
-   a width here and quietly shrank those rows to 14px. */
-/* The glyph is the only colour on this card, and only as a grouping cue: eight
-   buckets, eight hues, all at low saturation so they read as tints of grey rather
-   than as a second palette. Size goes to 16px here because a 14px row cannot show
-   an outline's shape — the shape is the whole point of having eight of them. */
-.dsse-fileicon{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-row:hover::before{transform:scaleY(1);opacity:1}
+.dsse-ripple{position:absolute;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f4bd8) 18%,transparent);pointer-events:none;transform:translate(-50%,-50%) scale(0);opacity:.65;animation:dsse-ripple-kf 440ms var(--dsse-ease-out,ease-out) forwards}
+@keyframes dsse-ripple-kf{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+.dsse-fileicon{width:15px;height:15px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--dsw-alias-label-tertiary,#8b92a1);transition:transform 200ms var(--dsse-ease-spring,ease)}
+.dsse-row:hover .dsse-fileicon{transform:rotate(-6deg) scale(1.12)}
 .dsse-fileicon[data-bucket="markup"]{color:#b06a4a}
 .dsse-fileicon[data-bucket="sheet"]{color:#2f8a72}
 .dsse-fileicon[data-bucket="image"]{color:#a8654f}
 .dsse-fileicon[data-bucket="slide"]{color:#b08a3e}
 .dsse-fileicon[data-bucket="video"]{color:#8a6aa8}
-/* doc and file stay grey on purpose: they are the two buckets that make no claim
-   about what the file is worth reading as. */
 .dsse-row[data-status="missing"] .dsse-fileicon,.dsse-row[data-status="invalid"] .dsse-fileicon{color:var(--dsw-alias-label-tertiary,#8b92a1)}
 .dsse-row-main{flex:1;min-width:0}
-.dsse-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:max(.9em,12px)}
-/* The directory is not drawn on the row any more: at 320px it cost the name
-   more than it was worth, and two rows with one name are rare enough that a
-   hover can answer "which one" on the one occasion it comes up. It stays in
-   the markup, hidden from sight but not from assistive technology, because the
-   tooltip is a pointer-only affordance and a screen reader still needs to hear
-   which directory a row came from. */
 .dsse-where{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.dsse-size{flex:0 0 auto;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px);white-space:nowrap}
-.dsse-files{display:grid;gap:3px;position:relative}
-/* A folded list has to show that it is folded. The rows simply stopped after
-   four with nothing to say so, and the badge was the only hint — invisible
-   until the pointer arrived, which is useless to someone deciding whether to
-   look. The last row fades into the card and the edge is the message. */
-/* Four rows and the half-row of fade under them. Overflow hidden is the part
-   that does the clipping: a max-height alone leaves the overflow visible, so the
-   list kept drawing every row and the badge that follows it landed on top of the
-   last one. Rows are 28px with a 3px gap, so four of them measure 121. */
-.dsse-files[data-open="false"]{max-height:calc(4 * 31px - 3px);overflow:hidden}
-/* One row tall, so it covers the half row the fold cuts and no more. The badge
-   rides this band; a taller one would wash out the whole last row instead of
-   marking where the list stops. */
-.dsse-files[data-open="false"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:34px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--dsw-alias-bg-layer-1,#fff) 70%)}
+.dsse-size{flex:0 0 auto;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px);white-space:nowrap;transition:opacity 120ms var(--dsse-ease-out,ease-out)}
+.dsse-files{display:grid;gap:2px;position:relative;padding:6px 8px;box-sizing:border-box;transition:max-height 280ms var(--dsse-ease-out,ease-out)}
+.dsse-files[data-open="false"]{max-height:calc(7 * 26px + 16px);overflow:hidden}
+.dsse-files[data-open="false"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:36px;pointer-events:none;background:linear-gradient(to bottom,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 0%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 58%,transparent) 52%,var(--dsw-alias-bg-layer-1,#fff) 96%)}
+.dsse-files[data-open="false"][data-has-more="false"]::after{display:none}
 .dsse-files[data-open="true"]{max-height:${FILE_LIST_MAX_PX}px;overflow-y:auto;overscroll-behavior:contain}
-.dsse-row-open{display:flex;align-items:center;gap:6px;flex:1;min-width:0;margin:-2px -6px;padding:2px 6px;align-self:stretch;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.dsse-files[data-open="true"] .dsse-group[data-group="earlier"],.dsse-files[data-open="true"] .dsse-group[data-group="gone"]{animation:dsse-expand-reveal 200ms var(--dsse-ease-out,ease-out) both}
+.dsse-row-open{display:flex;align-items:center;gap:6px;flex:1;min-width:0;margin:-1px -6px -1px -8px;padding:1px 6px 1px 8px;align-self:stretch;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:transform 120ms var(--dsse-ease-spring,ease)}
+.dsse-row-open:active{transform:scale(0.985)}
 .dsse-row-open:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-2px}
-/* A row that cannot be opened still lays its parts out the same way: the
-   difference between the two is whether the block is clickable, not where the
-   name and the size sit. */
 .dsse-row-body{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
-/* One control, on top of the size, and the menu it opens. Reserving room for a
-   button that is invisible until hover would shorten every name in the list to
-   pay for something the reader cannot see; overlaying it means the name keeps
-   its width and nothing moves when the pointer arrives. The size hides by
-   visibility, not by display, for the other half of that promise — it keeps
-   its slot, so the name does not grow back either. */
-.dsse-row-actions{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:flex;gap:2px;opacity:0;pointer-events:none;transition:opacity 120ms ease}
-/* Both the reveal and the size it covers are scoped to rows that have
-   actions. On a Host without a clipboard the actions never render, and a row
-   that hid its size on hover to make room for nothing would be strictly worse
-   than the row it replaced.
-   The data-menu flag keeps both rules on while the menu is open: the pointer
-   has to travel from the button down to the menu, and that trip leaves the row.
-   Without it the control that was just clicked would fade out under the
-   pointer that clicked it. */
-.dsse-row[data-actions="true"]:hover .dsse-row-actions,.dsse-row[data-actions="true"]:focus-within .dsse-row-actions,.dsse-row[data-menu="true"] .dsse-row-actions{opacity:1;pointer-events:auto}
-.dsse-row[data-actions="true"]:hover .dsse-size,.dsse-row[data-menu="true"] .dsse-size{visibility:hidden}
-.dsse-row-copy{width:22px;height:22px;display:inline-grid;place-items:center;flex:0 0 auto;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer}
-/* A keyboard reader gets the button and the size at the same time, and the two
-   occupy the same twenty pixels: the size is right-aligned to six pixels from the
-   row edge and the button starts twenty-six from it. On hover the size steps out
-   of the way; on focus it must not, because hiding it would drop it out of the
-   accessibility tree and a keyboard reader has no other way to learn the file's
-   size. So the button stays and covers its own footprint instead of sharing it,
-   and the size keeps whatever is left of the line. The lighter stroke is the same
-   correction at one pixel of scale: at 14px the shared 1.7 reads about 18 percent
-   thinner than the 17px icons beside it. */
+.dsse-row-actions{position:absolute;right:4px;top:50%;transform:translateY(-50%) translateX(4px);display:inline-flex;align-items:center;gap:2px;padding-left:14px;background:linear-gradient(to right,transparent,var(--dsw-alias-bg-layer-2,#f6f7f9) 34%);opacity:0;pointer-events:none;transition:opacity 140ms var(--dsse-ease-out,ease-out),transform 160ms var(--dsse-ease-spring,ease)}
+.dsse-row[data-actions="true"]:hover .dsse-row-actions,.dsse-row[data-actions="true"]:focus-within .dsse-row-actions,.dsse-row[data-menu="true"] .dsse-row-actions,.dsse-row[data-copied="true"] .dsse-row-actions{opacity:1;transform:translateY(-50%) translateX(0);pointer-events:auto}
+.dsse-row[data-actions="true"]:hover .dsse-size,.dsse-row[data-menu="true"] .dsse-size,.dsse-row[data-copied="true"] .dsse-size{opacity:0}
+.dsse-row-copy{position:relative;width:22px;height:22px;display:inline-grid;place-items:center;flex:0 0 auto;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font-size:10px;line-height:1;cursor:pointer;transition:transform 140ms var(--dsse-ease-spring,ease),color 140ms var(--dsse-ease-out,ease-out),border-color 140ms var(--dsse-ease-out,ease-out),background-color 140ms var(--dsse-ease-out,ease-out)}
 .dsse-row[data-actions="true"]:focus-within .dsse-row-copy:not([aria-expanded="true"]){background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
-.dsse-row-copy .dsse-icon{width:14px;height:14px;stroke-width:2}
-.dsse-row-copy:hover{color:var(--dsw-alias-label-primary,#0f1115);background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
-/* Open is a state of the button, not a second button: the border is what tells
-   a reader the menu below belongs to this row rather than to the one under it. */
-.dsse-row-copy[aria-expanded="true"]{border-color:var(--dsw-alias-border-l2,#e3e6ec);background:var(--dsw-alias-bg-overlay,#fff);color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-row-copy .dsse-icon{width:13px;height:13px;stroke-width:2}
+.dsse-row-copy:hover{color:var(--dsw-alias-state-business-primary,#2f4bd8);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,transparent);background:var(--dsw-alias-bg-layer-1,#fff)}
+.dsse-row-copy:active{transform:scale(.9)}
+.dsse-row-copy[aria-expanded="true"]{border-color:var(--dsw-alias-border-l2,rgba(15,17,21,.12));background:var(--dsw-alias-bg-overlay,#fff);color:var(--dsw-alias-label-primary,#0f1115)}
 .dsse-row-copy:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-2px}
-/* The answer lives on the same control, as a colour rather than a word: the
-   button is 22px and any text that fits there is too short to read. */
-.dsse-row-copy[data-ok="true"]{color:var(--dsw-alias-state-success-primary,#1f7a4d)}
-.dsse-row-copy[data-ok="false"]{color:var(--dsw-alias-state-error-primary,#b4232c)}
-/* The menu is a block in the list, not a popup floating over it. The card is
-   overflow:hidden and the list is overflow-y:auto, so anything positioned
-   outside this box would be cut off exactly where the list is long enough to
-   need it — which is the case where a reader is most likely to be looking.
-   Staying in flow also means no measurement, no resize listener, and Tab
-   reaches the items because they follow the button in document order. The shadow
-   is a step lighter than the card's: this panel is drawn inside that card, and a
-   surface nested in another does not cast the same shadow as the one holding it. */
-.dsse-row-menu{display:grid;gap:1px;margin:0 0 2px 22px;padding:3px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:9px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 1px 3px rgba(15,17,21,.06)}
-.dsse-row-menuitem{display:flex;align-items:baseline;gap:8px;width:100%;padding:4px 7px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.dsse-row-copy[data-ok="true"]{color:var(--dsw-alias-state-success-primary,#1f7a4d);border-color:var(--dsw-alias-state-success-primary,#1f7a4d);background:var(--dsw-alias-state-success-tertiary,rgba(31,122,77,.1));transform:scale(1.08)}
+.dsse-row-copy[data-ok="false"]{color:var(--dsw-alias-state-error-primary,#b4232c);border-color:var(--dsw-alias-state-error-primary,#b4232c)}
+@keyframes dsse-menu-in{from{opacity:0;transform:translateY(-4px) scale(0.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+.dsse-row-menu{display:grid;gap:1px;margin:0 0 2px 22px;padding:3px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:9px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 2px 8px rgba(15,17,21,.08);transform-origin:top right;animation:dsse-menu-in 160ms var(--dsse-ease-out,ease-out) both}
+.dsse-row-menuitem{display:flex;align-items:baseline;gap:8px;width:100%;padding:4px 7px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color 120ms ease}
 .dsse-row-menuitem:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
 .dsse-row-menuitem:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-2px}
 .dsse-row-menuitem-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:max(.85em,11px)}
-/* No path in the item. A long path can only be shown truncated, and a
-   truncated path describes the clipboard's contents worse than the label does;
-   it also makes the two entries different widths, which moves the eye. The
-   value still goes where it is useful -- into the clipboard on click. */
+.dsse-spark{position:fixed;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:999px;background:var(--dsw-alias-state-success-primary,#1f7a4d);pointer-events:none;z-index:60;animation:dsse-spark-kf 380ms var(--dsse-ease-out,cubic-bezier(0.22,1,0.36,1)) forwards}
+.dsse-spark[data-tone="brand"]{background:var(--dsw-alias-brand-primary,#2f4bd8)}
+@keyframes dsse-spark-kf{from{opacity:1;transform:translate(0,0) scale(1)}to{opacity:0;transform:translate(var(--dsse-dx,0px),var(--dsse-dy,-14px)) scale(.2)}}
 .dsse-group{display:grid;gap:3px}
 .dsse-group + .dsse-group{margin-top:6px}
 .dsse-group-label{margin:0;padding:2px 6px 0;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.8em,10px);letter-spacing:.02em}
@@ -851,21 +917,26 @@ window.__ModuleLoader__.load({
 
 .dsse-row[data-status="missing"],.dsse-row[data-status="invalid"],.dsse-row[data-status="unresolved"],.dsse-row[data-status="folder"]{cursor:default}
 .dsse-row[data-status="missing"]:hover,.dsse-row[data-status="invalid"]:hover,.dsse-row[data-status="unresolved"]:hover,.dsse-row[data-status="folder"]:hover{background:transparent}
+.dsse-row[data-status="missing"]:hover::before,.dsse-row[data-status="invalid"]:hover::before,.dsse-row[data-status="unresolved"]:hover::before,.dsse-row[data-status="folder"]:hover::before{opacity:0;transform:scaleY(0)}
+.dsse-row[data-status="missing"]:hover .dsse-fileicon,.dsse-row[data-status="invalid"]:hover .dsse-fileicon,.dsse-row[data-status="unresolved"]:hover .dsse-fileicon,.dsse-row[data-status="folder"]:hover .dsse-fileicon{transform:none}
 .dsse-size-gone{font-style:italic}
 .dsse-badge{display:inline-block;flex:0 0 auto;padding:2px 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-2,#f2f4f8);color:var(--dsw-alias-label-secondary,#5b6270);font-size:max(.85em,11px)}
 .dsse-badge-own{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.14));color:var(--dsw-alias-state-business-primary,#2f4bd8)}
-.dsse-btn{min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:7px 11px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.12));border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color 160ms ease,opacity 160ms ease}
+.dsse-btn{min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:7px 11px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.12));border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color 160ms var(--dsse-ease-out,ease-out),opacity 160ms var(--dsse-ease-out,ease-out),transform 120ms var(--dsse-ease-spring,ease)}
 .dsse-btn:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-btn:active{transform:scale(.97)}
 .dsse-btn-primary{border-color:var(--dsw-alias-brand-text,#2f4bd8);background:var(--dsw-alias-brand-primary,#2f4bd8);color:var(--dsw-alias-label-primary-foreground,#fff)}
 .dsse-btn-primary:hover{background:var(--dsw-alias-brand-primary,#2f4bd8);opacity:.9}
-.dsse-btn:disabled{opacity:.5;cursor:default}
+.dsse-btn:disabled{opacity:.5;cursor:default;transform:none}
 .dsse-note{margin:7px 0 0;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px);text-align:center}
 .dsse-empty{margin:0;padding:12px 4px;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:.9em;text-align:center}
 .dsse-err{flex:0 0 auto;margin:0;padding:9px 10px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.12));border-radius:9px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115);overflow-wrap:anywhere;font-size:.9em}
-.dsse-layer{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:20px;background:color-mix(in srgb,var(--dsw-alias-label-primary,#0f1115) 22%,transparent);opacity:1;transition:opacity 180ms ease}
+.dsse-layer{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:20px;background:color-mix(in srgb,var(--dsw-alias-label-primary,#0f1115) 22%,transparent);opacity:1;transition:opacity 180ms var(--dsse-ease-out,ease-out);animation:dsse-fade-in 180ms var(--dsse-ease-out,ease-out) both}
 .dsse-layer[data-closing="true"]{opacity:0;pointer-events:none}
-.dsse-dialog{width:min(860px,100%);max-height:min(720px,calc(100vh - 40px));display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.14));border-radius:15px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#0f1115);box-shadow:0 24px 70px rgba(15,17,21,.2);font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);opacity:1;transform:translateY(0) scale(1);transition:opacity 180ms ease,transform 180ms ease}
-.dsse-layer[data-closing="true"] .dsse-dialog{opacity:0;transform:translateY(8px) scale(.985)}
+@keyframes dsse-fade-in{from{opacity:0}to{opacity:1}}
+.dsse-dialog{width:min(860px,100%);max-height:min(720px,calc(100vh - 40px));display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.14));border-radius:15px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#0f1115);box-shadow:0 24px 70px rgba(15,17,21,.2);font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);opacity:1;transform:translateY(0) scale(1);transition:opacity 180ms var(--dsse-ease-out,ease-out),transform 220ms var(--dsse-ease-spring,ease);animation:dsse-dialog-in 260ms var(--dsse-ease-spring,ease) both}
+.dsse-layer[data-closing="true"] .dsse-dialog{opacity:0;transform:translateY(10px) scale(.97)}
+@keyframes dsse-dialog-in{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
 .dsse-settings-dialog{width:min(440px,100%)}
 .dsse-dialog-head{display:flex;align-items:flex-start;gap:12px;padding:15px 16px 13px 20px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.08))}
 .dsse-dialog-heading{flex:1;min-width:0}
@@ -875,7 +946,7 @@ window.__ModuleLoader__.load({
 .dsse-candidates{min-width:0;padding:12px;overflow-y:auto;border-right:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.08));background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
 .dsse-search{width:100%;min-height:38px;margin-bottom:10px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.12));border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit}
 .dsse-candidate-list{display:grid;gap:5px}
-.dsse-candidate{width:100%;min-height:64px;padding:9px 10px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--dsw-alias-label-primary,#0f1115);font:inherit;text-align:left;cursor:pointer}
+.dsse-candidate{width:100%;min-height:64px;padding:9px 10px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--dsw-alias-label-primary,#0f1115);font:inherit;text-align:left;cursor:pointer;transition:background-color 140ms var(--dsse-ease-out,ease-out),border-color 140ms var(--dsse-ease-out,ease-out),transform 140ms var(--dsse-ease-out,ease-out)}
 .dsse-candidate:hover{background:var(--dsw-alias-bg-layer-1,#fff)}
 .dsse-candidate[aria-pressed="true"]{border-color:var(--dsw-alias-state-business-primary,rgba(77,107,254,.4));background:var(--dsw-alias-bg-layer-1,#fff)}
 .dsse-candidate-name{display:block;overflow-wrap:anywhere;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:max(.9em,12px);font-weight:500}
@@ -893,11 +964,22 @@ window.__ModuleLoader__.load({
 .dsse-detail-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:11px 16px 11px 20px;border-top:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.08));background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
 .dsse-detail-note{flex:1;min-width:150px;color:var(--dsw-alias-label-secondary,#5b6270);font-size:max(.85em,11px)}
 .dsse-settings-body{display:grid;gap:2px;padding:10px 20px 16px;overflow-y:auto}
-.dsse-setting{display:flex;align-items:center;gap:14px;min-height:58px;padding:10px 0;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.07))}
+.dsse-setting{display:flex;align-items:center;gap:14px;min-height:54px;padding:9px 0;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.07));animation:dsse-card-enter 240ms var(--dsse-ease-out,ease-out) both}
+.dsse-setting:nth-child(1){animation-delay:20ms}
+.dsse-setting:nth-child(2){animation-delay:45ms}
+.dsse-setting:nth-child(3){animation-delay:70ms}
+.dsse-setting:nth-child(4){animation-delay:95ms}
+.dsse-setting:nth-child(5){animation-delay:120ms}
 .dsse-setting-copy{flex:1;min-width:0}
 .dsse-setting-label{display:block;font-weight:500}
 .dsse-setting-desc{display:block;margin-top:2px;color:var(--dsw-alias-label-secondary,#5b6270);font-size:max(.85em,11px)}
-.dsse-check{width:19px;height:19px;accent-color:var(--dsw-alias-brand-primary,#2f4bd8)}
+.dsse-switch{position:relative;display:inline-flex;align-items:center;width:36px;height:20px;flex:0 0 auto;cursor:pointer}
+.dsse-check{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:2}
+.dsse-switch-track{position:relative;width:36px;height:20px;border-radius:999px;background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));transition:background-color 180ms var(--dsse-ease-out,ease-out)}
+.dsse-switch-thumb{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:999px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 1px 2px rgba(15,17,21,.22);transition:transform 220ms var(--dsse-ease-spring,ease);pointer-events:none}
+.dsse-check:checked + .dsse-switch-track{background:var(--dsw-alias-brand-primary,#2f4bd8)}
+.dsse-check:checked + .dsse-switch-track + .dsse-switch-thumb{transform:translateX(16px)}
+.dsse-check:focus-visible + .dsse-switch-track{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:2px}
 .dsse-select{max-width:180px;min-height:36px;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.12));border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit}
 /* The column draws no edges of its own. Earlier versions ruled the left and top
    sides and cast a shadow leftwards; the verdict was that the ruling makes the
@@ -908,7 +990,7 @@ window.__ModuleLoader__.load({
    left edge, and overflow:hidden was clipping that half away — the strip was
    20px wide but only 8px of it could be hit. The body below clips its own
    overflow, so nothing escapes the column. */
-.dsse-monitor{position:absolute;display:flex;flex-direction:column;box-sizing:border-box;background:var(--dsw-alias-bg-base,#fff);border-radius:var(--dsw-radius-md,12px) 0 0 var(--dsw-radius-md,12px);color:var(--dsw-alias-label-primary,#0f1115);font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);pointer-events:auto}
+.dsse-monitor{position:absolute;display:flex;flex-direction:column;box-sizing:border-box;background:var(--dsw-alias-bg-base,#fff);border-radius:var(--dsw-radius-md,12px) 0 0 var(--dsw-radius-md,12px);color:var(--dsw-alias-label-primary,#0f1115);font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);pointer-events:auto;transition:width 200ms var(--dsse-ease-out,ease-out),left 200ms var(--dsse-ease-out,ease-out)}
 /* The header is the list's first child, not a sibling above it, so it can be
    stuck to the top of the one scroller the column has. It carries the column's
    own surface: cards slide underneath as the list scrolls, and a transparent
@@ -949,9 +1031,15 @@ window.__ModuleLoader__.load({
    the column's own overflow:hidden the moment the width was dragged in. The rail
    likewise kept its floating rule's position:absolute and collapsed. */
 .dsse-monitor-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 10px;scrollbar-width:thin}
-.dsse-rail[data-embedded="true"]{position:static;width:auto;height:auto;max-height:none;overflow:visible;padding:0;gap:10px}
+.dsse-rail[data-embedded="true"]{position:static;width:auto;height:auto;max-height:none;overflow:visible;padding:0;gap:8px}
 .dsse-monitor-body .dsse-card{box-shadow:none}
+.dsse-monitor-body .dsse-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,var(--dsw-alias-border-l2,rgba(15,17,21,.12)));box-shadow:0 6px 18px rgba(15,17,21,.08);transform:translateY(-1px)}
 .dsse-monitor-body .dsse-icon-btn{width:30px;height:30px;border-radius:7px}
+.dsse-col-top .dsse-top-switch .dsse-icon-btn{width:24px;height:24px;border-radius:6px}
+.dsse-col-top .dsse-top-switch .dsse-qa-expand .dsse-icon{width:14px;height:14px;transition:transform 200ms var(--dsse-ease-spring,ease)}
+.dsse-col-top .dsse-top-switch .dsse-qa-edit .dsse-icon{width:14px;height:14px}
+.dsse-col-top .dsse-top-switch .dsse-icon-btn[data-edittoggle][aria-pressed="true"]{color:var(--dsw-alias-brand-primary, #2f4bd8);background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12))}
+.dsse-col-top .dsse-top-switch .dsse-icon-btn[data-edittoggle][aria-pressed="true"]:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 18%,transparent)}
 /* The grab strip reaches well outside the column edge and is wider than it
    looks. At 8px it sat exactly under the border, which meant the pointer had to
    find a line one pixel wide between two things that both look like edges; the
@@ -960,7 +1048,7 @@ window.__ModuleLoader__.load({
 .dsse-monitor-grip{position:absolute;left:-12px;top:0;bottom:0;width:20px;cursor:col-resize;touch-action:none;display:flex;justify-content:flex-end;align-items:center}
 .dsse-monitor-grip::after{content:"";width:3px;height:34px;border-radius:999px;background:transparent;transition:background-color 160ms ease}
 .dsse-monitor-grip:hover::after,.dsse-monitor-grip[data-dragging="true"]::after{background:var(--dsw-alias-state-business-primary,rgba(77,107,254,.55))}
-html[data-dsse-monitor="1"] [data-conversation-content] [data-conversation-scroll]{margin-right:var(--dsse-monitor-reserve,0px)}
+html[data-dsse-monitor="1"] [data-conversation-content] [data-conversation-scroll]{margin-right:var(--dsse-monitor-reserve,0px);transition:margin-right 200ms var(--dsse-ease-out,ease-out)}
 html[data-dsse-monitor="1"] [data-conversation-content] [data-width-handle="right"]{display:none}
 /* The host hides its turn rail whenever the scrolling container is 900px or
    narrower: @container (width<=900px){...display:none}. That container is the
@@ -1063,10 +1151,18 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
    as a small hook with the shaft cut off. A path has no font to depend on, and
    it can point right: the offers sit at the end of the answer and the reader's
    eye arrives from the left, so a left-pointing return mark read backwards. */
-.dsse-suggest-enter{flex:0 0 auto;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-suggest-enter{flex:0 0 auto;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary,#8b92a1);transition:transform 200ms var(--dsse-ease-spring,ease),color 140ms var(--dsse-ease-smooth,ease)}
 .dsse-suggest-enter>svg{width:14px;height:14px;display:block;overflow:visible}
-.dsse-suggest-item{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:4px 8px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:.92em;line-height:1.45;text-align:left;cursor:pointer;transition:background-color 160ms ease,color 160ms ease}
+@keyframes dsse-chip-in{from{opacity:0;transform:translateY(6px) scale(0.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+.dsse-suggest-item{position:relative;overflow:hidden;display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:4px 8px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:.92em;line-height:1.45;text-align:left;cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth,ease),color 160ms var(--dsse-ease-smooth,ease),transform 120ms var(--dsse-ease-spring,ease);animation:dsse-chip-in 240ms var(--dsse-ease-out,ease-out) both}
+.dsse-suggest-item:nth-child(2){animation-delay:45ms}
+.dsse-suggest-item:nth-child(3){animation-delay:90ms}
+.dsse-suggest-item::before{content:"";width:4px;height:4px;flex:0 0 auto;border-radius:50%;background:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:0;transform:scale(0.3);transition:opacity 180ms var(--dsse-ease-out,ease),transform 200ms var(--dsse-ease-spring,ease)}
+.dsse-suggest-item::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 20%,var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.08)) 50%,transparent 80%);transform:translateX(-110%);pointer-events:none;transition:transform 520ms var(--dsse-ease-out,ease-out)}
 .dsse-suggest-item:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-suggest-item:hover::before{opacity:1;transform:scale(1)}
+.dsse-suggest-item:hover::after{transform:translateX(110%)}
+.dsse-suggest-item:active{transform:scale(0.985)}
 .dsse-suggest-item:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
 /* One line each, ellipsised. The server already shortens to roughly a chip's
    worth of characters; this is the backstop for a wide character run that still
@@ -1075,7 +1171,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 /* The return symbol is always drawn and never a hover affordance: it is the mark
    that says "this is what Enter would send", which is only legible if it is there
    before the pointer arrives. Hovering only darkens it. */
-.dsse-suggest-item:hover .dsse-suggest-enter,.dsse-suggest-item:focus-visible .dsse-suggest-enter{color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-suggest-item:hover .dsse-suggest-enter,.dsse-suggest-item:focus-visible .dsse-suggest-enter{color:var(--dsw-alias-state-business-primary,#2f4bd8);transform:translateX(3px)}
 
 /* The ghost is text *in* the box, not a bar over it. Its offset is measured from
    the host's own placeholder at run time (see SuggestGhost below) rather than written
@@ -1113,21 +1209,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
    快捷操作卡 —— 本原型要审的就是这一段
    =========================================================================== */
 .dsse-qa{position:relative;margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1, rgba(15,17,21,.06))}
-.dsse-qa-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;margin:0 0 6px;min-height:22px}
-.dsse-qa-head .dsse-icon-btn{width:22px;height:22px;border-radius:6px}
-/* 编辑态下的铅笔：主色 + 淡底（特异性要高于上面的 .dsse-qa-head .dsse-icon-btn） */
-.dsse-qa-head .dsse-icon-btn[data-edittoggle][aria-pressed="true"]{color:var(--dsw-alias-brand-primary, #2f4bd8);background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12))}
-.dsse-qa-head .dsse-icon-btn[data-edittoggle][aria-pressed="true"]:hover{background:rgba(77,107,254,.18)}
-.dsse-qa-head .dsse-icon{width:14px;height:14px}
-/* 三个显示域是「筛选器」不是「段标题」：全部 / 当前工作区 / 当前会话。
-   只给文字，不加图标——折叠态头部只有 22px 高。 */
-.dsse-qa-filter{display:flex;align-items:center;gap:1px;min-width:0;overflow:hidden}
-.dsse-qa-filter button{padding:2px 5px;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary, #8b92a1);font:inherit;font-size:10px;line-height:1.5;letter-spacing:-0.01em;white-space:nowrap;cursor:pointer;transition:background-color .14s,color .14s}
-.dsse-qa-filter button:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8);color:var(--dsw-alias-label-secondary, #5b6270)}
-.dsse-qa-filter button[aria-pressed="true"]{background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12));color:var(--dsw-alias-label-primary, #0f1115);font-weight:600}
-.dsse-qa-head .dsse-qa-headend{margin-left:auto;display:flex;align-items:center;gap:2px}
-/* 数量：已用位置 / 总位置，紧挨编辑按钮。它是「还有多少余地」的一行答案，
-   不占一行卡片、也不用点开任何东西。
+/* 数量：已用位置 / 总位置，放在切换行右侧操作组里。
    20 是网格的位置总数——十九个快捷方式位加一个加号位，所以满 19 条时这里是
    19/20，而加号已经让位给最后一条。tabular-nums 必须写：默认字形下 9 变 10
    会让整行右边那三个控件一起横跳一格。 */
@@ -1159,7 +1241,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
    只有 [data-expanded="false"] 才会压到 48px（0,2,0），
    所以「展开」不需要单独一条规则——它就是不加 false 的默认值。
    这样就不会再出现两条同权规则靠书写顺序决胜的脆弱写法。 */
-.dsse-qa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));grid-auto-rows:48px;gap:4px;overflow:hidden;transition:max-height .18s ease;margin:0;max-height:204px;align-content:start}
+.dsse-qa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));grid-auto-rows:48px;gap:4px;overflow:hidden;transition:max-height 260ms var(--dsse-ease-out,ease-out);margin:0;max-height:204px;align-content:start}
 /* 折叠 = 恰好 1 行。网格必须自己定行高（auto 行会按内容长高，空卡上一行就
    撑到 137px，max-height:48px 也压不住首行），并且第 4 行之外全部裁掉。
    48px 行高 + 4px 间距：1 行 = 48，2 行 = 100，4 行 = 204。
@@ -1175,10 +1257,12 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-qa-fold[data-folded="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:26px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--dsw-alias-bg-layer-1,#fff))}
 /* 折叠按钮只在真的折得起来时出现；一行装得下时它是个死按钮。 */
 .dsse-qa-expand[data-foldable="false"]{display:none}
-.dsse-qa-cell{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:48px;padding:3px 1px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary, #5b6270);font:inherit;cursor:pointer;user-select:none;transition:background-color .14s,border-color .14s,color .14s,transform .14s,opacity .14s;touch-action:none}
-.dsse-qa-cell:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8);border-color:var(--dsw-alias-border-l2, rgba(15,17,21,.10));color:var(--dsw-alias-label-primary, #0f1115)}
+.dsse-qa-cell{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:48px;padding:3px 1px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary, #5b6270);font:inherit;cursor:pointer;user-select:none;transition:background-color .14s,border-color .14s,color .14s,transform .16s var(--dsse-ease-spring,ease),box-shadow .16s,opacity .14s;touch-action:none}
+.dsse-qa-cell:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8);border-color:var(--dsw-alias-border-l2, rgba(15,17,21,.10));color:var(--dsw-alias-label-primary, #0f1115);transform:translateY(-2px);box-shadow:0 4px 10px rgba(15,17,21,.06)}
+.dsse-qa-cell:active{transform:scale(0.92)}
 .dsse-qa-cell:focus-visible{outline:2px solid var(--dsw-alias-brand-primary, #2f4bd8);outline-offset:-2px}
-.dsse-qa-cell .dsse-icon{width:16px;height:16px;flex:0 0 auto}
+.dsse-qa-cell .dsse-icon{width:16px;height:16px;flex:0 0 auto;transition:transform .18s var(--dsse-ease-spring,ease)}
+.dsse-qa-cell:hover .dsse-icon{transform:translateY(-1.5px) scale(1.08)}
 .dsse-qa-name{font-size:10px;line-height:1.15;letter-spacing:-0.01em;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
 /* 类型标记：右下角一个小点，命令=方形，网页=圆形，提示词=斜杠。
    不用颜色区分（深浅主题下都成立），用形状。 */
@@ -1187,9 +1271,11 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
    角上——压角而不是占一行，是为了不把 48px 的格高撑开、也不挤掉名字。
    它盖在 .dsse-qa-veil 之上（veil 是整格的半透明遮罩），所以必须有更高的
    z-index；没有的话点它会被遮罩吃掉，变成「点了删除却打开了编辑器」。 */
-.dsse-qa-cell[data-editing="true"] .dsse-qa-del{display:grid}
-.dsse-qa-del{display:none;position:absolute;top:-5px;right:-5px;z-index:2;place-items:center;width:16px;height:16px;padding:0;border:1px solid var(--dsw-alias-border-l2, rgba(15,17,21,.10));border-radius:50%;background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-tertiary, #8b92a1);cursor:pointer;box-shadow:0 1px 3px rgba(15,17,21,.12);transition:background-color .14s,color .14s}
+.dsse-qa-cell[data-editing="true"] .dsse-qa-del{display:inline-grid}
+.dsse-qa-del{display:none;position:absolute;top:-5px;right:-5px;z-index:2;place-items:center;min-width:16px;height:16px;padding:0 3px;border:1px solid var(--dsw-alias-border-l2, rgba(15,17,21,.10));border-radius:999px;background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-tertiary, #8b92a1);font-size:9px;font-weight:600;cursor:pointer;box-shadow:0 1px 3px rgba(15,17,21,.12);transition:background-color .14s,color .14s,transform .16s var(--dsse-ease-spring,ease)}
 .dsse-qa-del:hover{background:var(--dsw-alias-interactive-bg-hover-danger, rgba(200,50,43,.08));border-color:var(--dsw-alias-state-error-secondary, rgba(200,50,43,.45));color:var(--dsw-alias-state-error-primary, #c8322b)}
+.dsse-qa-del[data-confirm="true"]{background:var(--dsw-alias-state-error-primary, #c8322b);border-color:var(--dsw-alias-state-error-primary, #c8322b);color:var(--dsw-alias-label-primary-foreground, #fff);padding:0 5px;transform:scale(1.08);animation:dsse-danger-pulse 1.1s ease-in-out infinite}
+@keyframes dsse-danger-pulse{0%,100%{box-shadow:0 0 0 2px var(--dsw-alias-state-error-secondary, rgba(200,50,43,.28))}50%{box-shadow:0 0 0 5px transparent}}
 .dsse-qa-del .dsse-icon{width:9px;height:9px;stroke-width:2.6}
 /* 删掉后不留空位：格子直接退出布局，网格自己回流。 */
 .dsse-qa-cell[data-removing="true"]{opacity:0;transform:scale(.85)}
@@ -1200,8 +1286,10 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
    inside it: nineteen cells plus a plus is one row of arithmetic this card does
    not have room to grow, and the one-row fold is measured against that grid. */
 .dsse-qa-agent{margin-top:6px;padding-top:6px;border-top:1px dashed var(--dsw-alias-border-l1, rgba(15,17,21,.06))}
-.dsse-qa-agent-line{margin:0;font:inherit;font-size:10px;line-height:1.5;color:var(--dsw-alias-label-tertiary, #8b92a1)}
-.dsse-qa-agent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));grid-auto-rows:48px;gap:4px;margin:0;align-content:start}
+.dsse-qa-agent-line{width:100%;display:flex;align-items:center;justify-content:space-between;margin:0;padding:3px 6px;border:0;border-radius:6px;background:transparent;font:inherit;font-size:10px;line-height:1.5;color:var(--dsw-alias-label-tertiary, #8b92a1);text-align:left;cursor:pointer;transition:background-color .14s,color .14s}
+.dsse-qa-agent-line:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8);color:var(--dsw-alias-label-primary, #0f1115)}
+.dsse-qa-agent-line:focus-visible{outline:2px solid var(--dsw-alias-brand-primary, #2f4bd8);outline-offset:-1px}
+.dsse-qa-agent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));grid-auto-rows:48px;gap:4px;margin:0;align-content:start;animation:dsse-expand-reveal 220ms var(--dsse-ease-out,ease-out) both}
 /* Grey is the whole legend: colour on this card already means global versus this
    workspace, so a suggestion must not borrow it and claim a scope it lacks. */
 .dsse-qa-cell[data-agent="true"]{background:var(--dsw-alias-bg-layer-2, #f5f6f8);border-color:var(--dsw-alias-border-l1, rgba(15,17,21,.06));color:var(--dsw-alias-label-secondary, #5b6270)}
@@ -1211,13 +1299,10 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-qa-promote button{flex:1;min-width:0;padding:4px 6px;border:1px solid var(--dsw-alias-border-l2, rgba(15,17,21,.10));border-radius:6px;background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-primary, #0f1115);font:inherit;font-size:10px;line-height:1.4;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsse-qa-promote button:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8)}
 .dsse-qa-promote button[data-promote="global"]{color:var(--dsw-alias-brand-primary, #2f4bd8)}
-/* 编辑蒙层：只在编辑态 + hover 时出现。它不是「第二个按钮」，
-   而是把整个格子临时变成「编辑这条」的按钮——点哪儿都进编辑。 */
-.dsse-qa-veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:9px;background:var(--dsw-alias-bg-base, #ffffff);opacity:0;pointer-events:none;transition:opacity .14s}
-.dsse-qa-veil .dsse-icon{width:16px;height:16px;color:var(--dsw-alias-brand-primary, #2f4bd8)}
-.dsse-qa[data-editing="true"] .dsse-qa-cell:hover .dsse-qa-veil{opacity:.92}
-.dsse-qa[data-editing="true"] .dsse-qa-cell:hover .dsse-qa-name,
-.dsse-qa[data-editing="true"] .dsse-qa-cell:hover .dsse-qa-kind{opacity:0;transition:opacity .14s}
+/* 编辑态保留名字可读，左上角轻量角标提示可点编辑。 */
+.dsse-qa-veil{position:absolute;top:3px;left:4px;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:4px;background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12));opacity:0;pointer-events:none;transition:opacity .14s}
+.dsse-qa-veil .dsse-icon{width:10px;height:10px;color:var(--dsw-alias-brand-primary, #2f4bd8)}
+.dsse-qa[data-editing="true"] .dsse-qa-cell:hover .dsse-qa-veil{opacity:1}
 /* 编辑态：格子给一条虚线提示「可以拖」，但不动尺寸，避免拖动时整排重新排版 */
 .dsse-qa[data-editing="true"] .dsse-qa-cell{cursor:grab}
 /* 编辑态：图标轻微抖动，表示「这些现在可以编辑」。
@@ -1373,6 +1458,12 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-quick-danger{margin-right:auto;border-color:var(--dsw-alias-state-error-primary, #d92d20);color:var(--dsw-alias-state-error-primary, #d92d20)}
 /* 特异性与 .dsse-btn:hover 相同，靠源序取胜太脆：写明两个类，挪位置也不会失效 */
 .dsse-quick-danger.dsse-btn:hover{background:var(--dsw-alias-interactive-bg-hover-danger, rgba(200,50,43,.08))}
+@media (prefers-reduced-motion: reduce){
+  .dsse-monitor,.dsse-monitor *,.dsse-monitor *::before,.dsse-monitor *::after,html[data-dsse-monitor="1"] [data-conversation-content] [data-conversation-scroll],.dsse-layer,.dsse-layer *,.dsse-layer *::before,.dsse-layer *::after,.dsse-suggest,.dsse-suggest *,.dsse-suggest *::before,.dsse-suggest *::after,.dsse-toggle,.dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
+  .dsse-spot::before,.dsse-queue[data-pending="true"]::after,.dsse-queue[data-pending="true"] .dsse-count::after,.dsse-pill::after,.dsse-suggest-item::after,.dsse-spark,.dsse-ripple{display:none !important}
+  .dsse-top-row .dsse-speed[data-live="true"]::before{animation:none !important}
+  .dsse-card,.dsse-row-menu,.dsse-qa-agent-grid,.dsse-files[data-open="true"] .dsse-group{animation:none !important}
+}
 
 
 `
@@ -1975,6 +2066,39 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
     const MONITOR_MAX_WIDTH = 460
 
     /**
+     * Discrete width tiers offered when dragging the monitor column's resize grip.
+     *
+     * Symmetrical 120px steps spanning [MONITOR_MIN_WIDTH, MONITOR_MAX_WIDTH]:
+     * narrow (220px), medium (340px, default fallback), and wide (460px).
+     */
+    const MONITOR_WIDTH_TIERS = Object.freeze([MONITOR_MIN_WIDTH, 340, MONITOR_MAX_WIDTH])
+
+    /**
+     * Snap an arbitrary requested drag width to the nearest discrete tier.
+     *
+     * Ties at exact midpoints (280px, 400px) resolve toward the wider tier so
+     * dragging right/expanding feels responsive. Non-finite inputs fall back
+     * to the medium tier.
+     *
+     * @param {number} asked - candidate width in px.
+     * @returns {number} one of {@link MONITOR_WIDTH_TIERS}.
+     */
+    function snapMonitorWidth(asked) {
+      if (!Number.isFinite(asked)) return MONITOR_WIDTH_TIERS[1]
+      let best = MONITOR_WIDTH_TIERS[0]
+      let bestDist = Math.abs(asked - best)
+      for (let index = 1; index < MONITOR_WIDTH_TIERS.length; index += 1) {
+        const tier = MONITOR_WIDTH_TIERS[index]
+        const dist = Math.abs(asked - tier)
+        if (dist <= bestDist) {
+          best = tier
+          bestDist = dist
+        }
+      }
+      return best
+    }
+
+    /**
      * The prose width the column refuses to go below.
      *
      * The host's own clamp bottoms out at 680px (`--dsh-chat-content-width:
@@ -2239,6 +2363,9 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       const ref = React.useRef(null)
       const [overflowing, setOverflowing] = React.useState(false)
       const expanded = props.expanded === true
+      const prevExpanded = React.useRef(expanded)
+      const prevHeight = React.useRef(0)
+      const animRef = React.useRef(null)
       // Measure before paint, not after. A passive effect runs after the browser has
       // already painted the frame, so a clipped summary would show one frame with
       // its text cut and no fade over it — a visible flicker on every first render.
@@ -2246,23 +2373,34 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       // and any environment that only implements the passive hook).
       const useLayout = typeof React.useLayoutEffect === 'function' ? React.useLayoutEffect : React.useEffect
       useLayout(() => {
-        // Skipped while expanded, and this is the load-bearing part: with the cap
-        // lifted `scrollHeight` and `clientHeight` agree by construction, so the
-        // comparison would answer "nothing is hidden" and overwrite the one fact
-        // that makes the card expandable at all. The last capped reading stands
-        // until the card collapses and measures again.
-        if (expanded) return
         const node = ref.current
-        if (node === null) return
-        const hidden = node.scrollHeight > node.clientHeight + 1
-        setOverflowing(hidden)
-        // The parent owns the click, so it needs the same answer this box uses to
-        // decide whether there is anything to reveal. Reported rather than
-        // re-measured there: two measurements of the same box would eventually
-        // disagree, and the one that drives `aria-expanded` should be the one that
-        // drives the fade.
-        if (props.onClipped !== undefined) props.onClipped(hidden)
+        if (node !== null) animRef.current?.cancel?.()
+        if (expanded === false && node !== null) {
+          const hidden = node.scrollHeight > node.clientHeight + 1
+          setOverflowing(hidden)
+          if (props.onClipped !== undefined) props.onClipped(hidden)
+        }
+        if (node !== null) {
+          const didToggle = prevExpanded.current !== expanded
+          const startH = prevHeight.current
+          const endH = typeof node.offsetHeight === 'number' ? node.offsetHeight : 0
+          prevExpanded.current = expanded
+          if (didToggle === true && startH > 0 && endH > 0 && startH !== endH && reducedMotion() === false && typeof node.animate === 'function') {
+            try {
+              const anim = node.animate(
+                [{ maxHeight: `${startH}px`, opacity: 0.94 }, { maxHeight: `${endH}px`, opacity: 1 }],
+                { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+              )
+              animRef.current = anim
+              if (anim && typeof anim.finished?.then === 'function') {
+                anim.finished.then(() => { if (animRef.current === anim) animRef.current = null }, () => { if (animRef.current === anim) animRef.current = null })
+              }
+            } catch {}
+          }
+          if (endH > 0) prevHeight.current = endH
+        }
       })
+      React.useEffect(() => () => { animRef.current?.cancel?.() }, [])
       return jsx('div', {
         className: 'dsse-clip',
         'data-clipped': overflowing === true ? 'true' : 'false',
@@ -2334,18 +2472,6 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
             expanded,
             onClipped: props.onClipped,
           }),
-          // The same badge the card carried, in the same place. A summary that
-          // fits draws none: an offer to reveal nothing is a lie the pointer pays
-          // for. It is decoration -- the whole block takes the click -- so there is
-          // no tab stop here and no `title`; `aria-label` carries the words.
-          props.hint === undefined
-            ? null
-            : jsx('div', {
-                className: 'dsse-expand',
-                role: 'img',
-                'aria-label': props.hint,
-                children: jsx(Icon, { name: 'chevron', up: expanded }),
-              }),
         ],
       })
     }
@@ -2484,12 +2610,6 @@ const quickBridge = bridge
  * keeping them in React state would mean three `useState` pairs threaded through
  * every cell renderer for no gain.
  */
-const QUICK_FILTERS = Object.freeze([
-  { id: 'all', label: '全部' },
-  { id: 'workspace', label: '当前工作区' },
-  { id: 'session', label: '当前会话' },
-])
-
 /** Longer than this and the name is cut; the grid cell is 48px wide. */
 const QUICK_NAME_MAX = 12
 
@@ -2820,54 +2940,66 @@ function QuickDialog(props) {
 function QuickCard(props) {
   const model = props.model ?? EMPTY_QUICK_MODEL
   const items = Array.isArray(model.items) ? model.items : []
-  const [expanded, setExpanded] = React.useState(() => readStoredFlag("dsse.quick.expanded") === "true")
-  const [editing, setEditing] = React.useState(false)
-  const [filter, setFilter] = React.useState("all")
-  // The parent keeps the same answer so that a save re-reads the range the person
-  // is actually looking at. The card is the only writer -- it cannot read it back
-  // from props, because the parent stores it in a ref to avoid a re-render.
-  const reportFilter = typeof props.onFilter === 'function' ? props.onFilter : undefined
+  const expanded = props.expanded === true
+  const editing = props.editing === true
   const [flash, setFlash] = React.useState("")
   const [busy, setSaving] = React.useState(false)
   // The model's suggestions. Deliberately not merged into `items`: they are a
   // different list with a different owner (this conversation's document, not the
   // person's file), they never count toward the nineteen, and mixing them would
-  // put rows the person does not own into their drag order and their filters.
+  // put rows the person does not own into their drag order.
   const agentItems = Array.isArray(model.agentItems) ? model.agentItems : []
   const [promoteFor, setPromoteFor] = React.useState("")
+  const [confirmDel, setConfirmDel] = React.useState("")
   const gridRef = React.useRef(null)
   const dragRef = React.useRef(null)
   const flashTimer = React.useRef(0)
-  const thisSession = typeof props.sessionId === 'string' ? props.sessionId : ''
+  const confirmDelTimer = React.useRef(null)
 
-  const visible = items.filter((item) => {
-    if (filter === 'all') return true
-    if (filter === 'workspace') return item.scope !== 'global'
-    // "This conversation" means the entries this conversation made, which the
-    // server now records as `sessionId` on the entry. It used to mean "the ones
-    // clicked in this conversation", read from a browser-local list -- so a
-    // shortcut made a moment earlier under this very filter was not there, and
-    // the filter read as broken. An entry with no owner (written by an older
-    // build) belongs to no conversation and is left out rather than guessed at.
-    return item.scope !== 'global' && thisSession.length > 0 && item.sessionId === thisSession
-  })
   // Global first, then this workspace's own. The order is what makes the two
   // colours read as two groups rather than as noise: a global shortcut keeps the
   // same position in every conversation, and a project one never moves above it.
-  const ordered = visible.filter((item) => item.scope === 'global').concat(visible.filter((item) => item.scope !== 'global'))
+  const ordered = items.filter((item) => item.scope === 'global').concat(items.filter((item) => item.scope !== 'global'))
   const full = ordered.length >= QUICK_LIMIT
 
-  React.useEffect(() => {
-    writeStoredFlag("dsse.quick.expanded", expanded === true ? "true" : "false")
-  }, [expanded])
-
-  React.useEffect(() => () => clearTimeout(flashTimer.current), [])
+  React.useEffect(() => () => {
+    clearTimeout(flashTimer.current)
+    if (confirmDelTimer.current !== null) {
+      clearTimeout(confirmDelTimer.current)
+      confirmDelTimer.current = null
+    }
+  }, [])
 
   // Leaving edit mode closes the promotion menu with it: the menu is an answer to
   // "where does this go", and that question only exists while editing.
   React.useEffect(() => {
-    if (editing !== true) setPromoteFor("")
+    if (editing !== true) {
+      setPromoteFor("")
+      setConfirmDel("")
+      if (confirmDelTimer.current !== null) {
+        clearTimeout(confirmDelTimer.current)
+        confirmDelTimer.current = null
+      }
+    }
   }, [editing])
+
+  function requestDelete(id, onConfirm) {
+    if (confirmDel === id) {
+      if (confirmDelTimer.current !== null) {
+        clearTimeout(confirmDelTimer.current)
+        confirmDelTimer.current = null
+      }
+      setConfirmDel("")
+      onConfirm()
+      return
+    }
+    setConfirmDel(id)
+    if (confirmDelTimer.current !== null) clearTimeout(confirmDelTimer.current)
+    confirmDelTimer.current = setTimeout(() => {
+      confirmDelTimer.current = null
+      setConfirmDel((curr) => (curr === id ? "" : curr))
+    }, 2500)
+  }
 
   function say(text) {
     setFlash(text)
@@ -3027,14 +3159,15 @@ function QuickCard(props) {
               className: "dsse-qa-del",
               role: "button",
               "data-qa-agent-del": item.id,
-              title: `丢弃「${text}」`,
-              "aria-label": `丢弃建议「${text}」`,
+              "data-confirm": confirmDel === item.id ? "true" : "false",
+              title: confirmDel === item.id ? `再次点击确认丢弃「${text}」` : `丢弃「${text}」`,
+              "aria-label": confirmDel === item.id ? `再次点击确认丢弃建议「${text}」` : `丢弃建议「${text}」`,
               onPointerDown: (event) => event.stopPropagation(),
               onPointerUp: (event) => event.stopPropagation(),
               onClick: (event) => {
                 event.stopPropagation()
                 event.preventDefault()
-                write({ op: "drop", id: item.id })
+                requestDelete(item.id, () => write({ op: "drop", id: item.id }))
               },
               children: jsx("svg", {
                 className: "dsse-icon",
@@ -3240,14 +3373,15 @@ ${String(item.value ?? '')}`,
                 className: 'dsse-qa-del',
                 role: 'button',
                 'data-qa-del': item.id,
-                title: `删除「${label}」`,
-                'aria-label': `删除「${label}」`,
+                'data-confirm': confirmDel === item.id ? 'true' : 'false',
+                title: confirmDel === item.id ? `再次点击确认删除「${label}」` : `删除「${label}」`,
+                'aria-label': confirmDel === item.id ? `再次点击确认删除「${label}」` : `删除「${label}」`,
                 onPointerDown: (event) => event.stopPropagation(),
                 onPointerUp: (event) => event.stopPropagation(),
                 onClick: (event) => {
                   event.stopPropagation()
                   event.preventDefault()
-                  write({ op: 'remove', id: item.id })
+                  requestDelete(item.id, () => write({ op: 'remove', id: item.id }))
                 },
                 children: jsx('svg', {
                   className: 'dsse-icon',
@@ -3268,28 +3402,9 @@ ${String(item.value ?? '')}`,
   const promoting = promoteFor === '' ? undefined : agentItems.find((item) => item.id === promoteFor)
   const grid = ordered.slice(0, QUICK_LIMIT)
   const overflowed = ordered.length - grid.length
-  // A count that can never reach its own ceiling is worse than no count. The
-  // server may hand over more than one screenful: each scope caps at 19 rows but
-  // the merged "all" view keeps 20, so nineteen global shortcuts plus one
-  // project shortcut arrive at once. `ordered.length` would then print 20/20
-  // while only 19 cells and the plus are drawn and the row below still says one
-  // entry is hidden. The numerator counts filled shortcut slots, of which there
-  // are 19; the twentieth position is the plus itself.
-  const filled = Math.min(ordered.length, QUICK_LIMIT)
-  // Folding clips every row after the first, so the only question the button
-  // answers is whether the cells spill past one row -- and a row is a
-  // measurement, not a constant, because the card is 220-460px wide and the width
-  // decides the column count. The fold used to be offered when the cell count beat
-  // a three-cell constant (the fewest a 220px card fits on one row), so on the
-  // usual four- and five-column card four cells were called "overflowing" while
-  // the first row was still half empty -- the button glowed at a fold that hid
-  // nothing.
-  // How many rows the grid actually drew. The stylesheet picks the column count
-  // with `auto-fill`, so nothing here knows it ahead of time; the cells are
-  // measured instead. Every cell on the first row shares the first row's
-  // `offsetTop`, so the number of distinct tops is the number of rows.
   const [rows, setRows] = React.useState(1)
-  const rowCount = React.useRef(1)
+  const rowCount = React.useRef(0)
+  const reportRows = typeof props.onRows === 'function' ? props.onRows : undefined
   const afterPaint = typeof React.useLayoutEffect === 'function' ? React.useLayoutEffect : React.useEffect
   // Read by the first paint and again by the observer below. One body, so a fix
   // to how rows are counted cannot land in one caller and miss the other.
@@ -3301,160 +3416,29 @@ ${String(item.value ?? '')}`,
     const first = cells[0].offsetTop
     if (typeof first !== 'number') return
     const tops = new Set(cells.map((cell) => cell.offsetTop))
-    // A renderer that never laid the cells out reports every cell at top 0, and so
-    // does a card whose cells all fit on one row: from here those two look exactly
-    // the same. Folding on "more cells than a narrow card holds" was this card's
-    // old answer, and it is the answer that was wrong -- four cells on a five-wide
-    // row are one row, and the button glowed over a fold that hid nothing. When the
-    // measurement cannot see a second row, there is no second row to offer: one.
     const measured = Math.max(1, tops.size)
     if (measured !== rowCount.current) {
       rowCount.current = measured
       setRows(measured)
+      if (reportRows !== undefined) reportRows(measured)
     }
   }
   afterPaint(measureRows)
   afterPaint(() => {
     const grid = gridRef.current
     if (grid === null || grid === undefined || typeof ResizeObserver !== 'function') return undefined
-    // A fold hint that appeared because four cells filled a three-wide row has to
-    // go away when the monitor column is dragged wider and the same four cells
-    // fit on one row. Watching the grid ties the answer to the box the fold
-    // clips, not to the window.
     const watcher = new ResizeObserver(measureRows)
     watcher.observe(grid)
     return () => watcher.disconnect()
   }, [])
-  // The button stays hidden when one row holds everything: it would be a dead
-  // control, and a dead control reads as a bug. Nine shortcuts land folded on
-  // first paint instead of unfurling the card to four rows before anyone asked;
-  // unfolding is the `dsse.quick.expanded` flag.
-  // The grid publishes the same answer under `data-foldable`, so a card with one
-  // row cannot show a control whose flag claims otherwise.
   const folded = rows > 1 && expanded === false
   return jsxs('div', {
     className: 'dsse-qa',
     'data-expanded': expanded === true ? 'true' : 'false',
     'data-editing': editing === true ? 'true' : 'false',
-    // `data-empty` used to make the stylesheet print "this conversation has no
-    // shortcuts yet". It is gone: an empty card is a "+" and nothing else. The
-    // attribute is still published because the overflow line keys off the same
-    // flag, and the tests pin both facts -- that it is published, and that no
-    // rule in the stylesheet reveals a note from it.
     'data-empty': ordered.length === 0 || overflowed > 0 ? 'true' : 'false',
     'data-has-items': grid.length > 0 ? 'true' : 'false',
     children: [
-      jsxs('div', {
-        className: 'dsse-qa-head',
-        children: [
-          jsx('div', {
-            className: 'dsse-qa-filter',
-            role: 'group',
-            'aria-label': '显示范围',
-            children: QUICK_FILTERS.map((entry) =>
-              jsx(
-                'button',
-                {
-                  type: 'button',
-                  'data-filter': entry.id,
-                  'aria-pressed': filter === entry.id ? 'true' : 'false',
-                  onClick: () => {
-                    setFilter(entry.id)
-                    // The card filters what it holds, but what it holds is only
-                    // the range the server was last asked for. A shortcut made in
-                    // this conversation a moment ago is not in an `all` answer
-                    // fetched before it existed, so switching to "this
-                    // conversation" showed an empty card under a filter the
-                    // person had just proved wrong by creating one. Reporting the
-                    // range is what re-reads it.
-                    if (reportFilter !== undefined) reportFilter(entry.id)
-                  },
-                  children: entry.label,
-                },
-                entry.id
-              )
-            ),
-          }),
-          jsx('div', {
-            className: 'dsse-qa-headend',
-            children: [
-              // The count belongs to this group: "3/20" answers "how much room is
-              // left" without opening anything, and it is a status of the card, not
-              // a fourth range in the filter row.
-              //
-              // It used to be a line of its own, which did not fix the real problem:
-              // on the narrowest card the three tabs need 141px and the two buttons
-              // 46px, so the head could not hold them side by side and the filter
-              // clipped the last tab -- the row read "全部 当前工作区 当". The head
-              // wraps now, so the tabs keep their full width and this group drops to
-              // a second line only when there is no room beside them.
-              ...(ordered.length > 0
-                ? [jsx('span', {
-                    className: 'dsse-qa-count',
-                    'data-count': '1',
-                    title: `已有 ${filled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                    'aria-label': `已有 ${filled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                    children: `${filled}/${QUICK_SLOTS}`,
-                  })]
-                : []),
-              jsx('button', {
-                type: 'button',
-                className: 'dsse-icon-btn dsse-qa-edit',
-                'data-edittoggle': '1',
-                'aria-pressed': editing === true ? 'true' : 'false',
-                title: editing === true ? '完成编辑' : '编辑快捷方式',
-                'aria-label': editing === true ? '完成编辑' : '编辑快捷方式',
-                onClick: () => setEditing((prior) => prior !== true),
-                children: jsx('svg', {
-                  className: 'dsse-icon',
-                  viewBox: '0 0 24 24',
-                  'aria-hidden': 'true',
-                  children: [
-                    jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }),
-                    jsx('path', { d: 'M13.5 6.5l4 4' }),
-                  ],
-                }),
-              }),
-              jsx('button', {
-                type: 'button',
-                className: 'dsse-icon-btn dsse-qa-expand',
-                'aria-expanded': expanded === true ? 'true' : 'false',
-                // Hidden by the stylesheet when one row holds everything. The
-                // attribute is on the button as well as the grid so that hiding
-                // it does not depend on reaching back up a selector.
-                //
-                // A band of suggestions is a second reason to be openable: its
-                // cells are only drawn expanded, and on a fresh card the person
-                // grid is one row, so without this the band would be a note
-                // pointing at a `display:none` button -- suggestions nobody can
-                // reach.
-                'data-foldable': rows > 1 || agentItems.length > 0 ? 'true' : 'false',
-                // A folded card is the one moment this button has something to
-                // say. The stylesheet turns this flag into a coloured ring that
-                // keeps turning around the button, so the way out of the fold is
-                // visible before anyone reads the icon. Unfolded, it is a plain
-                // button again. The attribute is named for the effect rather than
-                // for its meaning: `data-hint` already reports "a badge exists" on
-                // the recap card and "the expand button is mounted" on the shell,
-                // and two different meanings under one name is how a future
-                // selector ends up matching something it never meant to.
-                'data-sweep': folded === true ? 'true' : 'false',
-                title: expanded === true ? '收起' : '展开',
-                'aria-label': expanded === true ? '收起快捷操作' : '展开快捷操作',
-                onClick: () => setExpanded((prior) => prior !== true),
-                children: jsx('svg', {
-                  className: 'dsse-icon',
-                  viewBox: '0 0 24 24',
-                  'aria-hidden': 'true',
-                  children: expanded === true
-                    ? [jsx('path', { d: 'M7 18l5-5 5 5' }), jsx('path', { d: 'M7 11l5-5 5 5' })]
-                    : [jsx('path', { d: 'M7 6l5 5 5-5' }), jsx('path', { d: 'M7 13l5 5 5-5' })],
-                }),
-              }),
-            ],
-          }),
-        ],
-      }),
       // The fade layer is this wrapper, not the grid: the grid clips its own
       // overflow, so a pseudo-element on the grid would be clipped away with
       // the rows it is meant to hint at.
@@ -3464,16 +3448,10 @@ ${String(item.value ?? '')}`,
         children: jsx('div', {
           className: 'dsse-qa-grid',
           ref: gridRef,
-          // The grid carries the collapse flag itself. It used to be written on
-          // the outer card only, while the stylesheet looked for it here, so the
-          // 1-row max-height never applied and the fold button did nothing.
           'data-expanded': expanded === true ? 'true' : 'false',
           'data-foldable': rows > 1 ? 'true' : 'false',
           children: [
             ...grid.map((item, index) => quickCell(item, index)),
-            // The "+" is a grid cell like any other, so it counts toward the row:
-            // with 5 columns, 4 shortcuts plus "+" is exactly one full row and
-            // must not be offered a collapse it cannot perform.
             full === false
               ? jsx('button', {
                   type: 'button',
@@ -3488,11 +3466,6 @@ ${String(item.value ?? '')}`,
           ],
         }),
       }),
-      // The suggestions band. A second band rather than more cells: the person's
-      // grid is nineteen cells plus a plus, and its fold is exactly one row, so
-      // mixing agent rows in would either overflow the card or change the fold
-      // arithmetic this card has held since it shipped. Folded, the band says how
-      // many are waiting; expanded, it draws them.
       agentItems.length > 0
         ? jsx('div', {
             className: 'dsse-qa-agent',
@@ -3500,15 +3473,13 @@ ${String(item.value ?? '')}`,
             children: expanded === true
               ? [
                   jsx('div', { className: 'dsse-qa-agent-grid', children: agentItems.map(agentCell) }),
-                  // No fallback to the first row: the menu's buttons are about the
-                  // row named in its label, and a row can vanish between opening
-                  // the menu and pressing a button (a re-read FIFO-evicts it).
-                  // Promoting a row the person never chose is worse than closing.
                   promoting === undefined ? null : promoteMenu(promoting),
                 ]
-              : jsx('p', {
+              : jsx('button', {
+                  type: 'button',
                   className: 'dsse-qa-agent-line',
-                  children: `${agentItems.length} 条模型建议，展开查看`,
+                  onClick: () => props.onExpandedChange?.(true),
+                  children: `${agentItems.length} 条模型建议，点击展开`,
                 }),
           })
         : null,
@@ -3894,6 +3865,7 @@ function openQuickUrl(value) {
           : '最近两秒的输出速度'
       return jsxs('span', {
         className: idle === true ? 'dsse-speed dsse-speed-idle' : previous === true ? 'dsse-speed dsse-speed-previous' : 'dsse-speed',
+        'data-live': idle === false && previous === false ? 'true' : 'false',
         // Not `role="status"`. That implies `aria-live="polite"`, and this number
         // changes up to four times a second while a reply arrives — a screen
         // reader would announce it continuously for the whole generation, which
@@ -4226,7 +4198,7 @@ function openQuickUrl(value) {
       // inert has to be inert.
       const interactive = typeof props.onClick === 'function' && props.clickable === true
       return jsxs('section', {
-        className: 'dsse-card',
+        className: 'dsse-card dsse-spot',
         'data-clickable': interactive === true ? 'true' : 'false',
         // Whether the expand button is on screen. The attribute is what the tests
         // read; the button itself is mounted and unmounted with `expandHint` above.
@@ -4248,6 +4220,7 @@ function openQuickUrl(value) {
         'data-open': (props.badgeAction === undefined ? props.expanded : props.badgeAction.open) === true ? 'true' : 'false',
         onMouseEnter: props.onMouseEnter,
         onMouseLeave: props.onMouseLeave,
+        onPointerMove: trackSpotlight,
         onClick: interactive === true ? props.onClick : undefined,
         // A card that answers only to a mouse is unreachable for anyone driving
         // this panel from the keyboard. Enter and Space are what a button answers
@@ -4271,9 +4244,10 @@ function openQuickUrl(value) {
               props.head === undefined || props.head === null
                 ? (props.meta === undefined || props.meta === '' ? null : jsx('span', { className: 'dsse-card-meta', children: props.meta }))
                 : props.head,
+              props.headAction ?? null,
             ],
           }),
-          jsx('div', { className: 'dsse-card-body', children: props.children }),
+          jsx('div', { className: 'dsse-card-body', 'data-flush': props.flush === true ? 'true' : undefined, children: props.children }),
           // A round button centred on the card's bottom edge, showing a chevron that
           // points down when there is more to read and up once the card is open.
           //
@@ -4371,22 +4345,28 @@ function openQuickUrl(value) {
       // state to open itself when the alternative is showing no rows at all —
       // see `filesExpanded` below — without overriding a reader who then closes it.
       const [filesOpen, setFilesOpen] = React.useState(null)
+      const [skillsOpen, setSkillsOpen] = React.useState(false)
+      const [pendingTopCard, setPendingTopCard] = React.useState(undefined)
+      const [refreshSpin, setRefreshSpin] = React.useState(false)
+      const [entered, setEntered] = React.useState(false)
       const [settingsOpen, setSettingsOpen] = React.useState(false)
       const [settingsEpoch, setSettingsEpoch] = React.useState(0)
-      // The shortcut card's own state. The items are fetched separately from
-      // `/panel` -- see `quickLoad` below -- so `quickModel` is filled by its own
-      // request while `topCard` arrives with everything else.
+      const refreshTimer = React.useRef(null)
+      const enterTimer = React.useRef(null)
+      const enteredForRef = React.useRef('')
       const [quickModel, setQuickModel] = React.useState(EMPTY_QUICK_MODEL)
-      // `null` means the dialog is closed; `{}` means it is open for a new entry;
-      // an item means it is open for that one. The empty object is deliberate: it
-      // is a value, so "open for create" cannot be confused with "closed".
       const [quickEdit, setQuickEdit] = React.useState(null)
-      // Which of the three ranges the card is showing. It lives here rather than
-      // in the card so a write re-reads the same range the person is looking at.
-      const quickFilter = React.useRef("all")
+      const [quickExpanded, setQuickExpanded] = React.useState(() => readStoredFlag("dsse.quick.expanded") === "true")
+      const [quickEditing, setQuickEditing] = React.useState(false)
+      const [quickRows, setQuickRows] = React.useState(1)
       const quickRequest = React.useRef(0)
+      const quickSessionRef = React.useRef("")
+      React.useEffect(() => {
+        writeStoredFlag("dsse.quick.expanded", quickExpanded === true ? "true" : "false")
+      }, [quickExpanded])
       const panelRequest = React.useRef(0)
       const configRequest = React.useRef(0)
+      const topCardRequest = React.useRef(0)
       // The ticket of the `/panel` request that is out right now, or null. A ref,
       // not state: it must be set the instant the request starts, not one render
       // later, or two refreshes in the same tick both read "idle" and both go out.
@@ -4547,7 +4527,7 @@ function openQuickUrl(value) {
               return
             }
             panelSignatureRef.current = signature
-            setState({ status: "ready", data })
+            setState({ status: "ready", data, sessionId: target })
             setError("")
           } catch (failure) {
             // Same two checks as the success path, for the same reason: this
@@ -4613,7 +4593,46 @@ function openQuickUrl(value) {
         // A refresh wanted for the session being left must not fire against the
         // one being entered.
         panelRefreshWanted.current = false
+        setSkillsOpen(false)
+        setPendingTopCard(undefined)
+        setRefreshSpin(false)
+        setEntered(false)
+        enteredForRef.current = ''
+        if (refreshTimer.current !== null) {
+          clearTimeout(refreshTimer.current)
+          refreshTimer.current = null
+        }
+        if (enterTimer.current !== null) {
+          clearTimeout(enterTimer.current)
+          enterTimer.current = null
+        }
       }, [sessionId])
+
+      React.useEffect(() => {
+        if (state.status !== 'ready' || state.data === undefined) return
+        const activeSid = liveSessionId() || bridge.sessionId || sessionId
+        const sid = activeSid || '__default__'
+        if (typeof state.sessionId === 'string' && activeSid !== '' && state.sessionId !== activeSid) return
+        if (enteredForRef.current === sid) return
+        enteredForRef.current = sid
+        setEntered(true)
+        if (enterTimer.current !== null) clearTimeout(enterTimer.current)
+        enterTimer.current = setTimeout(() => {
+          enterTimer.current = null
+          setEntered(false)
+        }, 520)
+      }, [state.status, state.data, state.sessionId, sessionId])
+
+      React.useEffect(() => () => {
+        if (refreshTimer.current !== null) {
+          clearTimeout(refreshTimer.current)
+          refreshTimer.current = null
+        }
+        if (enterTimer.current !== null) {
+          clearTimeout(enterTimer.current)
+          enterTimer.current = null
+        }
+      }, [])
 
       React.useEffect(() => {
         load(false)
@@ -4813,7 +4832,12 @@ function openQuickUrl(value) {
 
       const saveConfig = async (patch) => {
         const request = ++configRequest.current
+        const isTopCardPatch = patch.topCard === 'quick' || patch.topCard === 'recap'
+        const topReq = isTopCardPatch ? ++topCardRequest.current : 0
         const prior = confirmedConfig.current ?? config
+        if (topReq !== 0) {
+          setPendingTopCard({ value: patch.topCard, req: topReq, settled: false })
+        }
         setConfig({ ...(config ?? {}), ...patch })
         try {
           // The reply is the config itself, so it replaces the optimistic
@@ -4823,8 +4847,14 @@ function openQuickUrl(value) {
             headers: { "content-type": "application/json" },
             body: JSON.stringify(patch),
           })
-          if (request !== configRequest.current) return
           if (saved?.ok === false) throw new Error(String(saved.reason ?? saved.error ?? 'the setting was refused'))
+          if (topReq !== 0 && topReq === topCardRequest.current) {
+            setPendingTopCard((curr) => (curr && curr.req === topReq ? { ...curr, settled: true } : curr))
+          }
+          if (request !== configRequest.current) {
+            if (topReq !== 0 && topReq === topCardRequest.current) load(true, true)
+            return
+          }
           const next = saved && typeof saved === "object" ? saved : { ...prior, ...patch }
           confirmedConfig.current = next
           setConfig(next)
@@ -4833,6 +4863,9 @@ function openQuickUrl(value) {
           // it was configured before -- not droppable.
           load(true, true)
         } catch (failure) {
+          if (topReq !== 0 && topReq === topCardRequest.current) {
+            setPendingTopCard(undefined)
+          }
           if (request !== configRequest.current) return
           setConfig(prior)
           setError(String(failure?.message ?? failure))
@@ -4847,10 +4880,10 @@ function openQuickUrl(value) {
        * seconds and must stay the same size whatever the person has saved; this
        * is read when the card mounts and after every write.
        */
-      const quickLoad = async (target, filter) => {
+      const quickLoad = async (target) => {
         const request = ++quickRequest.current
         try {
-          const answer = await call(`/quick-actions?agent=${encodeURIComponent(target)}&filter=${encodeURIComponent(filter ?? "all")}`)
+          const answer = await call(`/quick-actions?agent=${encodeURIComponent(target)}&filter=all`)
           if (request !== quickRequest.current) return
           if (answer?.available === false) {
             setQuickModel({ ...EMPTY_QUICK_MODEL })
@@ -4859,42 +4892,26 @@ function openQuickUrl(value) {
           setQuickModel({
             available: true,
             items: Array.isArray(answer?.items) ? answer.items : [],
-            // The model's suggestions for this conversation. A different list
-            // from `items` with a different owner (the conversation document,
-            // not the person's file), which is why the route sends it in its own
-            // field and why the card draws it in a band of its own.
             agentItems: Array.isArray(answer?.agent?.items) ? answer.agent.items : [],
             agentCap: Number.isFinite(answer?.agent?.cap) ? answer.agent.cap : 5,
             projectKey: typeof answer?.projectKey === "string" ? answer.projectKey : "",
             mutating: false,
           })
         } catch {
-          // A failed read leaves the last good list on screen. Emptying it would
-          // look like the person's shortcuts had been deleted.
           if (request === quickRequest.current) setQuickModel((prior) => ({ ...prior, available: false }))
         }
       }
 
-      /**
-       * Send one write and re-read.
-       *
-       * The answer carries the new list, so the re-read is not strictly needed --
-       * it is done anyway because a write can be refused for a reason that changed
-       * what the list holds (a duplicate name answering the existing entry), and
-       * the card must then show what the server actually has rather than what was
-       * asked for.
-       */
       const quickWrite = async (input) => {
         const target = liveSessionId() || bridge.sessionId
         if (target === "") return { ok: false, reason: "没有会话" }
-        const filter = quickFilter.current
         try {
           const answer = await call(`/quick-actions?agent=${encodeURIComponent(target)}`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify(input),
           })
-          await quickLoad(target, filter)
+          await quickLoad(target)
           return answer ?? { ok: true }
         } catch (failure) {
           return { ok: false, reason: String(failure?.message ?? failure) }
@@ -5061,20 +5078,45 @@ function openQuickUrl(value) {
           return undefined
         }
       })()
-      // Which row just answered, and whether the answer was yes. It keys a flash
-      // that lasts 1.5 seconds: there is no toast in this panel, and the button
-      // under the pointer is the only surface a confirmation can appear on without
-      // pushing the list around.
       const [copied, setCopied] = React.useState(undefined)
+      const [menuFor, setMenuFor] = React.useState(undefined)
+      const menuRef = React.useRef(null)
+      const copyRef = React.useRef(null)
       const copyTimer = React.useRef(null)
-      // `writeText` is asynchronous on every browser that has it, but a stub is
-      // allowed to return nothing at all, and the two have to mean the same thing
-      // here: the click was accepted. Treating a missing promise as a failure would
-      // make a working clipboard look broken in exactly the fixtures that fake it.
-      const copyPath = (key, text) => {
+      React.useEffect(() => {
+        if (menuFor === undefined) return
+        const node = menuRef.current
+        if (node === null || typeof node.scrollIntoView !== 'function') return
+        node.scrollIntoView({ block: 'nearest' })
+      }, [menuFor])
+      React.useEffect(() => {
+        if (menuFor === undefined) return undefined
+        const onDown = (event) => {
+          const target = event?.target
+          const node = menuRef.current
+          const inside = node !== null && typeof node.contains === 'function' && node.contains(target) === true
+          const onButton = target !== null && target !== undefined && (
+            typeof target.closest === 'function'
+              ? target.closest('[data-dsse-copy="true"]') !== null
+              : target?.dataset?.dsseCopy === 'true'
+          )
+          if (inside === false && onButton === false) setMenuFor(undefined)
+        }
+        const onKey = (event) => {
+          if (event?.key === 'Escape') setMenuFor(undefined)
+        }
+        window.addEventListener('mousedown', onDown)
+        window.addEventListener('keydown', onKey)
+        return () => {
+          window.removeEventListener('mousedown', onDown)
+          window.removeEventListener('keydown', onKey)
+        }
+      }, [menuFor])
+      const copyPath = (key, text, anchorEl) => {
         if (clipboard === undefined) return
         const settle = (ok) => {
           setCopied({ key, ok })
+          if (ok === true) spawnSparks(anchorEl ?? copyRef.current)
           if (copyTimer.current !== null) clearTimeout(copyTimer.current)
           copyTimer.current = setTimeout(() => {
             copyTimer.current = null
@@ -5094,84 +5136,12 @@ function openQuickUrl(value) {
         }
         settle(true)
       }
-      // The flash outlives no component. `copyTimer` is a ref, so it is not part of
-      // any render and nothing else would notice it: without this the callback runs
-      // against a `setCopied` whose component is gone, which in this hand-rolled
-      // renderer means writing into a slot nobody reads — and a real timer left on
-      // the host for 1.5 seconds after the panel closed.
       React.useEffect(() => () => {
         if (copyTimer.current !== null) {
           clearTimeout(copyTimer.current)
           copyTimer.current = null
         }
       }, [])
-      // Which row has its menu open, as a row key. One at a time: two menus open
-      // at once would mean two overlapping lists of paths in a column that is
-      // already narrow, and the reader has to look at each one to tell them apart.
-      const [menuFor, setMenuFor] = React.useState(undefined)
-      const menuRef = React.useRef(null)
-      // The list scrolls: eight rows fit, the rest are behind a scrollbar, and a
-      // menu opened on the last visible row starts below the fold — the button
-      // changes state and nothing appears. Bringing it into view is the only part
-      // of this that has to ask the browser anything, so it is also the only part
-      // that can be absent (a test double has no layout); `nearest` keeps the list
-      // from jumping when the menu already fits.
-      React.useEffect(() => {
-        if (menuFor === undefined) return
-        const node = menuRef.current
-        if (node === null || typeof node.scrollIntoView !== 'function') return
-        node.scrollIntoView({ block: 'nearest' })
-      }, [menuFor])
-      // The control of the row whose menu is open, so choosing an entry can put
-      // focus back where the reader was. Without it the chosen entry is removed
-      // from under the cursor, focus falls to the document body, and the answer
-      // written into `aria-label` is announced to nobody.
-      const copyRef = React.useRef(null)
-      // Closing on Escape and on a click outside is the difference between a menu
-      // and a mode the reader cannot leave without choosing something. Both are
-      // listened for on `window`: the panel is a root-scope overlay, so there is no
-      // ancestor to delegate to, and `mousedown` (not `click`) is what matches the
-      // moment a pointer press lands elsewhere — waiting for the release would let
-      // a drag that starts outside still count as being inside.
-      //
-      // The listener only exists while a menu is open. A permanently mounted one
-      // would be a global handler on every Host surface for a control that is
-      // usually closed.
-      React.useEffect(() => {
-        if (menuFor === undefined) return undefined
-        const onDown = (event) => {
-          const target = event?.target
-          const node = menuRef.current
-          const inside = node !== null && typeof node.contains === 'function' && node.contains(event?.target) === true
-          // The button itself is outside the menu on purpose: pressing it again
-          // has to be able to close what it opened, and treating that press as
-          // "outside" would close and immediately reopen on the same gesture.
-          // Which element the press lands on is not the control. The control is a
-          // 22px box whose visible 14px is an <svg>, so the hit node is a <path>
-          // inside it and carries no marker of its own. Reading the marker off the
-          // hit node made a press on the icon look like a press in the list: the
-          // menu closed on mousedown and the click behind it reopened it, so the
-          // control could not close what it opened. Measured in Chrome, not
-          // reasoned about. `closest` walks up the way the DOM does; the `dataset`
-          // branch stays for a hit node that is itself the control, which is the
-          // only shape a test double can express.
-          const onButton = target != null && (
-            typeof target.closest === 'function'
-              ? target.closest('[data-dsse-copy="true"]') !== null
-              : target?.dataset?.dsseCopy === 'true'
-          )
-          if (inside === false && onButton === false) setMenuFor(undefined)
-        }
-        const onKey = (event) => {
-          if (event?.key === 'Escape') setMenuFor(undefined)
-        }
-        window.addEventListener('mousedown', onDown)
-        window.addEventListener('keydown', onKey)
-        return () => {
-          window.removeEventListener('mousedown', onDown)
-          window.removeEventListener('keydown', onKey)
-        }
-      }, [menuFor])
 
       // Three cases, and the third is why this is not a one-line ternary.
       //
@@ -5279,16 +5249,23 @@ function openQuickUrl(value) {
                         }),
                       ],
                     }),
-                    jsx('input', {
-                      className: 'dsse-check',
-                      type: 'checkbox',
-                      // Shown as off while the shortcut card owns the top slot, because
-                      // that is what it is: the server derives `panelSummary: false` for as
-                      // long as `topCard` is `quick`. Leaving the box ticked would claim a
-                      // setting that is not in force.
-                      checked: config?.topCard === 'quick' ? false : config?.panelSummary === true,
-                      disabled: config === undefined || config?.topCard === 'quick',
-                      onChange: (event) => saveConfig({ panelSummary: event.target.checked === true }),
+                    jsxs('span', {
+                      className: 'dsse-switch',
+                      children: [
+                        jsx('input', {
+                          className: 'dsse-check',
+                          type: 'checkbox',
+                          // Shown as off while the shortcut card owns the top slot, because
+                          // that is what it is: the server derives `panelSummary: false` for as
+                          // long as `topCard` is `quick`. Leaving the box ticked would claim a
+                          // setting that is not in force.
+                          checked: config?.topCard === 'quick' ? false : config?.panelSummary === true,
+                          disabled: config === undefined || config?.topCard === 'quick',
+                          onChange: (event) => saveConfig({ panelSummary: event.target.checked === true }),
+                        }),
+                        jsx('span', { className: 'dsse-switch-track', 'aria-hidden': 'true' }),
+                        jsx('span', { className: 'dsse-switch-thumb', 'aria-hidden': 'true' }),
+                      ],
                     }),
                   ],
                 }),
@@ -5342,7 +5319,12 @@ function openQuickUrl(value) {
       const turnHasContent =
         data !== undefined &&
         ((summary?.text !== undefined && String(summary.text).length > 0) || (data.calls ?? 0) > 0 || (data.failed ?? 0) > 0 || turnFiles > 0)
-      const topCard = data?.topCard === "quick" ? "quick" : "recap"
+      const topCard = pendingTopCard?.value ?? (data?.topCard === "quick" ? "quick" : "recap")
+      React.useEffect(() => {
+        if (pendingTopCard !== undefined && pendingTopCard.settled === true && data?.topCard === pendingTopCard.value) {
+          setPendingTopCard(undefined)
+        }
+      }, [pendingTopCard, data?.topCard])
       // The two cards share one slot and only one of them is drawn. Which one is
       // `topCard` in the config, not a second switch: the server already reads that
       // same field to decide whether the summary is worth paying for, and two
@@ -5354,20 +5336,28 @@ function openQuickUrl(value) {
       // declaration would be in its temporal dead zone and throw on the first
       // render, which takes the whole column down and looks like "no panel".
       React.useEffect(() => {
-        if (topCard !== "quick") return undefined
-        // `liveSessionId()` reads the session the column is showing, and
-        // `bridge.sessionId` is only the fallback for the frame before the chat
-        // has drawn. Both are dependencies: keying on the fallback alone let the
-        // card keep the previous session's list while the header moved on.
         const target = liveSessionId() || bridge.sessionId
+        if (quickSessionRef.current !== target) {
+          quickSessionRef.current = target
+          setQuickEdit(null)
+          setQuickEditing(false)
+          if (topCard !== "quick") setQuickRows(1)
+        }
+        if (topCard !== "quick") {
+          setQuickEditing(false)
+          return undefined
+        }
         if (target === "") return undefined
-        // A dialog open on this session's entry must not outlive the session it
-        // belongs to: saving it afterwards would send an update for an id the new
-        // session cannot see.
-        setQuickEdit(null)
-        void quickLoad(target, quickFilter.current)
+        void quickLoad(target)
         return undefined
       }, [topCard, bridge.sessionId, liveSessionId()])
+      const quickItems = Array.isArray(quickModel.items) ? quickModel.items : []
+      const quickAgentItems = Array.isArray(quickModel.agentItems) ? quickModel.agentItems : []
+      const quickFilled = Math.min(quickItems.length, QUICK_LIMIT)
+      const quickFoldable = quickRows > 1 || quickAgentItems.length > 0
+      const quickFolded = quickRows > 1 && quickExpanded === false
+      const recapFoldable = showTurn === true && turnExpandable === true
+      const recapFolded = recapFoldable === true && expanded !== true
       const showActivity = activity.length > 0
       // Only when something was delivered. A card whose header says `0 个文件` is
       // a card about the files it is not showing, and the reader's question is what
@@ -5413,6 +5403,7 @@ function openQuickUrl(value) {
       return jsxs('div', {
         className: 'dsse-rail',
         'data-dsse-rail': '1',
+        'data-enter': entered === true ? 'true' : 'false',
         ...railBox,
         children: [
           // The header and the list share one scroll container, and the header
@@ -5424,7 +5415,8 @@ function openQuickUrl(value) {
           jsx('div', {
             className: 'dsse-col-top',
             children: jsxs('div', {
-              className: 'dsse-col-card',
+              className: 'dsse-col-card dsse-spot',
+              onPointerMove: trackSpotlight,
               children: [
           jsxs('div', {
             className: 'dsse-top-row',
@@ -5445,6 +5437,7 @@ function openQuickUrl(value) {
                 children: jsxs('button', {
                   className: 'dsse-queue',
                   type: 'button',
+                  'data-pending': pendingCandidates > 0 ? 'true' : 'false',
                   'aria-label': '建议 候选审核',
                   title: '候选审核',
                   children: [
@@ -5460,9 +5453,18 @@ function openQuickUrl(value) {
               jsx('button', {
                 className: 'dsse-icon-btn dsse-refresh',
                 type: 'button',
+                'data-spinning': refreshSpin === true ? 'true' : 'false',
                 'aria-label': '刷新面板',
                 title: '刷新面板',
-                onClick: () => load(false, true),
+                onClick: () => {
+                  setRefreshSpin(true)
+                  if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+                  refreshTimer.current = setTimeout(() => {
+                    refreshTimer.current = null
+                    setRefreshSpin(false)
+                  }, 520)
+                  load(false, true)
+                },
                 children: jsx(Icon, { name: 'refresh' }),
               }),
               jsx('button', {
@@ -5478,77 +5480,188 @@ function openQuickUrl(value) {
               }),
             ],
           }),
+              jsxs('div', {
+                className: 'dsse-top-switch',
+                children: [
+                  jsxs('div', {
+                    className: 'dsse-seg',
+                    'data-index': topCard === 'quick' ? '1' : '0',
+                    role: 'group',
+                    'aria-label': '顶部卡片模式',
+                    children: [
+                      jsx('span', { className: 'dsse-seg-thumb', 'aria-hidden': 'true' }),
+                      jsx('button', {
+                        type: 'button',
+                        'data-top': 'recap',
+                        'aria-pressed': topCard === 'recap' ? 'true' : 'false',
+                        onClick: () => { if (topCard !== 'recap') saveConfig({ topCard: 'recap' }) },
+                        children: '总结',
+                      }),
+                      jsx('button', {
+                        type: 'button',
+                        'data-top': 'quick',
+                        'aria-pressed': topCard === 'quick' ? 'true' : 'false',
+                        onClick: () => { if (topCard !== 'quick') saveConfig({ topCard: 'quick' }) },
+                        children: '快捷',
+                      }),
+                    ],
+                  }),
+                  jsxs('div', {
+                    className: 'dsse-top-actions',
+                    children: topCard === 'quick'
+                      ? [
+                          quickFilled > 0
+                            ? jsx('span', {
+                                className: 'dsse-qa-count',
+                                'data-count': '1',
+                                title: `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+                                'aria-label': `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+                                children: `${quickFilled}/${QUICK_SLOTS}`,
+                              }, 'count')
+                            : null,
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-edit',
+                            'data-edittoggle': '1',
+                            'aria-pressed': quickEditing === true ? 'true' : 'false',
+                            title: quickEditing === true ? '完成编辑' : '编辑快捷方式',
+                            'aria-label': quickEditing === true ? '完成编辑' : '编辑快捷方式',
+                            onClick: () => setQuickEditing((prior) => prior !== true),
+                            children: jsx('svg', {
+                              className: 'dsse-icon',
+                              viewBox: '0 0 24 24',
+                              'aria-hidden': 'true',
+                              children: [
+                                jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }),
+                                jsx('path', { d: 'M13.5 6.5l4 4' }),
+                              ],
+                            }),
+                          }, 'edit'),
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-expand',
+                            'aria-expanded': quickExpanded === true ? 'true' : 'false',
+                            'data-foldable': quickFoldable === true ? 'true' : 'false',
+                            'data-sweep': quickFolded === true ? 'true' : 'false',
+                            title: quickExpanded === true ? '收起快捷方式' : '展开全部快捷方式',
+                            'aria-label': quickExpanded === true ? '收起快捷操作' : '展开快捷操作',
+                            onClick: () => setQuickExpanded((prior) => prior !== true),
+                            children: jsx(Icon, { name: 'chevron', up: quickExpanded === true }),
+                          }, 'expand'),
+                        ]
+                      : [
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-expand dsse-recap-expand',
+                            'aria-expanded': expanded === true ? 'true' : 'false',
+                            'data-foldable': recapFoldable === true ? 'true' : 'false',
+                            'data-sweep': recapFolded === true ? 'true' : 'false',
+                            title: expanded === true ? '点击收起全文' : '点击展开全文',
+                            'aria-label': expanded === true ? '点击收起全文' : '点击展开全文',
+                            onClick: () => setPinnedTurn(turnPinned === true ? '' : turnId),
+                            children: jsx(Icon, { name: 'chevron', up: expanded === true }),
+                          }, 'expand'),
+                        ],
+                  }),
+                ],
+              }),
               error === '' ? null : jsx('p', { className: 'dsse-err', role: 'alert', children: error }),
               // The previous turn, written into the header rather than drawn as a
               // card of its own. The card used to lead the list, which meant the
               // thing you read first scrolled away first. In the header it stays
               // put, and the list below it is only what changed since.
               topCard === "quick"
-                ? jsx(QuickCard, {
-                    // Keyed on the session so the filter, the expansion and the
-                    // editor cannot be inherited by a different conversation.
-                    key: `quick:${liveSessionId() || bridge.sessionId}`,
-                    model: quickModel,
-                    sessionId: liveSessionId() || bridge.sessionId,
-                    projectKey: quickModel.projectKey,
-                    onWrite: quickWrite,
-                    onFilter: (next) => {
-                        quickFilter.current = next
-                        // Switching the range changes which entries the server
-                        // should be asked for, so it is a read, not just a flag:
-                        // the card only ever filters the answer it was given.
-                        const target = liveSessionId() || bridge.sessionId
-                        if (target !== "") void quickLoad(target, next)
-                    },
-                    onEdit: (item) => setQuickEdit(item === undefined ? {} : item),
-                  })
+                ? jsx('div', {
+                    className: 'dsse-morph',
+                    children: jsx(QuickCard, {
+                      key: `quick:${liveSessionId() || bridge.sessionId}`,
+                      model: quickModel,
+                      sessionId: liveSessionId() || bridge.sessionId,
+                      projectKey: quickModel.projectKey,
+                      expanded: quickExpanded,
+                      editing: quickEditing,
+                      onExpandedChange: setQuickExpanded,
+                      onRows: setQuickRows,
+                      onWrite: quickWrite,
+                      onEdit: (item) => setQuickEdit(item === undefined ? {} : item),
+                    }),
+                  }, 'quick')
                 : showTurn === false
                 ? null
-                : jsx(Recap, {
-                    ago: summaryAgo,
-                    detail: summaryReason.detail,
-                    expanded,
-                    clickable: turnExpandable,
-                    hint: turnHinted === true ? (expanded === true ? '点击收起全文' : '点击展开全文') : undefined,
-                    // Only dated when dated. The stamp is the tooltip on the
-                    // relative time, so it is meaningless without one.
-                    stamp: summaryAgo === '' ? undefined : `摘要生成于 ${new Date(summary.at).toLocaleString()}`,
-                    text: summaryText,
-                    onMouseEnter: () => setHoverTurn(turnId),
-                    onMouseLeave: () => setHoverTurn(""),
-                    onClick: () => setPinnedTurn(turnPinned === true ? "" : turnId),
-                    onClipped: (hidden) => {
-                      setClippedTurn(hidden === true ? turnId : "")
-                    },
-                  }),
+                : jsx('div', {
+                    className: 'dsse-morph',
+                    children: jsx(Recap, {
+                      ago: summaryAgo,
+                      detail: summaryReason.detail,
+                      expanded,
+                      clickable: turnExpandable,
+                      hint: turnHinted === true ? (expanded === true ? '点击收起全文' : '点击展开全文') : undefined,
+                      // Only dated when dated. The stamp is the tooltip on the
+                      // relative time, so it is meaningless without one.
+                      stamp: summaryAgo === '' ? undefined : `摘要生成于 ${new Date(summary.at).toLocaleString()}`,
+                      text: summaryText,
+                      onMouseEnter: () => setHoverTurn(turnId),
+                      onMouseLeave: () => setHoverTurn(""),
+                      onClick: () => setPinnedTurn(turnPinned === true ? "" : turnId),
+                      onClipped: (hidden) => {
+                        setClippedTurn(hidden === true ? turnId : "")
+                      },
+                    }),
+                  }, 'recap'),
             ],
           }),
           }),
           showActivity === false
             ? null
-            : jsxs(Card, {
-                title: '技能与 MCP',
-                meta: `${skills.length} 技能 · ${mcp.length} 服务`,
-                children: [
-                  jsx('div', {
-                    className: 'dsse-list',
-                    children: activity.map((item) => jsxs('div', {
-                      className: 'dsse-row',
-                      children: [
-                        jsx('span', { className: 'dsse-row-icon', 'data-kind': item.kind, children: jsx(Icon, { name: item.kind }) }),
-                        jsx('span', { className: 'dsse-row-main', children: jsx('span', { className: 'dsse-name', title: String(item.name), children: item.name }) }),
-                        item.kind === 'skill'
-                          ? item.owned === true ? jsx('span', { className: 'dsse-badge dsse-badge-own', children: '本插件' }) : jsx('span', { className: 'dsse-badge', children: '技能' })
-                          : jsx('span', { className: 'dsse-badge', children: `${item.tools} 工具` }),
-                      ],
-                    }, `${item.kind}:${item.name}`)),
-                  }),
-                ],
-              }),
+            : (() => {
+                const skillsFoldable = activity.length > SKILLS_FOLD_COUNT
+                const skillsExpanded = skillsOpen === true || skillsFoldable === false
+                return jsxs(Card, {
+                  title: '技能与 MCP',
+                  meta: `${skills.length} 技能 · ${mcp.length} 服务`,
+                  flush: true,
+                  headAction: skillsFoldable === false
+                    ? undefined
+                    : jsxs('button', {
+                        type: 'button',
+                        className: 'dsse-head-toggle',
+                        'aria-expanded': skillsOpen === true,
+                        title: skillsOpen === true ? '收起技能与服务' : `展开全部 ${activity.length} 项`,
+                        onClick: () => setSkillsOpen((open) => !open),
+                        children: [
+                          jsx('span', { children: skillsOpen === true ? '收起' : `展开全部 (${activity.length})` }),
+                          jsx(Icon, { name: 'chevron', up: skillsOpen === true }),
+                        ],
+                      }),
+                  children: [
+                    jsx('div', {
+                      className: 'dsse-pill-wrap',
+                      'data-open': skillsExpanded === true ? 'true' : 'false',
+                      'data-has-more': skillsFoldable === true && skillsOpen === false ? 'true' : 'false',
+                      children: jsx('div', {
+                        className: 'dsse-list dsse-pill-flow',
+                        children: activity.map((item) => jsxs('div', {
+                          className: 'dsse-pill',
+                          'data-own': item.kind === 'skill' && item.owned === true ? 'true' : 'false',
+                          title: item.kind === 'skill' ? String(item.name) : `${item.name} · ${item.tools} 工具`,
+                          children: [
+                            jsx('span', { className: 'dsse-row-icon', 'data-kind': item.kind, children: jsx(Icon, { name: item.kind }) }),
+                            jsx('span', { className: 'dsse-name', children: item.name }),
+                            item.kind === 'skill'
+                              ? (item.owned === true ? jsx('span', { className: 'dsse-badge dsse-badge-own', children: '本插件' }) : null)
+                              : jsx('span', { className: 'dsse-badge', children: `${item.tools} 工具` }),
+                          ],
+                        }, `${item.kind}:${item.name}`)),
+                      }),
+                    }),
+                  ],
+                })
+              })(),
           showFiles === false
             ? null
             : jsxs(Card, {
                 title: '产出文件',
+                flush: true,
                 // Two numbers and a quieter pair, in the header where they cannot be
                 // scrolled out of view — that was the whole of DEF-51.
                 //
@@ -5589,17 +5702,25 @@ function openQuickUrl(value) {
                 // reader of a folded list wants, and "展开全部 7 个" answered
                 // neither — it repeated the header's total in a control whose job
                 // was the remainder.
-                badgeAction: hiddenFiles > 0 || filesExpanded
-                  ? {
-                      label: filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,
-                      open: filesExpanded === true,
+                headAction: hiddenFiles > 0 || filesExpanded
+                  ? jsxs('button', {
+                      type: 'button',
+                      className: 'dsse-head-toggle dsse-expand-action',
+                      title: filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,
+                      'aria-label': filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,
+                      'aria-expanded': filesExpanded === true,
                       onClick: () => setFilesOpen(filesExpanded === false),
-                    }
+                      children: [
+                        jsx('span', { children: filesExpanded ? '收起' : `+${hiddenFiles}` }),
+                        jsx(Icon, { name: 'chevron', up: filesExpanded === true }),
+                      ],
+                    })
                   : undefined,
                 children: [
                   jsx('div', {
                     className: 'dsse-list dsse-files',
                     'data-open': filesExpanded === true ? 'true' : 'false',
+                    'data-has-more': hiddenFiles > 0 && filesExpanded === false ? 'true' : 'false',
                     children: groups.map((group) => group.files.length === 0 ? null : jsxs('div', {
                       className: 'dsse-group',
                       'data-group': group.key,
@@ -5703,16 +5824,6 @@ function openQuickUrl(value) {
                                         : formatBytes(file.bytes),
                             }),
                           ]
-                          // One control, and the choice behind it. Two buttons could only
-                          // say 绝对 / 相对, which is the one thing the reader already knows;
-                          // the menu can also show the two paths, which is the thing they
-                          // cannot reconstruct — and the difference between them is the whole
-                          // decision.
-                          //
-                          // The answer is a colour on the icon, not a word: the button is
-                          // 22px wide, and any text that fits there is too short to read. The
-                          // label still carries it, because colour is not available to a
-                          // screen reader and this is the only feedback the feature has.
                           const open = menuFor === key
                           const copiedHere = copied !== undefined && copied.key === key
                           const copyTitle = copiedHere === false
@@ -5723,8 +5834,8 @@ function openQuickUrl(value) {
                             className: 'dsse-row-copy',
                             type: 'button',
                             'data-dsse-copy': 'true',
-                            'data-ok': copiedHere === false ? undefined : (copied.ok === true ? 'true' : 'false'),
                             'aria-expanded': open === true ? 'true' : 'false',
+                            'data-ok': copiedHere === false ? undefined : (copied.ok === true ? 'true' : 'false'),
                             'aria-label': copiedHere === false
                               ? '复制路径'
                               : copied.ok === true ? '已复制路径' : '复制路径失败',
@@ -5734,36 +5845,21 @@ function openQuickUrl(value) {
                           }, `${key}:copy`)
                           const menuItem = (which, label, target) => {
                             if (target === undefined) return null
-                            return jsxs('button', {
+                            return jsx('button', {
                               className: 'dsse-row-menuitem',
                               type: 'button',
                               onClick: () => {
-                                copyPath(key, target)
+                                copyPath(key, target, copyRef.current)
                                 setMenuFor(undefined)
-                                // The list is about to vanish from under the
-                                // pointer; the control stays put, so the answer
-                                // lands where the reader already is.
                                 if (copyRef.current !== null) copyRef.current.focus()
                               },
                               children: jsx('span', { className: 'dsse-row-menuitem-label', children: label }),
                             }, `${key}:${which}`)
                           }
-                          // Both items are derived from the same row, so the row can be
-                          // missing neither: an unreadable file still has a path to copy,
-                          // and the relative one is the only entry that can be absent.
-                          const menuItems = [menuItem('abs', '绝对路径', absolute), menuItem('rel', '相对路径', relative)]
-                          // The menu is a block in the list rather than a popup over it, and
-                          // a sibling of the row rather than a child: inside the row it would
-                          // be a flex item on a second line, which moves the row's middle and
-                          // takes the copy button with it. The card is overflow:hidden and the
-                          // list is overflow-y:auto, so anything positioned outside this box
-                          // is cut off exactly when the list is long enough to need it. In
-                          // flow it follows the row in document order, which is what lets Tab
-                          // reach the items. That is a disclosure, and it is declared as
-                          // one: `role="menu"` would promise arrow-key navigation, a
-                          // focused entry on open, and Escape returning to the control
-                          // -- none of which is here, and a promise the reader cannot
-                          // keep is worse than a plainer role that is simply true.
+                          const menuItems = [
+                            menuItem('abs', '绝对路径', absolute),
+                            menuItem('rel', '相对路径', relative),
+                          ].filter(Boolean)
                           const menu = open === false ? null : jsx('div', {
                             ref: menuRef,
                             className: 'dsse-row-menu',
@@ -5771,18 +5867,12 @@ function openQuickUrl(value) {
                             'aria-label': `复制 ${parts.name} 的路径`,
                             children: menuItems,
                           }, `${key}:menu`)
-                          // A pair, not a single element: the menu has to sit under the
-                          // row but outside it, so the row keeps its own height and the
-                          // copy button keeps its place on the line.
                           return [jsxs('div', {
                             className: 'dsse-row',
                             'data-status': status,
                             'data-actions': copyButton === null ? 'false' : 'true',
                             'data-menu': open === true ? 'true' : 'false',
-                            // The whole row carries the path, not just the opener:
-                            // hovering the size or the gap between parts is still
-                            // hovering this file, and the tooltip should not flicker
-                            // as the pointer crosses an invisible boundary.
+                            'data-copied': copiedHere === true ? 'true' : 'false',
                             title: hint,
                             children: [
                               openable === true
@@ -5790,7 +5880,10 @@ function openQuickUrl(value) {
                                     className: 'dsse-row-open',
                                     type: 'button',
                                     title: `${hint}\n点击在侧栏预览`,
-                                    onClick: () => openFile(file.address),
+                                    onClick: (event) => {
+                                      spawnRipple(event?.currentTarget?.parentElement, event)
+                                      openFile(file.address)
+                                    },
                                     children: body,
                                   })
                                 : jsx('div', { className: 'dsse-row-body', children: body }),
@@ -5834,6 +5927,7 @@ function openQuickUrl(value) {
       // on every one of them to store a number the next event overwrites would put
       // a full column of cards through reconciliation sixty times a second.
       const drag = React.useRef(null)
+      const [dragging, setDragging] = React.useState(false)
 
       const remeasure = React.useCallback(() => {
         // No early return on a null ref: React attaches refs after render, so the
@@ -6174,13 +6268,14 @@ function openQuickUrl(value) {
         const onGripDown = (event) => {
           const current = monitor.width
           if (!Number.isFinite(current)) return
-          drag.current = { startX: event?.clientX ?? 0, startWidth: current, pointerId: event?.pointerId }
+          const startTier = snapMonitorWidth(bridge.monitorWidth > 0 ? bridge.monitorWidth : current)
+          drag.current = { startX: event?.clientX ?? 0, startWidth: startTier, pointerId: event?.pointerId }
+          setDragging(true)
           event?.preventDefault?.()
           try {
             event?.currentTarget?.setPointerCapture?.(event?.pointerId)
           } catch {
-            // Not every pointer is capturable (and a synthetic one never is). The
-            // move handler is on `window`, so losing capture costs nothing.
+            // Not every pointer is capturable (and a synthetic one never is).
           }
         }
         const onGripMove = (event) => {
@@ -6188,31 +6283,23 @@ function openQuickUrl(value) {
           if (state === null) return
           const dx = (event?.clientX ?? 0) - state.startX
           const asked = state.startWidth - dx
-          // Clamped here, at the only place a width ever originates, and clamped
-          // to the column's own range rather than to the prose budget. The budget
-          // moves with the window, so a drag performed on a narrow window used to
-          // persist a width that a wide window would then honour — which is how a
-          // handle dragged once left the panel pinned to its minimum for good. The
-          // range does not move with the window, so the number a person chooses is
-          // the number they get back.
-          const clamped = Math.max(MONITOR_MIN_WIDTH, Math.min(MONITOR_MAX_WIDTH, Math.round(asked)))
-          // Written straight to the bridge and re-measured rather than held in
-          // state: `placeMonitor` needs the same inputs during a drag as after
-          // one. Persisting happens once, on release — a POST per pixel would be a
-          // POST per frame.
-          bridge.monitorWidth = clamped
+          const snapped = snapMonitorWidth(asked)
+          if (snapped === bridge.monitorWidth) return
+          bridge.monitorWidth = snapped
           remeasure()
         }
         const finishDrag = (event) => {
           if (drag.current === null) return
           drag.current = null
+          setDragging(false)
           try {
             event?.currentTarget?.releasePointerCapture?.(event?.pointerId)
           } catch {
             // Released already, or never captured. Nothing to undo.
           }
-          const width = monitor.width
-          if (!Number.isFinite(width) || width <= 0) return
+          const rawWidth = bridge.monitorWidth > 0 ? bridge.monitorWidth : monitor.width
+          if (!Number.isFinite(rawWidth) || rawWidth <= 0) return
+          const width = snapMonitorWidth(rawWidth)
           bridge.monitorWidth = width
           call("/config", {
             method: "POST",
@@ -6223,6 +6310,7 @@ function openQuickUrl(value) {
             // effect in this window, and the next mount re-reads the saved value.
           })
         }
+        const tierIndex = Math.max(0, MONITOR_WIDTH_TIERS.indexOf(snapMonitorWidth(monitor.width)))
         return jsx("div", {
           ref: hostRef,
           style: { position: "absolute", inset: 0, pointerEvents: "none" },
@@ -6238,11 +6326,12 @@ function openQuickUrl(value) {
             children: [
               jsx("div", {
                 className: "dsse-monitor-grip",
-                "data-dragging": drag.current !== null ? "true" : "false",
+                "data-dragging": dragging === true ? "true" : "false",
+                "data-tier": String(tierIndex),
                 role: "separator",
                 "aria-orientation": "vertical",
                 "aria-label": "拖动调整监控列宽度",
-                title: "拖动调整宽度",
+                title: "拖动切换三档宽度（窄 220 / 中 340 / 宽 460）",
                 onPointerDown: onGripDown,
                 onPointerMove: onGripMove,
                 onPointerUp: stopDrag,
@@ -7116,8 +7205,11 @@ function openQuickUrl(value) {
                 // by a prompt that was never sent.
                 "data-armed": armed ? "true" : "false",
                 "aria-disabled": armed ? "false" : "true",
-                onClick: () => {
-                  if (armed) sendSuggestion(props?.inputActions, item.text)
+                onClick: (event) => {
+                  if (armed) {
+                    spawnRipple(event?.currentTarget, event)
+                    sendSuggestion(props?.inputActions, item.text)
+                  }
                 },
                 // Children go in `props`, not in the third argument: the third
                 // argument of `jsxs` is the key, so a list passed there becomes a

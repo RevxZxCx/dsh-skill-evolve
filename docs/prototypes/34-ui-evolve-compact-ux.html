@@ -1,0 +1,1085 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-motion="rich">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>34 · ui-evolve 紧凑交互与华丽动效原型 v2</title>
+<style>
+/* ===========================================================================
+   100% 沿用宿主 --dsw-* 配色语义，不引入廉价霓虹色板；
+   所有华丽特效基于宿主品牌色/语义色的透明层、GPU 合成属性（transform/opacity）
+   与 rAF 节流的局部聚光灯变量实现，确保 60fps 丝滑且完整支持 reduced-motion。
+   =========================================================================== */
+:root{
+  --bg-base:#ffffff;
+  --bg-layer-1:#ffffff;
+  --bg-layer-2:#f6f7f9;
+  --bg-layer-3:#eef0f4;
+  --border-l1:rgba(15,17,21,.06);
+  --border-l2:rgba(15,17,21,.10);
+  --border-l3:rgba(15,17,21,.16);
+  --label-primary:#0f1115;
+  --label-secondary:#5b6270;
+  --label-tertiary:#8b92a1;
+  --brand:#2f4bd8;
+  --brand-soft:rgba(77,107,254,.12);
+  --brand-soft-2:rgba(77,107,254,.07);
+  --brand-glow:rgba(77,107,254,.13);
+  --brand-border-glow:rgba(77,107,254,.36);
+  --shimmer-color:rgba(255,255,255,.65);
+  --success:#1f7a4d;
+  --success-soft:rgba(31,122,77,.12);
+  --danger:#c8322b;
+  --danger-soft:rgba(200,50,43,.10);
+  --radius-md:12px;
+  --radius-sm:8px;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+
+  /* 统一物理阻尼与弹簧曲线（emil-design-eng） */
+  --dsse-ease-out:cubic-bezier(0.22, 1, 0.36, 1);
+  --dsse-ease-spring:cubic-bezier(0.34, 1.52, 0.64, 1);
+  --dsse-ease-smooth:cubic-bezier(0.4, 0, 0.2, 1);
+}
+html[data-theme="dark"]{
+  --bg-base:#16181d;
+  --bg-layer-1:#1e2128;
+  --bg-layer-2:#262a33;
+  --bg-layer-3:#2f343f;
+  --border-l1:rgba(255,255,255,.07);
+  --border-l2:rgba(255,255,255,.12);
+  --border-l3:rgba(255,255,255,.20);
+  --label-primary:#e8eaee;
+  --label-secondary:#a3aab8;
+  --label-tertiary:#767e8c;
+  --brand:#8aa0ff;
+  --brand-soft:rgba(138,160,255,.16);
+  --brand-soft-2:rgba(138,160,255,.08);
+  --brand-glow:rgba(138,160,255,.16);
+  --brand-border-glow:rgba(138,160,255,.45);
+  --shimmer-color:rgba(255,255,255,.18);
+  --success:#45c486;
+  --success-soft:rgba(69,196,134,.16);
+  --danger:#f0786f;
+  --danger-soft:rgba(240,120,111,.16);
+}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg-base);color:var(--label-primary);font-family:var(--sans);font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased;transition:background-color 220ms var(--dsse-ease-smooth),color 220ms var(--dsse-ease-smooth)}
+
+/* ---------- 演示控制台外壳 ---------- */
+.shell{max-width:1240px;margin:0 auto;padding:18px 24px 48px}
+.toolbar{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 0 12px;margin-bottom:16px;background:color-mix(in srgb,var(--bg-base) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border-l1)}
+.toolbar-title{margin:0;font-size:15px;font-weight:600;letter-spacing:-.01em;margin-right:4px}
+.ctrl-group{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;background:var(--bg-layer-2);border:1px solid var(--border-l1)}
+.ctrl-btn{border:0;background:transparent;color:var(--label-secondary);padding:4px 9px;border-radius:6px;font:inherit;font-size:12px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth),transform 120ms var(--dsse-ease-spring)}
+.ctrl-btn:hover{color:var(--label-primary)}
+.ctrl-btn:active{transform:scale(0.95)}
+.ctrl-btn[aria-pressed="true"]{background:var(--bg-layer-1);color:var(--label-primary);font-weight:600;box-shadow:0 1px 2px rgba(15,17,21,.08)}
+.action-pill{border:1px solid var(--border-l2);background:var(--bg-layer-1);color:var(--label-primary);padding:4px 10px;border-radius:8px;font:inherit;font-size:12px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth),border-color 140ms var(--dsse-ease-smooth),transform 120ms var(--dsse-ease-spring)}
+.action-pill:hover{background:var(--bg-layer-2);border-color:var(--border-l3)}
+.action-pill:active{transform:scale(0.95)}
+.action-pill[data-live="true"]{border-color:var(--brand);background:var(--brand-soft-2);color:var(--brand)}
+.metrics{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--label-secondary);font-variant-numeric:tabular-nums}
+.metric-chip{padding:3px 8px;border-radius:999px;background:var(--brand-soft-2);color:var(--brand);font-weight:500}
+
+/* ---------- 模拟 DSH 主工作区 ---------- */
+.workspace{display:flex;gap:20px;align-items:flex-start}
+.chat-pane{flex:1;min-width:0;display:flex;flex-direction:column;min-height:690px;border:1px solid var(--border-l1);border-radius:14px;background:var(--bg-layer-1);overflow:hidden}
+.chat-head{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--border-l1);font-size:13px;font-weight:600}
+.chat-head-sub{font-weight:400;color:var(--label-tertiary);font-size:12px}
+.chat-body{flex:1;padding:18px 22px;display:flex;flex-direction:column;gap:14px}
+.msg-user{align-self:flex-end;max-width:78%;padding:9px 13px;border-radius:12px;background:var(--bg-layer-2);font-size:13.5px}
+.msg-ai{max-width:94%;font-size:13.5px;color:var(--label-primary)}
+.msg-ai p{margin:0 0 8px}
+.msg-ai ul{margin:4px 0 0;padding-left:18px;color:var(--label-secondary);font-size:13px}
+.msg-ai li{margin:4px 0}
+.chat-toast{align-self:flex-start;padding:6px 11px;border-radius:9px;background:var(--brand-soft-2);border:1px solid var(--brand-soft);color:var(--brand);font-size:12px;opacity:0;transform:translateY(6px) scale(0.96);transition:opacity 200ms var(--dsse-ease-out),transform 220ms var(--dsse-ease-spring);pointer-events:none}
+.chat-toast[data-show="true"]{opacity:1;transform:translateY(0) scale(1)}
+
+/* ---------- 下一步建议芯片 + 幽灵输入（流光扫字 + 箭头弹射） ---------- */
+.chat-foot{padding:0 18px 16px}
+.dsse-suggest{display:grid;gap:2px;margin:6px 0 8px;padding:8px 0 0;border-top:1px dashed var(--border-l2)}
+.dsse-suggest-item{position:relative;overflow:hidden;display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:4px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--label-secondary);font:inherit;font-size:12.5px;text-align:left;cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth),border-color 160ms var(--dsse-ease-smooth),color 160ms var(--dsse-ease-smooth),transform 140ms var(--dsse-ease-spring);animation:dsse-chip-in 240ms var(--dsse-ease-out) both}
+.dsse-suggest-item:nth-child(2){animation-delay:45ms}
+.dsse-suggest-item:nth-child(3){animation-delay:90ms}
+/* 建议芯片左侧隐形光点 + 悬停流光底纹 */
+.dsse-suggest-item::before{content:"";width:4px;height:4px;border-radius:50%;background:var(--brand);opacity:0;transform:scale(0.3);transition:opacity 180ms var(--dsse-ease-out),transform 200ms var(--dsse-ease-spring)}
+.dsse-suggest-item::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 20%,var(--brand-soft-2) 50%,transparent 80%);transform:translateX(-110%);pointer-events:none;transition:transform 520ms var(--dsse-ease-out)}
+.dsse-suggest-item:hover{background:var(--bg-layer-2);border-color:var(--border-l1);color:var(--label-primary)}
+.dsse-suggest-item:hover::before{opacity:1;transform:scale(1)}
+.dsse-suggest-item:hover::after{transform:translateX(110%)}
+.dsse-suggest-item:active{transform:scale(0.985)}
+.dsse-suggest-enter{display:inline-flex;color:var(--label-tertiary);transition:transform 200ms var(--dsse-ease-spring),color 140ms var(--dsse-ease-smooth)}
+.dsse-suggest-item:hover .dsse-suggest-enter{color:var(--brand);transform:translateX(4px)}
+@keyframes dsse-chip-in{from{opacity:0;transform:translateY(6px) scale(0.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+
+.composer{position:relative;border:1px solid var(--border-l2);border-radius:11px;background:var(--bg-base);padding:10px 12px;transition:border-color 160ms var(--dsse-ease-smooth),box-shadow 180ms var(--dsse-ease-out)}
+.composer:focus-within{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.composer-input{width:100%;border:0;outline:0;background:transparent;color:var(--label-primary);font:inherit;font-size:13.5px;resize:none;min-height:24px;line-height:1.5;display:block}
+.dsse-ghost{position:absolute;left:12px;top:10px;right:12px;display:flex;align-items:baseline;gap:6px;pointer-events:none;color:var(--label-tertiary);font-size:13.5px;line-height:1.5}
+.dsse-ghost[data-shown="false"]{display:none}
+.dsse-ghost-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:italic}
+.dsse-ghost-key{flex:0 0 auto;display:inline-grid;place-items:center;min-width:26px;height:17px;padding:0 5px;border:1px solid var(--border-l2);border-radius:4px;background:var(--bg-layer-1);color:var(--label-tertiary);font-size:10px;font-style:normal}
+
+/* ===========================================================================
+   右侧监控列（真实宽度 + 聚光灯卡片 + 弹簧滑块 + 涟漪与粒子特效）
+   =========================================================================== */
+.dsse-monitor{position:relative;width:300px;flex:0 0 300px;max-height:750px;display:flex;flex-direction:column;background:var(--bg-base);border:1px solid var(--border-l1);border-radius:var(--radius-md);transition:width 240ms var(--dsse-ease-out),flex-basis 240ms var(--dsse-ease-out)}
+.dsse-monitor[data-w="220"]{width:220px;flex-basis:220px}
+.dsse-monitor[data-w="300"]{width:300px;flex-basis:300px}
+.dsse-monitor[data-w="380"]{width:380px;flex-basis:380px}
+.dsse-monitor-grip{position:absolute;left:-10px;top:0;bottom:0;width:16px;cursor:col-resize;display:flex;justify-content:center;align-items:center}
+.dsse-monitor-grip::after{content:"";width:3px;height:34px;border-radius:999px;background:transparent;transition:background-color 160ms var(--dsse-ease-smooth),transform 200ms var(--dsse-ease-spring),box-shadow 200ms}
+.dsse-monitor-grip:hover::after{background:var(--brand);transform:scaleY(1.3);box-shadow:0 0 8px var(--brand-border-glow)}
+
+.dsse-monitor-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 12px;scrollbar-width:thin}
+.dsse-monitor-body::-webkit-scrollbar{width:5px}
+.dsse-monitor-body::-webkit-scrollbar-thumb{background:var(--border-l3);border-radius:3px}
+
+.dsse-rail{display:flex;flex-direction:column;gap:8px}
+
+/* 卡片错峰弹性浮入（仅首次就绪/切会话触发，后台增量刷新不重播） */
+@keyframes dsse-card-enter{
+  from{opacity:0;transform:translateY(10px) scale(0.975)}
+  to{opacity:1;transform:translateY(0) scale(1)}
+}
+.dsse-rail[data-anim="enter"] > *{animation:dsse-card-enter 280ms var(--dsse-ease-out) both}
+.dsse-rail[data-anim="enter"] > *:nth-child(2){animation-delay:45ms}
+.dsse-rail[data-anim="enter"] > *:nth-child(3){animation-delay:90ms}
+
+/* 聚光灯卡片通用层（--mx / --my 由悬停 rAF 局部写入，不悬停时 opacity:0 零开销） */
+.dsse-spot{position:relative}
+.dsse-spot::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1;
+  background:radial-gradient(210px circle at var(--mx,50%) var(--my,50%),var(--brand-glow),transparent 72%);
+  opacity:0;transition:opacity 240ms var(--dsse-ease-smooth);
+}
+.dsse-spot:hover::before{opacity:1}
+.dsse-spot > *{position:relative;z-index:2}
+
+/* ---------- 吸顶顶部主卡（保持原卡片样式 + 华丽细节） ---------- */
+.dsse-col-top{position:sticky;top:0;z-index:5;background:var(--bg-base);padding-bottom:2px}
+.dsse-col-card{border:1px solid var(--border-l2);border-radius:11px;background:var(--bg-layer-1);box-shadow:0 2px 10px rgba(15,17,21,.05);padding:8px 10px 7px;overflow:hidden;transition:border-color 200ms var(--dsse-ease-smooth),box-shadow 200ms var(--dsse-ease-smooth)}
+.dsse-col-card:hover{border-color:var(--border-l3);box-shadow:0 4px 16px rgba(15,17,21,.07)}
+.dsse-top-row{display:flex;align-items:center;gap:4px;min-height:30px}
+
+/* 待审「建议」按钮：流光扫面 + 脉冲计数徽章 */
+.dsse-queue{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 9px;border:1px solid var(--brand-soft);border-radius:9px;background:var(--brand-soft-2);color:var(--label-primary);font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth),border-color 160ms var(--dsse-ease-smooth),transform 140ms var(--dsse-ease-spring),box-shadow 180ms}
+.dsse-queue::after{content:"";position:absolute;inset:-4px;width:44%;background:linear-gradient(105deg,transparent,var(--shimmer-color),transparent);transform:translateX(-180%) skewX(-18deg);animation:dsse-btn-sheen 4.8s ease-in-out infinite;pointer-events:none}
+@keyframes dsse-btn-sheen{0%,72%{transform:translateX(-180%) skewX(-18deg)}100%{transform:translateX(360%) skewX(-18deg)}}
+.dsse-queue:hover{background:var(--brand-soft);border-color:var(--brand);box-shadow:0 2px 10px var(--brand-soft)}
+.dsse-queue:active{transform:scale(0.95)}
+.dsse-count{position:relative;display:inline-block;min-width:19px;padding:0 6px;border-radius:999px;background:var(--brand-soft);color:var(--brand);font-size:11px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}
+.dsse-count::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid var(--brand);opacity:0;animation:dsse-ping 2.8s cubic-bezier(0,0,.2,1) infinite}
+@keyframes dsse-ping{0%{transform:scale(1);opacity:.55}70%,100%{transform:scale(1.55);opacity:0}}
+
+/* 输出速度：脉冲实时指示灯 */
+.dsse-speed{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:999px;color:var(--label-secondary);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;user-select:none;transition:background-color 180ms,color 180ms}
+.dsse-speed[data-live="true"]{background:var(--brand-soft-2);color:var(--brand)}
+.dsse-speed-dot{width:5px;height:5px;border-radius:50%;background:var(--label-tertiary);opacity:.5;position:relative;transition:background-color 180ms,opacity 180ms}
+.dsse-speed[data-live="true"] .dsse-speed-dot{background:var(--brand);opacity:1}
+.dsse-speed[data-live="true"] .dsse-speed-dot::after{content:"";position:absolute;inset:-2px;border-radius:50%;background:var(--brand);opacity:.5;animation:dsse-ping 1.2s ease-out infinite}
+.dsse-speed-unit{color:var(--label-tertiary);font-size:9.5px}
+
+.dsse-icon-btn{width:28px;height:28px;display:inline-grid;place-items:center;flex:0 0 auto;padding:0;border:0;border-radius:7px;background:transparent;color:var(--label-secondary);cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth),transform 140ms var(--dsse-ease-spring)}
+.dsse-icon-btn:hover{background:var(--bg-layer-2);color:var(--label-primary)}
+.dsse-icon-btn:active{transform:scale(0.90)}
+.dsse-icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+@keyframes dsse-spin-once{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.dsse-refresh[data-spinning="true"] .dsse-icon{animation:dsse-spin-once 520ms var(--dsse-ease-out)}
+
+/* 顶部主卡一键分段切换 + 弹簧滑动高亮药丸 */
+.dsse-top-switch{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:7px;padding-top:7px;border-top:1px solid var(--border-l1)}
+.dsse-seg{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;padding:2px;border-radius:8px;background:var(--bg-layer-2)}
+.dsse-seg-thumb{position:absolute;top:2px;left:2px;bottom:2px;width:calc(50% - 2px);border-radius:6px;background:var(--bg-layer-1);box-shadow:0 1px 4px rgba(15,17,21,.10);transform:translateX(0);transition:transform 260ms var(--dsse-ease-spring);pointer-events:none}
+.dsse-seg[data-index="1"] .dsse-seg-thumb{transform:translateX(100%)}
+.dsse-seg button{position:relative;z-index:1;border:0;background:transparent;color:var(--label-tertiary);padding:2px 10px;border-radius:6px;font:inherit;font-size:11px;line-height:1.5;cursor:pointer;white-space:nowrap;transition:color 160ms var(--dsse-ease-smooth)}
+.dsse-seg button:hover{color:var(--label-secondary)}
+.dsse-seg button[aria-pressed="true"]{color:var(--label-primary);font-weight:600}
+.dsse-top-when{display:inline-flex;align-items:center;gap:5px;color:var(--label-tertiary);font-size:10.5px;white-space:nowrap}
+.dsse-recap-dot{width:5px;height:5px;border-radius:999px;background:var(--brand);opacity:.65}
+
+/* 顶部视图切换柔焦浮入 */
+@keyframes dsse-morph-in{
+  from{opacity:0;transform:translateY(5px) scale(0.985)}
+  to{opacity:1;transform:translateY(0) scale(1)}
+}
+.dsse-morph{animation:dsse-morph-in 220ms var(--dsse-ease-out) both}
+
+/* 顶部主卡 · 上一轮总结（保持原有风格） */
+.dsse-recap{position:relative;margin-top:6px;cursor:pointer;border-radius:6px}
+.dsse-clip{position:relative;overflow:hidden}
+.dsse-text{margin:0;font-size:12px;line-height:1.55;color:var(--label-primary);max-height:calc(5 * 1.55 * 1em);transition:max-height 260ms var(--dsse-ease-out)}
+.dsse-recap[data-expanded="true"] .dsse-text{max-height:260px}
+.dsse-clip::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--bg-layer-1));opacity:1;transition:opacity 180ms var(--dsse-ease-smooth)}
+.dsse-recap[data-expanded="true"] .dsse-clip::after{opacity:0}
+.dsse-recap-foot{display:flex;justify-content:center;margin-top:2px}
+.dsse-recap-toggle{border:0;background:transparent;color:var(--label-tertiary);font:inherit;font-size:10.5px;padding:1px 8px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:3px;transition:color 140ms var(--dsse-ease-smooth),background-color 140ms var(--dsse-ease-smooth)}
+.dsse-recap:hover .dsse-recap-toggle{color:var(--brand);background:var(--brand-soft-2)}
+.dsse-chevron{width:12px;height:12px;transition:transform 220ms var(--dsse-ease-spring)}
+[aria-expanded="true"] .dsse-chevron{transform:rotate(180deg)}
+
+/* 顶部主卡 · 快捷操作（磁吸轻浮 + 错峰弹入 + 防误删脉冲） */
+.dsse-qa{margin-top:6px}
+.dsse-qa-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;margin:0 0 6px;min-height:22px}
+.dsse-qa-filter{position:relative;display:inline-flex;align-items:center;gap:1px;padding:1px;border-radius:6px;background:var(--bg-layer-2)}
+.dsse-qa-filter-thumb{position:absolute;top:1px;bottom:1px;left:1px;border-radius:5px;background:var(--bg-layer-1);box-shadow:0 1px 2px rgba(15,17,21,.08);transition:transform 240ms var(--dsse-ease-spring),width 240ms var(--dsse-ease-spring);pointer-events:none}
+.dsse-qa-filter button{position:relative;z-index:1;padding:2px 6px;border:0;border-radius:5px;background:transparent;color:var(--label-tertiary);font:inherit;font-size:10px;line-height:1.45;cursor:pointer;transition:color 140ms}
+.dsse-qa-filter button:hover{color:var(--label-secondary)}
+.dsse-qa-filter button[aria-pressed="true"]{color:var(--label-primary);font-weight:600}
+.dsse-qa-headend{margin-left:auto;display:flex;align-items:center;gap:2px}
+.dsse-qa-count{font-size:10px;color:var(--label-tertiary);font-variant-numeric:tabular-nums;margin-right:2px}
+.dsse-qa-head .dsse-icon-btn{width:22px;height:22px;border-radius:6px}
+.dsse-qa-head .dsse-icon{width:13px;height:13px}
+.dsse-qa-edit[aria-pressed="true"]{color:var(--brand);background:var(--brand-soft)}
+.dsse-qa-expand{position:relative}
+.dsse-qa-expand[data-sweep="true"]{filter:drop-shadow(0 0 3px var(--brand))}
+.dsse-qa-expand[data-sweep="true"]::before{content:"";position:absolute;inset:-2px;padding:2px;border-radius:inherit;pointer-events:none;background:conic-gradient(from 0deg,var(--brand),var(--success),#4d6bfe,var(--brand));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;animation:dsse-qa-sweep 3s linear infinite}
+@keyframes dsse-qa-sweep{to{transform:rotate(1turn)}}
+
+.dsse-qa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));grid-auto-rows:48px;gap:4px;overflow:hidden;max-height:204px;transition:max-height 260ms var(--dsse-ease-out)}
+.dsse-qa-grid[data-expanded="false"]{max-height:48px}
+.dsse-qa-cell{position:relative;overflow:visible;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:48px;padding:3px 2px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--label-secondary);font:inherit;cursor:pointer;user-select:none;transition:background-color 150ms var(--dsse-ease-smooth),border-color 150ms var(--dsse-ease-smooth),color 150ms var(--dsse-ease-smooth),transform 160ms var(--dsse-ease-spring),box-shadow 180ms var(--dsse-ease-smooth)}
+.dsse-qa-cell:hover{background:var(--bg-layer-2);border-color:var(--border-l2);color:var(--label-primary);transform:translateY(-2px);box-shadow:0 4px 10px rgba(15,17,21,.06)}
+.dsse-qa-cell:active{transform:scale(0.92)}
+.dsse-qa-cell .dsse-icon{width:15px;height:15px;stroke-width:1.5;transition:transform 200ms var(--dsse-ease-spring),color 150ms}
+.dsse-qa-cell:hover .dsse-icon{transform:translateY(-1.5px) scale(1.1);color:var(--brand)}
+.dsse-qa-name{font-size:10px;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-qa-cell[data-scope="global"]::before{content:"";position:absolute;right:5px;top:5px;width:3.5px;height:3.5px;border-radius:999px;background:var(--brand);opacity:.65}
+
+/* 编辑态保留名称 + 原地二次确认脉冲 */
+.dsse-qa[data-editing="true"] .dsse-qa-cell:not(.dsse-qa-add){border:1px dashed var(--border-l3)}
+.dsse-qa[data-editing="true"] .dsse-qa-cell:not(.dsse-qa-add):hover{border-color:var(--brand);background:var(--brand-soft-2)}
+.dsse-qa-del{display:none;position:absolute;top:-5px;right:-5px;z-index:2;place-items:center;min-width:16px;height:16px;padding:0 3px;border:1px solid var(--border-l2);border-radius:999px;background:var(--bg-layer-1);color:var(--label-tertiary);font-size:9px;font-weight:600;cursor:pointer;box-shadow:0 1px 3px rgba(15,17,21,.12);transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth),transform 180ms var(--dsse-ease-spring)}
+.dsse-qa[data-editing="true"] .dsse-qa-del{display:inline-grid}
+.dsse-qa-del:hover{border-color:var(--danger);color:var(--danger);background:var(--danger-soft)}
+.dsse-qa-del[data-confirm="true"]{background:var(--danger);border-color:var(--danger);color:#fff;padding:0 5px;transform:scale(1.08);box-shadow:0 0 0 3px var(--danger-soft);animation:dsse-danger-pulse 1.1s ease-in-out infinite}
+@keyframes dsse-danger-pulse{0%,100%{box-shadow:0 0 0 2px var(--danger-soft)}50%{box-shadow:0 0 0 5px transparent}}
+.dsse-qa-add{border:1px dashed var(--border-l3);color:var(--label-tertiary)}
+.dsse-qa-add:hover{border-color:var(--brand);color:var(--brand);background:var(--brand-soft-2)}
+
+/* 折叠态建议带整行可点 */
+.dsse-qa-agent{margin-top:6px;padding-top:6px;border-top:1px dashed var(--border-l1)}
+.dsse-qa-agent-btn{width:100%;display:flex;align-items:center;justify-content:space-between;padding:3px 6px;border:0;border-radius:6px;background:transparent;color:var(--label-tertiary);font:inherit;font-size:10.5px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth)}
+.dsse-qa-agent-btn:hover{background:var(--bg-layer-2);color:var(--label-primary)}
+.dsse-qa-agent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));grid-auto-rows:48px;gap:4px;margin-top:4px;animation:dsse-morph-in 200ms var(--dsse-ease-out) both}
+.dsse-qa-cell[data-agent="true"]{background:var(--bg-layer-2);border-color:var(--border-l1)}
+.dsse-qa-new{position:absolute;top:4px;right:4px;width:5px;height:5px;border-radius:50%;background:var(--brand);box-shadow:0 0 6px var(--brand)}
+
+/* ===========================================================================
+   下半区紧凑卡片（聚光灯 + 胶囊流光微浮 + 文件光柱涟漪 + 粒子爆发）
+   =========================================================================== */
+.dsse-card{background:var(--bg-layer-1);border:1px solid var(--border-l2);border-radius:11px;overflow:hidden;transition:border-color 200ms var(--dsse-ease-smooth),box-shadow 200ms var(--dsse-ease-smooth)}
+.dsse-card:hover{border-color:var(--border-l3);box-shadow:0 4px 14px rgba(15,17,21,.05)}
+.dsse-card-head{display:flex;align-items:center;gap:6px;padding:5px 10px;border-bottom:1px solid var(--border-l1);min-height:28px}
+.dsse-card-title{margin:0;font-size:12px;line-height:1.35;font-weight:600;white-space:nowrap}
+.dsse-card-meta{color:var(--label-tertiary);font-size:10.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dsse-head-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border:0;border-radius:6px;background:transparent;color:var(--label-secondary);font:inherit;font-size:10.5px;cursor:pointer;white-space:nowrap;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth),transform 120ms var(--dsse-ease-spring)}
+.dsse-head-toggle:hover{background:var(--bg-layer-2);color:var(--brand)}
+.dsse-head-toggle:active{transform:scale(0.94)}
+.dsse-card-body{padding:6px 8px}
+
+/* ---------- 技能与 MCP：紧凑流式胶囊 + 悬停微浮扫光 ---------- */
+.dsse-pill-wrap{position:relative;overflow:hidden;max-height:52px;transition:max-height 260ms var(--dsse-ease-out)}
+.dsse-pill-wrap[data-open="true"]{max-height:240px}
+.dsse-pill-flow{display:flex;flex-wrap:wrap;gap:4px}
+.dsse-pill{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:4px;max-width:100%;height:24px;padding:0 7px;border:1px solid var(--border-l1);border-radius:6px;background:var(--bg-layer-2);color:var(--label-primary);font-size:11px;line-height:1;cursor:default;transition:border-color 160ms var(--dsse-ease-smooth),background-color 160ms var(--dsse-ease-smooth),transform 180ms var(--dsse-ease-spring),box-shadow 180ms}
+.dsse-pill::after{content:"";position:absolute;inset:0;width:50%;background:linear-gradient(105deg,transparent,var(--shimmer-color),transparent);transform:translateX(-160%) skewX(-18deg);transition:transform 460ms var(--dsse-ease-out);pointer-events:none}
+.dsse-pill:hover{border-color:var(--brand-border-glow);transform:translateY(-1.5px) scale(1.03);box-shadow:0 3px 8px var(--brand-soft-2)}
+.dsse-pill:hover::after{transform:translateX(280%) skewX(-18deg)}
+.dsse-pill[data-own="true"]{background:var(--brand-soft-2);border-color:var(--brand-soft);color:var(--brand)}
+.dsse-pill-icon{width:12px;height:12px;flex:0 0 auto;opacity:.8;transition:transform 180ms var(--dsse-ease-spring)}
+.dsse-pill:hover .dsse-pill-icon{transform:rotate(-8deg) scale(1.12)}
+.dsse-pill-name{font-family:var(--mono);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-pill-tag{font-size:9.5px;padding:1px 4px;border-radius:4px;background:var(--bg-layer-1);color:var(--label-tertiary);font-variant-numeric:tabular-nums}
+
+/* ---------- 产出文件：24px 行 + 左侧光柱 + 图标微弹 + 水波纹 + 粒子复制 ---------- */
+.dsse-files-wrap{position:relative;overflow:hidden;max-height:calc(7 * 26px + 18px);transition:max-height 260ms var(--dsse-ease-out)}
+.dsse-files-wrap[data-open="true"]{max-height:312px;overflow-y:auto;overscroll-behavior:contain}
+.dsse-files-wrap[data-open="false"][data-has-more="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:24px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--bg-layer-1) 80%)}
+.dsse-group{display:grid;gap:2px}
+.dsse-group + .dsse-group{margin-top:5px}
+.dsse-group-label{margin:0;padding:1px 5px;color:var(--label-tertiary);font-size:10px;letter-spacing:.02em}
+
+.dsse-row{position:relative;overflow:hidden;display:flex;align-items:center;gap:5px;min-width:0;height:24px;padding:0 5px 0 7px;border-radius:6px;transition:background-color 140ms var(--dsse-ease-smooth)}
+/* 左侧悬停弹性光柱 */
+.dsse-row::before{content:"";position:absolute;left:1px;top:4px;bottom:4px;width:2.5px;border-radius:99px;background:var(--brand);transform:scaleY(0);opacity:0;transition:transform 200ms var(--dsse-ease-spring),opacity 140ms}
+.dsse-row:hover{background:var(--bg-layer-2)}
+.dsse-row:hover::before{transform:scaleY(1);opacity:1}
+.dsse-row-open{position:relative;display:flex;align-items:center;gap:5px;flex:1;min-width:0;height:100%;border:0;padding:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:transform 120ms var(--dsse-ease-spring)}
+.dsse-row-open:active{transform:scale(0.985)}
+.dsse-fileicon{width:14px;height:14px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--label-tertiary);transition:transform 200ms var(--dsse-ease-spring)}
+.dsse-row:hover .dsse-fileicon{transform:rotate(-6deg) scale(1.12)}
+.dsse-fileicon[data-bucket="markup"]{color:#b06a4a}
+.dsse-fileicon[data-bucket="sheet"]{color:#2f8a72}
+.dsse-fileicon[data-bucket="image"]{color:#a8654f}
+.dsse-fileicon[data-bucket="slide"]{color:#b08a3e}
+.dsse-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:11.5px}
+.dsse-size{flex:0 0 auto;color:var(--label-tertiary);font-size:10.5px;font-variant-numeric:tabular-nums;transition:opacity 120ms var(--dsse-ease-smooth)}
+
+/* 点击水波纹（纯 transform + opacity，440ms 自动移除） */
+.dsse-ripple{position:absolute;border-radius:50%;background:var(--brand-soft);pointer-events:none;transform:translate(-50%,-50%) scale(0);opacity:.9;animation:dsse-ripple-out 440ms var(--dsse-ease-out) forwards}
+@keyframes dsse-ripple-out{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+
+/* 零跳动复制胶囊 + 粒子火花 */
+.dsse-row-actions{position:absolute;right:4px;top:50%;transform:translateY(-50%) translateX(4px);display:inline-flex;align-items:center;gap:2px;opacity:0;pointer-events:none;transition:opacity 140ms var(--dsse-ease-out),transform 180ms var(--dsse-ease-spring);z-index:3}
+.dsse-row:hover .dsse-row-actions,
+.dsse-row:focus-within .dsse-row-actions,
+.dsse-row[data-copied="true"] .dsse-row-actions{opacity:1;pointer-events:auto;transform:translateY(-50%) translateX(0)}
+.dsse-row:hover .dsse-size,
+.dsse-row[data-copied="true"] .dsse-size{opacity:0}
+
+.dsse-copy-btn{position:relative;height:20px;display:inline-flex;align-items:center;gap:3px;padding:0 5px;border:1px solid var(--border-l2);border-radius:5px;background:var(--bg-layer-1);color:var(--label-secondary);font:inherit;font-size:10px;cursor:pointer;transition:background-color 120ms var(--dsse-ease-smooth),color 120ms var(--dsse-ease-smooth),border-color 120ms var(--dsse-ease-smooth),transform 140ms var(--dsse-ease-spring)}
+.dsse-copy-btn:hover{color:var(--brand);border-color:var(--brand-border-glow)}
+.dsse-copy-btn:active{transform:scale(0.90)}
+.dsse-copy-btn[data-ok="true"]{color:var(--success);border-color:var(--success);background:var(--success-soft);animation:dsse-pop 260ms var(--dsse-ease-spring)}
+@keyframes dsse-pop{0%{transform:scale(0.76)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+
+/* 复制成功微光粒子（6 颗，纯 GPU transform/opacity，380ms 销毁） */
+.dsse-spark{position:fixed;width:4px;height:4px;border-radius:50%;pointer-events:none;z-index:99;animation:dsse-spark-fly 380ms var(--dsse-ease-out) forwards}
+@keyframes dsse-spark-fly{
+  0%{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(0.2)}
+}
+
+/* ---------- 设置弹窗（非对称阻尼 + 选项错峰入场 + 果冻拉伸 Switch） ---------- */
+.dsse-layer{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(15,17,21,.26);backdrop-filter:blur(5px);opacity:0;pointer-events:none;transition:opacity 160ms var(--dsse-ease-smooth)}
+.dsse-layer[data-open="true"]{opacity:1;pointer-events:auto;transition-duration:230ms}
+.dsse-dialog{width:min(420px,100%);border:1px solid var(--border-l2);border-radius:14px;background:var(--bg-layer-1);box-shadow:0 24px 70px rgba(15,17,21,.24);overflow:hidden;opacity:0;transform:translateY(12px) scale(0.95);transition:opacity 150ms var(--dsse-ease-smooth),transform 150ms var(--dsse-ease-smooth)}
+.dsse-layer[data-open="true"] .dsse-dialog{opacity:1;transform:translateY(0) scale(1);transition:opacity 240ms var(--dsse-ease-out),transform 260ms var(--dsse-ease-spring)}
+.dsse-dialog-head{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--border-l1)}
+.dsse-dialog-title{margin:0;font-size:14.5px;font-weight:600}
+.dsse-settings-body{padding:8px 16px 14px;display:grid;gap:2px}
+.dsse-setting{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border-l1);opacity:0;transform:translateY(6px);transition:opacity 220ms var(--dsse-ease-out),transform 240ms var(--dsse-ease-out)}
+.dsse-layer[data-open="true"] .dsse-setting{opacity:1;transform:translateY(0)}
+.dsse-layer[data-open="true"] .dsse-setting:nth-child(1){transition-delay:40ms}
+.dsse-layer[data-open="true"] .dsse-setting:nth-child(2){transition-delay:85ms}
+.dsse-layer[data-open="true"] .dsse-setting:nth-child(3){transition-delay:130ms}
+.dsse-setting:last-child{border-bottom:0}
+.dsse-setting-label{display:block;font-size:13px;font-weight:500}
+.dsse-setting-desc{display:block;font-size:11px;color:var(--label-tertiary);margin-top:2px}
+.dsse-dialog-foot{display:flex;justify-content:flex-end;padding:10px 16px;border-top:1px solid var(--border-l1);background:var(--bg-layer-2)}
+.dsse-btn-primary{border:0;border-radius:8px;padding:6px 14px;background:var(--brand);color:#fff;font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;transition:opacity 140ms,transform 140ms var(--dsse-ease-spring),box-shadow 160ms}
+.dsse-btn-primary:hover{box-shadow:0 3px 12px var(--brand-soft)}
+.dsse-btn-primary:active{transform:scale(0.95)}
+html[data-theme="dark"] .dsse-btn-primary{color:#16181d}
+
+/* 果冻弹性 Toggle Switch */
+.dsse-switch{position:relative;display:inline-flex;align-items:center;width:38px;height:21px;flex:0 0 auto;cursor:pointer}
+.dsse-switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.dsse-switch-track{width:100%;height:100%;border-radius:999px;background:var(--border-l3);transition:background-color 200ms var(--dsse-ease-smooth)}
+.dsse-switch-thumb{position:absolute;left:2.5px;top:2.5px;width:16px;height:16px;border-radius:999px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.22);transition:transform 240ms var(--dsse-ease-spring),width 140ms var(--dsse-ease-smooth)}
+.dsse-switch:active .dsse-switch-thumb{width:20px}
+.dsse-switch input:checked + .dsse-switch-track{background:var(--brand)}
+.dsse-switch input:checked ~ .dsse-switch-thumb{transform:translateX(17px)}
+.dsse-switch:active input:checked ~ .dsse-switch-thumb{transform:translateX(13px)}
+.dsse-switch input:focus-visible + .dsse-switch-track{outline:2px solid var(--brand);outline-offset:2px}
+
+/* ---------- 动效档位控制：轻盈标准 / 减弱动效 ---------- */
+html[data-motion="lite"] .dsse-spot::before,
+html[data-motion="lite"] .dsse-queue::after,
+html[data-motion="lite"] .dsse-count::after,
+html[data-motion="lite"] .dsse-pill::after,
+html[data-motion="lite"] .dsse-suggest-item::after{display:none !important}
+html[data-motion="lite"] .dsse-ghost-text{animation:none !important;color:var(--label-tertiary) !important;background:none !important}
+
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after{
+  animation-duration:0.001ms !important;
+  animation-iteration-count:1 !important;
+  transition-duration:0.001ms !important;
+}
+html[data-motion="reduced"] .dsse-spot::before,
+html[data-motion="reduced"] .dsse-queue::after,
+html[data-motion="reduced"] .dsse-count::after{display:none !important}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{
+    animation-duration:0.001ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:0.001ms !important;
+  }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- 顶部演示控制台 -->
+  <div class="toolbar">
+    <h1 class="toolbar-title">34 · ui-evolve 华丽动效原型 v2</h1>
+    <div class="ctrl-group" role="group" aria-label="主题">
+      <button class="ctrl-btn" data-set-theme="light" aria-pressed="true">浅色</button>
+      <button class="ctrl-btn" data-set-theme="dark" aria-pressed="false">深色</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="列宽">
+      <button class="ctrl-btn" data-set-w="220" aria-pressed="false">220px</button>
+      <button class="ctrl-btn" data-set-w="300" aria-pressed="true">300px</button>
+      <button class="ctrl-btn" data-set-w="380" aria-pressed="false">380px</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="动效档位">
+      <button class="ctrl-btn" data-set-motion="rich" aria-pressed="true">✨ 华丽全开</button>
+      <button class="ctrl-btn" data-set-motion="lite" aria-pressed="false">轻盈标准</button>
+      <button class="ctrl-btn" data-set-motion="reduced" aria-pressed="false">减弱动效</button>
+    </div>
+    <button class="action-pill" id="btn-replay">↻ 重播入场</button>
+    <button class="action-pill" id="btn-stream" data-live="false">⚡ 模拟流式输出</button>
+    <div class="metrics">
+      <span class="metric-chip" id="metric-skill">技能卡：测算中…</span>
+    </div>
+  </div>
+
+  <!-- 模拟宿主对话区 + 右侧监控列 -->
+  <div class="workspace">
+    <section class="chat-pane" aria-label="模拟会话">
+      <header class="chat-head">
+        <span>dsh-skill-evolve · 华丽动效体验台</span>
+        <span class="chat-head-sub">移动鼠标、点击复制/切换/设置，感受全链路 GPU 合成特效</span>
+      </header>
+      <div class="chat-body">
+        <div class="msg-user">我想要更多华丽的特效，特效可以适当多一些（同时保持风格配色与丝滑性能）。</div>
+        <div class="msg-ai">
+          <p>已在保留宿主配色与紧凑布局的基础上，升级了 <b>9 组 GPU 合成华丽特效</b>，可直接逐项试玩：</p>
+          <ul>
+            <li><b>卡片跟随聚光灯</b>：在右侧任意卡片上滑动鼠标，观察柔和的品牌色玻璃/金属光斑跟随（深色模式尤为惊艳）。</li>
+            <li><b>弹簧滑动药丸</b>：点击「总结 | 快捷」与快捷卡「全部 | 工作区 | 会话」，感受物理过冲横移与内容柔焦浮入。</li>
+            <li><b>待审流光扫面 + 脉冲计数</b>：观察顶部「建议 2」按钮定时扫光与雷达脉冲点；点击顶栏「⚡ 模拟流式输出」看速度脉冲。</li>
+            <li><b>文件行光柱 + 点击水波纹 + 复制粒子爆发</b>：悬停文件行看左侧弹性光柱与图标轻歪；点击文件名看墨水涟漪；点「复制 / 绝」触发绿色对勾弹跳 + 6 颗微光火花迸发（列表 0px 跳动）。</li>
+            <li><b>胶囊流光微浮 &amp; 建议芯片扫光</b>：悬停「技能与 MCP」胶囊看高光划过与轻浮；悬停下方建议芯片看左侧引导点、底纹扫光与箭头右弹。</li>
+            <li><b>弹窗果冻开关</b>：点右上齿轮打开设置弹窗，观察选项错峰入场与按住 Toggle Switch 时的果冻拉伸回弹。</li>
+          </ul>
+        </div>
+        <div class="chat-toast" id="chat-toast" role="status"></div>
+      </div>
+
+      <!-- 底部建议芯片 + 输入栏幽灵演示 -->
+      <div class="chat-foot">
+        <div class="dsse-suggest" aria-label="下一步建议">
+          <button class="dsse-suggest-item" data-chip="把这套华丽动效和紧凑布局正式合入 client.js">
+            <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">把这套华丽动效和紧凑布局正式合入 client.js</span>
+            <span class="dsse-suggest-enter" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="dsse-suggest-item" data-chip="切到深色模式试试聚光灯与胶囊流光效果">
+            <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">切到深色模式试试聚光灯与胶囊流光效果</span>
+            <span class="dsse-suggest-enter" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="dsse-suggest-item" data-chip="检查 prefers-reduced-motion 下所有动效是否平稳降级">
+            <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">检查 prefers-reduced-motion 下所有动效是否平稳降级</span>
+            <span class="dsse-suggest-enter" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+        </div>
+        <div class="composer">
+          <textarea class="composer-input" id="composer" rows="1" aria-label="输入消息"></textarea>
+          <div class="dsse-ghost" id="ghost" data-shown="true">
+            <span class="dsse-ghost-text">把这套华丽动效和紧凑布局正式合入 client.js</span>
+            <span class="dsse-ghost-key">Tab</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右侧真实宽度监控列 -->
+    <aside class="dsse-monitor" id="monitor" data-w="300" aria-label="ui-evolve 监控面板">
+      <div class="dsse-monitor-grip" title="拖拽调节列宽（220–460px）"></div>
+      <div class="dsse-monitor-body">
+        <div class="dsse-rail" id="rail" data-anim="enter">
+
+          <!-- 1. 吸顶顶部主卡（保持原样式 + 聚光灯 + 弹簧滑块） -->
+          <div class="dsse-col-top">
+            <div class="dsse-col-card dsse-spot">
+              <div class="dsse-top-row">
+                <button class="dsse-queue" type="button" id="btn-queue">
+                  <span>建议</span>
+                  <span class="dsse-count">2</span>
+                </button>
+                <span class="dsse-speed" id="speed-badge" data-live="false" title="上一轮平均输出速度">
+                  <span class="dsse-speed-dot"></span>
+                  <span id="speed-val">48.6</span>
+                  <span class="dsse-speed-unit">tok/s</span>
+                </span>
+                <button class="dsse-icon-btn dsse-refresh" id="btn-refresh" type="button" title="刷新面板" aria-label="刷新面板">
+                  <svg class="dsse-icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                </button>
+                <button class="dsse-icon-btn" id="btn-settings" type="button" title="面板设置" aria-label="面板设置">
+                  <svg class="dsse-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+                </button>
+              </div>
+
+              <!-- 1 步弹簧分段切换「总结 / 快捷」 -->
+              <div class="dsse-top-switch">
+                <div class="dsse-seg" id="top-seg" data-index="0" role="group" aria-label="顶部主卡模式">
+                  <span class="dsse-seg-thumb" aria-hidden="true"></span>
+                  <button type="button" data-top="recap" aria-pressed="true">总结</button>
+                  <button type="button" data-top="quick" aria-pressed="false">快捷</button>
+                </div>
+                <span class="dsse-top-when" id="top-when"><span class="dsse-recap-dot"></span>2 分钟前</span>
+              </div>
+
+              <!-- 顶部视图 A：上一轮总结 -->
+              <div class="dsse-recap dsse-morph" id="view-recap" data-expanded="false">
+                <div class="dsse-clip">
+                  <p class="dsse-text">本轮完成了 ui-evolve 侧栏 UI 重构方案与华丽动效原型升级：保留宿主 --dsw-* 配色与顶部主卡骨架，将技能与 MCP 压缩为流式扫光胶囊，将产出文件收紧至 24px×7 行免折，并实装卡片聚光灯、弹簧滑动药丸、文件行光柱涟漪、复制粒子火花与果冻开关等 9 组纯 GPU 合成特效。</p>
+                </div>
+                <div class="dsse-recap-foot">
+                  <button class="dsse-recap-toggle" type="button" id="recap-toggle" aria-expanded="false">
+                    <span id="recap-toggle-text">展开全文</span>
+                    <svg class="dsse-icon dsse-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 顶部视图 B：快捷操作 -->
+              <div class="dsse-qa" id="view-quick" data-editing="false" style="display:none">
+                <div class="dsse-qa-head">
+                  <div class="dsse-qa-filter" id="qa-filter" role="group" aria-label="范围">
+                    <span class="dsse-qa-filter-thumb" id="qa-filter-thumb" aria-hidden="true"></span>
+                    <button type="button" aria-pressed="true">全部</button>
+                    <button type="button" aria-pressed="false">工作区</button>
+                    <button type="button" aria-pressed="false">会话</button>
+                  </div>
+                  <div class="dsse-qa-headend">
+                    <span class="dsse-qa-count" id="qa-count">6/20</span>
+                    <button class="dsse-icon-btn dsse-qa-edit" id="qa-edit" type="button" aria-pressed="false" title="编辑快捷方式">
+                      <svg class="dsse-icon" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>
+                    </button>
+                    <button class="dsse-icon-btn dsse-qa-expand" id="qa-expand" type="button" aria-expanded="false" data-sweep="true" title="展开快捷操作">
+                      <svg class="dsse-icon dsse-chevron" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="dsse-qa-grid" id="qa-grid" data-expanded="false"></div>
+                <div class="dsse-qa-agent" id="qa-agent">
+                  <button class="dsse-qa-agent-btn" id="qa-agent-btn" type="button" aria-expanded="false">
+                    <span>2 条模型建议 · 点击展开</span>
+                    <svg class="dsse-icon dsse-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+                  </button>
+                  <div class="dsse-qa-agent-grid" id="qa-agent-grid" style="display:none">
+                    <button class="dsse-qa-cell" data-agent="true" type="button" title="点击执行：npm run gate:mutate -- --changed">
+                      <span class="dsse-qa-new"></span>
+                      <svg class="dsse-icon" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
+                      <span class="dsse-qa-name">变异门禁</span>
+                    </button>
+                    <button class="dsse-qa-cell" data-agent="true" type="button" title="点击执行：npm run verify:live">
+                      <svg class="dsse-icon" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                      <span class="dsse-qa-name">真机探活</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. 技能与 MCP：聚光灯 + 流光微浮胶囊 -->
+          <section class="dsse-card dsse-spot" id="card-skills" aria-label="技能与 MCP">
+            <header class="dsse-card-head">
+              <h3 class="dsse-card-title">技能与 MCP</h3>
+              <span class="dsse-card-meta">6 技能 · 2 服务</span>
+              <button class="dsse-head-toggle" id="skills-toggle" type="button" aria-expanded="false">
+                <span id="skills-toggle-text">展开</span>
+                <svg class="dsse-icon dsse-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+            </header>
+            <div class="dsse-card-body">
+              <div class="dsse-pill-wrap" id="skills-wrap" data-open="false">
+                <div class="dsse-pill-flow">
+                  <span class="dsse-pill" data-own="true" title="本插件技能：bounded-diff-code-review">
+                    <svg class="dsse-icon dsse-pill-icon" viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4.2L18.5 21 12 16.8 5.5 21l2-7.8L2 9h7z"/></svg>
+                    <span class="dsse-pill-name">bounded-diff-code-review</span>
+                  </span>
+                  <span class="dsse-pill" title="技能：diagnosing-bugs">
+                    <svg class="dsse-icon dsse-pill-icon" viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4.2L18.5 21 12 16.8 5.5 21l2-7.8L2 9h7z"/></svg>
+                    <span class="dsse-pill-name">diagnosing-bugs</span>
+                  </span>
+                  <span class="dsse-pill" title="MCP 服务：github（4 工具）">
+                    <svg class="dsse-icon dsse-pill-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/></svg>
+                    <span class="dsse-pill-name">github</span>
+                    <span class="dsse-pill-tag">4</span>
+                  </span>
+                  <span class="dsse-pill" data-own="true" title="本插件技能：stub-mutation-testing">
+                    <svg class="dsse-icon dsse-pill-icon" viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4.2L18.5 21 12 16.8 5.5 21l2-7.8L2 9h7z"/></svg>
+                    <span class="dsse-pill-name">stub-mutation</span>
+                  </span>
+                  <span class="dsse-pill" title="MCP 服务：playwright（6 工具）">
+                    <svg class="dsse-icon dsse-pill-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/></svg>
+                    <span class="dsse-pill-name">playwright</span>
+                    <span class="dsse-pill-tag">6</span>
+                  </span>
+                  <span class="dsse-pill" title="技能：distilly">
+                    <svg class="dsse-icon dsse-pill-icon" viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4.2L18.5 21 12 16.8 5.5 21l2-7.8L2 9h7z"/></svg>
+                    <span class="dsse-pill-name">distilly</span>
+                  </span>
+                  <span class="dsse-pill" title="技能：emil-design-eng">
+                    <svg class="dsse-icon dsse-pill-icon" viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4.2L18.5 21 12 16.8 5.5 21l2-7.8L2 9h7z"/></svg>
+                    <span class="dsse-pill-name">emil-design-eng</span>
+                  </span>
+                  <span class="dsse-pill" title="技能：ui-ux-pro-max">
+                    <svg class="dsse-icon dsse-pill-icon" viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4.2L18.5 21 12 16.8 5.5 21l2-7.8L2 9h7z"/></svg>
+                    <span class="dsse-pill-name">ui-ux-pro-max</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. 产出文件：聚光灯 + 24px×7 行免折 + 涟漪与粒子复制 -->
+          <section class="dsse-card dsse-spot" id="card-files" aria-label="产出文件">
+            <header class="dsse-card-head">
+              <h3 class="dsse-card-title">产出文件</h3>
+              <span class="dsse-card-meta">11 个文件</span>
+              <button class="dsse-head-toggle" id="files-toggle" type="button" aria-expanded="false">
+                <span id="files-toggle-text">其余 4 个</span>
+                <svg class="dsse-icon dsse-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+            </header>
+            <div class="dsse-card-body">
+              <div class="dsse-files-wrap" id="files-wrap" data-open="false" data-has-more="true">
+                <div class="dsse-group">
+                  <p class="dsse-group-label">本轮</p>
+                  <div id="files-turn"></div>
+                </div>
+                <div class="dsse-group">
+                  <p class="dsse-group-label">更早</p>
+                  <div id="files-earlier"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- 设置弹窗 -->
+<div class="dsse-layer" id="settings-layer" data-open="false" role="dialog" aria-modal="true" aria-label="面板设置">
+  <div class="dsse-dialog">
+    <header class="dsse-dialog-head">
+      <h2 class="dsse-dialog-title">面板设置</h2>
+      <button class="dsse-icon-btn" id="settings-close" type="button" aria-label="关闭">
+        <svg class="dsse-icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="dsse-settings-body">
+      <label class="dsse-setting">
+        <span>
+          <span class="dsse-setting-label">每轮自动总结</span>
+          <span class="dsse-setting-desc">顶部切到「快捷」时自动暂停摘要模型调用</span>
+        </span>
+        <span class="dsse-switch">
+          <input type="checkbox" checked>
+          <span class="dsse-switch-track"></span>
+          <span class="dsse-switch-thumb"></span>
+        </span>
+      </label>
+      <label class="dsse-setting">
+        <span>
+          <span class="dsse-setting-label">回合末下一步建议</span>
+          <span class="dsse-setting-desc">在对话末尾与空输入框中展示按需建议</span>
+        </span>
+        <span class="dsse-switch">
+          <input type="checkbox" checked>
+          <span class="dsse-switch-track"></span>
+          <span class="dsse-switch-thumb"></span>
+        </span>
+      </label>
+      <label class="dsse-setting">
+        <span>
+          <span class="dsse-setting-label">模型会话建议带</span>
+          <span class="dsse-setting-desc">允许模型将可复用动作写入本会话建议带（≤5 格）</span>
+        </span>
+        <span class="dsse-switch">
+          <input type="checkbox" checked>
+          <span class="dsse-switch-track"></span>
+          <span class="dsse-switch-thumb"></span>
+        </span>
+      </label>
+    </div>
+    <footer class="dsse-dialog-foot">
+      <button class="dsse-btn-primary" id="settings-done" type="button">完成</button>
+    </footer>
+  </div>
+</div>
+
+<script>
+const toast = document.getElementById('chat-toast')
+let toastTimer = null
+function showToast(msg) {
+  toast.textContent = msg
+  toast.dataset.show = 'true'
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { toast.dataset.show = 'false' }, 2400)
+}
+const isRichMotion = () => document.documentElement.dataset.motion === 'rich'
+
+// 1. 卡片聚光灯跟随（rAF 节流，仅在指针移动于卡片内时更新局部 CSS 变量）
+document.querySelectorAll('.dsse-spot').forEach((card) => {
+  let raf = 0
+  card.addEventListener('pointermove', (e) => {
+    if (!isRichMotion()) return
+    const cx = e.clientX, cy = e.clientY
+    if (raf) return
+    raf = requestAnimationFrame(() => {
+      raf = 0
+      const r = card.getBoundingClientRect()
+      card.style.setProperty('--mx', `${cx - r.left}px`)
+      card.style.setProperty('--my', `${cy - r.top}px`)
+    })
+  })
+})
+
+// 2. 点击水波纹（仅在华丽档生效，纯 GPU transform/opacity）
+function spawnRipple(container, e) {
+  if (!isRichMotion()) return
+  const r = container.getBoundingClientRect()
+  const size = Math.max(r.width, r.height) * 1.45
+  const dot = document.createElement('span')
+  dot.className = 'dsse-ripple'
+  dot.style.width = dot.style.height = `${size}px`
+  dot.style.left = `${e.clientX - r.left}px`
+  dot.style.top = `${e.clientY - r.top}px`
+  container.appendChild(dot)
+  setTimeout(() => dot.remove(), 460)
+}
+
+// 3. 复制成功微光粒子爆发（6 颗，380ms 自动销毁）
+function spawnSparks(anchorEl) {
+  if (!isRichMotion()) return
+  const r = anchorEl.getBoundingClientRect()
+  const cx = r.left + r.width / 2
+  const cy = r.top + r.height / 2
+  const colors = ['var(--success)', 'var(--brand)', 'var(--success)', 'var(--brand)', 'var(--success)', 'var(--brand)']
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI * 2 * i) / 6 + (Math.random() - 0.5) * 0.4
+    const dist = 16 + Math.random() * 12
+    const p = document.createElement('span')
+    p.className = 'dsse-spark'
+    p.style.left = `${cx}px`
+    p.style.top = `${cy}px`
+    p.style.background = colors[i]
+    p.style.setProperty('--dx', `${Math.cos(angle) * dist}px`)
+    p.style.setProperty('--dy', `${Math.sin(angle) * dist}px`)
+    document.body.appendChild(p)
+    setTimeout(() => p.remove(), 400)
+  }
+}
+
+// 顶栏演示控制
+document.querySelectorAll('[data-set-theme]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.documentElement.dataset.theme = btn.dataset.setTheme
+    document.querySelectorAll('[data-set-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)))
+  })
+})
+document.querySelectorAll('[data-set-w]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.getElementById('monitor').dataset.w = btn.dataset.setW
+    document.querySelectorAll('[data-set-w]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)))
+    setTimeout(() => { measureHeights(); syncFilterThumb() }, 250)
+  })
+})
+document.querySelectorAll('[data-set-motion]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.documentElement.dataset.motion = btn.dataset.setMotion
+    document.querySelectorAll('[data-set-motion]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)))
+  })
+})
+document.getElementById('btn-replay').addEventListener('click', () => {
+  const rail = document.getElementById('rail')
+  rail.dataset.anim = ''
+  void rail.offsetWidth
+  rail.dataset.anim = 'enter'
+})
+
+// 模拟流式输出（脉冲速度指示灯 + 动态数值）
+let streamTimer = null
+const btnStream = document.getElementById('btn-stream')
+const speedBadge = document.getElementById('speed-badge')
+const speedVal = document.getElementById('speed-val')
+btnStream.addEventListener('click', () => {
+  const live = btnStream.dataset.live !== 'true'
+  btnStream.dataset.live = String(live)
+  speedBadge.dataset.live = String(live)
+  btnStream.textContent = live ? '■ 停止流式模拟' : '⚡ 模拟流式输出'
+  clearInterval(streamTimer)
+  if (live) {
+    streamTimer = setInterval(() => {
+      speedVal.textContent = (42 + Math.random() * 24).toFixed(1)
+    }, 320)
+  } else {
+    speedVal.textContent = '48.6'
+  }
+})
+
+// 刷新 360° 阻尼旋转反馈
+const btnRefresh = document.getElementById('btn-refresh')
+btnRefresh.addEventListener('click', () => {
+  btnRefresh.dataset.spinning = 'false'
+  void btnRefresh.offsetWidth
+  btnRefresh.dataset.spinning = 'true'
+  showToast('已刷新面板数据')
+  setTimeout(() => { btnRefresh.dataset.spinning = 'false' }, 540)
+})
+document.getElementById('btn-queue').addEventListener('click', () => showToast('打开候选审核弹窗（2 条待审核）'))
+
+// 顶部主卡 1 步弹簧分段切换（总结 <-> 快捷）
+const topSeg = document.getElementById('top-seg')
+const viewRecap = document.getElementById('view-recap')
+const viewQuick = document.getElementById('view-quick')
+const topWhen = document.getElementById('top-when')
+document.querySelectorAll('[data-top]').forEach((btn, idx) => {
+  btn.addEventListener('click', () => {
+    const mode = btn.dataset.top
+    topSeg.dataset.index = String(idx)
+    document.querySelectorAll('[data-top]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)))
+    viewRecap.style.display = mode === 'recap' ? '' : 'none'
+    viewQuick.style.display = mode === 'quick' ? '' : 'none'
+    topWhen.style.display = mode === 'recap' ? '' : 'none'
+    const target = mode === 'recap' ? viewRecap : viewQuick
+    target.classList.remove('dsse-morph')
+    void target.offsetWidth
+    target.classList.add('dsse-morph')
+    if (mode === 'quick') requestAnimationFrame(syncFilterThumb)
+    showToast(mode === 'quick' ? '已切至「快捷操作」（自动停用摘要模型调用）' : '已切至「上一轮总结」')
+  })
+})
+
+// 总结展开/收起
+const recapToggle = document.getElementById('recap-toggle')
+const recapToggleText = document.getElementById('recap-toggle-text')
+viewRecap.addEventListener('click', () => {
+  const open = viewRecap.dataset.expanded !== 'true'
+  viewRecap.dataset.expanded = String(open)
+  recapToggle.setAttribute('aria-expanded', String(open))
+  recapToggleText.textContent = open ? '收起' : '展开全文'
+})
+
+// 快捷卡筛选弹簧滑块
+const qaFilter = document.getElementById('qa-filter')
+const qaFilterThumb = document.getElementById('qa-filter-thumb')
+function syncFilterThumb() {
+  const active = qaFilter.querySelector('button[aria-pressed="true"]')
+  if (!active) return
+  qaFilterThumb.style.width = `${active.offsetWidth}px`
+  qaFilterThumb.style.transform = `translateX(${active.offsetLeft - 1}px)`
+}
+qaFilter.querySelectorAll('button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    qaFilter.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)))
+    syncFilterThumb()
+  })
+})
+
+// 快捷操作卡（编辑态保留名称 + 原地二次确认脉冲删除 + 建议带整行可点）
+let quickItems = [
+  { id: 'q1', name: '快速门禁', scope: 'global', cmd: 'npm run gate:fast' },
+  { id: 'q2', name: '同步几何', scope: 'project', cmd: 'npm run sync' },
+  { id: 'q3', name: '性能预算', scope: 'global', cmd: 'node scripts/perf-budget.mjs' },
+  { id: 'q4', name: '刷新视图', scope: 'project', cmd: 'npm run handover:build' },
+  { id: 'q5', name: '面板单测', scope: 'project', cmd: 'node test/run.mjs client' },
+  { id: 'q6', name: '文档索引', scope: 'global', cmd: 'docs/00-文档索引.md' },
+]
+let confirmDelId = ''
+let confirmTimer = null
+const qaGrid = document.getElementById('qa-grid')
+const qaCount = document.getElementById('qa-count')
+
+function renderQuick() {
+  qaGrid.innerHTML = ''
+  qaCount.textContent = `${quickItems.length}/20`
+  quickItems.forEach((item) => {
+    const cell = document.createElement('button')
+    cell.type = 'button'
+    cell.className = 'dsse-qa-cell'
+    cell.dataset.scope = item.scope
+    cell.title = `${item.name}\n${item.cmd}`
+    cell.innerHTML = `
+      <svg class="dsse-icon" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
+      <span class="dsse-qa-name">${item.name}</span>
+      <span class="dsse-qa-del" role="button" data-confirm="${confirmDelId === item.id}" title="删除「${item.name}」">${confirmDelId === item.id ? '确认' : '×'}</span>
+    `
+    cell.addEventListener('click', (e) => {
+      if (e.target.closest('.dsse-qa-del')) {
+        e.stopPropagation()
+        if (confirmDelId === item.id) {
+          quickItems = quickItems.filter((x) => x.id !== item.id)
+          confirmDelId = ''
+          renderQuick()
+          showToast(`已删除快捷方式「${item.name}」`)
+        } else {
+          confirmDelId = item.id
+          renderQuick()
+          clearTimeout(confirmTimer)
+          confirmTimer = setTimeout(() => { confirmDelId = ''; renderQuick() }, 3000)
+        }
+        return
+      }
+      if (viewQuick.dataset.editing === 'true') {
+        showToast(`编辑快捷方式「${item.name}」（悬停时名称始终可见）`)
+      } else {
+        spawnSparks(cell)
+        showToast(`已触发快捷操作：${item.cmd}`)
+      }
+    })
+    qaGrid.appendChild(cell)
+  })
+  const add = document.createElement('button')
+  add.type = 'button'
+  add.className = 'dsse-qa-cell dsse-qa-add'
+  add.title = '新增快捷方式'
+  add.innerHTML = `<svg class="dsse-icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`
+  add.addEventListener('click', () => showToast('打开新增快捷方式弹窗'))
+  qaGrid.appendChild(add)
+}
+renderQuick()
+
+const qaEdit = document.getElementById('qa-edit')
+qaEdit.addEventListener('click', () => {
+  const editing = viewQuick.dataset.editing !== 'true'
+  viewQuick.dataset.editing = String(editing)
+  qaEdit.setAttribute('aria-pressed', String(editing))
+  confirmDelId = ''
+  renderQuick()
+})
+const qaExpand = document.getElementById('qa-expand')
+const qaAgentBtn = document.getElementById('qa-agent-btn')
+const qaAgentGrid = document.getElementById('qa-agent-grid')
+function setQaExpanded(open) {
+  qaGrid.dataset.expanded = String(open)
+  qaExpand.setAttribute('aria-expanded', String(open))
+  qaExpand.dataset.sweep = String(!open)
+  qaAgentBtn.setAttribute('aria-expanded', String(open))
+  qaAgentGrid.style.display = open ? 'grid' : 'none'
+}
+qaExpand.addEventListener('click', () => setQaExpanded(qaGrid.dataset.expanded !== 'true'))
+qaAgentBtn.addEventListener('click', () => setQaExpanded(qaGrid.dataset.expanded !== 'true'))
+
+// 技能与 MCP 展开/收起
+const skillsToggle = document.getElementById('skills-toggle')
+const skillsToggleText = document.getElementById('skills-toggle-text')
+const skillsWrap = document.getElementById('skills-wrap')
+skillsToggle.addEventListener('click', () => {
+  const open = skillsWrap.dataset.open !== 'true'
+  skillsWrap.dataset.open = String(open)
+  skillsToggle.setAttribute('aria-expanded', String(open))
+  skillsToggleText.textContent = open ? '收起' : '展开'
+  setTimeout(measureHeights, 270)
+})
+
+// 产出文件（11 个，默认 7 行免折，零跳动一键复制 + 涟漪 + 粒子）
+const turnFiles = [
+  { name: '34-ui-evolve-紧凑交互与动效重构方案.md', rel: 'docs/34-ui-evolve-紧凑交互与动效重构方案.md', size: '7.4 KB', bucket: 'doc' },
+  { name: '34-ui-evolve-compact-ux.html', rel: 'docs/prototypes/34-ui-evolve-compact-ux.html', size: '24.6 KB', bucket: 'markup' },
+  { name: '00-文档索引.md', rel: 'docs/00-文档索引.md', size: '11.5 KB', bucket: 'doc' },
+  { name: 'perf-comparison.csv', rel: 'docs/prototypes/perf-comparison.csv', size: '2.1 KB', bucket: 'sheet' },
+  { name: 'layout-preview-light.png', rel: 'docs/prototypes/layout-preview-light.png', size: '84 KB', bucket: 'image' },
+]
+const earlierFiles = [
+  { name: '27-开发与集成手册.md', rel: 'docs/27-开发与集成手册.md', size: '58.3 KB', bucket: 'doc' },
+  { name: '28-性能审查手册.md', rel: 'docs/28-性能审查手册.md', size: '14.6 KB', bucket: 'doc' },
+  { name: '30-quick-actions.html', rel: 'docs/prototypes/30-quick-actions.html', size: '42.1 KB', bucket: 'markup' },
+  { name: 'design-review-deck.pptx', rel: 'docs/prototypes/design-review-deck.pptx', size: '1.2 MB', bucket: 'slide' },
+  { name: 'ACTIVE-STATE.md', rel: 'docs/handover/ACTIVE-STATE.md', size: '4.1 KB', bucket: 'doc' },
+  { name: 'ACTIVE-DECISIONS.md', rel: 'docs/handover/ACTIVE-DECISIONS.md', size: '2.4 KB', bucket: 'doc' },
+]
+
+function makeFileRow(file) {
+  const row = document.createElement('div')
+  row.className = 'dsse-row'
+  row.innerHTML = `
+    <button class="dsse-row-open" type="button" title="${file.rel}\n点击在侧栏预览">
+      <svg class="dsse-fileicon" data-bucket="${file.bucket}" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+      <span class="dsse-name">${file.name}</span>
+      <span class="dsse-size">${file.size}</span>
+    </button>
+    <div class="dsse-row-actions">
+      <button class="dsse-copy-btn" data-mode="rel" type="button" title="一键复制相对路径：${file.rel}">复制</button>
+      <button class="dsse-copy-btn" data-mode="abs" type="button" title="复制绝对路径：F:/dsh-plugin/dsh-skill-evolve/${file.rel}">绝</button>
+    </div>
+  `
+  row.querySelector('.dsse-row-open').addEventListener('click', (e) => {
+    spawnRipple(row, e)
+    showToast(`在右侧栏预览：${file.rel}`)
+  })
+  row.querySelectorAll('.dsse-copy-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation()
+      const text = btn.dataset.mode === 'abs' ? `F:/dsh-plugin/dsh-skill-evolve/${file.rel}` : file.rel
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {})
+      const orig = btn.textContent
+      btn.dataset.ok = 'true'
+      btn.textContent = '✓'
+      row.dataset.copied = 'true'
+      spawnSparks(btn)
+      showToast(`已复制${btn.dataset.mode === 'abs' ? '绝对' : '相对'}路径（0px 跳动）：${text}`)
+      setTimeout(() => {
+        btn.dataset.ok = 'false'
+        btn.textContent = orig
+        row.dataset.copied = 'false'
+      }, 1400)
+    })
+  })
+  return row
+}
+turnFiles.forEach((f) => document.getElementById('files-turn').appendChild(makeFileRow(f)))
+earlierFiles.forEach((f) => document.getElementById('files-earlier').appendChild(makeFileRow(f)))
+
+const filesToggle = document.getElementById('files-toggle')
+const filesToggleText = document.getElementById('files-toggle-text')
+const filesWrap = document.getElementById('files-wrap')
+filesToggle.addEventListener('click', () => {
+  const open = filesWrap.dataset.open !== 'true'
+  filesWrap.dataset.open = String(open)
+  filesToggle.setAttribute('aria-expanded', String(open))
+  filesToggleText.textContent = open ? '收起' : '其余 4 个'
+})
+
+// 建议芯片与幽灵输入演示
+const composer = document.getElementById('composer')
+const ghost = document.getElementById('ghost')
+document.querySelectorAll('.dsse-suggest-item').forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    spawnRipple(btn, e)
+    composer.value = btn.dataset.chip
+    ghost.dataset.shown = 'false'
+    showToast(`已填入并发送建议：「${btn.dataset.chip}」`)
+  })
+})
+composer.addEventListener('input', () => {
+  ghost.dataset.shown = composer.value.length === 0 ? 'true' : 'false'
+})
+composer.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab' && composer.value.length === 0) {
+    e.preventDefault()
+    composer.value = ghost.querySelector('.dsse-ghost-text').textContent
+    ghost.dataset.shown = 'false'
+    showToast('Tab 仅填入草稿，不直接发送')
+  }
+})
+
+// 设置弹窗非对称阻尼开关
+const layer = document.getElementById('settings-layer')
+const openSettings = () => { layer.dataset.open = 'true' }
+const closeSettings = () => { layer.dataset.open = 'false' }
+document.getElementById('btn-settings').addEventListener('click', openSettings)
+document.getElementById('settings-close').addEventListener('click', closeSettings)
+document.getElementById('settings-done').addEventListener('click', closeSettings)
+layer.addEventListener('click', (e) => { if (e.target === layer) closeSettings() })
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && layer.dataset.open === 'true') closeSettings() })
+
+// 实时实测高度
+function measureHeights() {
+  const h = Math.round(document.getElementById('card-skills').getBoundingClientRect().height)
+  document.getElementById('metric-skill').textContent = `技能卡实测：${h}px（旧版 238px）`
+}
+window.addEventListener('load', () => { measureHeights(); syncFilterThumb() })
+setTimeout(measureHeights, 60)
+</script>
+</body>
+</html>

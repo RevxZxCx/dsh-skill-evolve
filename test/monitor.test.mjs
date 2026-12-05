@@ -34,6 +34,8 @@ function check(label, condition, detail) {
 
 import {
   placeMonitor,
+  snapMonitorWidth,
+  MONITOR_WIDTH_TIERS,
   TURN_RAIL_WIDTH,
   MONITOR_MIN_WIDTH,
   MONITOR_MAX_WIDTH,
@@ -196,6 +198,16 @@ check('the prose floor is below the host clamp floor', MONITOR_MIN_PROSE < 680, 
   // budget only ever pulls the width down, never up.
   const modest = placeMonitor({ columnRect: { left: 0, top: 0, right: 1600, bottom: 800 }, width: 240, proseWidth: 560 })
   check('a narrow ask is honoured when the rail costs more', modest.width === 240, String(modest.width))
+}
+
+{
+  check('three discrete drag tiers span min..max', JSON.stringify(MONITOR_WIDTH_TIERS) === JSON.stringify([220, 340, 460]), JSON.stringify(MONITOR_WIDTH_TIERS))
+  check('below 220 snaps to narrow tier 220', snapMonitorWidth(150) === 220 && snapMonitorWidth(220) === 220, String(snapMonitorWidth(150)))
+  check('279 snaps down to narrow tier 220', snapMonitorWidth(279) === 220, String(snapMonitorWidth(279)))
+  check('280 midpoint ties resolve to medium tier 340', snapMonitorWidth(280) === 340 && snapMonitorWidth(281) === 340, String(snapMonitorWidth(280)))
+  check('399 snaps to medium tier 340', snapMonitorWidth(399) === 340, String(snapMonitorWidth(399)))
+  check('400+ snaps to wide tier 460', snapMonitorWidth(400) === 460 && snapMonitorWidth(401) === 460 && snapMonitorWidth(600) === 460, String(snapMonitorWidth(400)))
+  check('non-finite falls back to medium tier 340', snapMonitorWidth(Number.NaN) === 340 && snapMonitorWidth(undefined) === 340, String(snapMonitorWidth(Number.NaN)))
 }
 
 console.log(`

@@ -5,9 +5,9 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-02-status-repeat-budget.md`](./entries/2026-12-02-status-repeat-budget.md)（2026-12-02）
-- **摘要**：第二期落地：命令/脚本重复提醒、跨环境形状识别、快捷方式预算分流
-- **记录基线**：5155 passed / 0 failed → 5177 passed / 0 failed（含 P3 收尾）
+- **最近状态条目**：[`2026-12-05-status-ui-hover-sweep.md`](./entries/2026-12-05-status-ui-hover-sweep.md)（2026-12-05）
+- **摘要**：ui-evolve 一至三期紧凑布局、动效与悬停光环重构全部闭环（含桌面端真机确认）
+- **记录基线**：gate:fast 5217/0（perf-budget 3.8 ms）；mutate-language-and-files 218/218、mutate-checklist-panel 141/141、mutate-panel 14/14
 
 ## 2. 进行中任务（`docs/tasks/`）
 
@@ -23,21 +23,21 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-05 | status | S-20261205-ui-hover-sweep / verified | ui-evolve 一至三期紧凑布局、动效与悬停光环重构全部闭环（含桌面端真机确认） | [`2026-12-05-status-ui-hover-sweep.md`](./entries/2026-12-05-status-ui-hover-sweep.md) |
+| 2026-12-05 | status | S-20261205-ui-compact-ux-v2 / superseded | ui-evolve 二期实机打磨落地：统一顶部切换操作条、全宽渐隐、卡片悬停、单复制菜单与三档吸附 | [`2026-12-05-status-ui-compact-ux-v2.md`](./entries/2026-12-05-status-ui-compact-ux-v2.md) |
+| 2026-12-05 | review | R-20261205-ui-hover-sweep / closed | ui-evolve 元素悬停与总结展开光环补充打磨独立审查：0 P0/P1/P2，1 条既有 P3 只记不修 | [`2026-12-05-review-ui-hover-sweep.md`](./entries/2026-12-05-review-ui-hover-sweep.md) |
+| 2026-12-05 | review | R-20261205-ui-compact-ux-v2 / closed | ui-evolve 二期打磨独立审查：3 单元首轮 2 P1 + 5 P2 + 1 P3，全修后增量收敛至 0 P0/P1/P2 | [`2026-12-05-review-ui-compact-ux-v2.md`](./entries/2026-12-05-review-ui-compact-ux-v2.md) |
+| 2026-12-04 | status | S-20261204-ui-compact-ux / superseded | ui-evolve 紧凑布局、6 项交互重构与 GPU 合成动效落地（待重启宿主真机验收） | [`2026-12-04-status-ui-compact-ux.md`](./entries/2026-12-04-status-ui-compact-ux.md) |
+| 2026-12-04 | review | R-20261204-ui-compact-ux / closed | ui-evolve 紧凑交互与动效重构独立审查：4 单元首轮 2 P1 + 8 P2 + 2 P3，修复后增量收敛至 0 P0/P1/P2 | [`2026-12-04-review-ui-compact-ux.md`](./entries/2026-12-04-review-ui-compact-ux.md) |
 | 2026-12-02 | status | S-20261202-repeat-budget / applied | 第二期落地：命令/脚本重复提醒、跨环境形状识别、快捷方式预算分流 | [`2026-12-02-status-repeat-budget.md`](./entries/2026-12-02-status-repeat-budget.md) |
 | 2026-12-02 | status | S-20261202-live-verify / verified | 建议带真机通过路由层验收：agent 段与 promote 拒绝都在活宿主上确认；基线 5050 通过 / 0 失败 | [`2026-12-02-status-live-verify.md`](./entries/2026-12-02-status-live-verify.md) |
 | 2026-12-02 | status | S-20261202-docs-audit / done | 收尾文档审计：七处过期或缺失的登记补上，基线 5177 通过 / 0 失败 | [`2026-12-02-status-docs-audit.md`](./entries/2026-12-02-status-docs-audit.md) |
 | 2026-12-02 | status | S-20261202-band-live-verify / pending_live_verify | 灰带六项真机验收：五项通过，剩「被要求 → 进用户栏」等用户一句话触发 | [`2026-12-02-status-band-live-verify.md`](./entries/2026-12-02-status-band-live-verify.md) |
+| 2026-12-02 | review | R-20261202-suggest-route / closed | 建议路由兜底的独立审查：无 P0/P1/P2，6 条 P3 只记不修 | [`2026-12-02-review-suggest-route.md`](./entries/2026-12-02-review-suggest-route.md) |
 | 2026-12-02 | review | R-20261202-repeat-budget / closed | 命令重复提醒与预算分流：6 单元独立审查，5 个 P2 已修、1 个 P3 只记 | [`2026-12-02-review-repeat-budget.md`](./entries/2026-12-02-review-repeat-budget.md) |
 | 2026-12-02 | review | R-20261202-p3-round / closed | P3 收尾轮审查：2 单元，1 P2 + 3 P3（全是空断言），已修并逐条证明会失败 | [`2026-12-02-review-p3-round.md`](./entries/2026-12-02-review-p3-round.md) |
 | 2026-12-02 | review | R-20261202-command-shortcuts / applied | 命令校验放宽的独立审查：1 P2（Unicode 行分隔符）已修，3 P3 只记 | [`2026-12-02-review-command-shortcuts.md`](./entries/2026-12-02-review-command-shortcuts.md) |
-| 2026-12-02 | decision | D-20261202-repeat-budget / applied | 命令重复检测按参数形状跨环境，快捷方式预算按「谁要求」分流 | [`2026-12-02-decision-repeat-budget.md`](./entries/2026-12-02-decision-repeat-budget.md) |
-| 2026-12-02 | decision | D-20261202-command-shortcuts / applied | 放宽用户快捷栏的命令校验：/ 命令与单行 shell 行都收 | [`2026-12-02-decision-command-shortcuts.md`](./entries/2026-12-02-decision-command-shortcuts.md) |
-| 2026-12-01 | status | S-20261201-docs-audit / done | 文档审计：四处过期或缺失的登记补上，基线 4958 通过 / 0 失败 | [`2026-12-01-status-docs-audit.md`](./entries/2026-12-01-status-docs-audit.md) |
-| 2026-12-01 | status | S-20261201-agent-shortcuts / verified | 建议带落地：模型快捷方式写会话文档、固化才进用户栏；基线 5045 通过 / 0 失败 | [`2026-12-01-status-agent-shortcuts.md`](./entries/2026-12-01-status-agent-shortcuts.md) |
-| 2026-12-01 | review | R-20261201-quick-count-sweep / applied | 快捷方式卡片：编辑按钮旁的 n/20 计数 + 折叠时按钮上的整圈彩色流转光 | [`2026-12-01-review-quick-count-sweep.md`](./entries/2026-12-01-review-quick-count-sweep.md) |
-| 2026-12-01 | review | R-20261201-agent-shortcuts / applied | 建议带首轮审查：6 个一次性子代理，1 P1 + 10 P2 已修，12 P3 只记不修 | [`2026-12-01-review-agent-shortcuts.md`](./entries/2026-12-01-review-agent-shortcuts.md) |
-| 2026-12-01 | decision | D-20261201-agent-shortcuts / applied | 模型的快捷方式建议写进会话文档的「建议带」，固化才进用户快捷栏 | [`2026-12-01-decision-agent-shortcuts.md`](./entries/2026-12-01-decision-agent-shortcuts.md) |
-| 2026-11-30 | review | R-20261130-quick-workspace-split / applied | 快捷方式两处缺陷拆成两条台账，补上"替身比宿主更宽松"与"回退断言必须两侧都有值"两条教训 | [`2026-11-30-review-quick-workspace-split.md`](./entries/2026-11-30-review-quick-workspace-split.md) |
+| 2026-12-02 | defect | DEF-20261202-suggest-route / fixed-pending-live-verify | 建议芯片几乎不产出——路由兜底调了宿主没有的 modelCatalog，替身比宿主宽松；关思考的 profile 补丁在同日重写中丢失 | [`2026-12-02-defect-suggestion-route.md`](./entries/2026-12-02-defect-suggestion-route.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
