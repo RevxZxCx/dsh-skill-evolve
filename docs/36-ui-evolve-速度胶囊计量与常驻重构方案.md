@@ -1,6 +1,6 @@
 # 36 · `ui-evolve` 顶栏速度显示胶囊计量与常驻重构方案
 
-> **状态**：**已实施**（2026-12-05 代码、四套单测与两套变异落地；决策见 [`handover/entries/2026-12-05-decision-speed-v2.md`](./handover/entries/2026-12-05-decision-speed-v2.md)，真机重启验收待闭环）  
+> **状态**：**已实施并入库推送**（2026-12-06 提交 `f5b13b4` 已推送 `origin/master`，独立审查 8 单元 + delta 复核收敛至 `0 P0/P1/P2` 且权威接管升级为共享 `revision`；决策见 [`handover/entries/2026-12-05-decision-speed-v2.md`](./handover/entries/2026-12-05-decision-speed-v2.md)，收尾基线见 [`handover/entries/2026-12-06-status-speed-wrapup.md`](./handover/entries/2026-12-06-status-speed-wrapup.md)；宿主已加载新代码，仅剩四项目视确认）  
 > **适用手册**：[`docs/27-开发与集成手册.md`](./27-开发与集成手册.md) §2 / §7、[`docs/28-性能审查手册.md`](./28-性能审查手册.md)、[`docs/35-ui-evolve-UI设计与扩展规范手册.md`](./35-ui-evolve-UI设计与扩展规范手册.md)  
 > **修订历史决策**：本方案取代 [`handover/02-decisions.md`](./handover/02-decisions.md) 中 `D-82` 的「仅计 `text-delta` 并跳过工具调用结算」旧口径，实施完成后须在 `docs/handover/entries/` 落盘 `D-20261205-speed-v2` 并运行 `npm run handover:build`。
 

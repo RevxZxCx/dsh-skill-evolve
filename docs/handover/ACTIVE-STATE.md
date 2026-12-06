@@ -5,9 +5,9 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-05-status-ui-hover-sweep.md`](./entries/2026-12-05-status-ui-hover-sweep.md)（2026-12-05）
-- **摘要**：ui-evolve 一至三期紧凑布局、动效与悬停光环重构全部闭环（含桌面端真机确认）
-- **记录基线**：gate:fast 5217/0（perf-budget 3.8 ms）；mutate-language-and-files 218/218、mutate-checklist-panel 141/141、mutate-panel 14/14
+- **最近状态条目**：[`2026-12-06-status-speed-wrapup.md`](./entries/2026-12-06-status-speed-wrapup.md)（2026-12-06）
+- **摘要**：收尾审计：速度胶囊重构、中档宽度与变异计分修复均已入库推送，活手册与基线视图已对齐
+- **记录基线**：gate:fast 5398 passed / 0 failed（perf-budget elapsed 3.6–4.9 ms / state-file-bytes 41,941 B）；mutate-speed 74/74、mutate-persistence 84/84、mutate-guards 8/8、mutate-checklist-panel 141/141
 
 ## 2. 进行中任务（`docs/tasks/`）
 
@@ -24,6 +24,7 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-06 | status | S-20261206-speed-wrapup / done | 收尾审计：速度胶囊重构、中档宽度与变异计分修复均已入库推送，活手册与基线视图已对齐 | [`2026-12-06-status-speed-wrapup.md`](./entries/2026-12-06-status-speed-wrapup.md) |
 | 2026-12-06 | defect | DEF-20261206-mutation-runner-crash-scoring / fixed | 变异脚本把「没跑出 tally 的套件」算成负数，抵消真实失败，三条已被杀死的变异被报成 SURVIVED | [`2026-12-06-defect-mutation-runner-crash-scoring.md`](./entries/2026-12-06-defect-mutation-runner-crash-scoring.md) |
 | 2026-12-06 | defect | DEF-20261206-monitor-tier-default / fixed | 监视列三档宽度的中间档（340）比默认宽度（300）宽，一次吸附就把没人拖过的列拉宽 | [`2026-12-06-defect-monitor-tier-default.md`](./entries/2026-12-06-defect-monitor-tier-default.md) |
 | 2026-12-05 | status | S-20261205-ui-hover-sweep / verified | ui-evolve 一至三期紧凑布局、动效与悬停光环重构全部闭环（含桌面端真机确认） | [`2026-12-05-status-ui-hover-sweep.md`](./entries/2026-12-05-status-ui-hover-sweep.md) |
@@ -38,7 +39,6 @@
 | 2026-12-02 | status | S-20261202-repeat-budget / applied | 第二期落地：命令/脚本重复提醒、跨环境形状识别、快捷方式预算分流 | [`2026-12-02-status-repeat-budget.md`](./entries/2026-12-02-status-repeat-budget.md) |
 | 2026-12-02 | status | S-20261202-live-verify / verified | 建议带真机通过路由层验收：agent 段与 promote 拒绝都在活宿主上确认；基线 5050 通过 / 0 失败 | [`2026-12-02-status-live-verify.md`](./entries/2026-12-02-status-live-verify.md) |
 | 2026-12-02 | status | S-20261202-docs-audit / done | 收尾文档审计：七处过期或缺失的登记补上，基线 5177 通过 / 0 失败 | [`2026-12-02-status-docs-audit.md`](./entries/2026-12-02-status-docs-audit.md) |
-| 2026-12-02 | status | S-20261202-band-live-verify / pending_live_verify | 灰带六项真机验收：五项通过，剩「被要求 → 进用户栏」等用户一句话触发 | [`2026-12-02-status-band-live-verify.md`](./entries/2026-12-02-status-band-live-verify.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
