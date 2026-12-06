@@ -4,7 +4,7 @@
 // and runs the suites that could notice. A mutation that changes behaviour but kills
 // no assertion is a coverage gap, so it is reported as SURVIVED and fails the run.
 //
-// Two failure modes have burned this script before, and both are guarded now:
+// Three failure modes have burned this script before, and all three are guarded now:
 //
 //   * An anchor that no longer matches. String.replace silently returns the input
 //     unchanged, so the mutation never happened while the suites still passed. That
@@ -15,6 +15,13 @@
 //     a mutated file leaves `if (false)` on disk, and the *next* run then reads that
 //     as its baseline and reports every anchor as missing. The script therefore
 //     refuses to start unless the file still matches git HEAD.
+//   * A suite that prints no tally at all. `failures` answered -1 for those, and
+//     -1 used to be *added* to the other suites' failures — so one suite that could
+//     not run (a path that does not exist, a crash before the tally) cancelled a
+//     real failure and turned a killed mutation into a SURVIVED one. That is how
+//     three mutations whose assertions genuinely fail were reported as coverage
+//     gaps. A missing tally is now its own outcome and is fatal, exactly as
+//     `mutate-speed.mjs` and `mutate-persistence.mjs` already treat it.
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -127,19 +134,32 @@ for (const mutation of mutations) {
   fs.writeFileSync(gutter, mutated)
   try {
     run({ ref: 'scripts/sync-gutter.mjs' })
-    const gutterOut = run({ ref: 'test/gutter.test.mjs' })
-    const driftOut = run({ ref: 'test/gutter-drift.test.mjs' })
-    // The client suite runs because it owns the call sites: a placement change
-    // that only breaks what the bundle asks for shows up there, not in gutter.
-    const clientOut = run({ ref: 'test/client.test.mjs' })
-    // `placeNear` lives in its own suite. Leaving it out is how three of its
-    // mutations reported SURVIVED: the suites that were run do not assert on it.
-    const nearOut = run({ ref: 'test/placeNear.test.mjs' })
-    const killed = failures(gutterOut) + failures(driftOut) + failures(clientOut) + failures(nearOut)
+    // The suites that actually exist and own this geometry. `test/gutter.test.mjs`
+    // used to be named here and does not exist: `node` answered MODULE_NOT_FOUND,
+    // `failures` answered -1 for the missing tally, and that -1 cancelled real
+    // failures in the suites below. `monitor.test.mjs` is the one that owns
+    // `placeMonitor` and the width tiers, which is what the earlier name was
+    // reaching for.
+    const suites = [
+      'test/gutter-drift.test.mjs',
+      'test/monitor.test.mjs',
+      'test/client.test.mjs',
+      'test/placeNear.test.mjs',
+    ]
+    const outputs = suites.map((ref) => run({ ref }))
+    const counts = outputs.map(failures)
+    // A suite that printed no tally is its own outcome. It is never added to the
+    // others: a crash means "this run proved nothing", not "this mutation is fine".
+    const crashed = counts.filter((count) => count < 0).length
+    const failed = counts.filter((count) => count > 0).reduce((sum, count) => sum + count, 0)
     results.push({
       label: mutation.label,
-      outcome: killed > 0 ? `killed by ${killed}` : 'SURVIVED',
-      detail: [gutterOut, driftOut, clientOut, nearOut].map((out) => out.trim().split('\n').pop()).join(' | '),
+      outcome: crashed > 0
+        ? `CRASHED (${crashed} suite(s) printed no tally)`
+        : failed > 0
+          ? `killed by ${failed}`
+          : 'SURVIVED',
+      detail: outputs.map((out) => out.trim().split('\n').pop()).join(' | '),
     })
   } finally {
     fs.writeFileSync(gutter, original)
@@ -156,13 +176,15 @@ for (const result of results) {
 
 const killedCount = results.filter((result) => result.outcome.startsWith('killed')).length
 const survivors = results.filter((result) => result.outcome === 'SURVIVED').length
+const crashedCount = results.filter((result) => result.outcome.startsWith('CRASHED')).length
 console.log(`\n${killedCount}/${results.length} mutations killed`)
 
 const after = run({ ref: 'test/run.mjs' })
 const afterFailures = failures(after)
 console.log('after restore:', after.trim().split('\n').pop())
 
-// A survivor is a coverage gap. So is a fatal anchor problem, and so is a suite that
-// fails after the restore — that last one is how this script once looked green while
-// two assertions were failing, because it printed the tally and exited 0 regardless.
-if (killedCount !== results.length || fatal > 0 || afterFailures !== 0) process.exitCode = 1
+// A survivor is a coverage gap. So is a fatal anchor problem, so is a suite that
+// printed no tally (that run proved nothing), and so is a suite that fails after the
+// restore — that last one is how this script once looked green while two assertions
+// were failing, because it printed the tally and exited 0 regardless.
+if (killedCount !== results.length || fatal > 0 || crashedCount > 0 || afterFailures !== 0) process.exitCode = 1

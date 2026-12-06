@@ -1306,6 +1306,7 @@ function failures(output) {
 
 function run(files) {
   let total = 0
+  let crashed = 0
   const detail = []
   for (const file of files) {
     let output = ''
@@ -1315,14 +1316,29 @@ function run(files) {
       output = `${error.stdout ?? ''}${error.stderr ?? ''}`
     }
     const count = failures(output)
+    // A suite that printed no tally proved nothing. Counting its `FAIL ` lines
+    // gives zero — it died before printing any — and zero reads as "no failures",
+    // so the mutation would be reported SURVIVED. That is the same shape that
+    // masked three genuinely killed mutations in `mutate-guards.mjs`; a missing
+    // tally is its own outcome here too.
+    if (/(\d+) passed, (\d+) failed/.test(output) === false) {
+      crashed += 1
+      detail.push(`${file}: no tally`)
+      continue
+    }
     total += count
     if (count > 0) detail.push(`${file}: ${count}`)
   }
-  return { total, detail: detail.join(' ') }
+  return { total, crashed, detail: detail.join(' ') }
 }
 
 let killed = 0
 let survived = 0
+// `failed` is an anchor problem (missing or ambiguous), which the summary reports
+// as "not applied". A suite that printed no tally is a different thing entirely —
+// the run proved nothing — so it gets its own counter rather than being counted
+// as a drifting anchor, which would send the next reader hunting for one.
+let crashed = 0
 let failed = 0
 const notes = []
 
@@ -1345,7 +1361,10 @@ for (const mutation of mutations) {
   try {
     writeWithRetry(path, windows ? mutated.split('\n').join('\r\n') : mutated)
     const result = run(mutation.suites)
-    if (result.total > 0) {
+    if (result.crashed > 0) {
+      crashed += 1
+      notes.push(`CRASHED      ${mutation.label} — ${result.detail}`)
+    } else if (result.total > 0) {
       killed += 1
       notes.push(`KILLED       ${mutation.label} — ${result.detail}`)
     } else {
@@ -1358,5 +1377,5 @@ for (const mutation of mutations) {
 }
 
 for (const note of notes) console.log(note)
-console.log(`\n${killed} killed, ${survived} survived, ${failed} not applied`)
-process.exit(survived === 0 && failed === 0 ? 0 : 1)
+console.log(`\n${killed} killed, ${survived} survived, ${crashed} crashed, ${failed} not applied`)
+process.exit(survived === 0 && crashed === 0 && failed === 0 ? 0 : 1)
