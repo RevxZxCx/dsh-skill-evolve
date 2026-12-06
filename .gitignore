@@ -1,5 +1,8 @@
 node_modules/
 .dsh-ops-*.lock
+# Runtime mutex lock held while `npm run gate:mutate` is running; never commit or treat as a source change.
+.mutate.lock
+.mutate.lock.cleanup
 *.log
 # One-off patch and probe scripts written while developing; the ones worth keeping
 # live in scripts/ and have tests of their own.

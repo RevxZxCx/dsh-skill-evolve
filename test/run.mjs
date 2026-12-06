@@ -23,10 +23,20 @@ import { spawnSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assertNoActiveMutateLock } from '../scripts/mutation-lock.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const suitesDir = process.env.SKILL_EVOLVE_TEST_DIR ?? here
 const filter = process.argv[2]
+
+const lockGuard = assertNoActiveMutateLock({ root: join(here, '..') })
+if (lockGuard.cleanedStale) {
+  console.warn(`WARN [test/run.mjs] cleaned stale .mutate.lock (${lockGuard.staleReason}); verify working tree with git status.`)
+}
+if (!lockGuard.ok) {
+  console.error(`FAIL [test/run.mjs] ${lockGuard.reason}`)
+  process.exit(1)
+}
 // A suite that loops forever (not a pending promise - the host would report
 // that - but a real spin) would otherwise wedge the runner with no output.
 // The budget is generous because the slowest suite here spawns children.

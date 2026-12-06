@@ -5,9 +5,9 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-06-status-ui-settings-review-redesign.md`](./entries/2026-12-06-status-ui-settings-review-redesign.md)（2026-12-06）
-- **摘要**：设置弹窗与候选审核按 docs/37 重构落地，独立审查两轮收敛
-- **记录基线**：gate:fast 5513 passed / 0 failed；gate:mutate --changed 6 套 0 survived；真机验收通过（设置弹窗 562x442、候选审核 822x562）
+- **最近状态条目**：[`2026-12-07-status-workflow-guards.md`](./entries/2026-12-07-status-workflow-guards.md)（2026-12-07）
+- **摘要**：流程优化三项护栏落地（审查并发≤3、禁空转轮询、防死锁 .mutate.lock）并收尾推送
+- **记录基线**：gate:fast 5540 passed / 0 failed；独立审查两轮 0 P0/P1/P2
 
 ## 2. 进行中任务（`docs/tasks/`）
 
@@ -24,6 +24,9 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-07 | status | S-20261207-workflow-guards / done | 流程优化三项护栏落地（审查并发≤3、禁空转轮询、防死锁 .mutate.lock）并收尾推送 | [`2026-12-07-status-workflow-guards.md`](./entries/2026-12-07-status-workflow-guards.md) |
+| 2026-12-07 | review | R-20261207-workflow-guards / closed | 开发流程三项护栏独立审查：首轮 1 条 P2 过期锁清理竞态修复，delta 复核 0 发现 | [`2026-12-07-review-workflow-guards.md`](./entries/2026-12-07-review-workflow-guards.md) |
+| 2026-12-07 | decision | D-20261207-workflow-guards / applied | 流程优化三项护栏：审查并发≤3、禁空转轮询与防死锁变异互斥锁 | [`2026-12-07-decision-workflow-guards.md`](./entries/2026-12-07-decision-workflow-guards.md) |
 | 2026-12-06 | status | S-20261206-ui-settings-review-redesign / done | 设置弹窗与候选审核按 docs/37 重构落地，独立审查两轮收敛 | [`2026-12-06-status-ui-settings-review-redesign.md`](./entries/2026-12-06-status-ui-settings-review-redesign.md) |
 | 2026-12-06 | status | S-20261206-ui-process-optimizations / done | 开发流程优化落地：变异写盘重试、live-probe 探针、审查按单元喂 diff | [`2026-12-06-status-ui-process-optimizations.md`](./entries/2026-12-06-status-ui-process-optimizations.md) |
 | 2026-12-06 | status | S-20261206-ui-monitor-page-lifecycle / superseded | 监控侧栏页面生命周期修复：换页隐藏并归还宽度、新会话恢复显示、宿主侧栏开合后归位 | [`2026-12-06-status-ui-monitor-page-lifecycle.md`](./entries/2026-12-06-status-ui-monitor-page-lifecycle.md) |
@@ -36,9 +39,6 @@
 | 2026-12-06 | decision | D-20261206-ui-settings-review-redesign / applied | 设置与候选审核界面按 docs/37 重构，并采用 D1–D4 推荐默认 | [`2026-12-06-decision-ui-settings-review-redesign.md`](./entries/2026-12-06-decision-ui-settings-review-redesign.md) |
 | 2026-12-06 | decision | D-20261206-process-optimizations / applied | 开发流程提速：变异写盘统一重试、真机探针脚本化、审查按单元喂 diff | [`2026-12-06-decision-process-optimizations.md`](./entries/2026-12-06-decision-process-optimizations.md) |
 | 2026-12-05 | status | S-20261205-ui-hover-sweep / verified | ui-evolve 一至三期紧凑布局、动效与悬停光环重构全部闭环（含桌面端真机确认） | [`2026-12-05-status-ui-hover-sweep.md`](./entries/2026-12-05-status-ui-hover-sweep.md) |
-| 2026-12-05 | status | S-20261205-ui-compact-ux-v2 / superseded | ui-evolve 二期实机打磨落地：统一顶部切换操作条、全宽渐隐、卡片悬停、单复制菜单与三档吸附 | [`2026-12-05-status-ui-compact-ux-v2.md`](./entries/2026-12-05-status-ui-compact-ux-v2.md) |
-| 2026-12-05 | status | S-20261205-speed-capsule-v2 / pending_live_verify | ui-evolve 速度胶囊计量与常驻重构落地（代码、测试、变异闭环，待重启宿主真机验收） | [`2026-12-05-status-speed-capsule-v2.md`](./entries/2026-12-05-status-speed-capsule-v2.md) |
-| 2026-12-05 | review | R-20261205-ui-hover-sweep / closed | ui-evolve 元素悬停与总结展开光环补充打磨独立审查：0 P0/P1/P2，1 条既有 P3 只记不修 | [`2026-12-05-review-ui-hover-sweep.md`](./entries/2026-12-05-review-ui-hover-sweep.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

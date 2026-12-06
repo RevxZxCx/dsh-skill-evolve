@@ -15,6 +15,7 @@
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { acquireMutateLock, CHILD_ENV_KEY, releaseMutateLock } from './mutation-lock.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -159,13 +160,42 @@ function main() {
   for (const s of selected) console.log(`  - ${s}`)
   if (dryRun) process.exit(0)
 
-  for (const script of selected) {
-    console.log(`\n=== [gate:mutate] node ${script} ===`)
-    const res = spawnSync(process.execPath, [script], { cwd: root, stdio: 'inherit' })
-    if ((res.status ?? 1) !== 0) {
-      console.error(`\nFAIL [gate:mutate] ${script} exited with code ${res.status ?? 1}.`)
-      process.exit(res.status ?? 1)
+  const lock = acquireMutateLock({
+    root,
+    suites: selected,
+    command: `node scripts/gate-mutate.mjs ${args.join(' ')}`.trim(),
+  })
+  if (!lock.ok) {
+    console.error(`FAIL [gate:mutate] ${lock.reason}`)
+    process.exit(1)
+  }
+
+  const cleanup = () => releaseMutateLock(lock)
+  process.on('exit', cleanup)
+  process.on('SIGINT', () => {
+    cleanup()
+    process.exit(130)
+  })
+  process.on('SIGTERM', () => {
+    cleanup()
+    process.exit(143)
+  })
+
+  try {
+    for (const script of selected) {
+      console.log(`\n=== [gate:mutate] node ${script} ===`)
+      const res = spawnSync(process.execPath, [script], {
+        cwd: root,
+        stdio: 'inherit',
+        env: { ...process.env, [CHILD_ENV_KEY]: '1' },
+      })
+      if ((res.status ?? 1) !== 0) {
+        console.error(`\nFAIL [gate:mutate] ${script} exited with code ${res.status ?? 1}.`)
+        process.exit(res.status ?? 1)
+      }
     }
+  } finally {
+    cleanup()
   }
 
   console.log(`\nPASS [gate:mutate] all ${selected.length} selected mutation suites passed.`)
