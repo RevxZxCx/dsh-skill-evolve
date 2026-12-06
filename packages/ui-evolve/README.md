@@ -931,27 +931,37 @@ started typing is worse than no answer. Nothing on this path is `await`ed by the
 event loop, which is the defect Qoder shipped and fixed in 0.4.2.
 
 
-**Only in a conversation.** The host renders `[data-conversation-content]` on
-*every* page — the conversation, the settling state while one opens, and the
-launcher for a new one — so "I found the conversation body" says nothing about
-which page this is. The same element carries `data-content-phase`, which the host
-sets to `active`, `settling`, or `hero`. The overlay reads that attribute during
-every measurement and draws nothing when it is `hero`.
+**Only where there is a conversation body.** The host renders
+`[data-conversation-content]` for a conversation, a settling one, and the
+new-session page — and the column belongs on all three. A new session is exactly
+where the quick card and the pending queue are worth seeing, so the overlay draws
+there too. What it does *not* draw on is a page with no conversation body at all:
+the plugin list, the MCP manager, and the other settings surfaces. That is the
+question the layout can answer, and it is the rule the overlay follows.
 
-A missing attribute keeps the cards. The check is `phase === "hero"`, not
-`phase !== "active"`, and that asymmetry is deliberate: a host older than this
-plugin does not publish the attribute at all, and for that host the honest answer
-is to behave as it did before rather than to silently remove the panel everywhere.
+It used to read `data-content-phase` and hide on `hero`, which conflated the
+launcher with a new session and removed the panel from the page a person starts
+on. The attribute is still watched — a phase change can restyle the body without
+resizing it — but it no longer decides visibility. A host that publishes no
+attribute is unaffected.
 
-Sizes are watched with a `ResizeObserver`, but the phase is not a size — the host's
-three variants change the styles of children, not necessarily the rectangle of
-the element that carries the attribute. So a `MutationObserver` watches
-`documentElement` for attribute changes filtered to `data-content-phase`, and a
-change triggers one re-measurement. It filters on attributes alone: a `childList`
-observer on the conversation would fire once per streamed token, which is the one
-cost this overlay cannot pay.
+**Leaving the conversation is a subtree swap.** The host replaces everything
+below its stable `[data-slot="main"]` node when the page changes: the conversation
+slot, the content body, and every observer parked inside them are gone at once.
+The overlay therefore watches that stable slot's direct children (never the
+subtree — that would fire on every streamed token). When the body disappears the
+next measurement finds nothing, hides the column, and hands the reserved width
+back; when a body appears again the same record re-attaches the observers and
+draws it.
 
-`settling` draws the cards. So does a host that publishes no attribute at all.
+Sizes are watched with a `ResizeObserver` that is **re-pointed at whatever body
+exists now** on every measurement. A host that swaps the body leaves the old
+observer attached to a detached node, and the column then keeps the box it had
+before the swap — which is the "opened the sidebar and the column stayed in the
+middle, closing it did not bring it back" report. The right column's open state is
+read from either `data-rightbar-collapsed` (older hosts, absent while open) or
+`data-dsh-header-rightbar-open` (newer hosts, present while open); either one
+makes the column step aside.
 
 **How it learns: a pushed stream, with a slow timer behind it.** The client holds
 one `EventSource` open on `GET /api/ui-evolve/events?agent=…` and calls

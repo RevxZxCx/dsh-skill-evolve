@@ -127,6 +127,12 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 2. **下半区滚动列表（`.dsse-monitor-body` > `.dsse-rail[data-embedded="true"]`）**：
    - 卡片间统一间距 `gap: 8px`；
    - **空即隐藏原则**：没有任何可展示内容时整张卡片返回 `null` 不占位（严禁画出一张空卡片写“暂无数据”）。
+3. **监视列的显示条件是「当前页面有会话体」，不是 `data-content-phase`**：
+   - 会话页、正在打开的会话页、**新会话 hero 页**都画监视列；新会话页的「建议」队列与快捷卡正是开始工作前要看的内容。
+   - 插件、MCP 管理器等没有 `[data-conversation-content]` 的页面一律不画，并且必须把 `--dsse-monitor-reserve` 与 `data-dsse-monitor` / `data-dsse-turn-rail` 归零，不能留下一条看不见的 300 px 缩进。
+   - 离开会话时宿主会把 `[data-slot="main"]` 下的整棵子树替换掉，任何挂在旧子树里的 observer 都会一起失效；页面级 observer 必须挂在**稳定外层 slot**（不超过 app frame 的最高 `data-slot`），只监听直接子节点（`subtree` 会在每个流式 token 上触发）。
+   - 正文的 `ResizeObserver` 必须在每次测量时重新指向**当前**的 `[data-conversation-content]`；宿主换页/换会话后继续盯旧节点会让列宽停在旧几何（DEF-20261206-monitor-page-lifecycle）。
+   - 右栏打开状态读两个信号：旧宿主的 `data-rightbar-collapsed` 缺失，或新宿主的 `data-dsh-header-rightbar-open` 存在；任一成立都让监视列让位。
 
 ### 4.3 三种标准高密度正文模板
 

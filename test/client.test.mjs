@@ -751,7 +751,13 @@ function boot(options) {
   //
   // So the node itself is replaceable here, and `swapConversation` below models
   // the swap: new object, new identity, one childList record on the slot.
-  const slot = { hasAttribute: (name) => name === 'data-slot', parentElement: null, children: [] }
+  // Two slots, because the live host has two and the difference is the whole
+  // page-change signal: the outer `main` slot survives a page swap, while the
+  // conversation slot inside it does not. An observer parked on the inner one
+  // is disconnected along with the page it was watching.
+  const mainSlot = { hasAttribute: (name) => name === 'data-slot', parentElement: null, children: [] }
+  const slot = { hasAttribute: (name) => name === 'data-slot', parentElement: mainSlot, children: [] }
+  mainSlot.children = [slot]
   // How many nodes sit between the slot and the content. The live page has two
   // -- `[data-slot="main.conversation"] > .root > .body > [data-conversation-content]`,
   // measured on the running host -- and the difference is not cosmetic: a host
@@ -802,9 +808,14 @@ function boot(options) {
   // One session switch, the way the page performs it: throw the node away and
   // put a different one in its place. Every observer parked on the slot hears
   // about it; nothing edits an attribute.
+  //
+  // The shape is captured once, because a page can be left (no node at all) and
+  // entered again; building the replacement from the current `conversation`
+  // would answer `null` forever after the first departure.
+  const conversationShape = conversation === null ? null : { ...conversation }
   const makeConversation = (session) =>
-    conversation === null ? null : {
-      ...conversation,
+    conversationShape === null ? null : {
+      ...conversationShape,
       getAttribute: (name) => {
         if (name === 'data-content-phase') return phaseValue === null ? null : (phaseValue ?? 'active')
         if (name === 'data-conversation-session') return session
@@ -829,6 +840,39 @@ function boot(options) {
       }
     }
     return next
+  }
+  // A page change, as the live host performs it: the whole conversation subtree
+  // underneath the stable main slot is replaced, and the main slot itself
+  // survives. Everything inside the old subtree — the conversation slot, the
+  // content parent and every observer parked on them — is gone, so only the
+  // observer on the stable main slot is delivered a record. That asymmetry is
+  // the fixture's whole point: a code path that watched the inner slot alone
+  // would go silent here. `mounted: false` leaves the page with no conversation
+  // body at all (plugins, the MCP manager); `mounted: true` puts one back.
+  const pageNode = { hasAttribute: () => false, parentElement: mainSlot, children: [] }
+  const setConversationPage = (mounted, session = sessionValue) => {
+    conversation = mounted === true ? makeConversation(session) : null
+    sessionValue = mounted === true ? session : null
+    if (conversation !== null) {
+      contentParent.children = [conversation]
+      slot.children = [wrappers[0] ?? contentParent]
+      mainSlot.children = [slot]
+    } else {
+      contentParent.children = []
+      slot.children = []
+      mainSlot.children = [pageNode]
+    }
+    for (const observer of mutationObservers) {
+      const onMain = observer.targets.some((row) => row.target === mainSlot && row.options?.childList === true)
+      if (onMain === false) continue
+      observer.trigger([{
+        type: 'childList',
+        target: mainSlot,
+        addedNodes: mounted === true ? [slot] : [pageNode],
+        removedNodes: mounted === true ? [pageNode] : [slot],
+      }])
+    }
+    return conversation
   }
 
   // The scrolling area is the box the prose is centred in *and* the box the
@@ -879,10 +923,26 @@ function boot(options) {
   // see.
   const sidebarOpen = settings.sidebarOpen
   const shellFrame = {
-    hasAttribute: (name) => (name === 'data-rightbar-collapsed' ? (sidebarOpen === true ? false : true) : false),
+    hasAttribute: (name) => {
+      if (name === 'data-rightbar-collapsed') return settings.rightbarCollapsed ?? (sidebarOpen === true ? false : true)
+      // The newer host also publishes its own open flag. A build that leaves
+      // `data-rightbar-collapsed` in place while the column is open would read
+      // as "closed" from that attribute alone, which is the squeeze the second
+      // signal exists to prevent.
+      if (name === 'data-dsh-header-rightbar-open') return settings.rightbarOpenFlag === true
+      return false
+    },
     getAttribute: (name) => (name === 'data-rightbar-collapsed' ? (sidebarOpen === true ? null : '') : null),
+    parentElement: null,
   }
   const shellOverlay = settings.sidebar === false ? null : { parentElement: shellFrame }
+  // The live tree has one more slot *above* the app frame (`[data-slot="root"]`).
+  // It must not be chosen as the page observer's target: its direct children
+  // never change. The frame is the boundary that keeps the climb on the slots
+  // the page actually swaps.
+  const rootSlot = { hasAttribute: (name) => name === 'data-slot', parentElement: null, children: [shellFrame], getAttribute: () => 'root' }
+  shellFrame.parentElement = rootSlot
+  mainSlot.parentElement = shellFrame
 
   const rootAttributes = new Map()
   const documentStub = {
@@ -932,6 +992,10 @@ function boot(options) {
     querySelector: (selector) => {
       if (selector === '[data-conversation-content]') return conversation
       if (selector === '[data-conversation-scroll]') return scrollArea
+      // The stable page slot. On the live page the conversation slot is nested
+      // inside it, and a page change replaces the child without touching this
+      // node; the overlay uses it to notice that the conversation is gone.
+      if (selector === '[data-slot="main"]') return mainSlot
       if (selector === '[data-shell-overlay]') return shellOverlay
       // The column reads the live session off the page rather than off the
       // header button's prop, so the selector has to resolve to the same
@@ -1167,6 +1231,32 @@ function boot(options) {
       disconnect() {}
     })
   }
+  // The overlay's geometry observer is a separate construction from the fold's.
+  // Most suites never provide one, which leaves that path untested: a host that
+  // replaces the conversation body is exactly where it matters, and a fixture
+  // without a ResizeObserver cannot tell "re-pointed at the new node" from
+  // "still watching the one the host threw away".
+  const stageGeometry = settings.stageResize === true && gridStaged === false
+  const geometryResize = { observers: [], targets: [], callbacks: [] }
+  if (stageGeometry) {
+    renderer.setResizeObserver(class {
+      constructor(callback) {
+        this.callback = callback
+        this.targets = []
+        this.disconnected = false
+        geometryResize.observers.push(this)
+        geometryResize.callbacks.push(callback)
+      }
+      observe(target) {
+        this.targets.push(target)
+        geometryResize.targets.push(target)
+      }
+      unobserve() {}
+      disconnect() {
+        this.disconnected = true
+      }
+    })
+  }
   renderer.setNodeForRef(
     settings.gridCells === undefined && settings.gridLayout === undefined ? fakeNode(frame) : gridNode
   )
@@ -1248,7 +1338,7 @@ function boot(options) {
     // Only a boot that stages a grid gets a stand-in: every other suite should see
     // the environment it really has, where a card that measures nothing must not
     // start watching anything.
-    gridStaged ? renderer.stagedResizeObserver : undefined,
+    gridStaged || stageGeometry ? renderer.stagedResizeObserver : undefined,
   )
 
   const module = captured.factory(moduleTable)
@@ -1298,11 +1388,18 @@ function boot(options) {
     // holds a different object, so suites that need the current one read this.
     get liveConversation() { return conversation },
     swapConversation,
-    // The nearest `data-slot` ancestor and the node the host actually replaces
-    // inside. They are two different nodes on purpose -- see the comment where
-    // they are built.
+    // Mount or unmount the conversation body inside the stable page slot. The
+    // page the host shows is a different question from which session is in it,
+    // and only this moves the former.
+    setConversationPage,
+    // The conversation slot, the stable page slot above it, and the node the
+    // host actually replaces inside. They are three different nodes on purpose
+    // -- see the comment where they are built.
     slot,
+    mainSlot,
     get contentParent() { return contentParent },
+    // Present only for a boot that staged a ResizeObserver (`stageResize`).
+    geometryResize,
     scrollArea,
     rafQueue,
     // One frame's worth of work: the observer schedules into this queue, so a
@@ -2557,6 +2654,29 @@ check(
   const tree = await instance.renderer.deepRender(cards)
   check('a closed sidebar leaves the column its place', firstByClass(tree, 'dsse-monitor') !== undefined, textOf(tree).slice(0, 60))
   check('and it charges the conversation for it', Number.parseFloat(String(instance.hostStyle.get('--dsse-monitor-reserve') ?? '0')) > 0, String(instance.hostStyle.get('--dsse-monitor-reserve')))
+}
+{
+  // A newer host publishes the right column's open state as its own attribute
+  // and is not guaranteed to drop `data-rightbar-collapsed` at the same moment.
+  // With both present, reading only the old flag answers "closed", the column
+  // stays, and the conversation the sidebar just took half of squeezes it into
+  // the middle of the window. The open flag has to win.
+  const rect = { left: 280, top: 120, right: 1920, bottom: 900, width: 1640, height: 780 }
+  const instance = boot({
+    rect,
+    proseWidth: '920px',
+    routes: panelRoutes(),
+    sidebarOpen: false,
+    rightbarCollapsed: true,
+    rightbarOpenFlag: true,
+  })
+  instance.module.apply(instance.ctx)
+  const toggle = instance.seat('toggle')
+  const cards = instance.seat('cards')
+  pressToggle(firstByClass(await instance.renderer.render(toggle, { sessionId: 'session-a' }), 'dsse-toggle'))
+  const tree = await instance.renderer.deepRender(cards)
+  check('the newer open flag takes the column aside too', firstByClass(tree, 'dsse-monitor') === undefined, textOf(tree).slice(0, 60))
+  check('and its width goes back to the conversation', instance.hostStyle.get('--dsse-monitor-reserve') === '0px', String(instance.hostStyle.get('--dsse-monitor-reserve')))
 }
 {
   // A host that renders no shell overlay at all is not evidence that its
@@ -4638,16 +4758,18 @@ function byAction(node, action) {
 }
 
 // ---------------------------------------------------------------------------
-// The launcher page is not a conversation
+// Which page the host is on
 //
 // The overlay is registered on a root-level slot, so it is mounted whether or
-// not a conversation is open. It used to find the conversation body and treat
-// that as proof of a conversation — but the host renders that element on every
-// page, including the launcher and the new-session hero. The host does publish
-// which page it is on (`data-content-phase`), so this suite pins all four
-// readings of it: an `active` conversation draws its cards, a `settling` one —
-// a conversation in the middle of opening — draws them too, a `hero` page draws
-// nothing, and a host that publishes no attribute at all keeps working.
+// not a conversation is open. The old rule read `data-content-phase` and drew
+// nothing on `hero`, which conflated the launcher with a new session and took
+// the column away from the page a person starts on. The question the layout can
+// actually answer is whether the page has a conversation body at all: the
+// new-session page does (and its quick card and pending queue are worth
+// seeing), the plugins and MCP manager pages do not.
+//
+// This suite pins both halves: every phase with a conversation body draws, and
+// a page change that removes the body hides the column and gives the width back.
 // ---------------------------------------------------------------------------
 
 {
@@ -4656,9 +4778,8 @@ function byAction(node, action) {
     ok: true,
     data: { turn: 4, calls: 3, failed: 0, summary: { text: 'SESSION FULL' }, pendingCandidates: 0, skills: { available: true, skills: [] }, mcp: [], files: [], commands: [] },
   }
-  // Two hosts, identical except for the page they say they are on. The phase is
-  // read during measurement, and this harness has no live observer to fire a
-  // second one, so the difference has to be in place from the mount.
+  // Hosts identical except for the page they say they are on. The phase is not
+  // what decides visibility any more, so all three must draw.
   const launch = async (phase) => {
     const instance = boot({ routes, phase })
     instance.module.apply(instance.ctx)
@@ -4670,17 +4791,14 @@ function byAction(node, action) {
   const onConversation = await launch('active')
   check('a conversation page draws the cards', textOf(onConversation).includes('SESSION FULL'), textOf(onConversation).slice(0, 100))
 
-  const launcher = await launch('hero')
-  check('the launcher page draws no cards at all', byClass(launcher, 'dsse-card').length === 0, textOf(launcher).slice(0, 140))
-  check('and it does not draw a leftover rail either', firstByClass(launcher, 'dsse-rail') === undefined, textOf(launcher).slice(0, 140))
+  const newSession = await launch('hero')
+  check('a new-session page draws the cards too', textOf(newSession).includes('SESSION FULL'), textOf(newSession).slice(0, 140))
+  check('and it draws the rail, not a leftover empty strip', firstByClass(newSession, 'dsse-rail') !== undefined, textOf(newSession).slice(0, 140))
 
   // `settling` is the middle phase — a conversation the person has already asked
   // for, while the host is still assembling it. The cards belong on screen
   // there: hiding them would make every switch start with a blank strip that
   // fills in a moment later, which reads as a flicker rather than as a load.
-  // Only the launcher, which is not a conversation yet, is answered with
-  // nothing. `hero` alone is the rule; "anything that is not `active`" would
-  // take the panel away during the one second it is most expected.
   const settling = await launch('settling')
   check('a conversation being opened draws its cards', textOf(settling).includes('SESSION FULL'), textOf(settling).slice(0, 120))
 
@@ -4691,13 +4809,10 @@ function byAction(node, action) {
   const unknown = await launch(null)
   check('a host that says nothing still gets its cards', textOf(unknown).includes('SESSION FULL'), textOf(unknown).slice(0, 120))
 
-  // The phase is read during a measurement, and the three phases are not three
-  // documents: the host switches between them in place, when a launcher page
-  // sends its first message or a conversation is left. Nothing resizes at that
-  // moment — the attribute is the whole event — so a size observer cannot see
-  // it. Without a listener on the attribute itself, a session that starts on the
-  // launcher keeps `hero` in `place` and the cards stay hidden for as long as
-  // the page is open.
+  // The phase observer still exists, and it still has to trigger a measurement:
+  // the phase can change in place without resizing the body, and a new session
+  // becoming a real one is exactly that moment. What it must no longer do is
+  // hide the column.
   const watched = boot({ routes })
   watched.module.apply(watched.ctx)
   pressToggle(firstByClass(await watched.renderer.render(watched.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
@@ -4712,19 +4827,55 @@ function byAction(node, action) {
   check('and it watches attributes alone', phaseTarget?.options?.attributes === true && phaseTarget?.options?.childList !== true, JSON.stringify(phaseTarget?.options))
   check('and it looks inside the document, not only at its root', phaseTarget?.options?.subtree === true, JSON.stringify(phaseTarget?.options))
 
-  // The callback has to do the work, not just exist: flip the attribute the way
-  // the host does and the cards must appear. The flip alone changes nothing —
-  // the phase reaches `place` through a measurement, which is exactly the step
-  // the observer exists to trigger, so the callback is part of the fixture here
-  // rather than something the test can skip.
   watched.conversation.setPhase('hero')
   phaseObserver.callback([{ type: 'attributes', attributeName: 'data-content-phase' }])
-  const hidden = await watched.renderer.deepRender(watched.seat('cards'))
-  check('the cards leave when the page becomes a launcher', byClass(hidden, 'dsse-card').length === 0, textOf(hidden).slice(0, 140))
+  const heroTree = await watched.renderer.deepRender(watched.seat('cards'))
+  check('a phase change to the new-session hero keeps the cards', textOf(heroTree).includes('SESSION FULL'), textOf(heroTree).slice(0, 140))
   watched.conversation.setPhase('active')
   phaseObserver.callback([{ type: 'attributes', attributeName: 'data-content-phase' }])
   const returnedTree = await watched.renderer.deepRender(watched.seat('cards'))
-  check('and come back when it becomes a conversation again', textOf(returnedTree).includes('SESSION FULL'), textOf(returnedTree).slice(0, 140))
+  check('and a change back to a live conversation keeps them', textOf(returnedTree).includes('SESSION FULL'), textOf(returnedTree).slice(0, 140))
+
+  // Leaving the conversation page is a different event from changing sessions:
+  // the host replaces the whole subtree under its stable main slot, taking every
+  // observer parked inside the old one with it. The column has to notice, hide,
+  // and hand the width back, or a settings page is left narrowed by a panel that
+  // is not there.
+  const leaving = boot({ routes, stageResize: true })
+  leaving.module.apply(leaving.ctx)
+  pressToggle(firstByClass(await leaving.renderer.render(leaving.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  const before = await leaving.renderer.deepRender(leaving.seat('cards'))
+  check('a conversation with room draws the monitor column', byClass(before, 'dsse-monitor').length === 1, textOf(before).slice(0, 140))
+  const pageWatch = leaving.mutationObservers.find((observer) =>
+    observer.targets.some((row) => row.target === leaving.mainSlot && row.options?.childList === true))
+  check('something watches the stable page slot', pageWatch !== undefined, JSON.stringify(leaving.mutationObservers.map((row) => row.targets[0]?.target?.tagName ?? null)))
+  check('and only its direct children', pageWatch?.targets.every((row) => row.options?.subtree !== true) === true, JSON.stringify(pageWatch?.targets.map((row) => row.options)))
+  leaving.setConversationPage(false)
+  const gone = await leaving.renderer.deepRender(leaving.seat('cards'))
+  check('leaving for a page with no conversation body hides the column', byClass(gone, 'dsse-monitor').length === 0, textOf(gone).slice(0, 140))
+  check('and gives the conversation its width back', leaving.hostStyle.get('--dsse-monitor-reserve') === '0px', String(leaving.hostStyle.get('--dsse-monitor-reserve')))
+  check('and drops the rail flag with it', leaving.rootAttributes.get('data-dsse-monitor') === '0', String(leaving.rootAttributes.get('data-dsse-monitor')))
+  check('and stops watching a body the host has thrown away', leaving.geometryResize.observers[0]?.disconnected === true, JSON.stringify(leaving.geometryResize.observers.map((row) => row.disconnected)))
+  leaving.setConversationPage(true, 'session-b')
+  const back = await leaving.renderer.deepRender(leaving.seat('cards'))
+  check('coming back to a conversation draws the column again', byClass(back, 'dsse-monitor').length === 1, textOf(back).slice(0, 140))
+  check('and reserves its width again', Number.parseFloat(leaving.hostStyle.get('--dsse-monitor-reserve') ?? '0') > 0, String(leaving.hostStyle.get('--dsse-monitor-reserve')))
+  const liveObserver = leaving.geometryResize.observers[leaving.geometryResize.observers.length - 1]
+  check('the size observer follows the new conversation body', liveObserver !== undefined && liveObserver.targets.includes(leaving.liveConversation) === true, JSON.stringify(leaving.geometryResize.targets.map((row) => row === leaving.liveConversation)))
+
+  // A host without the shell overlay layer gives the climb no frame to stop at.
+  // Without the explicit main-slot fallback, the page observer would land on the
+  // app's outermost slot, whose children never change, and a page swap would go
+  // unnoticed. The column still draws on such a host, so the target is the only
+  // place this can be observed.
+  const noShell = boot({ routes, sidebar: false })
+  noShell.module.apply(noShell.ctx)
+  pressToggle(firstByClass(await noShell.renderer.render(noShell.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  const noShellTree = await noShell.renderer.deepRender(noShell.seat('cards'))
+  check('a host without the shell layer still draws the column', byClass(noShellTree, 'dsse-monitor').length === 1, textOf(noShellTree).slice(0, 120))
+  const noShellWatch = noShell.mutationObservers.find((observer) =>
+    observer.targets.some((row) => row.target === noShell.mainSlot && row.options?.childList === true))
+  check('and its page observer still watches the stable main slot', noShellWatch !== undefined, JSON.stringify(noShell.mutationObservers.map((row) => row.targets[0]?.target === noShell.mainSlot)))
 }
 
 {

@@ -1733,6 +1733,13 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       const frame = overlay.parentElement
       if (frame === null || frame === undefined) return false
       if (typeof frame.hasAttribute !== "function") return false
+      // The newer host publishes the right column's open state as its own
+      // attribute (`data-dsh-header-rightbar-open`) and is not guaranteed to
+      // drop `data-rightbar-collapsed` while it is open. Either signal means
+      // "step aside": a column that stayed would be squeezed into the middle of
+      // a conversation the sidebar has already taken half of, which is the
+      // report this second check exists for.
+      if (frame.hasAttribute("data-dsh-header-rightbar-open") === true) return true
       return frame.hasAttribute("data-rightbar-collapsed") === false
     }
 
@@ -2311,18 +2318,14 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
       const originLeft = frame === null ? contentRect.left : contentRect.left - frame.left
       const originTop = frame === null ? contentRect.top : contentRect.top - frame.top
 
-      // Which of the host's three conversation states this is. The same element is
-      // drawn for all three — it is the conversation *body*, not the conversation —
-      // so its presence says nothing about whether someone is looking at a
-      // conversation. `data-content-phase` does: `active` for a real conversation,
-      // `settling` while one is being opened, `hero` for the launcher and the
-      // new-session page. Empty means the attribute is not published, which is a
-      // host whose layout we cannot read; callers must treat that as "unknown"
-      // rather than as one of the three.
-      const phase = content.getAttribute("data-content-phase") ?? ""
+      // The host's `data-content-phase` is deliberately not read here. It
+      // distinguishes a live conversation from a settling one and from the
+      // new-session hero, but all three are pages this column belongs on; the
+      // pages it does not belong on draw no conversation body at all, which the
+      // caller answers by measuring nothing. The attribute stays in the
+      // overlay's observer filter because a phase change moves the layout.
 
       return {
-        phase,
         // The area's inner width, with the scrollbar already taken out. It feeds
         // the column's width budget, which spends part of it on the rail. Zero
         // when the host did not publish an area, which callers read as "cannot
@@ -6033,6 +6036,12 @@ function openQuickUrl(value) {
       // a full column of cards through reconciliation sixty times a second.
       const drag = React.useRef(null)
       const [dragging, setDragging] = React.useState(false)
+      // Re-point the geometry observers at whatever nodes exist now. The mount
+      // effect fills this in; `remeasure` runs from several places, including a
+      // ResizeObserver on a node the host may already have replaced, and the
+      // next measurement is only trustworthy once the live node is the one
+      // being watched.
+      const reattachRef = React.useRef(null)
 
       const remeasure = React.useCallback(() => {
         // No early return on a null ref: React attaches refs after render, so the
@@ -6040,6 +6049,7 @@ function openQuickUrl(value) {
         // for good. `measure` treats a missing host as a zero origin, which is
         // right because this wrapper spans the overlay with `inset: 0`.
         syncHostTypography()
+        if (reattachRef.current !== null) reattachRef.current()
         const host = hostRef.current
         const geometry = measure(host)
         if (geometry === null) {
@@ -6071,7 +6081,7 @@ function openQuickUrl(value) {
         if (on) {
           applyMonitorReserve(column.reserve)
           forceTurnRail(true)
-          setMonitor({ ...column, phase: geometry.phase })
+          setMonitor(column)
           setPlace({ visible: false })
           return
         }
@@ -6100,35 +6110,57 @@ function openQuickUrl(value) {
         remeasure()
 
         const host = hostRef.current
-        const target = typeof document === "undefined" ? null : document.querySelector("[data-conversation-content]")
-
+        // Re-observe whichever node is the conversation *now*. The host replaces
+        // the conversation body when it switches pages or sessions, and a
+        // ResizeObserver parked on the old node stops reporting for good: the
+        // column then keeps the box it had before the swap. That is the report
+        // that arrived as "opened the right sidebar, the column stayed in the
+        // middle of the window and closing it did not bring it back" — the
+        // width transition fired on a node nothing was watching any more.
+        //
+        // Identity-checked because `remeasure` runs on every observed frame of
+        // a resize: recreating the observer there would swallow the very
+        // notifications it is meant to receive.
         let observer = null
-        if (typeof ResizeObserver !== "undefined" && target !== null) {
+        let observedContent = null
+        const attachContentObserver = () => {
+          if (typeof ResizeObserver === "undefined" || typeof document === "undefined") return
+          const content = document.querySelector("[data-conversation-content]")
+          if (content === observedContent && observer !== null) return
+          if (observer !== null) observer.disconnect()
+          observer = null
+          observedContent = content
+          if (content === null) return
           observer = new ResizeObserver(() => remeasure())
-          observer.observe(target)
+          observer.observe(content)
           if (host !== null) observer.observe(host)
         }
+        attachContentObserver()
 
         const onResize = () => remeasure()
         if (typeof window !== "undefined") window.addEventListener("resize", onResize)
 
         // The host publishes which page it is on as an attribute of the
-        // conversation body, and that value decides whether the cards are drawn
-        // at all. `ResizeObserver` cannot see it: the same element stays mounted
-        // across the launcher, a settling conversation and a live one, and the
-        // three phases only restyle its children — so switching pages can change
-        // the attribute without changing the element's size. Without a listener
-        // for it, a session that became a conversation would stay hidden until
-        // something unrelated moved.
+        // conversation body. The column is drawn on every page that has a
+        // conversation body — including the new-session page, whose quick card
+        // and pending queue are worth seeing before the first turn — and is not
+        // drawn on pages that have none (plugins, the MCP manager, …), a fact
+        // the page observer below answers. What this attribute still does here
+        // is move the layout: switching between a hero and a live conversation
+        // can restyle the body without resizing it, and the columns beside it
+        // have to be re-measured when that happens.
         //
         // Attributes only. A `childList` observer here would fire on every
         // streamed token, which is the one thing this overlay must not pay for.
         //
-        // `data-rightbar-collapsed` is on the list because it decides whether
-        // the column may be drawn at all. It lives on the frame, a parent of the
-        // element above, so `subtree` is what makes it visible from here — and
-        // its arrival and removal are the two moments the panel has to change,
-        // neither of which changes any box this overlay measures.
+        // `data-rightbar-collapsed` and `data-dsh-header-rightbar-open` are on
+        // the list because the host's right column decides whether this one may
+        // be drawn. They live on the frame, a parent of the element above, so
+        // `subtree` is what makes them visible from here — and their arrival and
+        // removal are the two moments the panel has to change, neither of which
+        // changes any box this overlay measures. The second name is the newer
+        // host's own open flag; some builds no longer clear the first while the
+        // sidebar is open.
         // `data-conversation-session` is the host's own statement of which
         // conversation is on screen, and it is the only one that is always
         // current: the header button publishes `bridge.sessionId` from an
@@ -6173,7 +6205,7 @@ function openQuickUrl(value) {
           })
           phaseObserver.observe(document.documentElement, {
             attributes: true,
-            attributeFilter: ["data-content-phase", "data-rightbar-collapsed", "data-conversation-session"],
+            attributeFilter: ["data-content-phase", "data-rightbar-collapsed", "data-dsh-header-rightbar-open", "data-conversation-session"],
             subtree: true,
           })
         }
@@ -6236,40 +6268,125 @@ function openQuickUrl(value) {
             // re-find them rather than trust what it attached before.
             remeasure()
             attachSlotObserver()
+            attachPageObserver()
+            attachContentObserver()
           })
           slotObserver.observe(slot, { childList: true })
           // In a tree where the content really does sit directly under the slot
           // these are the same node, and observing one node twice buys nothing.
           if (parent !== null && parent !== slot) slotObserver.observe(parent, { childList: true })
         }
+        // The slot observer above only lives as long as a conversation does:
+        // a page swap replaces the whole conversation subtree, that slot
+        // included. The host keeps one stable slot above it for whatever page
+        // is on screen, and that node's direct children are exactly what a page
+        // change replaces — the conversation wrapper on one page, the page's own
+        // section on the next. Watching *that* is what lets the column notice it
+        // has left a conversation at all; the observers below cannot, because
+        // the nodes they watched are gone.
+        //
+        // Direct children only. A `subtree` observer here would fire on every
+        // streamed token, which is the cost this overlay cannot pay.
+        let pageObserver = null
+        let pageSlot = null
+        const pageSlotOf = (content, frame) => {
+          let node = content
+          let highest = null
+          // `hasAttribute` is not on every node a test double exposes, and a
+          // missing one must mean "keep climbing", not "throw out of a mutation
+          // callback". The highest slot *below the app frame* is the stable one:
+          // on the live page the tree is `… > [data-slot="main"] > … >
+          // [data-slot="main.conversation"] > … > [data-conversation-content]`,
+          // and only the outer one survives a page change. Climbing past the
+          // frame would reach `[data-slot="root"]`, whose children never change
+          // and which therefore watches nothing useful.
+          while (node !== null && node !== undefined && typeof node.hasAttribute === "function") {
+            if (frame !== null && node === frame) break
+            if (node.hasAttribute("data-slot") === true) highest = node
+            node = node.parentElement
+          }
+          return highest
+        }
+        const findPageSlot = () => {
+          const content = typeof document === "undefined" ? null : document.querySelector("[data-conversation-content]")
+          let frame = null
+          try {
+            frame = typeof document !== "undefined" && typeof document.querySelector === "function"
+              ? document.querySelector("[data-shell-overlay]")?.parentElement ?? null
+              : null
+          } catch {
+            frame = null
+          }
+          const fromContent = content === null ? null : pageSlotOf(content, frame)
+          // The climb is only trustworthy when it had a boundary. Without the
+          // frame it would reach the app's outermost slot (`[data-slot="root"]`
+          // on the live page), whose direct children never change — an observer
+          // there would never hear a page swap. So the explicit main-slot query
+          // wins whenever there is no frame to stop the climb, and is the
+          // fallback when there is no conversation to climb from.
+          if (frame !== null && fromContent !== null) return fromContent
+          try {
+            const direct = typeof document !== "undefined" && typeof document.querySelector === "function"
+              ? document.querySelector('[data-slot="main"]')
+              : null
+            if (direct !== null && direct !== undefined) return direct
+          } catch {
+            /* a host whose slots cannot be queried keeps the last one it had */
+          }
+          if (fromContent !== null) return fromContent
+          return pageSlot
+        }
+        const attachPageObserver = () => {
+          if (typeof MutationObserver === "undefined" || typeof document === "undefined") return
+          const next = findPageSlot()
+          if (next === null || next === undefined) return
+          if (next === pageSlot && pageObserver !== null) return
+          if (pageObserver !== null) pageObserver.disconnect()
+          pageSlot = next
+          pageObserver = new MutationObserver(() => {
+            syncSession()
+            // The swap replaces every node below this slot, so every observer
+            // parked inside it has to be re-attached before the next frame can
+            // be believed.
+            remeasure()
+            attachPageObserver()
+            attachSlotObserver()
+            attachContentObserver()
+          })
+          pageObserver.observe(pageSlot, { childList: true })
+        }
+        // Every measurement is also a chance to find the node that replaced the
+        // one observed last time. The checks inside are identity comparisons, so
+        // the ordinary case — a resize on the same node — costs three queries.
+        reattachRef.current = () => {
+          attachContentObserver()
+          attachSlotObserver()
+          attachPageObserver()
+        }
         // The attribute can also be right already at mount — a reload, or a
         // conversation that was open before this overlay existed.
         syncSession()
         attachSlotObserver()
+        attachPageObserver()
 
         // The conversation can appear after this mounts (launcher -> session),
-        // and `ResizeObserver` cannot watch an element that did not exist yet.
-        // A slow poll is the cheap, boring answer; it costs one layout read per
-        // second and stops as soon as there is something to observe.
+        // and none of the observers above can watch an element that did not
+        // exist yet. A slow poll is the cheap, boring answer; it costs one
+        // layout read per second and stops as soon as a stable slot is watched,
+        // because everything after that is a child-list record rather than a
+        // size to poll for.
         let timer = setInterval(() => {
           remeasure()
           attachRailObserver()
           attachSlotObserver()
-          if (observer !== null) {
-            // Nothing left to wait for: the conversation exists and is observed,
-            // so the per-second layout read has done its job.
+          attachPageObserver()
+          attachContentObserver()
+          if (pageObserver !== null) {
+            // Something stable is observed now, so the per-second layout read
+            // has done its job.
             clearInterval(timer)
             timer = null
-            return
           }
-          if (typeof ResizeObserver === "undefined") return
-          const late = typeof document === "undefined" ? null : document.querySelector("[data-conversation-content]")
-          if (late === null) return
-          observer = new ResizeObserver(() => remeasure())
-          observer.observe(late)
-          if (host !== null) observer.observe(host)
-          clearInterval(timer)
-          timer = null
         }, 1000)
 
         // The rail is mounted by the host only once a conversation holds enough
@@ -6307,9 +6424,11 @@ function openQuickUrl(value) {
         attachRailObserver()
 
         return () => {
+          reattachRef.current = null
           if (observer !== null) observer.disconnect()
           if (phaseObserver !== null) phaseObserver.disconnect()
           if (slotObserver !== null) slotObserver.disconnect()
+          if (pageObserver !== null) pageObserver.disconnect()
           if (railObserver !== null) railObserver.disconnect()
           if (railFrame !== 0 && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
             window.cancelAnimationFrame(railFrame)
@@ -6338,20 +6457,16 @@ function openQuickUrl(value) {
       }
 
       // The overlay is mounted at the shell, so it is on screen on every page the
-      // host has, not only on a conversation. The conversation *body* element is
-      // drawn for all of them, which is why asking for it was not enough: on the
-      // launcher and the new-session page it is there, empty, and the cards floated
-      // over it. `phase` is the host's own answer, so the cards follow the page
-      // rather than guessing from the DOM. An unpublished phase is a host we cannot
-      // read; the cards stay, because hiding them on a version that does publish
-      // nothing would remove the feature entirely.
-      // `place` keeps the phase only while the gutter layout owns the panel; the
-      // monitor branch is the one that drew, so it is also the one that says which
-      // page this is. Reading it from `place` alone let a launcher page through:
-      // that branch clears `place` on its way out, so the phase read as "" and the
-      // hero guard below never fired.
-      const phase = (monitor.visible === true ? monitor.phase : place.phase) ?? ""
-      if (phase === "hero") return null
+      // host has. Whether a column is drawn is decided by `measure`: a page with
+      // a conversation body has one, and the pages that are not conversations
+      // (plugins, the MCP manager, the settings surfaces) have none. The
+      // new-session page does have one, and the quick card and pending queue are
+      // worth seeing there before the first turn, so it draws too.
+      //
+      // This used to be gated on `data-content-phase === "hero"`, which conflated
+      // "the launcher" with "a new session" and took the column away from exactly
+      // the page this plugin is meant to sit beside. Presence of the body is the
+      // question the layout can actually answer; the phase is not.
 
       // The column belongs to one conversation, so it is keyed by the one on
       // screen. A switch then remounts it instead of asking React to notice a

@@ -631,25 +631,44 @@ const mutations = [
   },
   // Round three: the 上一轮 card grew two reasons to open, the header lost its
   // button, and the cap moved from three lines to five.
+  //
+  // What decides the column's life moved with the host: whether a page has a
+  // conversation body, whether the stable page slot saw it replaced, and which
+  // of the host's two right-column flags says "open". Each of these has a test
+  // that fails when the anchor is mutated, which is the reason they are here.
   {
-    label: 'the cards are hidden on every page that is not a conversation',
+    label: 'the newer right-column open flag is ignored',
     file: 'packages/ui-evolve/lib/client.js',
-    from: '      if (phase === "hero") return null',
-    to: '      if (phase !== "active") return null',
+    from: '      if (frame.hasAttribute("data-dsh-header-rightbar-open") === true) return true',
+    to: '      if (frame.hasAttribute("data-dsh-header-rightbar-open") === false) return true',
     suites: ['test/client.test.mjs'],
   },
   {
-    label: 'the cards are hidden while a conversation is opening',
+    label: 'the page observer watches the conversation slot instead of the stable one',
     file: 'packages/ui-evolve/lib/client.js',
-    from: '      if (phase === "hero") return null',
-    to: '      if (phase === "hero" || phase === "settling") return null',
+    from: '            if (node.hasAttribute("data-slot") === true) highest = node',
+    to: '            if (node.hasAttribute("data-slot") === true && highest === null) highest = node',
     suites: ['test/client.test.mjs'],
   },
   {
-    label: 'the cards are drawn on the launcher as well',
+    label: 'the page slot climb ignores the frame boundary and lands on the root slot',
     file: 'packages/ui-evolve/lib/client.js',
-    from: '      if (phase === "hero") return null',
-    to: '      if (phase === "nowhere") return null',
+    from: '          if (frame !== null && fromContent !== null) return fromContent',
+    to: '          if (fromContent !== null) return fromContent',
+    suites: ['test/client.test.mjs'],
+  },
+  {
+    label: 'the page observer watches whole subtrees, one record per streamed token',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: '          pageObserver.observe(pageSlot, { childList: true })',
+    to: '          pageObserver.observe(pageSlot, { childList: true, subtree: true })',
+    suites: ['test/client.test.mjs'],
+  },
+  {
+    label: 'the size observer keeps watching the conversation body the host replaced',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: '          if (content === observedContent && observer !== null) return',
+    to: '          if (observer !== null) return',
     suites: ['test/client.test.mjs'],
   },
   {

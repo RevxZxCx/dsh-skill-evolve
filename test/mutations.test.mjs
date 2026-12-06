@@ -391,7 +391,7 @@ for (const [name, expected] of [
   // per-anchor checks quiet, and a table entry with a number below the truth reads
   // as a passing suite. The number is the count this script has today; adding an
   // entry means editing this line, which is the smallest possible reminder.
-  const expected = 141
+  const expected = 143
   check(`${name} declares the anchors it is supposed to`, anchors.length === expected, `found ${anchors.length}, expected ${expected}`)
   const contents = new Map()
   const text = (file) => {
