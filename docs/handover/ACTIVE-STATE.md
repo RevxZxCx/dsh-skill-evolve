@@ -7,7 +7,7 @@
 
 - **最近状态条目**：[`2026-12-06-status-ui-settings-review-redesign.md`](./entries/2026-12-06-status-ui-settings-review-redesign.md)（2026-12-06）
 - **摘要**：设置弹窗与候选审核按 docs/37 重构落地，独立审查两轮收敛
-- **记录基线**：gate:fast 5497 passed / 0 failed；gate:mutate --changed 9 套全部 PASS，0 survived
+- **记录基线**：gate:fast 5505 passed / 0 failed；gate:mutate --changed 0 survived；真机验收通过（设置弹窗 562x442、候选审核 822x562）
 
 ## 2. 进行中任务（`docs/tasks/`）
 

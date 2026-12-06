@@ -2939,9 +2939,24 @@ check(
   const optionsBefore = byClass(opened, 'dsse-combo-opt').map((node) => textOf(node))
   check('the picker lists the default and the advertised model', optionsBefore.includes('跟随当前会话') && optionsBefore.includes('M'), JSON.stringify(optionsBefore))
   check('the options are grouped by provider', byClass(opened, 'dsse-combo-group').map((node) => textOf(node)).includes('p'), JSON.stringify(byClass(opened, 'dsse-combo-group').map((node) => textOf(node))))
-  search.props.onChange({ target: { value: 'no-such-model' } })
+  // Escape belongs to the open popover wherever focus is, not only in the
+  // search box: otherwise Tab onto an option and Escape closes the dialog.
+  const comboRoot = firstByClass(opened, 'dsse-combo')
+  const escape = { key: 'Escape', stopped: false, preventDefault() {}, stopPropagation() { this.stopped = true } }
+  comboRoot?.props?.onKeyDown?.(escape)
+  const afterEscape = await instance.renderer.deepRender(cards)
+  check('Escape inside the popover closes the popover', firstByClass(afterEscape, 'dsse-combo-pop') === undefined, 'popover still open')
+  check('and leaves the settings dialog open', firstByClass(afterEscape, 'dsse-settings-dialog') !== undefined, 'dialog closed')
+  check('and stops the keystroke reaching the dialog', escape.stopped !== false, JSON.stringify(escape))
+  firstByClass(afterEscape, 'dsse-combo-btn').props.onClick()
+  const reopened = await instance.renderer.deepRender(cards)
+  firstByClass(reopened, 'dsse-combo-search').props.onChange({ target: { value: 'no-such-model' } })
   const filtered = await instance.renderer.deepRender(cards)
-  check('typing filters the model list', textOf(firstByClass(filtered, 'dsse-combo-list')).includes('无匹配模型'), textOf(firstByClass(filtered, 'dsse-combo-list')))
+  const filteredOptions = byClass(filtered, 'dsse-combo-opt').map((node) => textOf(node))
+  // The default row is the way back to "borrow this session's route"; it is not
+  // a model and has no provider name to match, so a search must not hide it.
+  check('typing filters the model list but keeps the default row', filteredOptions.includes('跟随当前会话') && filteredOptions.includes('M') === false, JSON.stringify(filteredOptions))
+  check('and says so when only the default is left', textOf(firstByClass(filtered, 'dsse-combo-list')).includes('无匹配模型') === false, textOf(firstByClass(filtered, 'dsse-combo-list')))
   firstByClass(filtered, 'dsse-combo-search').props.onChange({ target: { value: '' } })
   const restored = await instance.renderer.deepRender(cards)
   const option = byClass(restored, 'dsse-combo-opt').find((node) => textOf(node) === 'M')
@@ -3806,6 +3821,43 @@ function byTab(node, tab) {
   const sheet = readFileSync(join(repo, 'packages', 'ui-evolve', 'lib', 'client.js'), 'utf8')
   check('the model popover opens upward', /\.dsse-combo-pop\{[^}]*bottom:calc\(100% \+ 5px\)/.test(sheet), 'popover still grows downward')
   check('and animates from its bottom-right corner', /\.dsse-combo-pop\{[^}]*transform-origin:bottom right/.test(sheet), 'origin not bottom-right')
+}
+
+{
+  // A configured model that the catalogue no longer advertises is still the
+  // configured model. Falling back to the first option said the route had been
+  // cleared when it had not.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = {
+    ok: true,
+    data: { panelSummary: true, monitorColumn: true, panelSummaryProvider: 'gone', panelSummaryModel: 'missing-model' },
+  }
+  routes['/api/ui-evolve/models'] = { ok: true, data: { providers: [] } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  const first = await instance.renderer.deepRender(cards)
+  firstByClass(first, 'dsse-settings-open').props.onClick()
+  byTab(await instance.renderer.deepRender(cards), 'ai').props.onClick()
+  const tree = await instance.renderer.deepRender(cards)
+  const label = textOf(firstByClass(tree, 'dsse-combo-label'))
+  check('a model missing from the catalogue is named, not replaced by the default', label.includes('gone') && label.includes('missing-model'), label)
+  check('and it is not presented as the default route', label.includes('跟随当前会话') === false, label)
+}
+
+{
+  // The shared config store must be published even when the monitor column is
+  // not drawn: the header button is always mounted, the cards are not.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = { ok: true, data: { panelSummary: true, monitorColumn: false, suggestSurface: 'ghost', reducedMotion: true, showSpeedBadge: true } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' })
+  await settle()
+  const chips = await settledSeat(instance, 'suggestions', { sessionId: 'session-a', turn: 1, useInput: inputHook(), inputActions: recordingActions() })
+  check('a hidden column still publishes the suggestion surface', firstByClass(chips, 'dsse-suggest')?.props?.['data-shown'] === 'false', String(firstByClass(chips, 'dsse-suggest')?.props?.['data-shown']))
+  check('and still publishes the reduced-motion flag', instance.document.documentElement?.getAttribute?.('data-dsse-reduced-motion') === 'true', String(instance.document.documentElement?.getAttribute?.('data-dsse-reduced-motion')))
 }
 
 // ---------------------------------------------------------------------------

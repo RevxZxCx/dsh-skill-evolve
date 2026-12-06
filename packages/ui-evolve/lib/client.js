@@ -175,9 +175,14 @@ window.__ModuleLoader__.load({
      */
     function publishPanelConfig(next) {
       panelConfigStore.value = next !== null && typeof next === "object" ? next : undefined
+      // `setAttribute`, not `dataset`: the same fact, and it is the shape every
+      // other root switch in this bundle uses (`data-dsse-monitor`,
+      // `data-dsse-turn-rail`). A document stub without `dataset` also made the
+      // flag unwritable, which is how a broken preference could look applied.
       try {
-        if (typeof document !== "undefined" && document.documentElement?.dataset !== undefined) {
-          document.documentElement.dataset.dsseReducedMotion = next?.reducedMotion === true ? "true" : "false"
+        const root = typeof document === "undefined" ? undefined : document.documentElement
+        if (root !== null && root !== undefined && typeof root.setAttribute === "function") {
+          root.setAttribute("data-dsse-reduced-motion", next?.reducedMotion === true ? "true" : "false")
         }
       } catch {
         // A document stub without a root element is a test harness, not a bug.
@@ -4049,11 +4054,20 @@ function openQuickUrl(value) {
       const searchRef = React.useRef(null)
       const groups = Array.isArray(props?.groups) ? props.groups : []
       const flat = groups.flatMap((group) => Array.isArray(group.options) ? group.options.map((option) => ({ ...option, group: group.name })) : [])
-      const chosen = flat.find((option) => option.value === props?.value) ?? flat[0]
+      // A configured model the catalogue no longer advertises is still the
+      // configured model. Falling back to the first option's label ("跟随当前
+      // 会话") said the summary route had been cleared when it had not; the
+      // trigger now names the missing pair instead.
+      const configured = flat.find((option) => option.value === props?.value)
+      const chosen = configured ?? (props?.value ? { label: `${String(props.value).split('\u0000').join(' / ')}（不在目录中）` } : flat[0])
       const needle = query.trim().toLowerCase()
       const filteredGroups = groups.map((group) => ({
         name: group.name,
-        options: (Array.isArray(group.options) ? group.options : []).filter((option) => needle === '' || `${group.name} ${option.label} ${option.value}`.toLowerCase().includes(needle)),
+        // The default row is the way back to "borrow this session's route". It
+        // is not a model and has no provider name to match, so a search used to
+        // hide it and leave no way to clear the pair without erasing the query
+        // first.
+        options: (Array.isArray(group.options) ? group.options : []).filter((option) => needle === '' || option.value === '' || `${group.name} ${option.label} ${option.value}`.toLowerCase().includes(needle)),
       })).filter((group) => group.options.length > 0)
 
       React.useEffect(() => {
@@ -4070,6 +4084,20 @@ function openQuickUrl(value) {
         }
       }, [open])
 
+      // Escape belongs to the popover while it is open, wherever focus is inside
+      // it. The search box handled its own, but after Tab reached an option the
+      // keystroke travelled to the modal's window listener and closed the whole
+      // settings dialog. A handler on the root runs first (React's listener sits
+      // on the root container, inside the document), and stopping propagation
+      // there is what keeps the dialog open.
+      const onRootKeyDown = (event) => {
+        if (open === false || event?.key !== 'Escape') return
+        event.preventDefault?.()
+        event.stopPropagation?.()
+        setOpen(false)
+        setQuery('')
+      }
+
       const pick = (value) => {
         setOpen(false)
         setQuery('')
@@ -4080,6 +4108,7 @@ function openQuickUrl(value) {
         ref: rootRef,
         className: 'dsse-combo',
         'data-open': String(open),
+        onKeyDown: onRootKeyDown,
         children: [
           jsxs('button', {
             className: 'dsse-combo-btn',
@@ -8996,7 +9025,16 @@ function openQuickUrl(value) {
             // lit, which is a worse lie than either state on its own.
             if (typeof next?.monitorColumn === "boolean") bridge.open = next.monitorColumn
             if (Number.isFinite(next?.monitorWidth) && next.monitorWidth > 0) bridge.monitorWidth = next.monitorWidth
-            notify()
+            // The header button is the one reader that is always mounted: the
+            // cards only exist while the monitor column is drawn. Publishing from
+            // here is what makes `showSpeedBadge`, `suggestSurface` and
+            // `reducedMotion` reach the seats that live outside the column — a
+            // saved surface was ignored on any load where the column was hidden.
+            // Only the first answer publishes; a later one from the cards is
+            // fresher, and overwriting it with this mount-time read would undo a
+            // switch the person just made.
+            if (readPanelConfig() === undefined) publishPanelConfig(next)
+            else notify()
           })
           .catch(() => {
             // Opening the panel still works; it just uses the defaults.

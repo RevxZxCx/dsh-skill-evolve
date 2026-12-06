@@ -5,7 +5,7 @@ type: status
 status: done
 title: 设置弹窗与候选审核按 docs/37 重构落地，独立审查两轮收敛
 packages: [ui-evolve, skill-evolve, test, scripts, docs]
-baseline: gate:fast 5497 passed / 0 failed；gate:mutate --changed 9 套全部 PASS，0 survived
+baseline: gate:fast 5505 passed / 0 failed；gate:mutate --changed 0 survived；真机验收通过（设置弹窗 562x442、候选审核 822x562）
 ---
 
 # 2026-12-06 · 设置与候选审核界面重构
@@ -28,7 +28,7 @@ baseline: gate:fast 5497 passed / 0 failed；gate:mutate --changed 9 套全部 P
 
 ## 验证
 
-- `npm run gate:fast`：**5497 passed / 0 failed**（含 tokens、registration、gutter-drift、docs、handover 视图与 perf-budget）。
+- `npm run gate:fast`：**5505 passed / 0 failed**（含 tokens、registration、gutter-drift、docs、handover 视图与 perf-budget）。
 - `node scripts/perf-budget.mjs`：退出码 **0**；`payload-real-session` 18,076 B、`payload-ceiling-session` 60,932 B、`elapsed-real-session` 3.9 ms、`state-file-bytes` 41,941 B。
 - `npm run gate:mutate -- --changed`：9 套全部 PASS，checklist 143 / suggest 140 等计数不变，**0 survived / 0 not applied / 0 crashed**。
 - 独立审查两轮、每单元一次性子代理：首轮 8 单元 + 候选 3 单元，共 1 P2 竞态、6 P2、5 P3 全部修复或加固；复核轮只喂 delta，收敛至 **0 P0/P1**。

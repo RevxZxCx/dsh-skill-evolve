@@ -56,7 +56,27 @@ packages: [ui-evolve, skill-evolve, test, scripts, docs]
 
 ## 复核
 
-复核轮只喂上一轮发现清单与修复产生的 delta，逐条判定 `fixed / moved / not fixed` 并要求报告新引入的 P0/P1。结论：**0 P0 / 0 P1**；P2 与 P3 全部落地或明确接受。
+复核轮只喂上一轮发现清单与修复产生的 delta，逐条判定 `fixed / moved / not fixed` 并要求报告新引入的 P0/P1。结论：**13 条全部 fixed，0 P0 / 0 P1**。
+
+## 复核之后追加的一轮（设置核心单元迟到返回）
+
+复核轮返回后，「设置核心」单元才结束，又报出 4 条，均已修复并各配一条断言：
+
+| 级别 | 发现 | 处置 |
+| --- | --- | --- |
+| P2 | 配置 store 只由 `Cards` 发布，而 `Cards` 仅在监视列绘制时挂载；列隐藏或右栏打开时，`suggestSurface` 与 `reducedMotion` 被忽略 | 改为 `Toggle`（常驻的表头按钮）在首次读到配置时发布，已有值时只 `notify()`，不覆盖更新的值 |
+| P2 | 模型搜索把「跟随当前会话」默认行一起过滤掉，搜索中途没有清除路由的入口 | 默认行不受搜索影响 |
+| P3 | 配置的模型不在目录中时，触发器回落到第一个选项的标签，谎称已切回默认路由 | 改为显示「provider / model（不在目录中）」 |
+| P3 | 只有搜索框带 Escape 处理，Tab 到选项后 Escape 会关掉整个设置弹窗 | 弹窗根节点加 `onKeyDown`，在冒泡到模态监听前收起 Popover |
+
+其中第一条已真机确认修复：关闭监视列后 `/api/ui-evolve/config` 仍能驱动 `html[data-dsse-reduced-motion]` 与建议面。
+
+## 真机验收（2026-12-06 重启后）
+
+- `/api/ui-evolve/config` 返回全部新键：`topCard: "quick"`、`agentShortcuts`、`showSpeedBadge`、`suggestSurface`、`reducedMotion`。
+- 设置弹窗实测 `562 × 442`，三页导航、五个开关均带 `aria-label`；`topCard=quick` 时摘要开关 `disabled` 且「切回总结」可见可聚焦。
+- 候选审核实测 `822 × 562`，头部「13 待批」，三段过滤、`规程 | 证据`、围栏代码与复制按钮均在；搜索无匹配时列表归零并显示「无匹配候选」。
+- 未覆盖：真机上的列宽拖拽与 `/speed` 请求计数（需要 Network 面板），以及建议芯片/幽灵的切换观感。
 
 ## 备注
 
