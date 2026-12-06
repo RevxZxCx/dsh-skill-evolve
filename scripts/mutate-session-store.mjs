@@ -24,6 +24,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { writeWithRetry } from './write-with-retry.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 const target = path.join(repo, 'packages', 'ui-evolve', 'lib', 'session-store.js')
@@ -147,7 +148,7 @@ try {
       notApplied.push(mutation.label)
       continue
     }
-    fs.writeFileSync(target, original.replace(mutation.from, mutation.to), 'utf8')
+    writeWithRetry(target, original.replace(mutation.from, mutation.to))
     const output = run()
     const failed = failures(output)
     if (failed > 0) {
@@ -166,7 +167,7 @@ try {
   // exactly the moment an interrupt is most likely. The alternatives — a `&&`
   // chain, or restoring only on the success path — have both left a mutated file
   // on disk in this repo before.
-  fs.writeFileSync(target, original, 'utf8')
+  writeWithRetry(target, original)
 }
 
 for (const mutation of mutations) {

@@ -12,8 +12,9 @@
  * destroy work that has nothing to do with this script.
  */
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { writeWithRetry } from './write-with-retry.mjs'
 
 // Both files live in their package. The bare `lib/...` form here addressed a
 // layout this repository had before the packages were split, so the script
@@ -203,9 +204,9 @@ try {
       console.error(`NOT APPLIED  ${mutation.name} — the replacement changed nothing`)
       continue
     }
-    writeFileSync(mutation.file, mutated)
+    writeWithRetry(mutation.file, mutated)
     const result = run(mutation.suites)
-    writeFileSync(mutation.file, original)
+    writeWithRetry(mutation.file, original)
     if (result.ok) {
       survived += 1
       console.error(`SURVIVED     ${mutation.name}`)
@@ -216,7 +217,7 @@ try {
     }
   }
 } finally {
-  for (const [file, text] of originals) writeFileSync(file, text)
+  for (const [file, text] of originals) writeWithRetry(file, text)
   console.log('restored: both files written back from memory')
 }
 

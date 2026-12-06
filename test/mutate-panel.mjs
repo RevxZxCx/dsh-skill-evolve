@@ -13,8 +13,9 @@
  * exits non-zero OR prints a non-zero failure count — a crash is a kill, because
  * the suite still detected that the programme had changed behaviour.
  */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { writeWithRetry } from '../scripts/write-with-retry.mjs'
 
 const cases = [
   {
@@ -153,7 +154,7 @@ let pending = null
 /** Restore whatever is currently mutated, then report. */
 function restorePending() {
   if (pending === null) return
-  writeFileSync(pending.file, pending.original)
+  writeWithRetry(pending.file, pending.original)
   pending = null
 }
 
@@ -185,7 +186,7 @@ for (const entry of cases) {
     continue
   }
   pending = { file: entry.file, original }
-  writeFileSync(entry.file, original.replace(entry.from, entry.to))
+  writeWithRetry(entry.file, original.replace(entry.from, entry.to))
   let output = ''
   let exitCode = 0
   try {

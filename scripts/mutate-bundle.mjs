@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { writeWithRetry } from './write-with-retry.mjs'
 
 // The reviewer's [P1]: `lib/client.js` holds a generated copy of the geometry, and
 // the drift test is the only thing standing between a hand-edited bundle and a
@@ -86,7 +87,7 @@ for (const mutation of mutations) {
   }
   // Replace every occurrence: the generated block is the only place these appear,
   // but a partial replacement would leave the test passing for the wrong reason.
-  fs.writeFileSync(bundle, original.split(mutation.from).join(mutation.to))
+  writeWithRetry(bundle, original.split(mutation.from).join(mutation.to))
   try {
     // Behavioural suites only. `test/mutations.test.mjs` compares the inlined block
     // byte-for-byte against `buildBlock()`, so it catches *every* edit to client.js
@@ -116,7 +117,7 @@ for (const mutation of mutations) {
       detail: `${drift.trim().split('\n').pop()} | ${full.trim().split('\n').pop()}`,
     })
   } finally {
-    fs.writeFileSync(bundle, original)
+    writeWithRetry(bundle, original)
   }
 }
 

@@ -21,6 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { writeWithRetry } from './write-with-retry.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 
@@ -41,33 +42,6 @@ const tool = path.join(repo, 'packages', 'ui-evolve', 'lib', 'quick-actions-tool
  * The tally is the only honest source: a crash prints no `FAIL` row, so counting
  * rows would call a crashed run a survival.
  */
-/**
- * Write a file, retrying while the platform holds it.
- *
- * Windows returns `EBUSY`/`UNKNOWN` (`errno -4094`) when a watcher or indexer
- * has the file open for a moment. A plain `writeFileSync` throws, and the throw
- * comes from inside the `try` that restored the original file — so the mutated
- * source stayed on disk and the next run baked it in permanently. That is how a
- * crash stops being a crash and becomes a corrupted checkout. The restore path
- * matters more than the mutate path: a failed mutate is a skipped mutation, a
- * failed restore is a wrong file.
- *
- * @param {string} path - the file to write.
- * @param {string} content - the exact bytes to write.
- */
-function writeWithRetry(path, content) {
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    try {
-      fs.writeFileSync(path, content, 'utf8')
-      return
-    } catch (error) {
-      if (attempt === 5) throw error
-      const until = Date.now() + 60 * (attempt + 1)
-      while (Date.now() < until) { /* wait out the transient lock */ }
-    }
-  }
-}
-
 function failures(output) {
   const match = /(\d+) passed, (\d+) failed/.exec(output)
   return match === null ? -1 : Number(match[2])

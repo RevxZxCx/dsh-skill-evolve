@@ -27,6 +27,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { writeWithRetry } from './write-with-retry.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 
@@ -72,36 +73,6 @@ function run(suites) {
     total += count
   }
   return total
-}
-
-/**
- * Write a file, retrying while the platform holds it.
- *
- * Windows returns `EBUSY`/`UNKNOWN` (`errno -4094`) when a watcher or indexer
- * has the file open for a moment. A plain `writeFileSync` throws, and the throw
- * comes from inside the `try` that restored the original file -- so the mutated
- * source stayed on disk and the next run baked it in permanently. That is how a
- * crash stops being a crash and becomes a corrupted checkout. The restore path
- * matters more than the mutate path: a failed mutate is a skipped mutation, a
- * failed restore is a wrong file. The first run of this script after the excerpt
- * work left `const truncated = false` behind in `suggest.js` for exactly this
- * reason, and the next baseline then failed on three assertions that looked like
- * a product bug.
- *
- * @param {string} file - the file to write.
- * @param {string} content - the exact bytes to write.
- */
-function writeWithRetry(file, content) {
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    try {
-      fs.writeFileSync(file, content, 'utf8')
-      return
-    } catch (error) {
-      if (attempt === 5) throw error
-      const until = Date.now() + 60 * (attempt + 1)
-      while (Date.now() < until) { /* wait out the transient lock */ }
-    }
-  }
 }
 
 const engine = ['test/suggest.test.mjs']

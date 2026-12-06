@@ -26,33 +26,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { writeWithRetry } from './write-with-retry.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
-
-/**
- * Write a file, retrying while the platform holds it.
- *
- * Windows returns `EBUSY`/`UNKNOWN` (`errno -4094`) when a watcher or indexer
- * has the file open for a moment. A plain `writeFileSync` throws, and that throw
- * lands inside the `finally` that restores the original — so the mutated source
- * stays on disk and the next run reads a file that is already wrong. A failed
- * mutate is a skipped mutation; a failed restore is a corrupted checkout.
- *
- * @param {string} path - the file to write.
- * @param {string} content - the exact bytes to write.
- */
-function writeWithRetry(path, content) {
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    try {
-      fs.writeFileSync(path, content, 'utf8')
-      return
-    } catch (error) {
-      if (attempt === 5) throw error
-      const until = Date.now() + 60 * (attempt + 1)
-      while (Date.now() < until) { /* wait out the transient lock */ }
-    }
-  }
-}
 
 function failures(output) {
   // Every suite has to have reported. A run that names several suites and reads

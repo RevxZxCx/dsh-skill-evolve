@@ -5,9 +5,9 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-06-status-ui-monitor-page-lifecycle-verified.md`](./entries/2026-12-06-status-ui-monitor-page-lifecycle-verified.md)（2026-12-06）
-- **摘要**：监控侧栏页面生命周期修复已在重启后的宿主上完成真机验收
-- **记录基线**：gate:fast 5412 passed / 0 failed；mutate-checklist-panel 143/143、mutate-speed 74/74、mutate-suggest 140/140
+- **最近状态条目**：[`2026-12-06-status-ui-process-optimizations.md`](./entries/2026-12-06-status-ui-process-optimizations.md)（2026-12-06）
+- **摘要**：开发流程优化落地：变异写盘重试、live-probe 探针、审查按单元喂 diff
+- **记录基线**：gate:fast 5421 passed / 0 failed；gate:mutate --changed 11 套全部 PASS
 
 ## 2. 进行中任务（`docs/tasks/`）
 
@@ -24,12 +24,14 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-06 | status | S-20261206-ui-process-optimizations / done | 开发流程优化落地：变异写盘重试、live-probe 探针、审查按单元喂 diff | [`2026-12-06-status-ui-process-optimizations.md`](./entries/2026-12-06-status-ui-process-optimizations.md) |
 | 2026-12-06 | status | S-20261206-ui-monitor-page-lifecycle / superseded | 监控侧栏页面生命周期修复：换页隐藏并归还宽度、新会话恢复显示、宿主侧栏开合后归位 | [`2026-12-06-status-ui-monitor-page-lifecycle.md`](./entries/2026-12-06-status-ui-monitor-page-lifecycle.md) |
 | 2026-12-06 | status | S-20261206-ui-monitor-page-lifecycle-verified / verified | 监控侧栏页面生命周期修复已在重启后的宿主上完成真机验收 | [`2026-12-06-status-ui-monitor-page-lifecycle-verified.md`](./entries/2026-12-06-status-ui-monitor-page-lifecycle-verified.md) |
 | 2026-12-06 | status | S-20261206-speed-wrapup / done | 收尾审计：速度胶囊重构、中档宽度与变异计分修复均已入库推送，活手册与基线视图已对齐 | [`2026-12-06-status-speed-wrapup.md`](./entries/2026-12-06-status-speed-wrapup.md) |
 | 2026-12-06 | defect | DEF-20261206-mutation-runner-crash-scoring / fixed | 变异脚本把「没跑出 tally 的套件」算成负数，抵消真实失败，三条已被杀死的变异被报成 SURVIVED | [`2026-12-06-defect-mutation-runner-crash-scoring.md`](./entries/2026-12-06-defect-mutation-runner-crash-scoring.md) |
 | 2026-12-06 | defect | DEF-20261206-monitor-tier-default / fixed | 监视列三档宽度的中间档（340）比默认宽度（300）宽，一次吸附就把没人拖过的列拉宽 | [`2026-12-06-defect-monitor-tier-default.md`](./entries/2026-12-06-defect-monitor-tier-default.md) |
 | 2026-12-06 | defect | DEF-20261206-monitor-page-lifecycle / fixed | 监视侧栏把「会话体」当成永久节点：换页不消失、新会话不显示、宿主侧栏开关后卡在中央 | [`2026-12-06-defect-monitor-page-lifecycle.md`](./entries/2026-12-06-defect-monitor-page-lifecycle.md) |
+| 2026-12-06 | decision | D-20261206-process-optimizations / applied | 开发流程提速：变异写盘统一重试、真机探针脚本化、审查按单元喂 diff | [`2026-12-06-decision-process-optimizations.md`](./entries/2026-12-06-decision-process-optimizations.md) |
 | 2026-12-05 | status | S-20261205-ui-hover-sweep / verified | ui-evolve 一至三期紧凑布局、动效与悬停光环重构全部闭环（含桌面端真机确认） | [`2026-12-05-status-ui-hover-sweep.md`](./entries/2026-12-05-status-ui-hover-sweep.md) |
 | 2026-12-05 | status | S-20261205-ui-compact-ux-v2 / superseded | ui-evolve 二期实机打磨落地：统一顶部切换操作条、全宽渐隐、卡片悬停、单复制菜单与三档吸附 | [`2026-12-05-status-ui-compact-ux-v2.md`](./entries/2026-12-05-status-ui-compact-ux-v2.md) |
 | 2026-12-05 | status | S-20261205-speed-capsule-v2 / pending_live_verify | ui-evolve 速度胶囊计量与常驻重构落地（代码、测试、变异闭环，待重启宿主真机验收） | [`2026-12-05-status-speed-capsule-v2.md`](./entries/2026-12-05-status-speed-capsule-v2.md) |
@@ -37,8 +39,6 @@
 | 2026-12-05 | review | R-20261205-ui-compact-ux-v2 / closed | ui-evolve 二期打磨独立审查：3 单元首轮 2 P1 + 5 P2 + 1 P3，全修后增量收敛至 0 P0/P1/P2 | [`2026-12-05-review-ui-compact-ux-v2.md`](./entries/2026-12-05-review-ui-compact-ux-v2.md) |
 | 2026-12-05 | review | R-20261205-speed-capsule-v2 / closed | 速度胶囊计量与常驻重构独立审查：8 单元首轮 2 P1 + 14 P2 + 11 P3，全修后增量复核收敛 | [`2026-12-05-review-speed-capsule-v2.md`](./entries/2026-12-05-review-speed-capsule-v2.md) |
 | 2026-12-05 | decision | D-20261205-speed-v2 / applied | 速度胶囊改用全量 decode 同口径 + 线性估算 + 固定分母 + EWMA，并持久化单步权威速度 | [`2026-12-05-decision-speed-v2.md`](./entries/2026-12-05-decision-speed-v2.md) |
-| 2026-12-04 | status | S-20261204-ui-compact-ux / superseded | ui-evolve 紧凑布局、6 项交互重构与 GPU 合成动效落地（待重启宿主真机验收） | [`2026-12-04-status-ui-compact-ux.md`](./entries/2026-12-04-status-ui-compact-ux.md) |
-| 2026-12-04 | review | R-20261204-ui-compact-ux / closed | ui-evolve 紧凑交互与动效重构独立审查：4 单元首轮 2 P1 + 8 P2 + 2 P3，修复后增量收敛至 0 P0/P1/P2 | [`2026-12-04-review-ui-compact-ux.md`](./entries/2026-12-04-review-ui-compact-ux.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

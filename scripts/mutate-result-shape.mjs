@@ -9,8 +9,9 @@
  * These mutations put that flat read back and expect each suite to fail.
  */
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { writeWithRetry } from './write-with-retry.mjs'
 
 const MUTATIONS = [
   {
@@ -100,9 +101,9 @@ try {
       console.error(`NOT APPLIED  ${mutation.name} — replacement changed nothing`)
       continue
     }
-    writeFileSync(mutation.file, mutated)
+    writeWithRetry(mutation.file, mutated)
     const result = run(mutation.suites)
-    writeFileSync(mutation.file, original)
+    writeWithRetry(mutation.file, original)
     if (result.ok) {
       survived += 1
       console.error(`SURVIVED     ${mutation.name}`)
@@ -113,7 +114,7 @@ try {
     }
   }
 } finally {
-  for (const [file, text] of originals) writeFileSync(file, text)
+  for (const [file, text] of originals) writeWithRetry(file, text)
   console.log('restored: originals written back from memory')
 }
 

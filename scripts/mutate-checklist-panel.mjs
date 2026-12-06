@@ -12,10 +12,11 @@
 //     as a failure. Otherwise "survived" (a real coverage gap) and "never ran"
 //     (a broken script) look identical in the output.
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeWithRetry } from './write-with-retry.mjs'
 
 // Resolved from this file, not hard-coded: a fixed path makes the script patch one
 // checkout while running another checkout's tests, which reports a genuinely
@@ -1291,33 +1292,6 @@ const mutations = [
     suites: ['test/client.test.mjs'],
   },
 ]
-
-/**
- * Write a source file, retrying briefly when the OS reports the file as busy.
- *
- * A watcher or indexer holding the file made a plain `writeFileSync` throw in the
- * middle of a mutation, which left the mutated source on disk. The restore path
- * matters more than the mutate path: a failed restore is a corrupted checkout.
- *
- * @param {string} path - the file to write.
- * @param {string} content - the exact bytes to restore.
- */
-function writeWithRetry(path, content) {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    try {
-      writeFileSync(path, content, 'utf8')
-      return
-    } catch (error) {
-      if (attempt === 4) throw error
-      // `Date.now()` is a number, not a constructor: `new Date.now()` threw here,
-      // which is the one branch whose whole job is to keep a lock from leaving
-      // mutated source on disk. A throw in the restore path is a corrupted
-      // checkout, so this had to be a spin, not a new object.
-      const spin = Date.now() + 200
-      while (Date.now() < spin) { /* wait out the transient lock */ }
-    }
-  }
-}
 
 function failures(output) {
   return output.split('\n').filter((line) => line.trimStart().startsWith('FAIL ')).length

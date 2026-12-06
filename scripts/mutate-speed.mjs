@@ -30,6 +30,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { writeWithRetry } from './write-with-retry.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 
@@ -747,7 +748,7 @@ try {
     }
     const mutated = original.split(mutation.from).join(mutation.to)
     try {
-      fs.writeFileSync(mutation.file, mutated, 'utf8')
+      writeWithRetry(mutation.file, mutated)
       const failed = run(mutation.suites)
       if (failed > 0) {
         killed += 1
@@ -760,7 +761,7 @@ try {
         console.log(`CRASHED     ${mutation.label}`)
       }
     } finally {
-      fs.writeFileSync(mutation.file, original, 'utf8')
+      writeWithRetry(mutation.file, original)
       if (fs.readFileSync(mutation.file, 'utf8') !== original) {
         crashed.push(`${mutation.label} (file was not restored)`)
         console.log(`CRASHED     ${mutation.label} (file was not restored)`)
@@ -768,7 +769,7 @@ try {
     }
   }
 } finally {
-  for (const [file, backup] of backups) fs.writeFileSync(file, backup, 'utf8')
+  for (const [file, backup] of backups) writeWithRetry(file, backup)
 }
 
 for (const mutation of mutations) {

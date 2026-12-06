@@ -7,6 +7,7 @@
 
 | 编号 | 日期 | 影响范围 | 决策 | 文件 |
 | --- | --- | --- | --- | --- |
+| D-20261206-process-optimizations | 2026-12-06 | docs, scripts, test | 开发流程提速：变异写盘统一重试、真机探针脚本化、审查按单元喂 diff | [`2026-12-06-decision-process-optimizations.md`](./entries/2026-12-06-decision-process-optimizations.md) |
 | D-20261205-speed-v2 | 2026-12-05 | ui-evolve, test, scripts, docs | 速度胶囊改用全量 decode 同口径 + 线性估算 + 固定分母 + EWMA，并持久化单步权威速度 | [`2026-12-05-decision-speed-v2.md`](./entries/2026-12-05-decision-speed-v2.md) |
 | D-20261202-repeat-budget | 2026-12-02 | ui-evolve, test, docs | 命令重复检测按参数形状跨环境，快捷方式预算按「谁要求」分流 | [`2026-12-02-decision-repeat-budget.md`](./entries/2026-12-02-decision-repeat-budget.md) |
 | D-20261202-command-shortcuts | 2026-12-02 | ui-evolve, test, docs | 放宽用户快捷栏的命令校验：/ 命令与单行 shell 行都收 | [`2026-12-02-decision-command-shortcuts.md`](./entries/2026-12-02-decision-command-shortcuts.md) |

@@ -30,6 +30,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 5. **一次性子代理独立审查**：遵循 `bounded-diff-code-review` 派发一次性 `research` 子代理（严禁复用、严禁降级自审），收敛至 `0 P0 / 0 P1 / 0 P2`（P3 只记不修）。
 6. **重启宿主真机核验**：主进程与客户端 bundle 均存在启动缓存，**改任何 `lib/*.js` 必须重启 `DeepSeek Harness.exe`**。
    - 若本机启用了 Remote Web UI 鉴权，`npm run verify:live` 回环请求可能返回 `401 error.auth.required`，可通过 `POST /api/pair/issue` 获取局域网配对链接在浏览器中核验布局、动效与拖拽；
+   - 需要点击页面、读 DOM/几何或截图时，用 [`scripts/live-probe.mjs`](../scripts/live-probe.mjs)：`npm run probe:live -- --steps probe.json --shot out.png`。它会签发配对链接、启动独立临时 profile 的无头 Chrome、执行 `eval` / `wait` / `shot` 步骤并在退出时清理；**跑变异门禁前确认它已退出**，避免浏览器持有文件造成 Windows 写锁；
    - **安全上下文限制**：非 HTTPS 的局域网源（如 `http://192.168.x.x:19387`）下浏览器不暴露 `navigator.clipboard`，剪贴板与复制下拉菜单等依赖安全上下文的交互必须在 Electron 桌面端窗口实机确认。
 
 ### 1.2 宿主 `--dsw-*` Token 契约（`test/tokens.test.mjs` 强制执行）

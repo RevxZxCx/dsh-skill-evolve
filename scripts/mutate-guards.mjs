@@ -26,6 +26,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { writeWithRetry } from './write-with-retry.mjs'
 
 // Resolved from this file, not from the caller's directory. `execFileSync` below
 // runs with the repo root as its cwd, but `fs` does not follow that — so a run
@@ -131,7 +132,7 @@ for (const mutation of mutations) {
     fatal += 1
     continue
   }
-  fs.writeFileSync(gutter, mutated)
+  writeWithRetry(gutter, mutated)
   try {
     run({ ref: 'scripts/sync-gutter.mjs' })
     // The suites that actually exist and own this geometry. `test/gutter.test.mjs`
@@ -162,7 +163,7 @@ for (const mutation of mutations) {
       detail: outputs.map((out) => out.trim().split('\n').pop()).join(' | '),
     })
   } finally {
-    fs.writeFileSync(gutter, original)
+    writeWithRetry(gutter, original)
   }
 }
 
