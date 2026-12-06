@@ -3271,6 +3271,14 @@ function byTab(node, tab) {
 
   const sheet = instance.styles.map((node) => String(node.textContent)).join('\n')
   check('the modal layer is fixed above the host', /\.dsse-layer\{[^}]*position:fixed/.test(sheet))
+  // The older `.dsse-seg button` rule is (0,1,1) and outranks a bare class
+  // (0,1,0), so the segmented controls would silently keep the old compact
+  // padding and tertiary colour. Assert the descendant form, not just the class.
+  check(
+    'the segmented control rules outrank the older .dsse-seg button rule',
+    /\.dsse-seg \.dsse-seg-btn\{/.test(sheet) && /\.dsse-seg \.dsse-seg-btn\[aria-pressed="true"\]\{/.test(sheet),
+    'a bare .dsse-seg-btn rule loses to .dsse-seg button',
+  )
   check('the modal inherits live host typography', /\.dsse-dialog\{[^}]*font-family:var\(--dsse-font-family,inherit\)/.test(sheet))
   check('no platform font stack is hard-coded', !/system-ui|Segoe UI|ui-monospace|Consolas/.test(sheet))
 }
@@ -4007,6 +4015,58 @@ function byTab(node, tab) {
   flushLeave(instance)
   const zero = await instance.renderer.deepRender(cards)
   check('an emptied queue shows the inbox zero state', textOf(firstByClass(zero, 'dsse-zero')).includes('全部候选已处理'), textOf(firstByClass(zero, 'dsse-zero')))
+}
+
+{
+  // Approving inside the 待批 filter removes the row from `visible` (it becomes
+  // staged) without touching `rows.list`. If the selection effect does not
+  // depend on `staged`, the right pane falls through to "无匹配候选" while other
+  // pending rows are still listed.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/candidates'] = (init) => init?.method === 'POST'
+    ? { ok: true, data: { ok: true, staged: true } }
+    : { ok: true, data: { candidates: [
+      { id: 'a', name: 'first-pending', description: 'd', kind: 'create', body: 'A', whenToUse: '' },
+      { id: 'b', name: 'second-pending', description: 'd', kind: 'create', body: 'B', whenToUse: '' },
+    ] } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  const shown = await openReview(instance)
+  byClass(shown, 'dsse-seg-btn').find((node) => textOf(node) === '待批').props.onClick()
+  const pending = await instance.renderer.deepRender(cards)
+  check('the pending filter lists both rows first', byClass(pending, 'dsse-candidate').length === 2, String(byClass(pending, 'dsse-candidate').length))
+  byAction(pending, 'approve').props.onClick()
+  await settle()
+  const after = await instance.renderer.deepRender(cards)
+  const detail = textOf(firstByClass(after, 'dsse-detail'))
+  check('approving under the pending filter selects the next pending row', detail.includes('second-pending'), detail.slice(0, 140))
+  check('and does not fall through to the empty state', detail.includes('无匹配候选') === false, detail.slice(0, 140))
+}
+
+{
+  // A row in its 190 ms collapse has already been decided, and `busy` is cleared
+  // by then, so the button must be disabled by `leaving` itself.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/candidates'] = (init) => init?.method === 'POST'
+    ? { ok: true, data: { ok: true } }
+    : { ok: true, data: { candidates: [
+      { id: 'a', name: 'first', description: 'd', kind: 'create', body: 'A', whenToUse: '' },
+      { id: 'b', name: 'second', description: 'd', kind: 'create', body: 'B', whenToUse: '' },
+    ] } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  const shown = await openReview(instance)
+  byAction(shown, 'discard').props.onClick()
+  byAction(await instance.renderer.deepRender(cards), 'confirm-discard').props.onClick()
+  await settle()
+  const leaving = await instance.renderer.deepRender(cards)
+  const leavingRow = byClass(leaving, 'dsse-candidate').find((node) => node.props?.['data-leaving'] !== undefined) ?? byClass(leaving, 'dsse-candidate')[0]
+  check('a collapsing row cannot be activated again', byClass(leaving, 'dsse-candidate').some((node) => node.props?.disabled === true), JSON.stringify(byClass(leaving, 'dsse-candidate').map((node) => node.props?.disabled)))
+  flushLeave(instance)
+  const after = await instance.renderer.deepRender(cards)
+  check('and it is gone once the collapse finishes', byClass(after, 'dsse-candidate').length === 1, String(byClass(after, 'dsse-candidate').length))
 }
 
 // ---------------------------------------------------------------------------

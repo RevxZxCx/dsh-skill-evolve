@@ -576,6 +576,36 @@ console.log('warm.js — the summary is written when the turn ends, not when the
 }
 
 {
+  // A host that ships `panelSummary: false` and a person who then switches back
+  // from the shortcut card: "切回总结" sends `{ topCard: 'recap', panelSummary:
+  // true }` in one call. The derived `panelSummary: false` from the quick card
+  // used to be deleted *after* that explicit value was written, so the click
+  // landed on the summary card with the summary still off and the host's false
+  // won.
+  await makeRoot('skill-evolve-warm-switch-back-override-')
+  const llm = countingLlm()
+  const host = fakeHost({ llm })
+  applyPanel(host.ctx, PanelConfig({ panelSummary: false, topCard: 'quick' }))
+  const agent = fakeAgent('session-switch-3', 'F:/proj')
+  host.agents.set(agent.id, agent)
+  await openPanel(host, agent.id)
+  playTurn(host, agent, 1)
+  await settle()
+  const whileQuick = llm.log.prepared
+
+  const switched = await postConfig(host, { topCard: 'recap', panelSummary: true })
+  check('the one-click switch back is accepted', switched?.ok === true, JSON.stringify(switched))
+  await settle()
+  playTurn(host, agent, 2)
+  await settle()
+  check(
+    'and the summary is actually re-armed despite the host config saying off',
+    llm.log.prepared === whileQuick + 1,
+    `${llm.log.prepared} after ${whileQuick}`
+  )
+}
+
+{
   // And switching the other way stops it mid-session. This is the transition the
   // user will actually perform on a running host, so the caches must be dropped
   // rather than reused: a warm summary computed while the recap card was up would

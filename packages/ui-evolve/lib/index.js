@@ -1258,8 +1258,13 @@ export function apply(ctx, config, options) {
         // Keep the derived key in step with the source key. Without the delete,
         // switching back to the summary would leave `panelSummary: false` in the
         // overrides and the setting would look broken rather than derived.
+        //
+        // The delete must not undo an explicit value from the same patch: "切回
+        // 总结" sends `{ topCard: 'recap', panelSummary: true }` in one call, and
+        // a host config that says `panelSummary: false` would otherwise win --
+        // the click would land on the summary card with the summary still off.
         if (isQuick === true) overrides.panelSummary = false
-        else if (wasQuick === true) delete overrides.panelSummary
+        else if (wasQuick === true && typeof next?.panelSummary !== 'boolean') delete overrides.panelSummary
         // Anything cached was answered for the other card. Dropping it is not
         // about the money (nothing is called here) but about not handing back a
         // summary produced under settings the person has since changed.

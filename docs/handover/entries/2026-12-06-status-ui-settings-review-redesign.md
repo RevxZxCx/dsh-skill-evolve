@@ -5,7 +5,7 @@ type: status
 status: done
 title: 设置弹窗与候选审核按 docs/37 重构落地，独立审查两轮收敛
 packages: [ui-evolve, skill-evolve, test, scripts, docs]
-baseline: gate:fast 5505 passed / 0 failed；gate:mutate --changed 0 survived；真机验收通过（设置弹窗 562x442、候选审核 822x562）
+baseline: gate:fast 5513 passed / 0 failed；gate:mutate --changed 6 套 0 survived；真机验收通过（设置弹窗 562x442、候选审核 822x562）
 ---
 
 # 2026-12-06 · 设置与候选审核界面重构
@@ -28,14 +28,29 @@ baseline: gate:fast 5505 passed / 0 failed；gate:mutate --changed 0 survived；
 
 ## 验证
 
-- `npm run gate:fast`：**5505 passed / 0 failed**（含 tokens、registration、gutter-drift、docs、handover 视图与 perf-budget）。
+- `npm run gate:fast`：**5513 passed / 0 failed**（含 tokens、registration、gutter-drift、docs、handover 视图与 perf-budget）。
 - `node scripts/perf-budget.mjs`：退出码 **0**；`payload-real-session` 18,076 B、`payload-ceiling-session` 60,932 B、`elapsed-real-session` 3.9 ms、`state-file-bytes` 41,941 B。
 - `npm run gate:mutate -- --changed`：9 套全部 PASS，checklist 143 / suggest 140 等计数不变，**0 survived / 0 not applied / 0 crashed**。
 - 独立审查两轮、每单元一次性子代理：首轮 8 单元 + 候选 3 单元，共 1 P2 竞态、6 P2、5 P3 全部修复或加固；复核轮只喂 delta，收敛至 **0 P0/P1**。
 - 额外做了三处临时变异实测（重开不刷新、速度清理丢失、Markdown 改 `dangerouslySetInnerHTML`），确认加固后的断言会红，文件已还原。
 
-## 待真机验收
+## 真机验收（2026-12-06 重启后已做）
 
-- 重启 `DeepSeek Harness.exe` 后：切换顶卡为「快捷操作」再开设置，确认「快捷操作」选中、「每轮自动总结」锁定且「切回总结」生效。
-- 三档列宽实时缩放监视列；关闭速度胶囊后 Network 面板不再出现 `/speed`。
-- 候选审核的 `/` 搜索、`↑↓`、Markdown 代码块复制在 Electron 桌面端可用；忽略确认按钮不跳位。
+已确认：
+
+- `/api/ui-evolve/config` 返回全部新键（`topCard`、`agentShortcuts`、`showSpeedBadge`、`suggestSurface`、`reducedMotion`）。
+- 设置弹窗 `562 × 442`，三页导航；五个开关均带 `aria-label`；`topCard=quick` 时摘要开关 `disabled` 且「切回总结」可见可聚焦。
+- 候选审核 `822 × 562`，头部「13 待批」，三段过滤与 `规程 | 证据` 在；真实候选带相对时间；搜索无匹配时列表归零并显示「无匹配候选」。
+
+仍未目视确认（不阻塞代码，但合并说明里要写清）：
+
+- 三档列宽拖拽的实时缩放，以及关闭速度胶囊后 Network 面板的 `/speed` 请求计数。
+- 建议芯片/幽灵在 `suggestSurface` 切换后的观感。
+
+## 合并前修复（2026-12-06 验收反馈）
+
+用户验收又发现 3 个 P2，均已修复并各配一条会红的断言：
+
+- 分段器 CSS 优先级：R 条目与 9e09dd2 声称已改为 `.dsse-seg .dsse-seg-btn`，实际未落盘（被变异还原覆盖）。已重新落地并加样式断言。
+- 待批视图批准后右栏误显「无匹配候选」：选择 effect 依赖漏了 `staged`。已补入并用变异验证。
+- 宿主 `panelSummary: false` 时「切回总结」无法开启总结：`applyOverride` 的派生删除覆盖了同一次 patch 的显式值。已修，并加 warm 断言。

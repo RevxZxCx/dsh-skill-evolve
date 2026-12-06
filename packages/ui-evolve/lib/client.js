@@ -1122,11 +1122,11 @@ window.__ModuleLoader__.load({
 .dsse-seg-3{grid-template-columns:repeat(3,minmax(0,1fr));min-width:162px}
 .dsse-seg-3 .dsse-seg-thumb{width:calc(33.333% - 1.5px)}
 .dsse-seg[data-index="2"] .dsse-seg-thumb{transform:translateX(200%)}
-.dsse-seg-btn{position:relative;z-index:1;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);padding:4px 8px;font:inherit;font-size:max(.82em,11.5px);font-weight:500;cursor:pointer;white-space:nowrap;transition:color 140ms var(--dsse-ease-smooth,ease)}
-.dsse-seg-btn[aria-pressed="true"]{color:var(--dsw-alias-label-primary,#0f1115);font-weight:600}
-.dsse-seg-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-1px}
+.dsse-seg .dsse-seg-btn{position:relative;z-index:1;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);padding:4px 8px;font:inherit;font-size:max(.82em,11.5px);font-weight:500;cursor:pointer;white-space:nowrap;transition:color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-seg .dsse-seg-btn[aria-pressed="true"]{color:var(--dsw-alias-label-primary,#0f1115);font-weight:600}
+.dsse-seg .dsse-seg-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-1px}
 .dsse-seg[data-disabled="true"]{opacity:.5}
-.dsse-seg-btn:disabled{cursor:default}
+.dsse-seg .dsse-seg-btn:disabled{cursor:default}
 .dsse-fold{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows 200ms var(--dsse-ease-out,ease),opacity 150ms var(--dsse-ease-out,ease)}
 .dsse-fold[data-open="false"]{grid-template-rows:0fr;opacity:0}
 .dsse-fold-inner{overflow:hidden}
@@ -1141,8 +1141,11 @@ window.__ModuleLoader__.load({
 .dsse-combo-btn:hover{border-color:var(--dsw-alias-border-l3,rgba(15,17,21,.18))}
 .dsse-combo[data-open="true"] .dsse-combo-btn{border-color:var(--dsw-alias-brand-primary,#2f4bd8)}
 .dsse-combo-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsse-combo-pop{position:absolute;right:0;bottom:calc(100% + 5px);width:244px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 12px 32px rgba(15,17,21,.13),0 1px 4px rgba(15,17,21,.06);z-index:40;overflow:hidden;transform-origin:bottom right;opacity:0;transform:translateY(4px) scale(.95);pointer-events:none;transition:opacity 140ms var(--dsse-ease-out,ease),transform 170ms var(--dsse-ease-spring,ease)}
-.dsse-combo[data-open="true"] .dsse-combo-pop{opacity:1;transform:translateY(0) scale(1);pointer-events:auto}
+/* The popover is mounted, not toggled: it is null while closed, so it has no
+   starting frame for a transition and the spring would never play. An animation
+   runs on mount, which is the frame that actually exists. */
+@keyframes dsse-combo-in{from{opacity:0;transform:translateY(4px) scale(.95)}to{opacity:1;transform:translateY(0) scale(1)}}
+.dsse-combo-pop{position:absolute;right:0;bottom:calc(100% + 5px);width:244px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 12px 32px rgba(15,17,21,.13),0 1px 4px rgba(15,17,21,.06);z-index:40;overflow:hidden;transform-origin:bottom right;animation:dsse-combo-in 170ms var(--dsse-ease-spring,ease) both}
 .dsse-combo-search{width:100%;padding:7px 10px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:max(.85em,12px);outline:none}
 .dsse-combo-list{max-height:176px;overflow-y:auto;padding:4px}
 .dsse-combo-group{padding:5px 8px 2px;font-size:max(.75em,10.5px);font-weight:600;color:var(--dsw-alias-label-tertiary,#8b92a1)}
@@ -4096,6 +4099,10 @@ function openQuickUrl(value) {
         event.stopPropagation?.()
         setOpen(false)
         setQuery('')
+        // The trigger is where focus came from and where it has to go back to:
+        // the search box and the option buttons unmount with the popover, and
+        // focus falling to <body> loses the row in a long settings page.
+        rootRef.current?.querySelector?.('.dsse-combo-btn')?.focus?.()
       }
 
       const pick = (value) => {
@@ -4216,7 +4223,7 @@ function openQuickUrl(value) {
                     // visible affordance when it is denied.
                   }
                   const button = event?.currentTarget
-                  if (button !== null && button !== undefined) {
+                  if (button !== null && button !== undefined && button.dataset !== undefined) {
                     button.dataset.copied = 'true'
                     setTimeout(() => { if (button.dataset !== undefined) button.dataset.copied = 'false' }, 1200)
                   }
@@ -4708,12 +4715,17 @@ function openQuickUrl(value) {
       // A filter or search that hides the selected row moves the selection to
       // the first thing still on screen. Without this the detail pane would keep
       // showing a row the list no longer lists.
+      // `staged` belongs in the dependencies for a reason a reader would not
+      // guess: approving in the 待批 filter turns the row staged, which removes
+      // it from `visible` without changing `rows.list`. Leaving it out meant the
+      // left column emptied its selected row and the right pane fell through to
+      // "无匹配候选" while other pending rows were still listed.
       React.useEffect(() => {
         if (open === false) return
         if (selectable.some((row) => row.id === selected)) return
         setSelected(String(selectable[0]?.id ?? ''))
         setConfirming('')
-      }, [open, filter, query, rows.list, leaving, selected])
+      }, [open, filter, query, rows.list, leaving, staged, selected])
 
       const moveSelection = React.useCallback((delta) => {
         if (selectable.length === 0) return
@@ -4721,7 +4733,9 @@ function openQuickUrl(value) {
         const next = selectable[(index + delta + selectable.length) % selectable.length]
         setSelected(next.id)
         clearConfirm()
-      }, [visible, selected, clearConfirm])
+        // `selectable`, not `visible`: a row that is already collapsing is not a
+        // stop on the arrow walk, and `leaving` is part of what decides that.
+      }, [selectable, selected, clearConfirm])
 
       // Keyboard triage: `/` reaches the search, arrows walk the queue. Typing
       // in the search box keeps its arrows (the same move) but not `/`, which is
@@ -5003,7 +5017,10 @@ function openQuickUrl(value) {
               type: 'button',
               'aria-pressed': row.id === selected ? 'true' : 'false',
               'data-stale': row.stale !== undefined ? 'true' : 'false',
-              disabled: busy !== '',
+              // A row in its 190 ms collapse is already decided; `busy` is
+              // cleared by then, so without this Tab can land on it and fire a
+              // second decision.
+              disabled: busy !== '' || leaving.includes(row.id),
               onClick: () => onSelect(row.id),
               children: [
                 jsxs('span', {
@@ -5171,7 +5188,9 @@ function openQuickUrl(value) {
           }),
           jsx('div', {
             className: 'dsse-doc-body',
-            children: jsx('div', { className: 'dsse-doc-anim', children: body }),
+            // Keyed by row and tab so switching either replays the entrance
+            // instead of reusing the node with its finished animation.
+            children: jsx('div', { className: 'dsse-doc-anim', key: `${row.id}:${docTab}`, children: body }),
           }),
           jsxs('footer', {
             className: 'dsse-detail-foot dsse-foot',
@@ -5362,7 +5381,11 @@ function openQuickUrl(value) {
       // the column's top edge, and that is a job the column's own box cannot do.
       const railBox = { 'data-embedded': 'true' }
       const [state, setState] = React.useState({ status: "loading" })
-      const [config, setConfig] = React.useState(undefined)
+      // Seeded from the store the always-mounted header button fills: a column
+      // that is reopened after `showSpeedBadge` was turned off used to mount the
+      // badge for one render (and one `/speed` request) before its own read
+      // arrived.
+      const [config, setConfig] = React.useState(() => readPanelConfig())
       const [models, setModels] = React.useState([])
       const [error, setError] = React.useState("")
       // Two write-paths, not one, because hover and click are independent reasons for

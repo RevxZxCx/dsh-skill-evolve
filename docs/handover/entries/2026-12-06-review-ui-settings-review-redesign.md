@@ -71,6 +71,20 @@ packages: [ui-evolve, skill-evolve, test, scripts, docs]
 
 其中第一条已真机确认修复：关闭监视列后 `/api/ui-evolve/config` 仍能驱动 `html[data-dsse-reduced-motion]` 与建议面。
 
+这 4 条的复核随后补做（delta 单元，一次性子代理）：3 个 P2 判定 `fixed`，无新增 P0/P1。
+
+## 用户验收反馈的一轮（合并前）
+
+用户真机验收又报 3 个 P2，均已修复并各配一条会红的断言；delta 复核判定 3 条全部 `fixed`，无新增 P0/P1：
+
+| 级别 | 发现 | 处置 |
+| --- | --- | --- |
+| P2 | 分段器 CSS 优先级：本条记录与 9e09dd2 声称已改为 `.dsse-seg .dsse-seg-btn`，实际未落盘（被变异还原覆盖） | 重新落地；新增样式断言，只认后代选择器形式 |
+| P2 | 待批视图批准后右栏误显「无匹配候选」：选择 effect 依赖漏了 `staged` | 补入依赖；变异实测去掉即红 |
+| P2 | 宿主 `panelSummary: false` 时「切回总结」无法开启总结：派生删除覆盖了同一 patch 的显式值 | `applyOverride` 只在 patch 未显式携带 boolean 时删除；新增 warm 断言，变异实测会红 |
+
+同轮处理的 P3：Popover 改为挂载即播的 keyframes；详情动画按 `row.id:docTab` 重播；`Cards` 用共享 store 初始化以免重开监视列闪挂一次 `/speed`；折叠中的候选行禁用；`moveSelection` 依赖改 `selectable`；复制按钮判 `dataset` 存在；Popover 关闭后焦点归还触发器。
+
 ## 真机验收（2026-12-06 重启后）
 
 - `/api/ui-evolve/config` 返回全部新键：`topCard: "quick"`、`agentShortcuts`、`showSpeedBadge`、`suggestSurface`、`reducedMotion`。
