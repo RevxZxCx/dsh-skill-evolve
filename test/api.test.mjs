@@ -1496,6 +1496,67 @@ async function route(overrides, req) {
 }
 
 {
+  // The settings dialog draws every key it can change. Two of them used to be
+  // missing from this route while `readPanel` already read them, so the dialog
+  // could not tell which card was on top and the shortcut switch was inert.
+  const res = await route({
+    config: {
+      topCard: 'quick',
+      agentShortcuts: false,
+      showSpeedBadge: false,
+      suggestSurface: 'ghost',
+      reducedMotion: true,
+    },
+  }, fakeReq({ url: `${ROUTE_PREFIX}/config` }))
+  const data = bodyOf(res).data
+  check('the config route reports the top card', data.topCard === 'quick', String(res.body))
+  check('the config route reports the shortcut switch', data.agentShortcuts === false, String(res.body))
+  check('the config route reports the speed badge switch', data.showSpeedBadge === false, String(res.body))
+  check('the config route reports the suggestion surface', data.suggestSurface === 'ghost', String(res.body))
+  check('the config route reports the reduced-motion switch', data.reducedMotion === true, String(res.body))
+}
+
+{
+  // A surface the client cannot draw falls back to the one that shows both
+  // offers, rather than hiding both because a hand-edited file said "popover".
+  const res = await route({ config: { suggestSurface: 'popover', topCard: 'summary' } }, fakeReq({ url: `${ROUTE_PREFIX}/config` }))
+  check('an unknown surface falls back to both', bodyOf(res).data.suggestSurface === 'both', String(res.body))
+  check('an unknown top card falls back to the summary', bodyOf(res).data.topCard === 'recap', String(res.body))
+}
+
+{
+  // Every panel-only switch must survive the round trip, and the ones with no
+  // host settings row must be reported as remembered.
+  const applied = {}
+  const res = await route(
+    { config: () => ({ ...applied }), applyOverride: (patch) => Object.assign(applied, patch) },
+    fakeReq({
+      url: `${ROUTE_PREFIX}/config`,
+      method: 'POST',
+      body: JSON.stringify({ showSpeedBadge: false, suggestSurface: 'chips', reducedMotion: true, agentShortcuts: false }),
+    }),
+  )
+  check('posting the panel preferences applies them', bodyOf(res).ok === true && applied.showSpeedBadge === false, JSON.stringify(applied))
+  check('and the reply carries the new values', bodyOf(res).data.showSpeedBadge === false && bodyOf(res).data.suggestSurface === 'chips' && bodyOf(res).data.reducedMotion === true, String(res.body))
+  check('and the shortcut switch is forwarded too', applied.agentShortcuts === false, JSON.stringify(applied))
+  const data = bodyOf(res).data
+  check('a patch with a host-only key is not promised to survive a restart', typeof data.note === 'string' && data.note.includes('restarts'), String(res.body))
+}
+
+{
+  const applied = []
+  await route(
+    { config: () => ({}), applyOverride: (patch) => applied.push(patch) },
+    fakeReq({
+      url: `${ROUTE_PREFIX}/config`,
+      method: 'POST',
+      body: JSON.stringify({ suggestSurface: 'popover' }),
+    }),
+  )
+  check('an unknown surface is not forwarded to the override', applied.length === 0, JSON.stringify(applied))
+}
+
+{
   // And a POST must carry the change back.
   // The write path needs an override sink, and the sink has to be the thing
   // config() reads: writeConfig replies with the config it re-reads, which is
@@ -2156,6 +2217,7 @@ function heldBodyOf(res) {
       kind: 'create',
       whenToUse: 'when a pdf appears',
       body: 'B'.repeat(5000),
+      createdAt: '2026-12-01T10:00:00.000Z',
       evidence: Array.from({ length: 9 }, (_, index) => ({ class: 'tool', quote: `quote ${index} ${'x'.repeat(400)}` })),
     },
     { id: 'b', name: 'stale-one', kind: 'create', description: '', body: 'B', stale: { reason: 'base-changed' } },
@@ -2175,6 +2237,10 @@ function heldBodyOf(res) {
   check('a stale row arrives with its reason', stale.stale?.reason === 'base-changed', JSON.stringify(stale.stale))
   check('a live row carries no stale field', first.stale === undefined, JSON.stringify(first.stale))
   check('a candidate without a description still renders', stale.description === '', JSON.stringify(stale.description))
+  // The queue has always carried this; the panel only now draws it as a short
+  // relative age. A missing stamp stays missing rather than becoming "now".
+  check('a candidate carries its creation time', first.createdAt === '2026-12-01T10:00:00.000Z', JSON.stringify(first.createdAt))
+  check('a candidate without one reports nothing', stale.createdAt === undefined, JSON.stringify(stale.createdAt))
 }
 
 {

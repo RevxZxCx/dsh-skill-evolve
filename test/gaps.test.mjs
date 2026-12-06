@@ -479,6 +479,11 @@ try {
   const handedEvidenceAt = handed.findIndex((row) => Array.isArray(row?.evidence))
   check('a stale row is on hand to tamper with', handedStaleAt >= 0, JSON.stringify(handed.map((row) => row?.stale?.reason ?? null)))
   check('a row with evidence is on hand to tamper with', handedEvidenceAt >= 0, 'no evidence array in any row')
+  // The panel's queue shows each row's age. The stamp has always been written;
+  // this projection used to drop it, which made the relative time permanently
+  // empty. The field is handed through read-only, undefined when the row has no
+  // stamp -- still present, so a consumer can tell "absent" from "old".
+  check('the panel receives the creation stamp', handed.every((row) => Object.hasOwn(row, 'createdAt')), JSON.stringify(handed.map((row) => Object.keys(row))))
   const handedEvidence = handed[handedEvidenceAt]?.evidence
   if (Array.isArray(handedEvidence)) handedEvidence.push({ class: 'user', quote: 'appended by a consumer' })
   if (handedStaleAt >= 0) handed[handedStaleAt].stale.reason = 'tampered'

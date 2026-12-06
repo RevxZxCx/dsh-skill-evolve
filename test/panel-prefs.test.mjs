@@ -16,9 +16,12 @@ import { join } from 'node:path'
 import {
   PANEL_PREFS_VERSION,
   PREFERRED_KEYS,
+  SUGGEST_SURFACES,
   TOP_CARDS,
   createPanelPrefs,
+  isSuggestSurface,
   isTopCard,
+  isValidPref,
 } from '../packages/ui-evolve/lib/panel-prefs.js'
 
 let passed = 0
@@ -42,10 +45,15 @@ function sandbox() {
 }
 
 check('the file has a version', Number.isInteger(PANEL_PREFS_VERSION) && PANEL_PREFS_VERSION >= 1, String(PANEL_PREFS_VERSION))
-check('and holds exactly the one key the panel owns', JSON.stringify(PREFERRED_KEYS) === '["topCard"]', JSON.stringify(PREFERRED_KEYS))
+check(
+  'and holds exactly the keys the panel owns alone',
+  JSON.stringify(PREFERRED_KEYS) === '["topCard","showSpeedBadge","suggestSurface","reducedMotion"]',
+  JSON.stringify(PREFERRED_KEYS),
+)
 // The set has to match what the panel would draw. A card added to the stylesheet
 // but not here would be refused on the way back in.
 check('the known cards are the two the panel draws', JSON.stringify(TOP_CARDS) === '["recap","quick"]', JSON.stringify(TOP_CARDS))
+check('the known surfaces are the three the panel draws', JSON.stringify(SUGGEST_SURFACES) === '["both","chips","ghost"]', JSON.stringify(SUGGEST_SURFACES))
 
 {
   const root = sandbox()
@@ -60,6 +68,32 @@ check('the known cards are the two the panel draws', JSON.stringify(TOP_CARDS) =
   // A second process, which is what a restart is.
   const second = createPanelPrefs({ root })
   check('a new instance reads the saved card back', (await second.read()).topCard === 'quick', JSON.stringify(await second.read()))
+}
+
+{
+  // The three panel-only display preferences are saved exactly like the card:
+  // each is written to disk, each is read back by a fresh instance, and a value
+  // of the wrong type is refused rather than coerced.
+  const root = sandbox()
+  const first = createPanelPrefs({ root })
+  for (const [key, value] of [
+    ['showSpeedBadge', false],
+    ['suggestSurface', 'ghost'],
+    ['reducedMotion', true],
+  ]) {
+    const saved = await first.set(key, value)
+    check(`${key} can be saved`, saved.ok === true, JSON.stringify(saved))
+  }
+  const onDisk = JSON.parse(readFileSync(join(root, 'panel-prefs.json'), 'utf8'))
+  check('all three reached the disk beside the card', onDisk.prefs?.showSpeedBadge === false && onDisk.prefs?.suggestSurface === 'ghost' && onDisk.prefs?.reducedMotion === true, JSON.stringify(onDisk))
+  const second = createPanelPrefs({ root })
+  const read = await second.read()
+  check('a new instance reads all three back', read.showSpeedBadge === false && read.suggestSurface === 'ghost' && read.reducedMotion === true, JSON.stringify(read))
+  const wrongType = await second.set('showSpeedBadge', 'no')
+  check('a non-boolean switch is refused', wrongType.ok === false, JSON.stringify(wrongType))
+  const wrongSurface = await second.set('suggestSurface', 'popover')
+  check('an unknown surface is refused', wrongSurface.ok === false, JSON.stringify(wrongSurface))
+  check('the validators agree with the refusals', isValidPref('suggestSurface', 'chips') === true && isValidPref('suggestSurface', 'popover') === false && isValidPref('reducedMotion', 1) === false)
 }
 
 {
@@ -148,6 +182,8 @@ check('the known cards are the two the panel draws', JSON.stringify(TOP_CARDS) =
   // a card nobody draws must not reach the effective config.
   check('isTopCard accepts the drawn cards', isTopCard('recap') === true && isTopCard('quick') === true)
   check('and nothing else', ['', undefined, null, 'Quick', 'recap ', 0, {}, []].every((value) => isTopCard(value) === false))
+  check('isSuggestSurface accepts the drawn surfaces', isSuggestSurface('both') === true && isSuggestSurface('chips') === true && isSuggestSurface('ghost') === true)
+  check('and nothing else', ['', undefined, null, 'Both', 'both ', 0, {}, []].every((value) => isSuggestSurface(value) === false))
 }
 
 for (const root of roots) rmSync(root, { recursive: true, force: true })

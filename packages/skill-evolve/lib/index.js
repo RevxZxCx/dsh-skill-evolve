@@ -1914,6 +1914,11 @@ export function apply(ctx, config) {
         kind: candidate.kind,
         whenToUse: candidate.whenToUse,
         body: candidate.body,
+        // Passed through read-only so the panel can show a queue row's age.
+        // The queue has always written this stamp; the projection was the only
+        // thing hiding it, which made the panel's relative time permanently
+        // empty. Nothing here reads or rewrites it.
+        createdAt: candidate.createdAt,
         evidence: Array.isArray(candidate.evidence) ? candidate.evidence.slice() : candidate.evidence,
         stale: candidate.stale === undefined || candidate.stale === null ? candidate.stale : { ...candidate.stale }
       }))

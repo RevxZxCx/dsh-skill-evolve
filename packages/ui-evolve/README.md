@@ -47,8 +47,8 @@ does not match, and throws on a duplicate. A new or renamed client bundle needs 
 
 ## Configuration
 
-Nine keys, all optional. They are the panel's own; the detection settings live in
-`@revxz/dsh-skill-evolve`.
+Twelve keys, all optional. They are the panel's own; the detection settings live
+in `@revxz/dsh-skill-evolve`.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -61,6 +61,9 @@ Nine keys, all optional. They are the panel's own; the detection settings live i
 | `suggestionCount` | `3` | How many offers to ask for. Clamped to 2–3 in `lib/suggest.js` — one chip is a button, not a choice |
 | `topCard` | `"recap"` | Which card owns the top slot: `"recap"` (the previous-turn summary) or `"quick"` (your own shortcuts). Not a display switch — `"quick"` also derives `panelSummary: false` in `lib/index.js`, so the per-turn warm-up and the on-demand summary read both stop instead of running unseen |
 | `agentShortcuts` | `true` | Let the model suggest shortcuts into **this conversation's** grey strip: five rows, oldest replaced first, never counted against your own nineteen. Off means `create_shortcut` is not registered, the one-sentence prompt reminder stays empty, and the strip is neither read nor written; suggestions already stored are kept |
+| `showSpeedBadge` | `true` | Draw the tok/s capsule in the panel's top row. Off unmounts the badge, so `/speed` stops receiving requests entirely — no timer is left polling a number nobody draws. No host settings row; saved in `panel-prefs.json` |
+| `suggestSurface` | `"both"` | Where the next-step offer appears: `"both"` (chips under the answer and the ghost in an empty composer), `"chips"`, or `"ghost"`. A display choice only — `panelSuggestions` is the switch that stops the paid call. No host settings row; saved in `panel-prefs.json` |
+| `reducedMotion` | `false` | Cut the panel's animations to near-zero without changing the system preference. The CSS root attribute and the JS `reducedMotion()` helper both read it, and both still honour `prefers-reduced-motion`. No host settings row; saved in `panel-prefs.json` |
 
 ## The routes
 
@@ -77,12 +80,12 @@ person's file first and takes the row out of the strip only after that
 succeeded), and `GET /events` (the event stream the panel subscribes to; it
 answers `text/event-stream`).
 
-`POST /config` is the second route that writes, and it writes only one key:
-`topCard` goes to `stateDir()/panel-prefs.json` (see **What the panel remembers**
-below). Every other key stays the host's, which is why the reply to a config write
-says either "the top card is remembered after a restart" or "this applies until
-the host restarts" — the difference is whether the key you changed has a home of
-its own.
+`POST /config` is the second route that writes. The panel-only keys — `topCard`,
+`showSpeedBadge`, `suggestSurface`, `reducedMotion` — go to
+`stateDir()/panel-prefs.json` (see **What the panel remembers** below). Every
+other key stays the host's, which is why the reply to a config write says either
+"this is remembered after a restart" or "this applies until the host restarts" —
+the difference is whether every key you changed has a home of its own.
 
 Every route answers `HEAD` with a body-less 200. `/suggestions` is the exception
 to one habit: it is the only read that spends a model call, so it refuses
@@ -191,15 +194,16 @@ not where a requested shortcut lands.
 
 **Two more files live in the same directory, and neither is per-conversation.**
 `quick-actions.json` holds the shortcut card's entries; `panel-prefs.json` holds
-one key, `topCard`, and nothing else (`PANEL_PREFS_VERSION = 1`). The second one
-exists because the top-card switch has no row in the plugin settings dialog, so
-the panel switch is its only control: kept in memory alone it reverted to
-`"recap"` on every restart, which read as a broken setting rather than a
-temporary one. It is written atomically (`mkdir`, then `.tmp`, then `rename`)
-and its `set()` chains onto the previous promise, so flipping the switch twice
-cannot interleave two writes. Adding a second key here is the wrong move unless
-that key also has no settings row — a copy of a value the host already owns is a
-split brain the moment the two disagree.
+the keys with no row in the plugin settings dialog: `topCard`, `showSpeedBadge`,
+`suggestSurface` and `reducedMotion` (`PANEL_PREFS_VERSION = 1`; the document
+shape is still `{ version, prefs }`). They exist here because the panel is their
+only control: kept in memory alone they reverted on every restart, which read as
+a broken setting rather than a temporary one. The file is written atomically
+(`mkdir`, then `.tmp`, then `rename`) and its `set()` chains onto the previous
+promise, so flipping several switches quickly cannot interleave two writes.
+Adding another key here is the wrong move unless that key also has no settings
+row — a copy of a value the host already owns is a split brain the moment the
+two disagree.
 
 ## Theme contract
 

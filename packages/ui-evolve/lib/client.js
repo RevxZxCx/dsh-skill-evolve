@@ -141,8 +141,60 @@ window.__ModuleLoader__.load({
      */
     const SKILLS_FOLD_COUNT = 6
 
+    /**
+     * The last config the panel read, shared by components in different slots.
+     *
+     * The settings dialog is not the only reader: the speed badge and the two
+     * suggestion surfaces live in their own host seats and have no prop path
+     * from the cards. Fetching `/config` from each of them would add a request
+     * per turn tail; a small module-level store lets the one loader publish and
+     * everyone else subscribe, without a second source of truth.
+     *
+     * @type {{ value: object | undefined, listeners: Set<() => void> }}
+     */
+    const panelConfigStore = { value: undefined, listeners: new Set() }
+
+    function readPanelConfig() {
+      return panelConfigStore.value
+    }
+
+    function subscribePanelConfig(listener) {
+      panelConfigStore.listeners.add(listener)
+      return () => panelConfigStore.listeners.delete(listener)
+    }
+
+    /**
+     * Publish a config to everything that reads it.
+     *
+     * The root attribute is the CSS half of the panel's own reduced-motion
+     * switch: the media query covers the system preference, and this covers the
+     * preference set inside the panel. Both selectors use the same rules, so a
+     * person never has to know which one to use.
+     *
+     * @param {object | undefined} next - the config just read or written.
+     */
+    function publishPanelConfig(next) {
+      panelConfigStore.value = next !== null && typeof next === "object" ? next : undefined
+      try {
+        if (typeof document !== "undefined" && document.documentElement?.dataset !== undefined) {
+          document.documentElement.dataset.dsseReducedMotion = next?.reducedMotion === true ? "true" : "false"
+        }
+      } catch {
+        // A document stub without a root element is a test harness, not a bug.
+      }
+      for (const listener of Array.from(panelConfigStore.listeners)) {
+        try {
+          listener()
+        } catch {
+          // One stale subscriber must not stop the rest of the panel updating.
+        }
+      }
+      if (typeof notify === "function") notify()
+    }
+
     function reducedMotion() {
       try {
+        if (panelConfigStore.value?.reducedMotion === true) return true
         return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)")?.matches === true
       } catch {
         return false
@@ -453,6 +505,28 @@ window.__ModuleLoader__.load({
      * @param {number | undefined} at - epoch milliseconds.
      * @returns {string} e.g. `刚刚`, or `""`.
      */
+    /**
+     * A queue row's age, in the shortest form that still means something.
+     *
+     * The left column is a triage list: the age is there to separate "just
+     * proposed" from "has been sitting for a month", not to state a date. One
+     * number and one unit is enough, and a missing or unparseable stamp draws
+     * nothing rather than a made-up time.
+     *
+     * @param {string | number | undefined} createdAt - ISO string or epoch ms.
+     * @returns {string} e.g. `12m`, `2h`, `3d`, or `""`.
+     */
+    function formatShortAge(createdAt) {
+      if (createdAt === undefined || createdAt === null || createdAt === "") return ""
+      const at = typeof createdAt === "number" ? createdAt : Date.parse(String(createdAt))
+      if (Number.isFinite(at) === false || at <= 0) return ""
+      const seconds = Math.max(0, Math.round((Date.now() - at) / 1000))
+      if (seconds < 60) return "<1m"
+      if (seconds < 3600) return `${Math.round(seconds / 60)}m`
+      if (seconds < 86400) return `${Math.round(seconds / 3600)}h`
+      return `${Math.round(seconds / 86400)}d`
+    }
+
     function formatAgo(at) {
       if (typeof at !== "number" || Number.isFinite(at) === false || at <= 0) return ""
       const seconds = Math.max(0, Math.round((Date.now() - at) / 1000))
@@ -984,6 +1058,195 @@ window.__ModuleLoader__.load({
 .dsse-check:checked + .dsse-switch-track + .dsse-switch-thumb{transform:translateX(16px)}
 .dsse-check:focus-visible + .dsse-switch-track{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:2px}
 .dsse-select{max-width:180px;min-height:36px;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.12));border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit}
+
+/* ── Settings dialog: two columns, one screen, no decorative chrome ───────── */
+.dsse-settings-dialog{width:min(560px,100%);height:min(440px,calc(100% - 16px));max-height:none}
+.dsse-settings-shell{flex:1;min-height:0;display:flex;flex-direction:column}
+.dsse-settings-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px 11px 18px}
+.dsse-head-right{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0}
+.dsse-status{font-size:max(.82em,11px);color:var(--dsw-alias-state-success-primary,#1f7a4d);opacity:0;transform:translateY(2px);transition:opacity 150ms var(--dsse-ease-out,ease),transform 170ms var(--dsse-ease-out,ease);pointer-events:none;white-space:nowrap}
+.dsse-status[data-tone="error"]{color:var(--dsw-alias-state-error-primary,#b4232c)}
+.dsse-status[data-tone="amber"]{color:var(--dsw-alias-state-warn-primary,#b45309)}
+.dsse-status[data-tone="muted"]{color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-status[data-show="true"]{opacity:1;transform:translateY(0)}
+.dsse-settings-grid{flex:1;min-height:0;display:grid;grid-template-columns:144px minmax(0,1fr);overflow:hidden}
+.dsse-nav{border-right:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));background:var(--dsw-alias-bg-layer-2,#f6f7f9);padding:10px 8px}
+.dsse-nav-list{position:relative;display:flex;flex-direction:column;gap:2px}
+.dsse-nav-pill{position:absolute;left:0;right:0;top:0;height:32px;border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));box-shadow:0 1px 3px rgba(15,17,21,.05);transition:transform 200ms var(--dsse-ease-spring,ease);pointer-events:none;z-index:0}
+.dsse-nav-pill[data-index="1"]{transform:translateY(34px)}
+.dsse-nav-pill[data-index="2"]{transform:translateY(68px)}
+.dsse-nav-pill::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:2.5px;border-radius:0 2px 2px 0;background:var(--dsw-alias-brand-primary,#2f4bd8)}
+.dsse-nav-btn{position:relative;z-index:1;height:32px;padding:0 10px 0 11px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:max(.9em,12.5px);font-weight:500;display:flex;align-items:center;gap:8px;cursor:pointer;text-align:left;transition:color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-nav-btn:hover{color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-nav-btn[aria-selected="true"]{color:var(--dsw-alias-label-primary,#0f1115);font-weight:600}
+.dsse-nav-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-1px}
+.dsse-pane{min-width:0;min-height:0;overflow-y:auto;padding:16px 20px;scrollbar-width:thin}
+.dsse-pane::-webkit-scrollbar{width:4px}
+.dsse-pane::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:2px}
+@keyframes dsse-tab-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.dsse-tabpanel{display:flex;flex-direction:column;animation:dsse-tab-in 170ms var(--dsse-ease-out,ease-out) backwards}
+.dsse-tabpanel[hidden]{display:none}
+.dsse-sec-title{margin:0 0 8px;font-size:max(.8em,11px);font-weight:600;letter-spacing:.03em;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.dsse-vcard{position:relative;text-align:left;padding:9px 10px 10px;border:1.5px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:10px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;cursor:pointer;transition:border-color 150ms var(--dsse-ease-smooth,ease),background-color 150ms var(--dsse-ease-smooth,ease),transform 130ms var(--dsse-ease-out,ease)}
+.dsse-vcard:hover{border-color:var(--dsw-alias-border-l3,rgba(15,17,21,.18));background:var(--dsw-alias-bg-layer-1,#fff)}
+.dsse-vcard:active{transform:scale(.985)}
+.dsse-vcard[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary,#2f4bd8);background:var(--dsw-alias-bg-layer-1,#fff)}
+.dsse-vcard:disabled{opacity:.55;cursor:default}
+.dsse-wire{height:40px;border-radius:6px;border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));background:var(--dsw-alias-bg-base,#fff);padding:6px 8px;margin-bottom:7px;display:flex;flex-direction:column;justify-content:center;gap:4px}
+.dsse-wire-bar{height:4px;border-radius:99px;background:var(--dsw-alias-border-l2,rgba(15,17,21,.11));transition:background-color 180ms var(--dsse-ease-out,ease)}
+.dsse-vcard[aria-pressed="true"] .dsse-wire-lead{background:var(--dsw-alias-brand-primary,#2f4bd8)}
+.dsse-wire-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.dsse-wire-tile{height:18px;border-radius:4px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-vcard[aria-pressed="true"] .dsse-wire-tile:nth-child(1),.dsse-vcard[aria-pressed="true"] .dsse-wire-tile:nth-child(2){background:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f4bd8) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f4bd8) 36%,transparent)}
+.dsse-vcard-name{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:max(.9em,12.5px);font-weight:500}
+.dsse-vcard-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary,#2f4bd8);opacity:0;transform:scale(.4);transition:opacity 150ms var(--dsse-ease-out,ease),transform 190ms var(--dsse-ease-spring,ease)}
+.dsse-vcard[aria-pressed="true"] .dsse-vcard-dot{opacity:1;transform:scale(1)}
+.dsse-srow{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:44px;padding:8px 0}
+.dsse-srow + .dsse-srow{border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-srow[data-disabled="true"]{opacity:.48}
+@keyframes dsse-row-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}60%{transform:translateX(3px)}85%{transform:translateX(-1.5px)}}
+.dsse-srow[data-shake="true"]{animation:dsse-row-shake 240ms var(--dsse-ease-out,ease)}
+.dsse-row-text{min-width:0;flex:1}
+.dsse-label{display:block;font-size:max(.95em,13px);font-weight:500;color:var(--dsw-alias-label-primary,#0f1115);line-height:1.35}
+.dsse-sub{display:block;margin-top:2px;font-size:max(.82em,11px);color:var(--dsw-alias-label-tertiary,#8b92a1);line-height:1.35}
+.dsse-switch[data-disabled="true"]{cursor:not-allowed;opacity:.55}
+.dsse-switch:not([data-disabled="true"]):active .dsse-switch-thumb{width:19px}
+.dsse-switch:not([data-disabled="true"]):active .dsse-check:checked + .dsse-switch-track + .dsse-switch-thumb{transform:translateX(13px)}
+.dsse-seg-2{grid-template-columns:repeat(2,minmax(0,1fr));min-width:112px}
+.dsse-seg-3{grid-template-columns:repeat(3,minmax(0,1fr));min-width:162px}
+.dsse-seg-3 .dsse-seg-thumb{width:calc(33.333% - 1.5px)}
+.dsse-seg[data-index="2"] .dsse-seg-thumb{transform:translateX(200%)}
+.dsse-seg-btn{position:relative;z-index:1;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);padding:4px 8px;font:inherit;font-size:max(.82em,11.5px);font-weight:500;cursor:pointer;white-space:nowrap;transition:color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-seg-btn[aria-pressed="true"]{color:var(--dsw-alias-label-primary,#0f1115);font-weight:600}
+.dsse-seg-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-1px}
+.dsse-seg[data-disabled="true"]{opacity:.5}
+.dsse-seg-btn:disabled{cursor:default}
+.dsse-fold{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows 200ms var(--dsse-ease-out,ease),opacity 150ms var(--dsse-ease-out,ease)}
+.dsse-fold[data-open="false"]{grid-template-rows:0fr;opacity:0}
+.dsse-fold-inner{overflow:hidden}
+.dsse-sublist{margin:2px 0 6px 6px;padding-left:12px;border-left:1.5px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11))}
+.dsse-sublist .dsse-srow{min-height:38px;padding:6px 0;border-top:0}
+.dsse-inline-action{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 10px;margin-bottom:6px;border-radius:7px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);font-size:max(.82em,11px);color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-text-link{border:0;background:transparent;color:var(--dsw-alias-brand-text,#2f4bd8);font:inherit;font-size:max(.82em,11px);font-weight:500;cursor:pointer;padding:2px 4px;border-radius:5px}
+.dsse-text-link:hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f4bd8) 9%,transparent)}
+.dsse-hint{margin:14px 0 0;font-size:max(.82em,11px);color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-combo{position:relative;width:184px;flex:0 0 auto}
+.dsse-combo-btn{width:100%;height:32px;padding:0 9px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:max(.85em,12px);display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;transition:border-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-combo-btn:hover{border-color:var(--dsw-alias-border-l3,rgba(15,17,21,.18))}
+.dsse-combo[data-open="true"] .dsse-combo-btn{border-color:var(--dsw-alias-brand-primary,#2f4bd8)}
+.dsse-combo-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-combo-pop{position:absolute;right:0;bottom:calc(100% + 5px);width:244px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 12px 32px rgba(15,17,21,.13),0 1px 4px rgba(15,17,21,.06);z-index:40;overflow:hidden;transform-origin:bottom right;opacity:0;transform:translateY(4px) scale(.95);pointer-events:none;transition:opacity 140ms var(--dsse-ease-out,ease),transform 170ms var(--dsse-ease-spring,ease)}
+.dsse-combo[data-open="true"] .dsse-combo-pop{opacity:1;transform:translateY(0) scale(1);pointer-events:auto}
+.dsse-combo-search{width:100%;padding:7px 10px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:max(.85em,12px);outline:none}
+.dsse-combo-list{max-height:176px;overflow-y:auto;padding:4px}
+.dsse-combo-group{padding:5px 8px 2px;font-size:max(.75em,10.5px);font-weight:600;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-combo-opt{width:100%;padding:5px 8px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:max(.85em,12px);text-align:left;display:flex;align-items:center;justify-content:space-between;cursor:pointer}
+.dsse-combo-opt:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-combo-opt[aria-selected="true"]{color:var(--dsw-alias-brand-text,#2f4bd8);font-weight:600;background:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f4bd8) 9%,transparent)}
+.dsse-combo-empty{padding:12px;text-align:center;font-size:max(.82em,11.5px);color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-settings-foot{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-settings-note{font-size:max(.8em,11px);color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-foot-btns{display:flex;align-items:center;gap:6px}
+.dsse-settings-foot .dsse-btn,.dsse-foot .dsse-btn{min-height:30px;padding:0 12px;border-radius:7px;font-size:max(.85em,12px)}
+.dsse-btn-ghost{border-color:var(--dsw-alias-border-l2,rgba(15,17,21,.11));background:transparent;color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-btn-ghost[data-confirm="true"]{border-color:var(--dsw-alias-state-error-primary,#b4232c);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#b4232c) 9%,transparent);color:var(--dsw-alias-state-error-primary,#b4232c);font-weight:600}
+@media (max-width:560px){
+  .dsse-settings-dialog{width:min(400px,100%);height:min(480px,calc(100% - 16px))}
+  .dsse-settings-grid{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  .dsse-nav{border-right:0;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));padding:7px 12px}
+  .dsse-nav-list{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+  .dsse-nav-pill{display:none}
+  .dsse-nav-btn{justify-content:center;padding:0 6px;height:30px}
+  .dsse-nav-btn[aria-selected="true"]{background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11))}
+}
+
+/* ── Candidate triage: queue on the left, one document on the right ───────── */
+.dsse-review-dialog{width:min(820px,100%);height:min(560px,calc(100% - 12px));max-height:none}
+.dsse-review-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:11px 14px 11px 18px}
+.dsse-head-left{display:flex;align-items:center;gap:8px;min-width:0}
+.dsse-count-pill{font-size:max(.8em,11px);font-weight:600;padding:1px 6px;border-radius:999px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-secondary,#5b6270);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsse-review-head .dsse-head-right{justify-content:flex-end}
+.dsse-review-grid{display:grid;grid-template-columns:256px minmax(0,1fr);flex:1;height:auto;min-height:0;overflow:hidden}
+.dsse-candidates{display:flex;flex-direction:column;gap:8px;padding:10px;overflow-y:auto;border-right:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-search-box{position:relative;display:flex;align-items:center;flex:0 0 auto}
+.dsse-search{width:100%;height:32px;min-height:32px;margin-bottom:0;padding:0 28px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:max(.85em,12px);outline:none;transition:border-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-search:focus{border-color:var(--dsw-alias-brand-primary,#2f4bd8)}
+.dsse-search-kbd{position:absolute;right:8px;padding:0 5px;border-radius:4px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));font-size:max(.72em,10px);color:var(--dsw-alias-label-tertiary,#8b92a1);pointer-events:none}
+.dsse-candidate-list{display:flex;flex-direction:column;gap:2px;flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin}
+.dsse-cand-wrap{display:grid;grid-template-rows:1fr;opacity:1;transform:translateX(0);transition:grid-template-rows 190ms var(--dsse-ease-out,ease),opacity 150ms var(--dsse-ease-out,ease),transform 170ms var(--dsse-ease-out,ease)}
+.dsse-cand-wrap[data-leaving="true"]{grid-template-rows:0fr;opacity:0;transform:translateX(-10px);pointer-events:none}
+.dsse-cand-inner{overflow:hidden}
+.dsse-candidate{position:relative;display:flex;flex-direction:column;gap:3px;width:100%;min-height:0;padding:8px 9px 8px 11px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary,#0f1115);font:inherit;text-align:left;cursor:pointer;transition:background-color 130ms var(--dsse-ease-smooth,ease),border-color 130ms var(--dsse-ease-smooth,ease),opacity 130ms var(--dsse-ease-out,ease)}
+.dsse-candidate::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2.5px;border-radius:0 2px 2px 0;background:var(--dsw-alias-brand-primary,#2f4bd8);opacity:0;transform:scaleY(.4);transition:opacity 150ms var(--dsse-ease-out,ease),transform 180ms var(--dsse-ease-spring,ease)}
+.dsse-candidate:hover{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 60%,transparent)}
+.dsse-candidate[aria-pressed="true"]{background:var(--dsw-alias-bg-layer-1,#fff);border-color:var(--dsw-alias-border-l2,rgba(15,17,21,.11))}
+.dsse-candidate[aria-pressed="true"]::before{opacity:1;transform:scaleY(1)}
+.dsse-candidate[data-stale="true"]{opacity:.56}
+.dsse-candidate[data-stale="true"][aria-pressed="true"]{opacity:.86}
+.dsse-cand-top{display:flex;align-items:center;gap:7px;min-width:0}
+.dsse-dot{width:6px;height:6px;border-radius:50%;flex:0 0 auto;background:var(--dsw-alias-brand-primary,#2f4bd8)}
+.dsse-dot[data-kind="update"]{background:transparent;border:1.5px solid var(--dsw-alias-brand-primary,#2f4bd8);width:7px;height:7px}
+.dsse-dot[data-kind="staged"]{background:var(--dsw-alias-state-warn-primary,#b45309);box-shadow:0 0 0 2px var(--dsw-alias-state-warn-tertiary,rgba(180,83,9,.12))}
+.dsse-dot[data-kind="stale"]{background:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-candidate-name{flex:1;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:max(.88em,12px);font-weight:500}
+.dsse-cand-age{flex:0 0 auto;font-size:max(.76em,10.5px);color:var(--dsw-alias-label-tertiary,#8b92a1);font-variant-numeric:tabular-nums}
+.dsse-candidate-desc{display:block;padding-left:13px;margin-top:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary,#5b6270);font-size:max(.84em,11.5px)}
+.dsse-candidate-status{display:none}
+.dsse-detail{background:var(--dsw-alias-bg-layer-1,#fff)}
+.dsse-doc-head{flex:0 0 auto;padding:16px 22px 0;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-doc-meta{display:flex;align-items:center;gap:8px;font-size:max(.82em,11.5px);color:var(--dsw-alias-label-tertiary,#8b92a1);margin-bottom:5px;min-width:0;flex-wrap:wrap}
+.dsse-doc-state[data-tone="danger"]{color:var(--dsw-alias-state-error-primary,#b4232c)}
+.dsse-doc-state[data-tone="amber"]{color:var(--dsw-alias-state-warn-primary,#b45309)}
+.dsse-detail-title{margin:0 0 4px;overflow-wrap:anywhere;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:max(1.05em,14.5px);font-weight:600;letter-spacing:-.01em}
+.dsse-detail-desc{margin:0 0 12px;color:var(--dsw-alias-label-secondary,#5b6270);font-size:max(.92em,12.5px);line-height:1.45}
+.dsse-subtabs{display:flex;gap:18px}
+.dsse-subtab{position:relative;border:0;background:transparent;padding:6px 2px 9px;font:inherit;font-size:max(.9em,12.5px);font-weight:500;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-subtab:hover{color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-subtab[aria-selected="true"]{color:var(--dsw-alias-label-primary,#0f1115);font-weight:600}
+.dsse-subtab[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:var(--dsw-alias-brand-primary,#2f4bd8)}
+.dsse-subtab-count{font-size:max(.72em,10.5px);padding:0 5px;border-radius:999px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-secondary,#5b6270);font-variant-numeric:tabular-nums}
+.dsse-doc-body{flex:1;min-height:0;overflow-y:auto;padding:16px 22px 20px;scrollbar-width:thin}
+.dsse-doc-body::-webkit-scrollbar{width:5px}
+.dsse-doc-body::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:3px}
+@keyframes dsse-doc-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.dsse-doc-anim{animation:dsse-doc-in 160ms var(--dsse-ease-out,ease-out) backwards}
+.dsse-when{margin:0 0 14px;padding:7px 11px;border-left:2px solid var(--dsw-alias-brand-primary,#2f4bd8);background:var(--dsw-alias-bg-layer-2,#f6f7f9);border-radius:0 7px 7px 0;font-size:max(.88em,12px);color:var(--dsw-alias-label-secondary,#5b6270);line-height:1.5}
+.dsse-when-k{font-size:max(.74em,10.5px);font-weight:600;color:var(--dsw-alias-label-tertiary,#8b92a1);display:block;margin-bottom:2px}
+.dsse-md h4{margin:14px 0 6px;font-size:max(.92em,12.5px);font-weight:600;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-md h4:first-child{margin-top:0}
+.dsse-md p{margin:0 0 8px;font-size:max(.9em,12.5px);line-height:1.6;color:var(--dsw-alias-label-primary,#0f1115);overflow-wrap:anywhere}
+.dsse-md ol,.dsse-md ul{margin:0 0 10px;padding-left:18px;font-size:max(.9em,12.5px);line-height:1.6;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-md li{margin:3px 0}
+.dsse-md code{font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:max(.85em,11.5px);padding:1px 5px;border-radius:4px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-pre-wrap{position:relative;margin:8px 0 12px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));background:var(--dsw-alias-bg-layer-2,#f6f7f9);overflow:hidden}
+.dsse-pre{margin:0;padding:10px 48px 10px 12px;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:max(.85em,11.5px);line-height:1.55;overflow-x:auto;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-copy-btn{position:absolute;top:6px;right:6px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-secondary,#5b6270);border-radius:5px;padding:2px 7px;font:inherit;font-size:max(.75em,10.5px);cursor:pointer;transition:color 120ms var(--dsse-ease-smooth,ease),border-color 120ms var(--dsse-ease-smooth,ease)}
+.dsse-copy-btn:hover{color:var(--dsw-alias-label-primary,#0f1115);border-color:var(--dsw-alias-border-l3,rgba(15,17,21,.18))}
+.dsse-copy-btn[data-copied="true"]{color:var(--dsw-alias-state-success-primary,#1f7a4d);border-color:var(--dsw-alias-state-success-primary,#1f7a4d)}
+.dsse-ev-list{display:flex;flex-direction:column;gap:10px}
+.dsse-ev{padding:9px 12px;border-radius:8px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);border-left:2.5px solid var(--dsw-alias-border-l3,rgba(15,17,21,.18))}
+.dsse-ev[data-cls="user"]{border-left-color:var(--dsw-alias-brand-primary,#2f4bd8)}
+.dsse-ev[data-cls="tool"]{border-left-color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-ev[data-cls="self"]{border-left-color:var(--dsw-alias-border-l2,rgba(15,17,21,.11));opacity:.85}
+.dsse-ev-src{font-size:max(.8em,11px);font-weight:600;color:var(--dsw-alias-label-tertiary,#8b92a1);margin-bottom:4px}
+.dsse-ev[data-cls="user"] .dsse-ev-src{color:var(--dsw-alias-brand-text,#2f4bd8)}
+.dsse-ev-quote{margin:0;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:max(.85em,11.5px);line-height:1.55;color:var(--dsw-alias-label-primary,#0f1115);white-space:pre-wrap;overflow-wrap:anywhere}
+.dsse-detail-foot{justify-content:space-between;padding:10px 18px}
+.dsse-foot-hint{font-size:max(.8em,11px);color:var(--dsw-alias-label-tertiary,#8b92a1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.dsse-foot-hint[data-tone="danger"]{color:var(--dsw-alias-state-error-primary,#b4232c)}
+.dsse-foot-hint[data-tone="amber"]{color:var(--dsw-alias-state-warn-primary,#b45309)}
+.dsse-foot-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+@keyframes dsse-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}60%{transform:translateX(3px)}85%{transform:translateX(-1.5px)}}
+.dsse-foot-actions[data-shake="true"]{animation:dsse-shake 240ms var(--dsse-ease-out,ease)}
+.dsse-zero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:32px;text-align:center;color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-zero-icon{width:36px;height:36px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f4bd8) 9%,transparent);color:var(--dsw-alias-brand-primary,#2f4bd8);display:grid;place-items:center;margin-bottom:2px}
+.dsse-zero-title{font-size:max(.95em,13.5px);font-weight:600;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-zero-sub{font-size:max(.84em,12px);color:var(--dsw-alias-label-tertiary,#8b92a1)}
+/* The panel's own reduced-motion preference uses the same rules as the system
+   query. The attribute lives on <html>, outside the three roots, so it is
+   written as its own selector rather than folded into the media block. */
+html[data-dsse-reduced-motion="true"] .dsse-monitor,html[data-dsse-reduced-motion="true"] .dsse-monitor *,html[data-dsse-reduced-motion="true"] .dsse-monitor *::before,html[data-dsse-reduced-motion="true"] .dsse-monitor *::after,html[data-dsse-reduced-motion="true"] .dsse-layer,html[data-dsse-reduced-motion="true"] .dsse-layer *,html[data-dsse-reduced-motion="true"] .dsse-layer *::before,html[data-dsse-reduced-motion="true"] .dsse-layer *::after,html[data-dsse-reduced-motion="true"] .dsse-suggest,html[data-dsse-reduced-motion="true"] .dsse-suggest *,html[data-dsse-reduced-motion="true"] .dsse-ghost,html[data-dsse-reduced-motion="true"] .dsse-ghost *,html[data-dsse-reduced-motion="true"] .dsse-toggle,html[data-dsse-reduced-motion="true"] .dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
 /* The column draws no edges of its own. Earlier versions ruled the left and top
    sides and cast a shadow leftwards; the verdict was that the ruling makes the
    panel look like a separate window rather than part of the conversation, so
@@ -2490,6 +2753,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 
     function Icon(props) {
       if (props.name === 'close') return jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('path', { d: 'M6 6l12 12M18 6L6 18' }) })
+      if (props.name === 'check') return jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('path', { d: 'M5 12l5 5L20 7' }) })
       if (props.name === 'refresh') return jsxs('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: [jsx('path', { d: 'M20 11a8 8 0 10-2 5.3' }), jsx('path', { d: 'M20 5v6h-6' })] })
       if (props.name === 'settings') return jsxs('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: [jsx('circle', { cx: '12', cy: '12', r: '3' }), jsx('path', { d: 'M19 12a7 7 0 00-.1-1l2-1.5-2-3.4-2.4 1a7 7 0 00-1.7-1L14.5 3h-5L9 6a7 7 0 00-1.7 1l-2.4-1-2 3.4 2 1.5a7 7 0 000 2l-2 1.5 2 3.4 2.4-1a7 7 0 001.7 1l.5 3.1h5l.5-3.1a7 7 0 001.7-1l2.4 1 2-3.4-2-1.5a7 7 0 00.1-1z' })] })
       // A cover with a spine. The cover alone is a rounded rectangle at 17px, which
@@ -3595,6 +3859,12 @@ function openQuickUrl(value) {
       const ref = React.useRef(null)
       const closeTimer = React.useRef(null)
       const closing = React.useRef(false)
+      // A dialog's own keys (the review queue's arrows, the settings pages'
+      // digits) travel through this ref rather than a second window listener.
+      // One listener per modal is what the focus trap assumes, and two would
+      // each have to know about the other to decide which Escape wins.
+      const keyRef = React.useRef(null)
+      keyRef.current = props.onKeyDown
       const [leaving, setLeaving] = React.useState(false)
       const requestClose = React.useCallback(() => {
         if (closing.current) return
@@ -3609,7 +3879,16 @@ function openQuickUrl(value) {
         const initial = node?.querySelector?.('[data-autofocus]') ?? node?.querySelector?.('button, input, select') ?? node
         initial?.focus?.()
         const onKey = (event) => {
+          if (typeof keyRef.current === 'function') keyRef.current(event)
           if (event?.key === 'Escape') {
+            // A search box inside the dialog owns Escape first: it should close
+            // its own popover or give up focus, not take the whole dialog down
+            // while somebody is typing in it.
+            if (event?.target?.dataset?.escape === 'own') {
+              event.preventDefault?.()
+              event.target.blur?.()
+              return
+            }
             event.preventDefault?.()
             requestClose()
             return
@@ -3640,9 +3919,30 @@ function openQuickUrl(value) {
         }
       }, [requestClose])
 
+      // A dialog that needs a control in its head (the settings receipt, the
+      // review filter) draws that head itself. The default stays here so every
+      // existing caller is unchanged; `requestClose` is handed over so a custom
+      // head keeps the same animated close as the built-in button.
+      const header = typeof props.renderHeader === 'function'
+        ? props.renderHeader({ requestClose })
+        : jsxs('header', {
+            className: 'dsse-dialog-head',
+            children: [
+              jsxs('div', {
+                className: 'dsse-dialog-heading',
+                children: [
+                  jsx('h2', { className: 'dsse-dialog-title', id: `${props.id}-title`, children: props.title }),
+                  props.subtitle ? jsx('p', { className: 'dsse-dialog-subtitle', children: props.subtitle }) : null,
+                ],
+              }),
+              jsx('button', { className: 'dsse-icon-btn', type: 'button', 'aria-label': '关闭', title: '关闭', onClick: requestClose, children: jsx(Icon, { name: 'close' }) }),
+            ],
+          })
+
       return jsx('div', {
         className: 'dsse-layer',
         'data-closing': String(leaving),
+        'data-reduced-motion': reducedMotion() ? 'true' : 'false',
         onMouseDown: (event) => {
           if (event.target === event.currentTarget) requestClose()
         },
@@ -3654,24 +3954,282 @@ function openQuickUrl(value) {
           tabIndex: -1,
           'aria-modal': 'true',
           'aria-labelledby': `${props.id}-title`,
-          children: [
-            jsxs('header', {
-              className: 'dsse-dialog-head',
-              children: [
-                jsxs('div', {
-                  className: 'dsse-dialog-heading',
-                  children: [
-                    jsx('h2', { className: 'dsse-dialog-title', id: `${props.id}-title`, children: props.title }),
-                    props.subtitle ? jsx('p', { className: 'dsse-dialog-subtitle', children: props.subtitle }) : null,
-                  ],
-                }),
-                jsx('button', { className: 'dsse-icon-btn', type: 'button', 'aria-label': '关闭', title: '关闭', onClick: requestClose, children: jsx(Icon, { name: 'close' }) }),
-              ],
-            }),
-            props.children,
-          ],
+          children: [header, props.children],
         }),
       })
+    }
+
+    /**
+     * A segmented control for the settings dialog.
+     *
+     * Two and three options are the only shapes the dialog uses; both slide one
+     * thumb rather than redrawing the track, so a value change reads as a move
+     * and not as a new control appearing.
+     *
+     * @param {object} props - `{ value, options, onChange, disabled, ariaLabel }`.
+     * @returns {object} the group.
+     */
+    function SettingsSeg(props) {
+      const options = Array.isArray(props?.options) ? props.options : []
+      const index = Math.max(0, options.findIndex((option) => option.value === props?.value))
+      return jsxs('div', {
+        className: `dsse-seg dsse-seg-${options.length}`,
+        'data-index': String(index),
+        role: 'group',
+        'aria-label': props?.ariaLabel,
+        'data-disabled': props?.disabled === true ? 'true' : 'false',
+        children: [
+          jsx('span', { className: 'dsse-seg-thumb', 'aria-hidden': 'true' }),
+          ...options.map((option) => jsx('button', {
+            className: 'dsse-seg-btn',
+            type: 'button',
+            'data-value': String(option.value),
+            'aria-pressed': option.value === props?.value ? 'true' : 'false',
+            disabled: props?.disabled === true,
+            title: option.title,
+            onClick: () => {
+              if (props?.disabled === true || option.value === props?.value) return
+              props?.onChange?.(option.value)
+            },
+            children: option.label,
+          }, String(option.value))),
+        ],
+      })
+    }
+
+    /**
+     * One self-explanatory switch row.
+     *
+     * The visible label lives in the row beside the switch, not inside the
+     * `<label>` that wraps the control, so the input carries its own accessible
+     * name. A checkbox with no name is announced as "checkbox" and nothing else,
+     * which makes a page of switches unusable with a screen reader.
+     *
+     * @param {object} props - `{ checked, disabled, onChange, label }`.
+     * @returns {object} the label wrapping the switch.
+     */
+    function SettingsSwitch(props) {
+      return jsxs('label', {
+        className: 'dsse-switch',
+        'data-disabled': props?.disabled === true ? 'true' : 'false',
+        children: [
+          jsx('input', {
+            className: 'dsse-check',
+            type: 'checkbox',
+            'data-setting': props?.name,
+            'aria-label': typeof props?.label === 'string' ? props.label : undefined,
+            checked: props?.checked === true,
+            disabled: props?.disabled === true,
+            onChange: (event) => props?.onChange?.(event.target.checked === true),
+          }),
+          jsx('span', { className: 'dsse-switch-track', 'aria-hidden': 'true' }),
+          jsx('span', { className: 'dsse-switch-thumb', 'aria-hidden': 'true' }),
+        ],
+      })
+    }
+
+    /**
+     * A searchable model picker, grouped by provider.
+     *
+     * A native `<select>` cannot group by provider and filter at the same time,
+     * and it cannot follow the host's dark and light surfaces. This is a button
+     * that opens a small popover. The popover grows upward from the trigger's
+     * bottom-right corner: the model row is the last row of a scrolling pane,
+     * so a menu that grew downward would be clipped at the pane's edge. Growing
+     * into the space that is already visible is also the motion a person does
+     * not have to track.
+     *
+     * @param {object} props - `{ value, groups, disabled, onChange }`.
+     * @returns {object} the combobox.
+     */
+    function ModelCombobox(props) {
+      const [open, setOpen] = React.useState(false)
+      const [query, setQuery] = React.useState('')
+      const rootRef = React.useRef(null)
+      const searchRef = React.useRef(null)
+      const groups = Array.isArray(props?.groups) ? props.groups : []
+      const flat = groups.flatMap((group) => Array.isArray(group.options) ? group.options.map((option) => ({ ...option, group: group.name })) : [])
+      const chosen = flat.find((option) => option.value === props?.value) ?? flat[0]
+      const needle = query.trim().toLowerCase()
+      const filteredGroups = groups.map((group) => ({
+        name: group.name,
+        options: (Array.isArray(group.options) ? group.options : []).filter((option) => needle === '' || `${group.name} ${option.label} ${option.value}`.toLowerCase().includes(needle)),
+      })).filter((group) => group.options.length > 0)
+
+      React.useEffect(() => {
+        if (open === false) return undefined
+        searchRef.current?.focus?.()
+        const onDown = (event) => {
+          const root = rootRef.current
+          if (root !== null && typeof root.contains === 'function' && root.contains(event.target) === true) return
+          setOpen(false)
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('mousedown', onDown)
+        return () => {
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') document.removeEventListener('mousedown', onDown)
+        }
+      }, [open])
+
+      const pick = (value) => {
+        setOpen(false)
+        setQuery('')
+        if (value !== props?.value) props?.onChange?.(value)
+      }
+
+      return jsxs('div', {
+        ref: rootRef,
+        className: 'dsse-combo',
+        'data-open': String(open),
+        children: [
+          jsxs('button', {
+            className: 'dsse-combo-btn',
+            type: 'button',
+            disabled: props?.disabled === true,
+            'aria-haspopup': 'listbox',
+            'aria-expanded': String(open),
+            onClick: () => {
+              if (props?.disabled === true) return
+              setOpen((value) => value === false)
+              setQuery('')
+            },
+            children: [
+              jsx('span', { className: 'dsse-combo-label', children: chosen?.label ?? '跟随当前会话' }),
+              jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('path', { d: 'M6 9l6 6 6-6' }) }),
+            ],
+          }),
+          open === false ? null : jsxs('div', {
+            className: 'dsse-combo-pop',
+            role: 'listbox',
+            children: [
+              jsx('input', {
+                ref: searchRef,
+                className: 'dsse-combo-search',
+                type: 'text',
+                value: query,
+                placeholder: '搜索模型…',
+                'aria-label': '搜索模型',
+                'data-escape': 'own',
+                onChange: (event) => setQuery(String(event.target.value ?? '')),
+                onKeyDown: (event) => {
+                  if (event?.key === 'Escape') {
+                    event.preventDefault?.()
+                    event.stopPropagation?.()
+                    setOpen(false)
+                    setQuery('')
+                  }
+                },
+              }),
+              jsx('div', {
+                className: 'dsse-combo-list',
+                children: filteredGroups.length === 0
+                  ? jsx('div', { className: 'dsse-combo-empty', children: '无匹配模型' })
+                  : filteredGroups.flatMap((group) => [
+                      jsx('div', { className: 'dsse-combo-group', children: group.name }, `g:${group.name}`),
+                      ...group.options.map((option) => jsx('button', {
+                        className: 'dsse-combo-opt',
+                        type: 'button',
+                        role: 'option',
+                        'aria-selected': option.value === props?.value ? 'true' : 'false',
+                        onClick: () => pick(option.value),
+                        children: option.label,
+                      }, `m:${option.value}`)),
+                    ]),
+              }),
+            ],
+          }),
+        ],
+      })
+    }
+
+    /**
+     * Draw a small, safe subset of Markdown as React nodes.
+     *
+     * The candidate body is a skill procedure, so headings, numbered steps and
+     * fenced commands are the shapes that matter. Deliberately no parser and no
+     * `innerHTML`: every node here is created by React with text children, so a
+     * candidate that contains markup draws as text instead of executing.
+     *
+     * @param {string} body - the Markdown text.
+     * @returns {any[]} the nodes.
+     */
+    function renderMarkdownNodes(body) {
+      const lines = String(body ?? '').split('\n')
+      const nodes = []
+      let index = 0
+      const inline = (text, key) => String(text).split(/(`[^`]+`)/g).filter((part) => part !== '').map((part, partIndex) => (
+        part.length > 2 && part.startsWith('`') && part.endsWith('`')
+          ? jsx('code', { children: part.slice(1, -1) }, `${key}:c${partIndex}`)
+          : part
+      ))
+      while (index < lines.length) {
+        const line = lines[index]
+        if (line.startsWith('```')) {
+          const code = []
+          index += 1
+          while (index < lines.length && !lines[index].startsWith('```')) {
+            code.push(lines[index])
+            index += 1
+          }
+          index += 1
+          const text = code.join('\n')
+          nodes.push(jsxs('div', {
+            className: 'dsse-pre-wrap',
+            children: [
+              jsx('pre', { className: 'dsse-pre', children: text }),
+              jsx('button', {
+                className: 'dsse-copy-btn',
+                type: 'button',
+                onClick: (event) => {
+                  try {
+                    if (typeof navigator !== 'undefined') navigator.clipboard?.writeText?.(text)?.catch?.(() => {})
+                  } catch {
+                    // Clipboard permission is the host's; the button is still a
+                    // visible affordance when it is denied.
+                  }
+                  const button = event?.currentTarget
+                  if (button !== null && button !== undefined) {
+                    button.dataset.copied = 'true'
+                    setTimeout(() => { if (button.dataset !== undefined) button.dataset.copied = 'false' }, 1200)
+                  }
+                },
+                children: '复制',
+              }),
+            ],
+          }, `pre:${index}`))
+          continue
+        }
+        if (line.trim() === '') {
+          index += 1
+          continue
+        }
+        const heading = line.match(/^#{1,3}\s+(.*)$/)
+        if (heading !== null) {
+          nodes.push(jsx('h4', { children: inline(heading[1], `h:${index}`) }, `h:${index}`))
+          index += 1
+          continue
+        }
+        if (/^\d+\.\s+/.test(line)) {
+          const items = []
+          while (index < lines.length && /^\d+\.\s+/.test(lines[index])) {
+            items.push(jsx('li', { children: inline(lines[index].replace(/^\d+\.\s+/, ''), `o:${index}`) }, `o:${index}`))
+            index += 1
+          }
+          nodes.push(jsx('ol', { children: items }, `ol:${index}`))
+          continue
+        }
+        if (/^[-*]\s+/.test(line)) {
+          const items = []
+          while (index < lines.length && /^[-*]\s+/.test(lines[index])) {
+            items.push(jsx('li', { children: inline(lines[index].replace(/^[-*]\s+/, ''), `u:${index}`) }, `u:${index}`))
+            index += 1
+          }
+          nodes.push(jsx('ul', { children: items }, `ul:${index}`))
+          continue
+        }
+        nodes.push(jsx('p', { children: inline(line, `p:${index}`) }, `p:${index}`))
+        index += 1
+      }
+      return nodes
     }
 
     /**
@@ -3995,11 +4553,47 @@ function openQuickUrl(value) {
       const [rows, setRows] = React.useState({ status: 'idle', list: [], reason: '' })
       const [selected, setSelected] = React.useState('')
       const [query, setQuery] = React.useState('')
+      const [filter, setFilter] = React.useState('all')
+      const [docTab, setDocTab] = React.useState('guide')
       const [busy, setSaving] = React.useState('')
       const [failure, setFailure] = React.useState('')
       const [staged, setStaged] = React.useState({})
       const [confirming, setConfirming] = React.useState('')
+      const [leaving, setLeaving] = React.useState([])
+      const [status, setStatus] = React.useState({ text: '', tone: 'ok', show: false })
+      const [shake, setShake] = React.useState(false)
       const loadRequest = React.useRef(0)
+      const searchRef = React.useRef(null)
+      const statusTimer = React.useRef(null)
+      const confirmTimer = React.useRef(null)
+      const shakeTimer = React.useRef(null)
+      const leaveTimers = React.useRef([])
+
+      const flashStatus = React.useCallback((text, tone = 'ok') => {
+        setStatus({ text, tone, show: true })
+        if (statusTimer.current !== null) clearTimeout(statusTimer.current)
+        statusTimer.current = setTimeout(() => {
+          statusTimer.current = null
+          setStatus((current) => ({ ...current, show: false }))
+        }, 1700)
+      }, [])
+
+      const shakeActions = React.useCallback(() => {
+        setShake(true)
+        if (shakeTimer.current !== null) clearTimeout(shakeTimer.current)
+        shakeTimer.current = setTimeout(() => {
+          shakeTimer.current = null
+          setShake(false)
+        }, 250)
+      }, [])
+
+      const clearConfirm = React.useCallback(() => {
+        if (confirmTimer.current !== null) {
+          clearTimeout(confirmTimer.current)
+          confirmTimer.current = null
+        }
+        setConfirming('')
+      }, [])
 
       const load = React.useCallback(async () => {
         const request = ++loadRequest.current
@@ -4027,15 +4621,96 @@ function openQuickUrl(value) {
         setOpen(true)
         setFailure('')
         setConfirming('')
+        setLeaving([])
+        setFilter('all')
+        setQuery('')
+        setStatus({ text: '', tone: 'ok', show: false })
         load()
       }, [load])
+
       const close = React.useCallback(() => {
         loadRequest.current += 1
         setOpen(false)
+        if (statusTimer.current !== null) {
+          clearTimeout(statusTimer.current)
+          statusTimer.current = null
+        }
+        if (confirmTimer.current !== null) {
+          clearTimeout(confirmTimer.current)
+          confirmTimer.current = null
+        }
+        if (shakeTimer.current !== null) {
+          clearTimeout(shakeTimer.current)
+          shakeTimer.current = null
+        }
+        for (const timer of leaveTimers.current) clearTimeout(timer)
+        leaveTimers.current = []
       }, [])
       React.useEffect(() => () => {
         loadRequest.current += 1
+        for (const timer of leaveTimers.current) clearTimeout(timer)
+        leaveTimers.current = []
+        if (statusTimer.current !== null) clearTimeout(statusTimer.current)
+        if (confirmTimer.current !== null) clearTimeout(confirmTimer.current)
+        if (shakeTimer.current !== null) clearTimeout(shakeTimer.current)
       }, [])
+
+      // The rows the queue currently shows. Three facts narrow it: the filter,
+      // the search, and nothing else. Keeping this in one place is what stops
+      // the list and the detail pane disagreeing about what "visible" means.
+      const needle = query.trim().toLowerCase()
+      const visible = rows.list.filter((row) => {
+        // "待批" means work still waiting on a decision. A staged row has been
+        // approved already -- it is kept in the list only so the person can see
+        // it is waiting for the model's final draft -- so it must not count as
+        // pending in the filter any more than it does in the header pill.
+        if (filter === 'live' && (row.stale !== undefined || staged[row.id] === true)) return false
+        if (filter === 'stale' && row.stale === undefined) return false
+        if (needle !== '' && `${row.name} ${row.description ?? ''}`.toLowerCase().includes(needle) === false) return false
+        return true
+      })
+      // Rows that can still be chosen. A decided row keeps its node for the
+      // 190 ms collapse, but it is no longer a candidate: pointing the detail
+      // pane at it re-enables approve/discard on work already done, and
+      // "decide the only visible row" would then re-select the row that is
+      // sliding out instead of showing the empty state.
+      const selectable = visible.filter((row) => leaving.includes(row.id) === false)
+
+      // A filter or search that hides the selected row moves the selection to
+      // the first thing still on screen. Without this the detail pane would keep
+      // showing a row the list no longer lists.
+      React.useEffect(() => {
+        if (open === false) return
+        if (selectable.some((row) => row.id === selected)) return
+        setSelected(String(selectable[0]?.id ?? ''))
+        setConfirming('')
+      }, [open, filter, query, rows.list, leaving, selected])
+
+      const moveSelection = React.useCallback((delta) => {
+        if (selectable.length === 0) return
+        const index = selectable.findIndex((row) => row.id === selected)
+        const next = selectable[(index + delta + selectable.length) % selectable.length]
+        setSelected(next.id)
+        clearConfirm()
+      }, [visible, selected, clearConfirm])
+
+      // Keyboard triage: `/` reaches the search, arrows walk the queue. Typing
+      // in the search box keeps its arrows (the same move) but not `/`, which is
+      // a character a model name may contain. Wired through the modal's own
+      // listener so there is still exactly one keydown handler per dialog.
+      const dialogKeys = (event) => {
+        const tag = String(event?.target?.tagName ?? '').toUpperCase()
+        const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+        if (event.key === '/' && typing === false) {
+          event.preventDefault?.()
+          searchRef.current?.focus?.()
+          return
+        }
+        if (typing === false && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+          event.preventDefault?.()
+          moveSelection(event.key === 'ArrowDown' ? 1 : -1)
+        }
+      }
 
       const decide = React.useCallback(async (id, name, action) => {
         setSaving(id)
@@ -4048,30 +4723,69 @@ function openQuickUrl(value) {
             body: JSON.stringify({ id, name, action }),
           })
           if (outcome?.ok === false) {
-            setFailure(String(outcome.error ?? 'the request was refused'))
+            const reason = String(outcome.error ?? 'the request was refused')
+            setFailure(reason)
+            flashStatus(reason, 'error')
+            shakeActions()
             return
           }
           if (outcome?.staged === true) {
             setStaged((previous) => ({ ...previous, [id]: true }))
+            clearConfirm()
+            flashStatus('已批准 · 等待模型定稿', 'amber')
             if (typeof props.onDecided === 'function') props.onDecided()
             return
           }
-          const remaining = rows.list.filter((row) => row.id !== id)
-          setRows((previous) => ({
-            ...previous,
-            list: previous.list.filter((row) => row.id !== id),
-          }))
-          if (selected === id) setSelected(String(remaining[0]?.id ?? ''))
-          setConfirming('')
+          const row = rows.list.find((entry) => entry.id === id)
+          // The row leaves after the collapse, not before it: the transition
+          // needs a node to collapse. Selection moves now, though, so the detail
+          // pane shows the next candidate while the old row is still sliding
+          // out instead of pointing at work that is already done.
+          //
+          // Read the live selection from state rather than from this closure:
+          // the arrow keys still work while the POST is out, and a decision made
+          // about the row on screen must not yank the pane away from a row the
+          // reader picked after the click. `leaving` is merged too, so two
+          // decisions inside one collapse window never point at a row that is
+          // already on its way out.
+          const nextVisible = visible.filter((entry) => entry.id !== id && leaving.includes(entry.id) === false)
+          setSelected((current) => current === id ? String(nextVisible[0]?.id ?? '') : current)
+          setLeaving((previous) => previous.includes(id) ? previous : [...previous, id])
+          clearConfirm()
+          flashStatus(action === 'discard' ? (row?.stale !== undefined ? '已移除失效候选' : '已忽略') : '已写入技能目录', action === 'discard' ? 'muted' : 'ok')
+          const timer = setTimeout(() => {
+            leaveTimers.current = leaveTimers.current.filter((entry) => entry !== timer)
+            setRows((previous) => ({ ...previous, list: previous.list.filter((entry) => entry.id !== id) }))
+            setLeaving((previous) => previous.filter((entry) => entry !== id))
+          }, 190)
+          leaveTimers.current.push(timer)
           if (typeof props.onDecided === 'function') props.onDecided()
         } catch (thrown) {
-          setFailure(String(thrown?.message ?? thrown))
+          const reason = String(thrown?.message ?? thrown)
+          setFailure(reason)
+          flashStatus(reason, 'error')
+          shakeActions()
         } finally {
           setSaving('')
         }
-      }, [props, rows.list, selected])
+      }, [props, rows.list, visible, leaving, clearConfirm, flashStatus, shakeActions])
 
-      const chosen = rows.list.find((row) => row.id === selected)
+      const choose = React.useCallback((id) => {
+        setSelected(id)
+        clearConfirm()
+      }, [clearConfirm])
+
+      const confirmDiscard = React.useCallback((id) => {
+        setConfirming(id)
+        if (confirmTimer.current !== null) clearTimeout(confirmTimer.current)
+        confirmTimer.current = setTimeout(() => {
+          confirmTimer.current = null
+          setConfirming('')
+        }, 2500)
+      }, [])
+
+      const liveCount = rows.list.filter((row) => row.stale === undefined && staged[row.id] !== true).length
+      const chosen = visible.find((row) => row.id === selected)
       const child = React.isValidElement(props.children)
         ? React.cloneElement(props.children, {
             'aria-haspopup': 'dialog',
@@ -4088,9 +4802,56 @@ function openQuickUrl(value) {
           open === false ? null : jsx(Modal, {
             key: epoch,
             id: 'dsse-candidate-dialog',
+            className: 'dsse-review-dialog',
             title: '候选审核',
-            subtitle: '先核对做法与证据；批准后仍需模型写出定稿。',
             onClose: close,
+            onKeyDown: dialogKeys,
+            renderHeader: ({ requestClose }) => jsxs('header', {
+              className: 'dsse-dialog-head dsse-review-head',
+              children: [
+                jsxs('div', {
+                  className: 'dsse-head-left',
+                  children: [
+                    jsx('h2', { className: 'dsse-dialog-title', id: 'dsse-candidate-dialog-title', children: '候选审核' }),
+                    jsx('span', { className: 'dsse-count-pill', children: `${liveCount} 待批` }),
+                  ],
+                }),
+                jsx(SettingsSeg, {
+                  value: filter,
+                  ariaLabel: '过滤队列',
+                  options: [
+                    { value: 'all', label: '全部' },
+                    { value: 'live', label: '待批' },
+                    { value: 'stale', label: '失效' },
+                  ],
+                  onChange: (value) => {
+                    setFilter(value)
+                    clearConfirm()
+                  },
+                }),
+                jsxs('div', {
+                  className: 'dsse-head-right',
+                  children: [
+                    jsx('span', {
+                      className: 'dsse-status',
+                      'data-show': status.show === true ? 'true' : 'false',
+                      'data-tone': status.tone,
+                      role: 'status',
+                      'aria-live': 'polite',
+                      children: status.text,
+                    }),
+                    jsx('button', {
+                      className: 'dsse-icon-btn',
+                      type: 'button',
+                      'aria-label': '关闭',
+                      title: '关闭',
+                      onClick: requestClose,
+                      children: jsx(Icon, { name: 'close' }),
+                    }),
+                  ],
+                }),
+              ],
+            }),
             children: jsxs('div', {
               className: 'dsse-review-grid',
               'aria-busy': String(rows.status === 'loading'),
@@ -4098,19 +4859,47 @@ function openQuickUrl(value) {
                 jsxs('div', {
                   className: 'dsse-candidates',
                   children: [
-                    jsx('input', {
-                      className: 'dsse-search',
-                      type: 'search',
-                      value: query,
-                      placeholder: '搜索名称或描述',
-                      'aria-label': '搜索候选技能',
-                      'data-autofocus': true,
-                      onChange: (event) => setQuery(String(event.target.value ?? '')),
+                    jsxs('div', {
+                      className: 'dsse-search-box',
+                      children: [
+                        jsx('input', {
+                          ref: searchRef,
+                          className: 'dsse-search',
+                          type: 'search',
+                          value: query,
+                          placeholder: '搜索候选…',
+                          'aria-label': '搜索候选技能',
+                          'data-autofocus': true,
+                          'data-escape': 'own',
+                          onChange: (event) => setQuery(String(event.target.value ?? '')),
+                          onKeyDown: (event) => {
+                            if (event?.key === 'Escape') {
+                              event.preventDefault?.()
+                              event.target.blur?.()
+                              return
+                            }
+                            if (event?.key === 'ArrowDown' || event?.key === 'ArrowUp') {
+                              event.preventDefault?.()
+                              moveSelection(event.key === 'ArrowDown' ? 1 : -1)
+                            }
+                          },
+                        }),
+                        query === '' ? jsx('span', { className: 'dsse-search-kbd', 'aria-hidden': 'true', children: '/' }) : null,
+                      ],
                     }),
                     failure === '' ? null : jsx('p', { className: 'dsse-err', role: 'alert', children: failure }),
                     jsx('div', {
                       className: 'dsse-candidate-list',
-                      children: checklistBody({ rows, selected, query, staged, busy, onSelect: setSelected }),
+                      children: checklistBody({
+                        rows,
+                        visible,
+                        selected,
+                        query,
+                        staged,
+                        busy,
+                        leaving,
+                        onSelect: choose,
+                      }),
                     }),
                   ],
                 }),
@@ -4118,9 +4907,15 @@ function openQuickUrl(value) {
                   busy,
                   staged,
                   confirming,
+                  docTab,
+                  shake,
+                  leaving,
+                  rowsEmpty: rows.status === 'ready' && rows.list.length === 0,
+                  status: rows.status,
+                  onDocTab: setDocTab,
                   onDecide: decide,
-                  onConfirm: setConfirming,
-                  onCancel: () => setConfirming(''),
+                  onConfirm: confirmDiscard,
+                  onCancel: clearConfirm,
                 }),
               ],
             }),
@@ -4145,7 +4940,7 @@ function openQuickUrl(value) {
     }
 
     function checklistBody(input) {
-      const { rows, selected, query, staged, busy, onSelect } = input
+      const { rows, visible, selected, query, staged, busy, leaving, onSelect } = input
       if (rows.status === 'error' || rows.status === 'unavailable') {
         const heading = rows.status === 'error' ? '待批准技能读取失败' : '待批准技能不可用'
         return jsx('p', { className: 'dsse-empty', children: `${heading}：${rows.reason === '' ? '原因未知' : rows.reason}` })
@@ -4155,33 +4950,51 @@ function openQuickUrl(value) {
       }
       if (rows.status !== 'ready' && rows.status !== 'loading') return null
       if (rows.list.length === 0) {
-        return jsx('p', { className: 'dsse-empty', children: '没有待批准的技能。从本轮提炼后，候选会出现在这里。' })
+        return jsx('p', { className: 'dsse-empty', children: '全部候选已处理；没有待批准的技能。从本轮提炼后，候选会出现在这里。' })
       }
-      const needle = query.trim().toLowerCase()
-      const visible = needle === ''
-        ? rows.list
-        : rows.list.filter((row) => `${row.name} ${row.description ?? ''}`.toLowerCase().includes(needle))
-      if (visible.length === 0) return jsx('p', { className: 'dsse-empty', children: '没有匹配的候选。' })
+      if (visible.length === 0) {
+        return jsx('p', {
+          className: 'dsse-empty',
+          children: query.trim() === '' ? '这个过滤条件下没有候选。' : '没有匹配的候选。',
+        })
+      }
       return visible.map((row) => {
-        const status = staged[row.id] === true ? '等待定稿' : row.stale !== undefined ? '已失效' : row.kind === 'update' ? '修订已有技能' : '新建技能'
-        return jsxs('button', {
-          className: 'dsse-candidate',
-          type: 'button',
-          'aria-pressed': row.id === selected,
-          disabled: busy !== '',
-          onClick: () => onSelect(row.id),
-          children: [
-            jsx('span', { className: 'dsse-candidate-name', title: String(row.name), children: row.name }),
-            jsx('span', {
-              className: 'dsse-candidate-desc',
-              children: String(row.description ?? '') === '' ? status : String(row.description),
+        const isStaged = staged[row.id] === true
+        const kindText = row.kind === 'update' ? '修订已有技能' : '新建技能'
+        const fallback = isStaged ? '等待模型定稿' : row.stale !== undefined ? '已失效' : kindText
+        const description = String(row.description ?? '')
+        const dotKind = isStaged ? 'staged' : row.stale !== undefined ? 'stale' : row.kind === 'update' ? 'update' : 'create'
+        return jsx('div', {
+          className: 'dsse-cand-wrap',
+          'data-leaving': leaving.includes(row.id) ? 'true' : 'false',
+          children: jsx('div', {
+            className: 'dsse-cand-inner',
+            children: jsxs('button', {
+              className: 'dsse-candidate',
+              type: 'button',
+              'aria-pressed': row.id === selected ? 'true' : 'false',
+              'data-stale': row.stale !== undefined ? 'true' : 'false',
+              disabled: busy !== '',
+              onClick: () => onSelect(row.id),
+              children: [
+                jsxs('span', {
+                  className: 'dsse-cand-top',
+                  children: [
+                    // The semantic dot is the only status colour a row carries.
+                    // The old grey pill repeated the same fact on every row in
+                    // a larger box, which is the noise this redesign removes.
+                    jsx('span', { className: 'dsse-dot', 'data-kind': dotKind, 'aria-hidden': 'true' }),
+                    jsx('span', { className: 'dsse-candidate-name', title: String(row.name), children: row.name }),
+                    formatShortAge(row.createdAt) === '' ? null : jsx('span', { className: 'dsse-cand-age', children: formatShortAge(row.createdAt) }),
+                  ],
+                }),
+                jsx('span', {
+                  className: 'dsse-candidate-desc',
+                  children: description === '' ? fallback : description,
+                }),
+              ],
             }),
-            jsx('span', {
-              className: 'dsse-candidate-status',
-              'data-stage': staged[row.id] === true ? 'confirmed' : undefined,
-              children: status,
-            }),
-          ],
+          }),
         }, `cand:${row.id}:${row.name}`)
       })
     }
@@ -4202,89 +5015,190 @@ function openQuickUrl(value) {
 
     function detailBody(row, input) {
       if (row === undefined) {
-        return jsx('article', { className: 'dsse-detail', children: jsx('p', { className: 'dsse-empty', children: '选择一条候选查看详情。' }) })
+        // Three different reasons for an empty right pane, and only one of them
+        // is good news. A queue still loading, or one that failed to load, must
+        // not draw the checkmark -- that says the work is done.
+        const status = input?.status ?? 'ready'
+        if (status === 'loading' || status === 'idle') {
+          return jsx('article', {
+            className: 'dsse-detail',
+            children: jsx('p', { className: 'dsse-empty', role: 'status', children: checklistHead('loading', 0) }),
+          })
+        }
+        if (status === 'error' || status === 'unavailable') {
+          return jsx('article', {
+            className: 'dsse-detail',
+            children: jsx('p', { className: 'dsse-empty', children: status === 'error' ? '待批准技能读取失败' : '待批准技能不可用' }),
+          })
+        }
+        const emptyQueue = input?.rowsEmpty !== false
+        return jsx('article', {
+          className: 'dsse-detail',
+          children: jsxs('div', {
+            className: 'dsse-zero',
+            children: [
+              jsx('span', { className: 'dsse-zero-icon', 'aria-hidden': 'true', children: jsx(Icon, { name: 'check' }) }),
+              jsx('div', { className: 'dsse-zero-title', children: emptyQueue ? '全部候选已处理' : '无匹配候选' }),
+              jsx('div', {
+                className: 'dsse-zero-sub',
+                children: emptyQueue ? '后续会话提炼出的新技能会出现在这里' : '尝试调整搜索词或切换上方过滤条件',
+              }),
+            ],
+          }),
+        })
       }
-      const { busy, staged, confirming, onDecide, onConfirm, onCancel } = input
-      const blocks = []
-      if (row.whenToUse !== undefined && String(row.whenToUse) !== '') {
-        blocks.push(jsxs('section', {
-          className: 'dsse-field',
-          children: [jsx('h4', { className: 'dsse-field-label', children: '何时使用' }), jsx('p', { className: 'dsse-field-copy', children: String(row.whenToUse) })],
-        }))
-      }
-      blocks.push(jsxs('section', {
-        className: 'dsse-field',
-        children: [jsx('h4', { className: 'dsse-field-label', children: '做法' }), jsx('p', { className: 'dsse-field-copy', children: String(row.body ?? '') })],
-      }))
-      if (Array.isArray(row.evidence) && row.evidence.length > 0) {
-        blocks.push(jsxs('section', {
-          className: 'dsse-field',
-          children: [
-            jsx('h4', { className: 'dsse-field-label', children: `证据 · ${row.evidence.length} 条` }),
-            ...row.evidence.map((entry, index) => {
-              const label = ({ user: '用户', tool: '工具', action: '操作', self: '模型' })[entry?.class] ?? String(entry?.class ?? '证据')
-              return jsx('blockquote', { className: 'dsse-quote', children: `${label} · ${String(entry?.quote ?? '')}` }, `ev:${row.id}:${index}`)
-            }),
-          ],
-        }))
-      }
+      const { busy, staged, confirming, docTab, shake, onDocTab, onDecide, onConfirm } = input
+      const isStaged = staged[row.id] === true
+      const evidence = Array.isArray(row.evidence) ? row.evidence : []
+      const age = formatShortAge(row.createdAt)
+      const kindText = row.kind === 'update' ? '修订已有技能' : '新建技能'
 
-      let footer
-      if (staged[row.id] === true) {
-        footer = jsxs('footer', {
-          className: 'dsse-detail-foot',
-          children: [
-            jsx('span', { className: 'dsse-detail-note', 'data-stage': 'confirmed', children: '已记录批准，正在等待模型定稿；技能尚未写入。' }),
-            jsx('button', { className: 'dsse-btn', type: 'button', 'data-action': 'discard', disabled: busy !== '', onClick: () => onConfirm(row.id), children: '忽略候选' }),
-            jsx('button', { className: 'dsse-btn dsse-btn-primary', type: 'button', disabled: true, children: '等待定稿' }),
-          ],
-        })
-      } else if (confirming === row.id) {
-        footer = jsxs('footer', {
-          className: 'dsse-detail-foot',
-          children: [
-            jsx('span', { className: 'dsse-detail-note', children: '确认忽略这条候选？此操作会移除队列条目。' }),
-            jsx('button', { className: 'dsse-btn', type: 'button', onClick: onCancel, children: '取消' }),
-            jsx('button', { className: 'dsse-btn dsse-btn-primary', type: 'button', 'data-action': 'confirm-discard', disabled: busy !== '', onClick: () => onDecide(row.id, row.name, 'discard'), children: '确认忽略' }),
-          ],
-        })
-      } else {
-        footer = jsxs('footer', {
-          className: 'dsse-detail-foot',
-          children: [
-            jsx('span', { className: 'dsse-detail-note', children: row.stale === undefined ? '证据已在提案时通过校验' : staleLabel(row.stale.reason) }),
-            jsx('button', { className: 'dsse-btn', type: 'button', 'data-action': 'discard', disabled: busy !== '', onClick: () => onConfirm(row.id), children: '忽略' }),
-            jsx('button', {
-              className: 'dsse-btn dsse-btn-primary',
-              type: 'button',
-              'data-action': 'approve',
-              disabled: busy !== '' || row.stale !== undefined,
-              onClick: () => onDecide(row.id, row.name, 'approve'),
-              children: '批准候选',
-            }),
-          ],
-        })
-      }
+      const guide = row.whenToUse !== undefined && String(row.whenToUse) !== ''
+        ? jsxs('div', {
+            className: 'dsse-when',
+            children: [
+              jsx('span', { className: 'dsse-when-k', children: '何时使用' }),
+              jsx('span', { children: String(row.whenToUse) }),
+            ],
+          }, 'when')
+        : null
+
+      const body = docTab === 'evidence'
+        ? jsx('div', {
+            className: 'dsse-ev-list',
+            children: evidence.length === 0
+              ? jsx('p', { className: 'dsse-empty', children: '没有记录证据。' })
+              : evidence.map((entry, index) => {
+                  const label = ({ user: '用户原话', tool: '工具输出', action: '操作记录', self: '模型自述' })[entry?.class] ?? String(entry?.class ?? '证据')
+                  return jsxs('div', {
+                    className: 'dsse-ev',
+                    'data-cls': String(entry?.class ?? 'tool'),
+                    children: [
+                      jsx('div', { className: 'dsse-ev-src', children: label }),
+                      jsx('blockquote', { className: 'dsse-ev-quote', children: String(entry?.quote ?? '') }),
+                    ],
+                  }, `ev:${row.id}:${index}`)
+                }),
+          })
+        : jsx('div', {
+            className: 'dsse-md',
+            children: [
+              guide,
+              ...renderMarkdownNodes(row.body),
+            ],
+          })
+
+      const hint = row.stale !== undefined
+        ? staleLabel(row.stale.reason)
+        : isStaged === true
+          ? '已批准，等待模型定稿；技能尚未写入。'
+          : '↑↓ 切换候选 · / 搜索'
+
+      const discardText = row.stale !== undefined ? '移除失效' : '忽略'
+      const confirmingThis = confirming === row.id
 
       return jsxs('article', {
         className: 'dsse-detail',
         children: [
           jsxs('div', {
-            className: 'dsse-detail-body',
+            className: 'dsse-doc-head',
             children: [
               jsxs('div', {
-                className: 'dsse-detail-badges',
+                className: 'dsse-doc-meta',
                 children: [
-                  jsx('span', { className: 'dsse-badge', children: row.kind === 'update' ? '修订已有技能' : '新建技能' }),
-                  jsx('span', { className: 'dsse-badge', children: row.stale === undefined ? '证据已验证' : '不可批准' }),
+                  jsx('span', { children: `${kindText}${age === '' ? '' : ` · ${age} 前`}` }),
+                  row.stale === undefined ? null : jsx('span', { className: 'dsse-doc-state', 'data-tone': 'danger', children: '不可批准' }),
+                  isStaged === false ? null : jsx('span', { className: 'dsse-doc-state', 'data-tone': 'amber', children: '等待定稿' }),
                 ],
               }),
               jsx('h3', { className: 'dsse-detail-title', children: row.name }),
               jsx('p', { className: 'dsse-detail-desc', children: String(row.description ?? '') }),
-              ...blocks,
+              jsxs('div', {
+                className: 'dsse-subtabs',
+                role: 'tablist',
+                children: [
+                  jsx('button', {
+                    className: 'dsse-subtab',
+                    type: 'button',
+                    role: 'tab',
+                    'aria-selected': docTab === 'guide' ? 'true' : 'false',
+                    onClick: () => onDocTab?.('guide'),
+                    children: '规程',
+                  }),
+                  jsxs('button', {
+                    className: 'dsse-subtab',
+                    type: 'button',
+                    role: 'tab',
+                    'aria-selected': docTab === 'evidence' ? 'true' : 'false',
+                    onClick: () => onDocTab?.('evidence'),
+                    children: [
+                      jsx('span', { children: '证据' }),
+                      jsx('span', { className: 'dsse-subtab-count', children: String(evidence.length) }),
+                    ],
+                  }),
+                ],
+              }),
             ],
           }),
-          footer,
+          jsx('div', {
+            className: 'dsse-doc-body',
+            children: jsx('div', { className: 'dsse-doc-anim', children: body }),
+          }),
+          jsxs('footer', {
+            className: 'dsse-detail-foot dsse-foot',
+            children: [
+              jsx('span', {
+                className: 'dsse-foot-hint',
+                'data-tone': row.stale !== undefined ? 'danger' : isStaged === true ? 'amber' : 'muted',
+                children: hint,
+              }),
+              jsxs('div', {
+                className: 'dsse-foot-actions',
+                'data-shake': shake === true ? 'true' : 'false',
+                children: [
+                  // The button does not move and does not change column: the
+                  // same box turns red for 2.5 s. That is what keeps the second
+                  // click on the control the first click landed on.
+                  jsx('button', {
+                    className: 'dsse-btn dsse-btn-ghost',
+                    type: 'button',
+                    'data-action': confirmingThis === true ? 'confirm-discard' : 'discard',
+                    'data-confirm': confirmingThis === true ? 'true' : 'false',
+                    disabled: busy !== '',
+                    onClick: () => {
+                      if (confirmingThis === true) onDecide(row.id, row.name, 'discard')
+                      else onConfirm(row.id)
+                    },
+                    children: confirmingThis === true ? (row.stale !== undefined ? '确认移除？' : '确认忽略？') : discardText,
+                  }),
+                  row.stale !== undefined
+                    ? jsx('button', {
+                        className: 'dsse-btn dsse-btn-primary',
+                        type: 'button',
+                        'data-action': 'approve',
+                        disabled: true,
+                        children: '不可批准',
+                      })
+                    : isStaged === true
+                      ? jsx('button', {
+                          className: 'dsse-btn dsse-btn-primary',
+                          type: 'button',
+                          'data-action': 'staged',
+                          disabled: true,
+                          children: '等待定稿',
+                        })
+                      : jsx('button', {
+                          className: 'dsse-btn dsse-btn-primary',
+                          type: 'button',
+                          'data-action': 'approve',
+                          disabled: busy !== '',
+                          onClick: () => onDecide(row.id, row.name, 'approve'),
+                          children: '批准候选',
+                        }),
+                ],
+              }),
+            ],
+          }),
         ],
       })
     }
@@ -4459,6 +5373,16 @@ function openQuickUrl(value) {
       const [entered, setEntered] = React.useState(false)
       const [settingsOpen, setSettingsOpen] = React.useState(false)
       const [settingsEpoch, setSettingsEpoch] = React.useState(0)
+      const [settingsTab, setSettingsTab] = React.useState("appearance")
+      // One receipt line in the dialog head, and one row that shakes when its
+      // write is refused. Both are driven by the same save path; a status that
+      // outlived the dialog would need a timer nobody clears on unmount.
+      const [saveStatus, setSaveStatus] = React.useState({ text: "", tone: "ok", show: false })
+      const [shakeKey, setShakeKey] = React.useState("")
+      const [resetConfirm, setResetConfirm] = React.useState(false)
+      const statusTimer = React.useRef(null)
+      const shakeTimer = React.useRef(null)
+      const resetTimer = React.useRef(null)
       const refreshTimer = React.useRef(null)
       const enterTimer = React.useRef(null)
       const enteredForRef = React.useRef('')
@@ -4510,7 +5434,34 @@ function openQuickUrl(value) {
       // render a no-op instead of a flicker to a third state, and the render
       // that follows the mount reads the new id for itself.
       const sessionId = liveId === "" ? bridge.sessionId : liveId
-      const closeSettings = React.useCallback(() => setSettingsOpen(false), [])
+      const closeSettings = React.useCallback(() => {
+        setSettingsOpen(false)
+        setResetConfirm(false)
+        // The receipt and the shake belong to the dialog that produced them.
+        // They live in this component rather than in the modal, so a reopen
+        // inside the 1.4 s receipt window would otherwise show "已保存" for a
+        // save nobody just made.
+        setSaveStatus({ text: "", tone: "ok", show: false })
+        setShakeKey("")
+        if (statusTimer.current !== null) {
+          clearTimeout(statusTimer.current)
+          statusTimer.current = null
+        }
+        if (shakeTimer.current !== null) {
+          clearTimeout(shakeTimer.current)
+          shakeTimer.current = null
+        }
+        if (resetTimer.current !== null) {
+          clearTimeout(resetTimer.current)
+          resetTimer.current = null
+        }
+      }, [])
+
+      React.useEffect(() => () => {
+        if (statusTimer.current !== null) clearTimeout(statusTimer.current)
+        if (shakeTimer.current !== null) clearTimeout(shakeTimer.current)
+        if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+      }, [])
 
       /**
        * Pull the current card payload.
@@ -4908,23 +5859,56 @@ function openQuickUrl(value) {
         // the next person to trust it.
       }, [load, sessionId])
 
-      React.useEffect(() => {
-        let live = true
-        Promise.all([call("/config"), call("/models")])
-          .then(([nextConfig, catalogue]) => {
-            if (live === false) return
+      // Every open of the settings dialog asks again. The panel can change
+      // `topCard`, and the drag handle writes `monitorWidth`, so a dialog that
+      // reused the values from mount showed a control the panel had already
+      // moved away from -- the reported symptom was "reopening settings shows
+      // the old card".
+      const configReadRequest = React.useRef(0)
+      const refreshConfigAndModels = React.useCallback(async () => {
+        const request = ++configReadRequest.current
+        // A read that started before a write is older than that write, even
+        // though it finishes later. `configRequest` is the write ticket: if it
+        // moved while `/config` and `/models` were in flight, painting this
+        // answer would revert the switch the person just pressed and leave
+        // `confirmedConfig` stale for the next rollback.
+        const writesAtStart = configRequest.current
+        try {
+          const [nextConfig, catalogue] = await Promise.all([call("/config"), call("/models")])
+          if (request !== configReadRequest.current) return
+          if (configRequest.current !== writesAtStart) return
+          if (nextConfig !== null && typeof nextConfig === "object") {
+            publishPanelConfig(nextConfig)
             setConfig(nextConfig)
-            const providers = Array.isArray(catalogue?.providers) ? catalogue.providers : []
-            setModels(providers)
-          })
-          .catch(() => {
-            // The cards work without them; only the two settings controls are
-            // unavailable, and they render disabled rather than missing.
-          })
-        return () => {
-          live = false
+            confirmedConfig.current = nextConfig
+          }
+          const providers = Array.isArray(catalogue?.providers) ? catalogue.providers : []
+          setModels(providers)
+        } catch {
+          // The cards work without them; only the settings controls are
+          // unavailable, and they render disabled rather than missing.
         }
       }, [])
+
+      React.useEffect(() => {
+        void refreshConfigAndModels()
+        return () => {
+          configReadRequest.current += 1
+        }
+      }, [refreshConfigAndModels])
+
+      // Number keys move between the dialog's three pages, but only when the
+      // person is not typing into a control: a model search that swallows "2"
+      // would make the shortcut useless exactly where it is most likely used.
+      // This handler rides the modal's own keydown listener (see `Modal`);
+      // adding a second window listener made two answers to one Escape.
+      const settingsKeys = (event) => {
+        const tag = String(event?.target?.tagName ?? "").toUpperCase()
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
+        if (event.key === "1") setSettingsTab("appearance")
+        if (event.key === "2") setSettingsTab("ai")
+        if (event.key === "3") setSettingsTab("shortcuts")
+      }
 
       /**
        * Persist one setting.
@@ -4961,23 +5945,81 @@ function openQuickUrl(value) {
           }
           if (request !== configRequest.current) {
             if (topReq !== 0 && topReq === topCardRequest.current) load(true, true)
-            return
+            return undefined
           }
           const next = saved && typeof saved === "object" ? saved : { ...prior, ...patch }
           confirmedConfig.current = next
           setConfig(next)
+          // Everything in this document reads the same store: the badge's
+          // on/off, the two suggestion surfaces, and the reduced-motion flag.
+          publishPanelConfig(next)
+          // The monitor column is drawn by `Overlay`, outside this component's
+          // tree, from the same bridge the drag handle writes. Without this a
+          // width chosen in settings would only take effect after a reload.
+          if (Number.isFinite(patch.monitorWidth) && patch.monitorWidth > 0) {
+            bridge.monitorWidth = patch.monitorWidth
+            if (typeof notify === "function") notify()
+          }
+          if (typeof patch.monitorColumn === "boolean") {
+            bridge.open = patch.monitorColumn
+            if (typeof notify === "function") notify()
+          }
           setError("")
           // A setting just changed, so the answer in flight describes the panel as
           // it was configured before -- not droppable.
           load(true, true)
+          return true
         } catch (failure) {
           if (topReq !== 0 && topReq === topCardRequest.current) {
             setPendingTopCard(undefined)
           }
-          if (request !== configRequest.current) return
+          if (request !== configRequest.current) return undefined
           setConfig(prior)
           setError(String(failure?.message ?? failure))
+          return false
         }
+      }
+
+      /**
+       * A save with the dialog's own receipt.
+       *
+       * The write itself stays in `saveConfig`; this only turns its outcome into
+       * the two pieces of feedback the dialog promises -- a short line in the
+       * head and, when the row was named, a small shake so the eye knows which
+       * control was refused.
+       *
+       * @param {object} patch - the fields to change.
+       * @param {string} [rowKey] - the row to shake on failure.
+       * @param {string} [label] - the receipt text on success.
+       * @returns {Promise<boolean|undefined>} what `saveConfig` answered.
+       */
+      const settingsSave = async (patch, rowKey = "", label = "已保存") => {
+        const ok = await saveConfig(patch)
+        if (ok === true) flashStatus(label, label === "已应用" ? "muted" : "ok")
+        if (ok === false) {
+          flashStatus("保存失败", "error")
+          shakeSetting(rowKey)
+        }
+        return ok
+      }
+
+      const flashStatus = (text, tone = "ok") => {
+        setSaveStatus({ text, tone, show: true })
+        if (statusTimer.current !== null) clearTimeout(statusTimer.current)
+        statusTimer.current = setTimeout(() => {
+          statusTimer.current = null
+          setSaveStatus((current) => ({ ...current, show: false }))
+        }, 1400)
+      }
+
+      const shakeSetting = (rowKey) => {
+        if (rowKey === "") return
+        setShakeKey(rowKey)
+        if (shakeTimer.current !== null) clearTimeout(shakeTimer.current)
+        shakeTimer.current = setTimeout(() => {
+          shakeTimer.current = null
+          setShakeKey("")
+        }, 250)
       }
 
       /**
@@ -5270,19 +6312,33 @@ function openQuickUrl(value) {
       // "生成失败 · 3 分钟前" would imply the retry is stale.
       const summaryAgo = hasSummaryText ? formatAgo(summary?.at) : ""
 
-      const providerOptions = React.useMemo(() => {
-        const rows = []
+      // Provider-grouped options for the settings picker. The empty value is the
+      // default ("follow this session") and is a group of its own so it is never
+      // filtered out by a provider search.
+      const modelGroups = React.useMemo(() => {
+        const groups = [{ name: '默认', options: [{ value: '', label: '跟随当前会话' }] }]
         for (const provider of models) {
           const id = String(provider?.provider ?? provider?.id ?? "")
           const modelList = Array.isArray(provider?.models) ? provider.models : []
+          if (id === "") continue
+          const options = []
           for (const model of modelList) {
             const modelId = String(model?.id ?? model?.model ?? "")
-            if (id === "" || modelId === "") continue
-            rows.push({ value: `${id}\u0000${modelId}`, label: `${id} / ${String(model?.name ?? modelId)}` })
+            if (modelId === "") continue
+            options.push({ value: `${id}\u0000${modelId}`, label: String(model?.name ?? modelId) })
           }
+          if (options.length > 0) groups.push({ name: id, options })
         }
-        return rows
+        return groups
       }, [models])
+
+      const monitorWidthValue = snapMonitorWidth(Number.isFinite(config?.monitorWidth) ? config.monitorWidth : MONITOR_DEFAULT_WIDTH)
+      const settingsTabIndex = settingsTab === 'ai' ? 1 : settingsTab === 'shortcuts' ? 2 : 0
+      const settingsTabs = [
+        { id: 'appearance', label: '外观' },
+        { id: 'ai', label: '智能辅助' },
+        { id: 'shortcuts', label: '快捷操作' },
+      ]
 
       const selectedModel =
         typeof config?.panelSummaryProvider === "string" && config.panelSummaryProvider.length > 0
@@ -5303,114 +6359,335 @@ function openQuickUrl(value) {
               onSave: quickWrite,
             })
 
+      const resetAllSettings = () => {
+        if (resetConfirm !== true) {
+          setResetConfirm(true)
+          if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+          resetTimer.current = setTimeout(() => {
+            resetTimer.current = null
+            setResetConfirm(false)
+          }, 2500)
+          return
+        }
+        if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+        resetTimer.current = null
+        setResetConfirm(false)
+        void settingsSave({
+          topCard: 'recap',
+          monitorWidth: MONITOR_DEFAULT_WIDTH,
+          panelSummary: true,
+          summaryProvider: '',
+          summaryModel: '',
+          panelSuggestions: true,
+          suggestionCount: 3,
+          showSpeedBadge: true,
+          suggestSurface: 'both',
+          reducedMotion: false,
+          agentShortcuts: true,
+        }, '', '已恢复默认')
+      }
+
+      const settingRow = (key, label, control, options = {}) => jsxs('div', {
+        className: 'dsse-srow',
+        'data-disabled': options.disabled === true ? 'true' : 'false',
+        'data-shake': shakeKey === key ? 'true' : 'false',
+        children: [
+          jsxs('div', {
+            className: 'dsse-row-text',
+            children: [
+              jsx('span', { className: 'dsse-label', children: label }),
+              options.sub === undefined ? null : jsx('span', { className: 'dsse-sub', children: options.sub }),
+            ],
+          }),
+          control,
+        ],
+      }, key)
+
+      const topCardOption = (value, label) => jsxs('button', {
+        className: 'dsse-vcard',
+        type: 'button',
+        'aria-pressed': config?.topCard === value ? 'true' : 'false',
+        disabled: config === undefined,
+        onClick: () => {
+          if (config?.topCard !== value) void settingsSave({ topCard: value }, 'topCard', '已保存')
+        },
+        children: [
+          jsx('div', {
+            className: 'dsse-wire',
+            children: value === 'recap'
+              ? [
+                  jsx('div', { className: 'dsse-wire-bar dsse-wire-lead', style: { width: '38%' } }, 'a'),
+                  jsx('div', { className: 'dsse-wire-bar', style: { width: '88%' } }, 'b'),
+                  jsx('div', { className: 'dsse-wire-bar', style: { width: '66%' } }, 'c'),
+                ]
+              : jsx('div', {
+                  className: 'dsse-wire-tiles',
+                  children: [0, 1, 2, 3].map((tile) => jsx('span', { className: 'dsse-wire-tile' }, `t${tile}`)),
+                }),
+          }),
+          jsxs('div', {
+            className: 'dsse-vcard-name',
+            children: [
+              jsx('span', { children: label }),
+              jsx('span', { className: 'dsse-vcard-dot', 'aria-hidden': 'true' }),
+            ],
+          }),
+        ],
+      }, value)
+
       const settings = settingsOpen === false ? null : jsx(Modal, {
         key: settingsEpoch,
         id: 'dsse-settings-dialog',
         className: 'dsse-settings-dialog',
         title: '面板设置',
-        subtitle: '只保留与当前阅读体验有关的选项。',
         onClose: closeSettings,
-        children: jsxs('div', {
+        onKeyDown: settingsKeys,
+        renderHeader: ({ requestClose }) => jsxs('header', {
+          className: 'dsse-dialog-head dsse-settings-head',
           children: [
+            jsx('h2', { className: 'dsse-dialog-title', id: 'dsse-settings-dialog-title', children: '面板设置' }),
             jsxs('div', {
-              className: 'dsse-settings-body',
+              className: 'dsse-head-right',
               children: [
-                error === '' ? null : jsx('p', { className: 'dsse-err', role: 'alert', children: error }),
-                jsxs('label', {
-                  className: 'dsse-setting',
-                  children: [
-                    jsxs('span', {
-                      className: 'dsse-setting-copy',
-                      children: [
-                        jsx('span', { className: 'dsse-setting-label', children: '顶部卡片' }),
-                        jsx('span', {
-                          className: 'dsse-setting-desc',
-                          children:
-                            config?.topCard === 'quick'
-                              ? '现在放快捷操作。上一轮总结不再计算，也不调用模型。'
-                              : '现在放上一轮总结。选快捷操作会关掉摘要的模型调用。',
-                        }),
-                      ],
-                    }),
-                    jsxs('select', {
-                      className: 'dsse-select',
-                      value: config?.topCard === 'quick' ? 'quick' : 'recap',
-                      disabled: config === undefined,
-                      onChange: (event) => saveConfig({ topCard: event.target.value }),
-                      children: [
-                        jsx('option', { value: 'recap', children: '上一轮总结' }),
-                        jsx('option', { value: 'quick', children: '快捷操作' }),
-                      ],
-                    }),
-                  ],
+                jsx('span', {
+                  className: 'dsse-status',
+                  'data-show': saveStatus.show === true ? 'true' : 'false',
+                  'data-tone': saveStatus.tone,
+                  role: 'status',
+                  'aria-live': 'polite',
+                  children: saveStatus.text,
                 }),
-                jsxs('label', {
-                  className: 'dsse-setting',
-                  children: [
-                    jsxs('span', {
-                      className: 'dsse-setting-copy',
-                      children: [
-                        jsx('span', { className: 'dsse-setting-label', children: '每轮自动总结' }),
-                        jsx('span', {
-                          className: 'dsse-setting-desc',
-                          children: config?.topCard === 'quick' ? '顶部是快捷操作时这里不起作用。' : '关闭后不再为面板调用模型。',
-                        }),
-                      ],
-                    }),
-                    jsxs('span', {
-                      className: 'dsse-switch',
-                      children: [
-                        jsx('input', {
-                          className: 'dsse-check',
-                          type: 'checkbox',
-                          // Shown as off while the shortcut card owns the top slot, because
-                          // that is what it is: the server derives `panelSummary: false` for as
-                          // long as `topCard` is `quick`. Leaving the box ticked would claim a
-                          // setting that is not in force.
-                          checked: config?.topCard === 'quick' ? false : config?.panelSummary === true,
-                          disabled: config === undefined || config?.topCard === 'quick',
-                          onChange: (event) => saveConfig({ panelSummary: event.target.checked === true }),
-                        }),
-                        jsx('span', { className: 'dsse-switch-track', 'aria-hidden': 'true' }),
-                        jsx('span', { className: 'dsse-switch-thumb', 'aria-hidden': 'true' }),
-                      ],
-                    }),
-                  ],
+                jsx('button', {
+                  className: 'dsse-icon-btn',
+                  type: 'button',
+                  'aria-label': '关闭',
+                  title: '关闭',
+                  onClick: requestClose,
+                  children: jsx(Icon, { name: 'close' }),
                 }),
-                jsxs('label', {
-                  className: 'dsse-setting',
-                  children: [
-                    jsxs('span', {
-                      className: 'dsse-setting-copy',
-                      children: [
-                        jsx('span', { className: 'dsse-setting-label', children: '摘要与建议模型' }),
-                        jsx('span', { className: 'dsse-setting-desc', children: '两处共用一个模型：面板摘要与下一轮建议。默认沿用当前会话已验证的路由。' }),
-                      ],
-                    }),
-                    jsxs('select', {
-                      className: 'dsse-select',
-                      value: selectedModel,
-                      disabled: config === undefined || providerOptions.length === 0,
-                      onChange: (event) => {
-                        const raw = String(event.target.value ?? '')
-                        if (raw === '') {
-                          saveConfig({ summaryProvider: '', summaryModel: '' })
-                          return
-                        }
-                        const [provider, model] = raw.split('\u0000')
-                        saveConfig({ summaryProvider: provider, summaryModel: model })
-                      },
-                      children: [
-                        jsx('option', { value: '', children: '跟随当前会话' }),
-                        ...providerOptions.map((option) => jsx('option', { value: option.value, children: option.label }, option.value)),
-                      ],
-                    }),
-                  ],
-                }),
-                jsx('p', { className: 'dsse-settings-note', children: '此处修改立即生效，重启宿主后恢复。永久修改请前往插件设置。' }),
               ],
             }),
-            jsx('footer', { className: 'dsse-settings-foot', children: jsx('button', { className: 'dsse-btn dsse-btn-primary', type: 'button', onClick: closeSettings, children: '完成' }) }),
+          ],
+        }),
+        children: jsxs('div', {
+          className: 'dsse-settings-shell',
+          children: [
+            error === '' ? null : jsx('p', { className: 'dsse-err', role: 'alert', children: error }),
+            jsxs('div', {
+              className: 'dsse-settings-grid',
+              children: [
+                jsx('nav', {
+                  className: 'dsse-nav',
+                  'aria-label': '设置分类',
+                  children: jsxs('div', {
+                    className: 'dsse-nav-list',
+                    role: 'tablist',
+                    children: [
+                      jsx('span', {
+                        className: 'dsse-nav-pill',
+                        'data-index': String(settingsTabIndex),
+                        'aria-hidden': 'true',
+                      }),
+                      ...settingsTabs.map((tab) => jsx('button', {
+                        className: 'dsse-nav-btn',
+                        type: 'button',
+                        role: 'tab',
+                        'data-tab': tab.id,
+                        'aria-selected': settingsTab === tab.id ? 'true' : 'false',
+                        onClick: () => setSettingsTab(tab.id),
+                        children: tab.label,
+                      }, tab.id)),
+                    ],
+                  }),
+                }),
+                jsxs('main', {
+                  className: 'dsse-pane',
+                  children: [
+                    jsxs('section', {
+                      className: 'dsse-tabpanel',
+                      'data-tab': 'appearance',
+                      hidden: settingsTab !== 'appearance',
+                      children: [
+                        jsx('h3', { className: 'dsse-sec-title', children: '顶部主卡' }),
+                        jsxs('div', {
+                          className: 'dsse-card-grid',
+                          children: [
+                            topCardOption('recap', '上一轮总结'),
+                            topCardOption('quick', '快捷操作'),
+                          ],
+                        }),
+                        settingRow('width', '监视列宽度', jsx(SettingsSeg, {
+                          value: monitorWidthValue,
+                          disabled: config === undefined,
+                          ariaLabel: '监视列宽度',
+                          options: [
+                            { value: 220, label: '窄', title: '220 px' },
+                            { value: 300, label: '标准', title: '300 px' },
+                            { value: 460, label: '宽', title: '460 px' },
+                          ],
+                          onChange: (value) => { void settingsSave({ monitorWidth: value }, 'width', '已应用') },
+                        })),
+                        settingRow('speed', '顶栏速度胶囊', jsx(SettingsSwitch, {
+                          name: 'showSpeedBadge',
+                          label: '顶栏速度胶囊',
+                          checked: config?.showSpeedBadge !== false,
+                          disabled: config === undefined,
+                          onChange: (checked) => { void settingsSave({ showSpeedBadge: checked }, 'speed', '已保存') },
+                        })),
+                        settingRow('motion', '精简动效', jsx(SettingsSwitch, {
+                          name: 'reducedMotion',
+                          label: '精简动效',
+                          checked: config?.reducedMotion === true,
+                          disabled: config === undefined,
+                          onChange: (checked) => { void settingsSave({ reducedMotion: checked }, 'motion', '已保存') },
+                        })),
+                      ],
+                    }),
+                    jsxs('section', {
+                      className: 'dsse-tabpanel',
+                      'data-tab': 'ai',
+                      hidden: settingsTab !== 'ai',
+                      children: [
+                        settingRow('summary', '每轮自动总结', jsx(SettingsSwitch, {
+                          name: 'panelSummary',
+                          label: '每轮自动总结',
+                          // Shown as off while the shortcut card owns the top
+                          // slot, because the server derives `panelSummary:
+                          // false` for as long as `topCard` is `quick`. A ticked
+                          // box would claim a setting that is not in force.
+                          checked: config?.topCard === 'quick' ? false : config?.panelSummary === true,
+                          disabled: config === undefined || config?.topCard === 'quick',
+                          onChange: (checked) => { void settingsSave({ panelSummary: checked }, 'summary', '已应用') },
+                        }), { disabled: config?.topCard === 'quick' }),
+                        jsx('div', {
+                          className: 'dsse-fold',
+                          'data-open': config?.topCard === 'quick' ? 'true' : 'false',
+                          // A row folded to 0fr is still in the tab order.
+                          // `inert` (not `hidden`) takes it out of both the tab
+                          // order and the accessibility tree while keeping the
+                          // grid-rows animation: `hidden` would be display:none
+                          // and the fold would stop animating.
+                          inert: config?.topCard === 'quick' ? undefined : '',
+                          'aria-hidden': config?.topCard === 'quick' ? 'false' : 'true',
+                          children: jsx('div', {
+                            className: 'dsse-fold-inner',
+                            children: jsxs('div', {
+                              className: 'dsse-inline-action',
+                              children: [
+                                jsx('span', { children: '已随快捷卡暂停' }),
+                                jsx('button', {
+                                  className: 'dsse-text-link',
+                                  type: 'button',
+                                  onClick: () => { void settingsSave({ topCard: 'recap', panelSummary: true }, 'summary', '已保存') },
+                                  children: '切回总结',
+                                }),
+                              ],
+                            }),
+                          }),
+                        }),
+                        settingRow('suggest', '下一轮建议', jsx(SettingsSwitch, {
+                          name: 'panelSuggestions',
+                          label: '下一轮建议',
+                          checked: config?.panelSuggestions !== false,
+                          disabled: config === undefined,
+                          onChange: (checked) => { void settingsSave({ panelSuggestions: checked }, 'suggest', '已应用') },
+                        })),
+                        jsx('div', {
+                          className: 'dsse-fold',
+                          'data-open': config?.panelSuggestions === false ? 'false' : 'true',
+                          inert: config?.panelSuggestions === false ? '' : undefined,
+                          'aria-hidden': config?.panelSuggestions === false ? 'true' : 'false',
+                          children: jsx('div', {
+                            className: 'dsse-fold-inner',
+                            children: jsxs('div', {
+                              className: 'dsse-sublist',
+                              children: [
+                                settingRow('count', '建议条数', jsx(SettingsSeg, {
+                                  value: config?.suggestionCount === 2 ? 2 : 3,
+                                  disabled: config === undefined,
+                                  ariaLabel: '建议条数',
+                                  options: [
+                                    { value: 2, label: '2 条' },
+                                    { value: 3, label: '3 条' },
+                                  ],
+                                  onChange: (value) => { void settingsSave({ suggestionCount: value }, 'count', '已应用') },
+                                })),
+                                settingRow('surface', '展示方式', jsx(SettingsSeg, {
+                                  value: config?.suggestSurface === 'chips' || config?.suggestSurface === 'ghost' ? config.suggestSurface : 'both',
+                                  disabled: config === undefined,
+                                  ariaLabel: '展示方式',
+                                  options: [
+                                    { value: 'both', label: '全部' },
+                                    { value: 'chips', label: '芯片' },
+                                    { value: 'ghost', label: '幽灵' },
+                                  ],
+                                  onChange: (value) => { void settingsSave({ suggestSurface: value }, 'surface', '已保存') },
+                                })),
+                              ],
+                            }),
+                          }),
+                        }),
+                        settingRow('model', '辅助模型', jsx(ModelCombobox, {
+                          value: selectedModel,
+                          groups: modelGroups,
+                          disabled: config === undefined,
+                          onChange: (raw) => {
+                            if (raw === '') {
+                              void settingsSave({ summaryProvider: '', summaryModel: '' }, 'model', '已应用')
+                              return
+                            }
+                            const [provider, model] = raw.split('\u0000')
+                            void settingsSave({ summaryProvider: provider, summaryModel: model }, 'model', '已应用')
+                          },
+                        }), { sub: '摘要与建议共用 · 默认沿用当前会话路由' }),
+                      ],
+                    }),
+                    jsxs('section', {
+                      className: 'dsse-tabpanel',
+                      'data-tab': 'shortcuts',
+                      hidden: settingsTab !== 'shortcuts',
+                      children: [
+                        settingRow('agent', '允许模型推荐快捷方式', jsx(SettingsSwitch, {
+                          name: 'agentShortcuts',
+                          label: '允许模型推荐快捷方式',
+                          checked: config?.agentShortcuts !== false,
+                          disabled: config === undefined,
+                          onChange: (checked) => { void settingsSave({ agentShortcuts: checked }, 'agent', '已应用') },
+                        }), { sub: '写入会话建议带 · 工具注册需重启' }),
+                        jsx('p', {
+                          className: 'dsse-hint',
+                          children: '技能检测相关设置位于 @revxz/dsh-skill-evolve',
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+              ],
+            }),
+            jsxs('footer', {
+              className: 'dsse-settings-foot',
+              children: [
+                jsx('span', { className: 'dsse-settings-note', children: '部分设置重启后恢复' }),
+                jsxs('div', {
+                  className: 'dsse-foot-btns',
+                  children: [
+                    jsx('button', {
+                      className: 'dsse-btn dsse-btn-ghost',
+                      type: 'button',
+                      'data-confirm': resetConfirm === true ? 'true' : 'false',
+                      onClick: resetAllSettings,
+                      children: resetConfirm === true ? '确认恢复？' : '恢复默认',
+                    }),
+                    jsx('button', {
+                      className: 'dsse-btn dsse-btn-primary',
+                      type: 'button',
+                      onClick: closeSettings,
+                      children: '完成',
+                    }),
+                  ],
+                }),
+              ],
+            }),
           ],
         }),
       })
@@ -5557,7 +6834,10 @@ function openQuickUrl(value) {
               // The stretch between the queue and the controls is the only place
               // a width-varying number can appear without moving anything a person
               // aims at.
-              jsx(SpeedBadge, { sessionId }),
+              // Off is off at the source: unmounting the badge takes its timers
+              // and its long poll with it, so `/speed` stops receiving requests
+              // instead of receiving answers nobody draws.
+              config?.showSpeedBadge === false ? null : jsx(SpeedBadge, { sessionId }),
               jsx('button', {
                 className: 'dsse-icon-btn dsse-refresh',
                 type: 'button',
@@ -5583,6 +6863,10 @@ function openQuickUrl(value) {
                 onClick: () => {
                   setSettingsEpoch((current) => current + 1)
                   setSettingsOpen(true)
+                  setResetConfirm(false)
+                  // The panel may have changed `topCard` or the dragged width
+                  // since the dialog last opened; read before drawing it.
+                  void refreshConfigAndModels()
                 },
                 children: jsx(Icon, { name: 'settings' }),
               }),
@@ -6537,6 +7821,7 @@ function openQuickUrl(value) {
           children: jsxs("div", {
             className: "dsse-monitor",
             "data-dsse-monitor": "1",
+            "data-reduced-motion": reducedMotion() ? "true" : "false",
             style: {
               left: `${monitor.left}px`,
               top: `${monitor.top}px`,
@@ -7254,8 +8539,21 @@ function openQuickUrl(value) {
 
       React.useEffect(() => {
         ensureStyle()
-        return subscribeSuggest(() => force((value) => value + 1))
+        const stopSuggest = subscribeSuggest(() => force((value) => value + 1))
+        const stopConfig = subscribePanelConfig(() => force((value) => value + 1))
+        return () => {
+          stopSuggest()
+          stopConfig()
+        }
       }, [])
+
+      // Which surface the reader picked. The card that loaded the config is in
+      // another slot, so this reads the shared store rather than fetching a
+      // second copy per turn tail. The server still owns the paid switch; this
+      // only decides where an existing offer is drawn.
+      const surface = readPanelConfig()?.suggestSurface === 'chips' || readPanelConfig()?.suggestSurface === 'ghost'
+        ? readPanelConfig()?.suggestSurface
+        : 'both'
 
       // The row does not own the stream, and that is a consequence of the seat:
       // this component is now mounted once per turn, so an `EventSource` here
@@ -7307,6 +8605,11 @@ function openQuickUrl(value) {
         // arrived before its answer must hide the old row, and one that arrived
         // after it must not hide the new one. See `closeOffer`.
         (suggest.closedAt === undefined || suggest.turn !== suggest.closedAt) &&
+        // The panel's own display choices. `panelSuggestions` is also enforced
+        // server-side; repeating it here keeps the row from flashing before the
+        // store hears the answer.
+        readPanelConfig()?.panelSuggestions !== false &&
+        surface !== 'ghost' &&
         offer.length > 0 &&
         box !== null &&
         box.last === true
@@ -7406,6 +8709,7 @@ function openQuickUrl(value) {
         className: "dsse-suggest",
         "data-dsse-suggest": "1",
         "data-shown": shown ? "true" : "false",
+        "data-reduced-motion": reducedMotion() ? "true" : "false",
         "aria-label": "后续建议",
         style:
           box === null || box.left === null ? undefined : { marginLeft: `${box.left}px`, width: `${box.width}px` },
@@ -7498,8 +8802,17 @@ function openQuickUrl(value) {
 
       React.useEffect(() => {
         ensureStyle()
-        return subscribeSuggest(() => force((value) => value + 1))
+        const stopSuggest = subscribeSuggest(() => force((value) => value + 1))
+        const stopConfig = subscribePanelConfig(() => force((value) => value + 1))
+        return () => {
+          stopSuggest()
+          stopConfig()
+        }
       }, [])
+
+      const surface = readPanelConfig()?.suggestSurface === 'chips' || readPanelConfig()?.suggestSurface === 'ghost'
+        ? readPanelConfig()?.suggestSurface
+        : 'both'
 
       // The ghost is the single instance for this session (the composer exists
       // once, while a turn tail exists once per turn), so the stream lives here.
@@ -7544,6 +8857,8 @@ function openQuickUrl(value) {
         // and a prompt suggestion over a running turn reads as "type this now".
         suggest.busy === false &&
         suggest.running === false &&
+        readPanelConfig()?.panelSuggestions !== false &&
+        surface !== 'chips' &&
         text !== "" &&
         gates.idle &&
         gates.empty &&
@@ -7624,6 +8939,7 @@ function openQuickUrl(value) {
         className: "dsse-ghost",
         "data-dsse-ghost": "1",
         "data-shown": drawn ? "true" : "false",
+        "data-reduced-motion": reducedMotion() ? "true" : "false",
         "aria-hidden": "true",
         style: place === null ? { left: 0, top: 0, visibility: "hidden" } : { left: `${place.left}px`, top: `${place.top}px` },
         children: [

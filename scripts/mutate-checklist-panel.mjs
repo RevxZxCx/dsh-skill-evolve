@@ -64,8 +64,8 @@ const mutations = [
   {
     label: 'deciding a row filters by name instead of id',
     file: 'packages/ui-evolve/lib/client.js',
-    from: 'list: previous.list.filter((row) => row.id !== id),',
-    to: 'list: previous.list.filter((row) => row.name !== name),',
+    from: 'list: previous.list.filter((entry) => entry.id !== id)',
+    to: 'list: previous.list.filter((entry) => entry.name !== name)',
     suites: ['test/client.test.mjs'],
   },
   {
@@ -85,8 +85,8 @@ const mutations = [
   {
     label: 'candidate search no longer filters the queue',
     file: 'packages/ui-evolve/lib/client.js',
-    from: "const visible = needle === ''\n        ? rows.list\n        : rows.list.filter((row) => `${row.name} ${row.description ?? ''}`.toLowerCase().includes(needle))",
-    to: 'const visible = rows.list',
+    from: 'toLowerCase().includes(needle) === false) return false',
+    to: 'toLowerCase().includes(needle) === false) return true',
     suites: ['test/client.test.mjs'],
   },
   {
@@ -99,8 +99,12 @@ const mutations = [
   {
     label: 'a stale row becomes approvable again',
     file: 'packages/ui-evolve/lib/client.js',
-    from: "disabled: busy !== '' || row.stale !== undefined",
-    to: "disabled: busy !== ''",
+    // Two approve branches share the class and the action name; the disabled
+    // line beside the action is what makes this the stale one.
+    from: `                        'data-action': 'approve',
+                        disabled: true,`,
+    to: `                        'data-action': 'approve',
+                        disabled: busy !== '',`,
     suites: ['test/client.test.mjs'],
   },
   {
@@ -141,8 +145,12 @@ const mutations = [
   {
     label: 'Escape no longer closes the dialog',
     file: 'packages/ui-evolve/lib/client.js',
-    from: "if (event?.key === 'Escape') {",
-    to: 'if (false) {',
+    // Three Escape handlers exist now (the modal, the queue search, the model
+    // search). The comment is what names the modal's own guard.
+    from: `if (event?.key === 'Escape') {
+            // A search box inside the dialog owns Escape first`,
+    to: `if (false) {
+            // A search box inside the dialog owns Escape first`,
     suites: ['test/client.test.mjs'],
   },
   {
@@ -205,11 +213,11 @@ const mutations = [
     // Matched twice for the same reason as the panel loader above.
     from: `          if (request !== configRequest.current) {
             if (topReq !== 0 && topReq === topCardRequest.current) load(true, true)
-            return
+            return undefined
           }`,
     to: `          if (false) {
             if (topReq !== 0 && topReq === topCardRequest.current) load(true, true)
-            return
+            return undefined
           }`,
     suites: ['test/client.test.mjs'],
   },

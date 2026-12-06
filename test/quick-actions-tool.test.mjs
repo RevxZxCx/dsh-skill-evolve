@@ -64,6 +64,7 @@ function agentFor(sessionId = SESSION, id = 'agent-1') {
 function build(overrides = {}) {
   const calls = []
   const tool = createShortcutTool({
+    enabled: overrides.enabled,
     suggestionsFor: () => overrides.strip,
     userHas: overrides.userHas,
     budget: overrides.budget,
@@ -87,6 +88,19 @@ async function main() {
     check('the model cannot smuggle extra fields in', schema.additionalProperties === false)
     // The whole point of this release: the model does not choose a scope.
     check('there is no scope parameter any more', Object.hasOwn(schema.properties, 'scope') === false, JSON.stringify(Object.keys(schema.properties)))
+  }
+
+  // ---- the panel switch, read at execute time ---------------------------
+  {
+    // The tool is registered at mount. Turning the panel switch off cannot
+    // unregister it, so the switch has to be consulted on every call; otherwise
+    // "off" still writes into the strip until the host restarts.
+    const root = sandbox()
+    const strip = stripIn(root)
+    const { tool } = build({ strip, enabled: () => false })
+    const result = await tool.execute(draft, { agent: agentFor() })
+    check('a switched-off feature refuses the call', result.ok === false && result.code === 'disabled', JSON.stringify(result))
+    check('and writes nothing into the strip', strip.shortcutsSeen(SESSION).length === 0, JSON.stringify(strip.shortcutsSeen(SESSION)))
   }
 
   // ---- a suggestion lands in the conversation's strip ------------------

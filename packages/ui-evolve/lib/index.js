@@ -36,7 +36,7 @@ import { Config } from './config.js'
 import { createReportTool } from './report-tool.js'
 import { createShortcutTool, shortcutHint, MAX_SAVES_PER_TURN, MAX_USER_SAVES_PER_TURN } from './quick-actions-tool.js'
 import { createQuickActions, SAFE_SESSION } from './quick-actions.js'
-import { createPanelPrefs, isTopCard } from './panel-prefs.js'
+import { createPanelPrefs, isTopCard, isSuggestSurface } from './panel-prefs.js'
 import { TranscriptStore, wantsShortcut } from './transcript.js'
 import { Revisions } from './revision.js'
 import { Summariser } from './summarise.js'
@@ -181,11 +181,6 @@ export function apply(ctx, config, options) {
    */
   const panelPrefs = createPanelPrefs({ log })
 
-  // Set by the first click on the card switch. Declared before the fold-in below
-  // so that read can see it: the file is only a memory of the last switch, and a
-  // switch made now is newer than the file.
-  let pickedAtRuntime = false
-
   // Fold the saved choice back in. Synchronous-only hosts would otherwise need
   // an `await` in `apply`, and cordis does not wait for one -- the panel must be
   // mounted by the time `apply` returns. So the read starts here and the very
@@ -193,16 +188,31 @@ export function apply(ctx, config, options) {
   const whenPrefs = panelPrefs.read().then((saved) => {
     // A click that lands while this read is still in flight wins over the file:
     // it is newer than anything on disk by definition, and `applyOverride`
-    // already queued the write that will make the file agree. Without the guard
-    // the fold-in would revert the switch a moment after the panel drew it.
-    if (pickedAtRuntime === true) return
+    // already queued the write that will make the file agree. The guard is per
+    // key rather than one flag for the whole document -- flipping the speed
+    // badge while the read is out must not also discard the saved top card.
     // A value the host config already agrees with is not an override: keeping
     // it out of `overrides` is what lets `applyOverride` tell what it changed,
     // and an identical entry would also survive a later settings change made in
     // the host dialog, which is exactly what a stale override does.
-    if (isTopCard(saved.topCard) === true && saved.topCard !== config?.topCard) {
+    if (overrides.topCard === undefined && isTopCard(saved.topCard) === true && saved.topCard !== config?.topCard) {
       overrides.topCard = saved.topCard
       if (saved.topCard === 'quick') overrides.panelSummary = false
+    }
+    // The panel-only display preferences are saved for the same reason as the
+    // top card: no host settings row exists for them, so the file is the only
+    // memory. Each is compared against the host's effective default rather than
+    // copied blindly -- an identical entry would survive a later change made in
+    // the host dialog, which is exactly what a stale override does.
+    if (overrides.showSpeedBadge === undefined && typeof saved.showSpeedBadge === 'boolean' && saved.showSpeedBadge !== (config?.showSpeedBadge !== false)) {
+      overrides.showSpeedBadge = saved.showSpeedBadge
+    }
+    if (overrides.suggestSurface === undefined && isSuggestSurface(saved.suggestSurface) === true) {
+      const hostSurface = isSuggestSurface(config?.suggestSurface) === true ? config.suggestSurface : 'both'
+      if (saved.suggestSurface !== hostSurface) overrides.suggestSurface = saved.suggestSurface
+    }
+    if (overrides.reducedMotion === undefined && typeof saved.reducedMotion === 'boolean' && saved.reducedMotion !== (config?.reducedMotion === true)) {
+      overrides.reducedMotion = saved.reducedMotion
     }
   }).catch(() => {
     /* an unreadable file means "nothing saved"; `read` already answers that */
@@ -1014,6 +1024,9 @@ export function apply(ctx, config, options) {
       () =>
         tools.register(
           createShortcutTool({
+            // Registered at mount, but the panel switch must take effect now:
+            // turning it off cannot unregister the tool, so `execute` refuses.
+            enabled: () => liveConfig().agentShortcuts !== false,
             suggestionsFor: () => sessionState,
             // Read from the turn's opening message, not from anything the model
             // says about its intent: see `wantsShortcut` for why the host
@@ -1222,23 +1235,25 @@ export function apply(ctx, config, options) {
       /**
        * Panel switches.
        *
-       * `topCard` is saved to `panel-prefs.json` so a restart lands on the same
-       * card; every other key is honoured for this process only. The write is
-       * deliberately not awaited: the switch has already taken effect in memory
-       * and the panel redraws on the reply, and making the reply wait on a disk
-       * rename would put the state directory's latency in front of a click.
+       * The panel-only keys are saved to `panel-prefs.json` so a restart lands
+       * where the person left them; every other key is honoured for this
+       * process only. The write is deliberately not awaited: the switch has
+       * already taken effect in memory and the panel redraws on the reply, and
+       * making the reply wait on a disk rename would put the state directory's
+       * latency in front of a click.
        */
       applyOverride(next) {
         const wasQuick = liveConfig().topCard === 'quick'
         Object.assign(overrides, next)
         if (isTopCard(next?.topCard) === true) {
-          // From now on the file is the record of this click, not the source of
-          // truth for this process: the fold-in must not undo it.
-          pickedAtRuntime = true
           // The promise is stored on the store itself, so two quick switches
-          // still write in the order they were made.
+          // still write in the order they were made. The fold-in sees the
+          // override already in `overrides` and leaves it alone.
           void panelPrefs.set('topCard', next.topCard)
         }
+        if (typeof next?.showSpeedBadge === 'boolean') void panelPrefs.set('showSpeedBadge', next.showSpeedBadge)
+        if (isSuggestSurface(next?.suggestSurface) === true) void panelPrefs.set('suggestSurface', next.suggestSurface)
+        if (typeof next?.reducedMotion === 'boolean') void panelPrefs.set('reducedMotion', next.reducedMotion)
         const isQuick = liveConfig().topCard === 'quick'
         // Keep the derived key in step with the source key. Without the delete,
         // switching back to the summary would leave `panelSummary: false` in the

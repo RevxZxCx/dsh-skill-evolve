@@ -1,0 +1,1346 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>37 · ui-evolve 技能审核重构离线原型（Triage 高定）</title>
+<style>
+  :root {
+    --page-bg: #f3f4f6;
+    --page-card: #ffffff;
+    --page-border: rgba(15, 17, 21, 0.11);
+    --page-fg: #111318;
+    --page-muted: #5c6270;
+    --page-brand: #2f4bd8;
+    --page-brand-fg: #ffffff;
+  }
+  html[data-page-theme="dark"] {
+    --page-bg: #0f1115;
+    --page-card: #181b21;
+    --page-border: rgba(255, 255, 255, 0.11);
+    --page-fg: #eceef2;
+    --page-muted: #9aa2b1;
+    --page-brand: #8aa0ff;
+    --page-brand-fg: #0f1320;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px;
+    background: var(--page-bg);
+    color: var(--page-fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 200ms ease, color 200ms ease;
+  }
+  .wrap { max-width: 1024px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--page-card);
+    border: 1px solid var(--page-border);
+    font-size: 12px;
+  }
+  .bar-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .bar-title strong { font-size: 13.5px; font-weight: 600; }
+  .bar-title span { color: var(--page-muted); }
+  .bar-ctrls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .seg-wrap {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--page-bg);
+    border: 1px solid var(--page-border);
+  }
+  .seg-tab {
+    border: 0;
+    border-radius: 6px;
+    padding: 4px 10px;
+    background: transparent;
+    color: var(--page-muted);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .seg-tab[aria-pressed="true"] {
+    background: var(--page-card);
+    color: var(--page-fg);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .chk-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--page-bg);
+    border: 1px solid var(--page-border);
+    cursor: pointer;
+    user-select: none;
+  }
+  .chk-pill input { accent-color: var(--page-brand); margin: 0; }
+  .btn-plain {
+    border: 1px solid var(--page-border);
+    border-radius: 8px;
+    padding: 4px 10px;
+    background: var(--page-bg);
+    color: var(--page-fg);
+    font: inherit;
+    cursor: pointer;
+  }
+  .btn-replay {
+    border: 0;
+    border-radius: 8px;
+    padding: 5px 12px;
+    background: var(--page-brand);
+    color: var(--page-brand-fg);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .btn-replay:hover { opacity: 0.9; }
+
+  .dsh-stage {
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+    --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  .dsh-stage[data-dsh-theme="light"] {
+    --dsw-bg-base: #ffffff;
+    --dsw-bg-layer-1: #ffffff;
+    --dsw-bg-layer-2: #f7f7f9;
+    --dsw-bg-layer-3: #eceef2;
+    --dsw-border-l1: rgba(15, 17, 21, 0.07);
+    --dsw-border-l2: rgba(15, 17, 21, 0.11);
+    --dsw-border-l3: rgba(15, 17, 21, 0.18);
+    --dsw-label-primary: #111318;
+    --dsw-label-secondary: #5c6270;
+    --dsw-label-tertiary: #8c92a0;
+    --dsw-brand: #2f4bd8;
+    --dsw-brand-fg: #ffffff;
+    --dsw-brand-soft: rgba(47, 75, 216, 0.09);
+    --dsw-amber: #b45309;
+    --dsw-amber-soft: rgba(180, 83, 9, 0.12);
+    --dsw-success: #1f7a4d;
+    --dsw-danger: #c8322b;
+    --dsw-danger-soft: rgba(200, 50, 43, 0.09);
+    --dsw-scrim: rgba(15, 17, 21, 0.22);
+    --dsw-shadow-dialog: 0 24px 66px rgba(15, 17, 21, 0.17), 0 2px 10px rgba(15, 17, 21, 0.05);
+  }
+  .dsh-stage[data-dsh-theme="dark"] {
+    --dsw-bg-base: #14161b;
+    --dsw-bg-layer-1: #1b1e25;
+    --dsw-bg-layer-2: #222630;
+    --dsw-bg-layer-3: #2b303c;
+    --dsw-border-l1: rgba(255, 255, 255, 0.06);
+    --dsw-border-l2: rgba(255, 255, 255, 0.11);
+    --dsw-border-l3: rgba(255, 255, 255, 0.20);
+    --dsw-label-primary: #eceef2;
+    --dsw-label-secondary: #9aa2b1;
+    --dsw-label-tertiary: #6d7584;
+    --dsw-brand: #8aa0ff;
+    --dsw-brand-fg: #0f1320;
+    --dsw-brand-soft: rgba(138, 160, 255, 0.14);
+    --dsw-amber: #f0b357;
+    --dsw-amber-soft: rgba(240, 179, 87, 0.16);
+    --dsw-success: #45c486;
+    --dsw-danger: #f0786f;
+    --dsw-danger-soft: rgba(240, 120, 111, 0.14);
+    --dsw-scrim: rgba(0, 0, 0, 0.50);
+    --dsw-shadow-dialog: 0 28px 74px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  }
+
+  .mock-host {
+    position: relative;
+    min-height: 620px;
+    border-radius: 14px;
+    border: 1px solid var(--dsw-border-l2);
+    background: var(--dsw-bg-base);
+    color: var(--dsw-label-primary);
+    overflow: hidden;
+    display: flex;
+    transition: background-color 200ms var(--ease-smooth), color 200ms var(--ease-smooth);
+  }
+  .mock-chat {
+    flex: 1;
+    min-width: 0;
+    padding: 20px 24px;
+    opacity: 0.45;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .mock-monitor {
+    width: 240px;
+    flex: 0 0 auto;
+    border-left: 1px solid var(--dsw-border-l1);
+    background: var(--dsw-bg-layer-2);
+    padding: 12px;
+    opacity: 0.55;
+  }
+  .mock-queue-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--dsw-brand-soft);
+    color: var(--dsw-brand);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .dsse-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: var(--dsw-scrim);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    transition: opacity 160ms var(--ease-out);
+  }
+  .dsse-layer[data-open="false"] { opacity: 0; pointer-events: none; }
+
+  .dsse-dialog {
+    width: min(820px, 100%);
+    height: min(560px, calc(100% - 12px));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 14px;
+    border: 1px solid var(--dsw-border-l2);
+    background: var(--dsw-bg-layer-1);
+    color: var(--dsw-label-primary);
+    box-shadow: var(--dsw-shadow-dialog);
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    transition: opacity 170ms var(--ease-out), transform 220ms var(--ease-spring);
+  }
+  .dsse-layer[data-open="false"] .dsse-dialog {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+    transition: opacity 140ms var(--ease-out), transform 150ms var(--ease-out);
+  }
+
+  .dsse-head {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 14px 11px 18px;
+    border-bottom: 1px solid var(--dsw-border-l1);
+  }
+  .dsse-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .dsse-title { margin: 0; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+  .dsse-count-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--dsw-bg-layer-2);
+    color: var(--dsw-label-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dsse-seg {
+    position: relative;
+    display: inline-grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    min-width: 174px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--dsw-bg-layer-2);
+    border: 1px solid var(--dsw-border-l1);
+  }
+  .dsse-seg-thumb {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc(33.333% - 1.5px);
+    border-radius: 6px;
+    background: var(--dsw-bg-layer-1);
+    box-shadow: 0 1px 2px rgba(15, 17, 21, 0.08);
+    transition: transform 200ms var(--ease-spring);
+    pointer-events: none;
+  }
+  .dsse-seg[data-index="1"] .dsse-seg-thumb { transform: translateX(100%); }
+  .dsse-seg[data-index="2"] .dsse-seg-thumb { transform: translateX(200%); }
+  .dsse-seg-btn {
+    position: relative;
+    z-index: 1;
+    border: 0;
+    background: transparent;
+    color: var(--dsw-label-secondary);
+    padding: 4px 8px;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 140ms var(--ease-smooth);
+  }
+  .dsse-seg-btn[aria-pressed="true"] { color: var(--dsw-label-primary); font-weight: 600; }
+
+  .dsse-head-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+  .dsse-status {
+    font-size: 11.5px;
+    color: var(--dsw-success);
+    opacity: 0;
+    transform: translateY(2px);
+    transition: opacity 150ms var(--ease-out), transform 170ms var(--ease-out);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dsse-status[data-tone="error"] { color: var(--dsw-danger); }
+  .dsse-status[data-tone="amber"] { color: var(--dsw-amber); }
+  .dsse-status[data-tone="muted"] { color: var(--dsw-label-secondary); }
+  .dsse-status[data-show="true"] { opacity: 1; transform: translateY(0); }
+
+  .dsse-icon-close {
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--dsw-label-tertiary);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex: 0 0 auto;
+    transition: background-color 130ms, color 130ms, transform 110ms var(--ease-out);
+  }
+  .dsse-icon-close:hover { background: var(--dsw-bg-layer-2); color: var(--dsw-label-primary); }
+  .dsse-icon-close:active { transform: scale(0.92); }
+
+  .dsse-review-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 256px minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .dsse-queue-pane {
+    min-width: 0;
+    min-height: 0;
+    border-right: 1px solid var(--dsw-border-l1);
+    background: var(--dsw-bg-layer-2);
+    display: flex;
+    flex-direction: column;
+    padding: 10px;
+    gap: 8px;
+  }
+  .dsse-search-box { position: relative; display: flex; align-items: center; flex: 0 0 auto; }
+  .dsse-search-icon { position: absolute; left: 9px; color: var(--dsw-label-tertiary); pointer-events: none; }
+  .dsse-search {
+    width: 100%;
+    height: 32px;
+    padding: 0 28px 0 28px;
+    border-radius: 8px;
+    border: 1px solid var(--dsw-border-l2);
+    background: var(--dsw-bg-layer-1);
+    color: var(--dsw-label-primary);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+    transition: border-color 140ms;
+  }
+  .dsse-search:focus { border-color: var(--dsw-brand); }
+  .dsse-search-kbd {
+    position: absolute;
+    right: 8px;
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid var(--dsw-border-l2);
+    font-size: 10px;
+    color: var(--dsw-label-tertiary);
+    pointer-events: none;
+  }
+
+  .dsse-cand-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    scrollbar-width: thin;
+  }
+  .dsse-cand-scroll::-webkit-scrollbar { width: 4px; }
+  .dsse-cand-scroll::-webkit-scrollbar-thumb { background: var(--dsw-border-l3); border-radius: 2px; }
+
+  .dsse-cand-wrap {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translateX(0);
+    transition: grid-template-rows 190ms var(--ease-out), opacity 150ms var(--ease-out), transform 170ms var(--ease-out);
+  }
+  .dsse-cand-wrap[data-leaving="true"] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateX(-10px);
+    pointer-events: none;
+  }
+  .dsse-cand-inner { overflow: hidden; }
+
+  .dsse-cand {
+    position: relative;
+    width: 100%;
+    padding: 8px 9px 8px 11px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--dsw-label-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    transition: background-color 130ms var(--ease-smooth), border-color 130ms var(--ease-smooth), opacity 130ms;
+  }
+  .dsse-cand::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 2.5px;
+    border-radius: 0 2px 2px 0;
+    background: var(--dsw-brand);
+    opacity: 0;
+    transform: scaleY(0.4);
+    transition: opacity 150ms var(--ease-out), transform 180ms var(--ease-spring);
+  }
+  .dsse-cand:hover { background: color-mix(in srgb, var(--dsw-bg-layer-1) 60%, transparent); }
+  .dsse-cand[aria-pressed="true"] {
+    background: var(--dsw-bg-layer-1);
+    border-color: var(--dsw-border-l2);
+  }
+  .dsse-cand[aria-pressed="true"]::before { opacity: 1; transform: scaleY(1); }
+  .dsse-cand[data-stale="true"] { opacity: 0.56; }
+  .dsse-cand[data-stale="true"][aria-pressed="true"] { opacity: 0.86; }
+
+  .dsse-cand-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .dsse-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: var(--dsw-brand); }
+  .dsse-dot[data-kind="update"] { background: transparent; border: 1.5px solid var(--dsw-brand); width: 7px; height: 7px; }
+  .dsse-dot[data-kind="staged"] { background: var(--dsw-amber); box-shadow: 0 0 0 2px var(--dsw-amber-soft); }
+  .dsse-dot[data-kind="stale"] { background: var(--dsw-label-tertiary); }
+
+  .dsse-cand-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .dsse-cand-age { flex: 0 0 auto; font-size: 10.5px; color: var(--dsw-label-tertiary); font-variant-numeric: tabular-nums; }
+  .dsse-cand-desc {
+    padding-left: 13px;
+    font-size: 11.5px;
+    color: var(--dsw-label-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dsse-detail { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--dsw-bg-layer-1); }
+  .dsse-doc-head { flex: 0 0 auto; padding: 16px 22px 0; border-bottom: 1px solid var(--dsw-border-l1); }
+  .dsse-doc-meta { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--dsw-label-tertiary); margin-bottom: 5px; }
+  .dsse-doc-title { margin: 0 0 4px; font-family: var(--mono); font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .dsse-doc-desc { margin: 0 0 12px; font-size: 12.5px; color: var(--dsw-label-secondary); line-height: 1.45; }
+
+  .dsse-subtabs { position: relative; display: inline-flex; gap: 18px; }
+  .dsse-subtab {
+    position: relative;
+    border: 0;
+    background: transparent;
+    padding: 6px 2px 9px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--dsw-label-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: color 140ms;
+  }
+  .dsse-subtab:hover { color: var(--dsw-label-primary); }
+  .dsse-subtab[aria-selected="true"] { color: var(--dsw-label-primary); font-weight: 600; }
+  .dsse-subtab-cnt {
+    font-size: 10.5px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--dsw-bg-layer-2);
+    color: var(--dsw-label-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .dsse-subtab-line {
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--dsw-brand);
+    transition: transform 200ms var(--ease-spring), width 200ms var(--ease-spring);
+    pointer-events: none;
+  }
+
+  .dsse-doc-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 22px 20px; scrollbar-width: thin; }
+  .dsse-doc-body::-webkit-scrollbar { width: 5px; }
+  .dsse-doc-body::-webkit-scrollbar-thumb { background: var(--dsw-border-l3); border-radius: 3px; }
+
+  @keyframes dsse-doc-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .dsse-doc-anim { animation: dsse-doc-in 160ms var(--ease-out) backwards; }
+
+  .dsse-when {
+    margin: 0 0 14px;
+    padding: 7px 11px;
+    border-left: 2px solid var(--dsw-brand);
+    background: var(--dsw-bg-layer-2);
+    border-radius: 0 7px 7px 0;
+    font-size: 12px;
+    color: var(--dsw-label-secondary);
+    line-height: 1.5;
+  }
+  .dsse-when-k { font-size: 10.5px; font-weight: 600; color: var(--dsw-label-tertiary); display: block; margin-bottom: 2px; }
+
+  .dsse-md h4 { margin: 14px 0 6px; font-size: 12.5px; font-weight: 600; color: var(--dsw-label-primary); }
+  .dsse-md h4:first-child { margin-top: 0; }
+  .dsse-md p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.6; color: var(--dsw-label-primary); }
+  .dsse-md ol, .dsse-md ul { margin: 0 0 10px; padding-left: 18px; font-size: 12.5px; line-height: 1.6; color: var(--dsw-label-primary); }
+  .dsse-md li { margin: 3px 0; }
+  .dsse-md code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--dsw-bg-layer-2);
+    border: 1px solid var(--dsw-border-l1);
+  }
+  .dsse-pre-wrap {
+    position: relative;
+    margin: 8px 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--dsw-border-l1);
+    background: var(--dsw-bg-layer-2);
+    overflow: hidden;
+  }
+  .dsse-pre {
+    margin: 0;
+    padding: 10px 48px 10px 12px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    overflow-x: auto;
+    color: var(--dsw-label-primary);
+  }
+  .dsse-copy-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    border: 1px solid var(--dsw-border-l2);
+    background: var(--dsw-bg-layer-1);
+    color: var(--dsw-label-secondary);
+    border-radius: 5px;
+    padding: 2px 7px;
+    font: inherit;
+    font-size: 10.5px;
+    cursor: pointer;
+    transition: color 120ms, border-color 120ms;
+  }
+  .dsse-copy-btn:hover { color: var(--dsw-label-primary); border-color: var(--dsw-border-l3); }
+
+  .dsse-ev-list { display: flex; flex-direction: column; gap: 10px; }
+  .dsse-ev {
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--dsw-bg-layer-2);
+    border-left: 2.5px solid var(--dsw-border-l3);
+  }
+  .dsse-ev[data-cls="user"] { border-left-color: var(--dsw-brand); }
+  .dsse-ev[data-cls="tool"] { border-left-color: var(--dsw-label-secondary); }
+  .dsse-ev[data-cls="self"] { border-left-color: var(--dsw-border-l2); opacity: 0.85; }
+  .dsse-ev-src { font-size: 11px; font-weight: 600; color: var(--dsw-label-tertiary); margin-bottom: 4px; }
+  .dsse-ev[data-cls="user"] .dsse-ev-src { color: var(--dsw-brand); }
+  .dsse-ev-quote {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--dsw-label-primary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  @keyframes dsse-shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-3px); }
+    60% { transform: translateX(3px); }
+    85% { transform: translateX(-1.5px); }
+  }
+  .dsse-foot-actions[data-shake="true"] { animation: dsse-shake 240ms var(--ease-out); }
+
+  .dsse-foot {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 18px;
+    border-top: 1px solid var(--dsw-border-l1);
+    background: var(--dsw-bg-layer-2);
+  }
+  .dsse-foot-hint {
+    font-size: 11px;
+    color: var(--dsw-label-tertiary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dsse-foot-hint[data-tone="danger"] { color: var(--dsw-danger); }
+  .dsse-foot-hint[data-tone="amber"] { color: var(--dsw-amber); }
+
+  .dsse-foot-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .dsse-btn-ghost {
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 7px;
+    border: 1px solid var(--dsw-border-l2);
+    background: var(--dsw-bg-layer-1);
+    color: var(--dsw-label-secondary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 130ms, color 130ms, border-color 130ms, transform 110ms var(--ease-out);
+  }
+  .dsse-btn-ghost:hover { color: var(--dsw-label-primary); border-color: var(--dsw-border-l3); }
+  .dsse-btn-ghost[data-confirm="true"] {
+    border-color: var(--dsw-danger);
+    background: var(--dsw-danger-soft);
+    color: var(--dsw-danger);
+  }
+  .dsse-btn-ghost:active { transform: scale(0.97); }
+  .dsse-btn-primary {
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 7px;
+    border: 0;
+    background: var(--dsw-brand);
+    color: var(--dsw-brand-fg);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: opacity 130ms, transform 110ms var(--ease-out);
+  }
+  .dsse-btn-primary:hover { opacity: 0.91; }
+  .dsse-btn-primary:active { transform: scale(0.97); }
+  .dsse-btn-primary:disabled {
+    opacity: 0.55;
+    cursor: default;
+    transform: none;
+    background: var(--dsw-bg-layer-3);
+    color: var(--dsw-label-secondary);
+  }
+
+  .dsse-zero {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 32px;
+    text-align: center;
+    color: var(--dsw-label-secondary);
+  }
+  .dsse-zero-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    background: var(--dsw-brand-soft);
+    color: var(--dsw-brand);
+    display: grid;
+    place-items: center;
+    margin-bottom: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dsh-stage *, .dsh-stage *::before, .dsh-stage *::after {
+      animation-duration: 0.001ms !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="bar">
+      <div class="bar-title">
+        <strong>37 · ui-evolve 候选审核原型</strong>
+        <span>快捷键：↑↓ 切项 · / 搜索 · Esc 关闭（零外网依赖，离线可用）</span>
+      </div>
+      <div class="bar-ctrls">
+        <div class="seg-wrap" role="group" aria-label="主题">
+          <button id="btn-theme-light" type="button" class="seg-tab" aria-pressed="true">浅色</button>
+          <button id="btn-theme-dark" type="button" class="seg-tab" aria-pressed="false">深色</button>
+        </div>
+        <div class="seg-wrap" role="group" aria-label="审批模式">
+          <button id="btn-mode-confirm" type="button" class="seg-tab" aria-pressed="true">confirm 模式</button>
+          <button id="btn-mode-direct" type="button" class="seg-tab" aria-pressed="false">direct 模式</button>
+        </div>
+        <label class="chk-pill">
+          <input id="chk-reject" type="checkbox">
+          <span>模拟证据门拒绝</span>
+        </label>
+        <button id="btn-reset-queue" type="button" class="btn-plain">重置队列</button>
+        <button id="btn-reopen" type="button" class="btn-replay">重播入场</button>
+      </div>
+    </div>
+
+    <div id="stage" class="dsh-stage" data-dsh-theme="light">
+      <div class="mock-host">
+        <div class="mock-chat">
+          <div style="font-size:12px;font-weight:600;border-bottom:1px solid var(--dsw-border-l1);padding-bottom:8px">DeepSeek Harness</div>
+          <div style="font-size:12px;color:var(--dsw-label-secondary)">点击监视列左上角「建议」触发候选审核。</div>
+        </div>
+        <aside class="mock-monitor">
+          <div class="mock-queue-pill">
+            <span>建议</span>
+            <span id="bg-pending-count">3</span>
+          </div>
+        </aside>
+
+        <div id="layer" class="dsse-layer" data-open="true" role="presentation">
+          <section class="dsse-dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+            <header class="dsse-head">
+              <div class="dsse-head-left">
+                <h2 id="dlg-title" class="dsse-title">候选审核</h2>
+                <span id="head-count" class="dsse-count-pill">3 待批</span>
+              </div>
+
+              <div id="seg-filter" class="dsse-seg" data-index="0" role="group" aria-label="过滤队列">
+                <span class="dsse-seg-thumb" aria-hidden="true"></span>
+                <button class="dsse-seg-btn" type="button" data-filter="all" aria-pressed="true">全部</button>
+                <button class="dsse-seg-btn" type="button" data-filter="live" aria-pressed="false">待批</button>
+                <button class="dsse-seg-btn" type="button" data-filter="stale" aria-pressed="false">失效</button>
+              </div>
+
+              <div class="dsse-head-right">
+                <span id="head-status" class="dsse-status" data-show="false" role="status" aria-live="polite">已保存</span>
+                <button id="btn-close-x" class="dsse-icon-close" type="button" aria-label="关闭" title="Esc">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+            </header>
+
+            <div class="dsse-review-grid">
+              <aside class="dsse-queue-pane">
+                <div class="dsse-search-box">
+                  <svg class="dsse-search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input id="search-input" class="dsse-search" type="search" placeholder="搜索候选…" aria-label="搜索候选技能">
+                  <span id="search-kbd" class="dsse-search-kbd">/</span>
+                </div>
+                <div id="cand-list" class="dsse-cand-scroll"></div>
+              </aside>
+
+              <div id="detail-root" class="dsse-detail"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const INITIAL = [
+    {
+      id: 'c1',
+      name: 'windows-git-openssl-push',
+      kind: 'create',
+      age: '12m',
+      description: 'Windows 下走本地代理推送 GitHub 时强制切换 OpenSSL 后端，避免 schannel 握手失败',
+      whenToUse: '在 Windows 仓库执行 git push 报错 schannel: failed to receive handshake 时使用。',
+      body: `## 适用前核对\n\n确认工作区已通过 \`npm run gate:fast\` 且本地代理端口 \`7890\` 处于监听。\n\n## 推送命令\n\n\`\`\`bash\ngit -c http.proxy=http://127.0.0.1:7890 -c http.sslBackend=openssl push\n\`\`\`\n\n1. 先显式 \`git add <文件列表>\`，禁止使用 \`git add -A\`。\n2. 仅覆盖本次推送的单条命令，不污染全局 gitconfig。`,
+      evidence: [
+        { cls: 'user', quote: 'Windows 下直接 push 总是报 schannel handshake failed，以后推送都记得带上 openssl 和 7890 代理。' },
+        { cls: 'tool', quote: 'fatal: unable to access ...: schannel: failed to receive handshake, SSL/TLS connection failed' },
+        { cls: 'action', quote: 'git -c http.proxy=http://127.0.0.1:7890 -c http.sslBackend=openssl push -> Everything up-to-date' },
+      ],
+    },
+    {
+      id: 'c2',
+      name: 'ui-evolve-gutter-sync',
+      kind: 'update',
+      age: '2h',
+      description: '修订：更新三档监视列宽后同步内联几何块并校验字节漂移',
+      whenToUse: '修改 packages/ui-evolve/lib/gutter.js 中的常量或 placeMonitor() 后触发。',
+      body: `## 修订说明\n\n中间档已统一对齐默认宽度 \`300px\`（\`220 / 300 / 460\`），严禁手改 \`client.js\` 内联块。\n\n\`\`\`bash\nnpm run sync\nnode test/gutter-drift.test.mjs\n\`\`\`\n\n- 修改完几何后必须立即执行同步脚本，再跑 \`npm run gate:fast\`。`,
+      evidence: [
+        { cls: 'tool', quote: 'FAIL test/gutter-drift.test.mjs — client.js inline geometry block differs from lib/gutter.js' },
+        { cls: 'action', quote: 'node scripts/sync-gutter.mjs -> synced 1 block; node test/gutter-drift.test.mjs -> 21 passed' },
+      ],
+    },
+    {
+      id: 'c3',
+      name: 'perf-budget-before-edit',
+      kind: 'create',
+      age: '1d',
+      staged: true,
+      description: '改动 /panel、状态文件或 SSE 帧前先量一次性能预算作为基线对照',
+      whenToUse: '触及 api.js、session-state.js、revision.js 或 MAX_* 常量时执行。',
+      body: `1. 改代码前先运行基准采样并记录 \`payload-real-session\` 与 \`elapsed-real-session\`：\n\n\`\`\`bash\nnode scripts/perf-budget.mjs --verbose\n\`\`\`\n\n2. 改完后复跑同一命令，退出码必须为 \`0\`（退出码 \`2\` 表示未测到，不视为通过）。`,
+      evidence: [
+        { cls: 'user', quote: '每次改状态或 /panel 之前先跑一遍 perf-budget 留基线，不然改完没法对比。' },
+        { cls: 'self', quote: 'Recorded baseline: elapsed 3.8ms, state-file-bytes 41,941 B.' },
+      ],
+    },
+    {
+      id: 'c4',
+      name: 'legacy-panel-poll-8s',
+      kind: 'create',
+      age: '31d',
+      stale: { reason: 'expired' },
+      description: '旧版 8 秒轮询兜底检测策略（已被 SSE 推帧替代）',
+      body: `旧版定时每 \`8000ms\` 请求一次 \`/panel\`。当前架构已迁移至 SSE + \`60s\` 慢时钟，本候选已超过保留期限。`,
+      evidence: [
+        { cls: 'action', quote: 'REFRESH_MS = 8000 (superseded by D-216 / D-219)' },
+      ],
+    },
+  ];
+
+  let list = INITIAL.map((x) => ({ ...x }));
+  let selectedId = 'c1';
+  let filter = 'all';
+  let query = '';
+  let docTab = 'guide';
+  let approvalMode = 'confirm';
+  let confirmingId = '';
+  let leavingIds = new Set();
+  let confirmTimer = null;
+  let statusTimer = null;
+
+  const stage = document.getElementById('stage');
+  const layer = document.getElementById('layer');
+  const rejectChk = document.getElementById('chk-reject');
+  const statusEl = document.getElementById('head-status');
+  const searchInput = document.getElementById('search-input');
+  const searchKbd = document.getElementById('search-kbd');
+  const candListEl = document.getElementById('cand-list');
+  const detailRoot = document.getElementById('detail-root');
+
+  const STALE_TEXT = {
+    expired: '已过期，仅可移除',
+    'source-missing': '来源会话已不在，仅可移除',
+    'name-taken': '同名技能已被占用',
+    'base-changed': '技能文件已发生变更',
+  };
+  const SRC_LABEL = { user: '用户原话', tool: '工具输出', action: '操作记录', self: '模型自述' };
+
+  function flashStatus(text, tone = 'ok') {
+    statusEl.textContent = text;
+    statusEl.dataset.tone = tone;
+    statusEl.dataset.show = 'true';
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { statusEl.dataset.show = 'false'; }, 1700);
+  }
+
+  function filteredList() {
+    const q = query.trim().toLowerCase();
+    return list.filter((row) => {
+      if (filter === 'live' && row.stale) return false;
+      if (filter === 'stale' && !row.stale) return false;
+      if (q && !`${row.name} ${row.description ?? ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function appendInline(parent, text) {
+    const parts = text.split(/(`[^`]+`)/g);
+    parts.forEach((part) => {
+      if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+        const code = document.createElement('code');
+        code.textContent = part.slice(1, -1);
+        parent.appendChild(code);
+      } else if (part) {
+        parent.appendChild(document.createTextNode(part));
+      }
+    });
+  }
+
+  function renderMarkdown(body) {
+    const wrap = document.createElement('div');
+    wrap.className = 'dsse-md';
+    const lines = String(body || '').split('\n');
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (line.startsWith('```')) {
+        const codeLines = [];
+        i += 1;
+        while (i < lines.length && !lines[i].startsWith('```')) {
+          codeLines.push(lines[i]);
+          i += 1;
+        }
+        i += 1;
+        const box = document.createElement('div');
+        box.className = 'dsse-pre-wrap';
+        const pre = document.createElement('pre');
+        pre.className = 'dsse-pre';
+        const codeText = codeLines.join('\n');
+        pre.textContent = codeText;
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'dsse-copy-btn';
+        copyBtn.textContent = '复制';
+        copyBtn.addEventListener('click', () => {
+          navigator.clipboard?.writeText?.(codeText).catch(() => {});
+          copyBtn.textContent = '已复制';
+          setTimeout(() => { copyBtn.textContent = '复制'; }, 1200);
+        });
+        box.appendChild(pre);
+        box.appendChild(copyBtn);
+        wrap.appendChild(box);
+        continue;
+      }
+      if (line.trim() === '') { i += 1; continue; }
+      if (/^#{1,3}\s+/.test(line)) {
+        const h = document.createElement('h4');
+        appendInline(h, line.replace(/^#{1,3}\s+/, ''));
+        wrap.appendChild(h);
+        i += 1;
+        continue;
+      }
+      if (/^\d+\.\s+/.test(line)) {
+        const ol = document.createElement('ol');
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
+          const li = document.createElement('li');
+          appendInline(li, lines[i].replace(/^\d+\.\s+/, ''));
+          ol.appendChild(li);
+          i += 1;
+        }
+        wrap.appendChild(ol);
+        continue;
+      }
+      if (/^[-*]\s+/.test(line)) {
+        const ul = document.createElement('ul');
+        while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
+          const li = document.createElement('li');
+          appendInline(li, lines[i].replace(/^[-*]\s+/, ''));
+          ul.appendChild(li);
+          i += 1;
+        }
+        wrap.appendChild(ul);
+        continue;
+      }
+      const p = document.createElement('p');
+      appendInline(p, line);
+      wrap.appendChild(p);
+      i += 1;
+    }
+    return wrap;
+  }
+
+  function removeWithCollapse(id, statusMsg, tone = 'ok') {
+    leavingIds.add(id);
+    confirmingId = '';
+    renderList();
+    flashStatus(statusMsg, tone);
+    setTimeout(() => {
+      leavingIds.delete(id);
+      list = list.filter((x) => x.id !== id);
+      const vis = filteredList();
+      if (!vis.some((x) => x.id === selectedId)) {
+        selectedId = vis[0]?.id ?? '';
+      }
+      render();
+    }, 190);
+  }
+
+  function handleDecide(row, action) {
+    if (rejectChk.checked && action === 'approve') {
+      const actionsEl = detailRoot.querySelector('.dsse-foot-actions');
+      if (actionsEl) {
+        actionsEl.dataset.shake = 'false';
+        void actionsEl.offsetWidth;
+        actionsEl.dataset.shake = 'true';
+      }
+      flashStatus('证据门拒绝：引用与会话原文不匹配', 'error');
+      return;
+    }
+    if (action === 'discard') {
+      removeWithCollapse(row.id, row.stale ? '已移除失效候选' : '已忽略', 'muted');
+      return;
+    }
+    if (approvalMode === 'direct') {
+      removeWithCollapse(row.id, '已写入技能目录', 'ok');
+    } else {
+      row.staged = true;
+      confirmingId = '';
+      flashStatus('已批准 · 等待模型定稿', 'amber');
+      render();
+    }
+  }
+
+  function renderList() {
+    const liveCount = list.filter((x) => !x.stale && !x.staged).length;
+    document.getElementById('head-count').textContent = `${liveCount} 待批`;
+    document.getElementById('bg-pending-count').textContent = String(list.filter((x) => !x.stale).length);
+
+    const vis = filteredList();
+    if (!vis.some((x) => x.id === selectedId) && vis.length > 0 && leavingIds.size === 0) {
+      selectedId = vis[0].id;
+    }
+
+    candListEl.innerHTML = '';
+    if (vis.length === 0) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding:28px 12px;text-align:center;font-size:12px;color:var(--dsw-label-tertiary)';
+      empty.textContent = list.length === 0 ? '队列已清空' : '没有匹配项';
+      candListEl.appendChild(empty);
+      return;
+    }
+
+    vis.forEach((row) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'dsse-cand-wrap';
+      if (leavingIds.has(row.id)) wrap.dataset.leaving = 'true';
+      const inner = document.createElement('div');
+      inner.className = 'dsse-cand-inner';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dsse-cand';
+      btn.setAttribute('aria-pressed', String(row.id === selectedId));
+      if (row.stale) btn.dataset.stale = 'true';
+
+      const top = document.createElement('div');
+      top.className = 'dsse-cand-top';
+      const dot = document.createElement('span');
+      dot.className = 'dsse-dot';
+      dot.dataset.kind = row.staged ? 'staged' : row.stale ? 'stale' : row.kind;
+      const name = document.createElement('span');
+      name.className = 'dsse-cand-name';
+      name.textContent = row.name;
+      const age = document.createElement('span');
+      age.className = 'dsse-cand-age';
+      age.textContent = row.age;
+      top.append(dot, name, age);
+
+      const desc = document.createElement('div');
+      desc.className = 'dsse-cand-desc';
+      desc.textContent = row.staged ? '等待模型定稿' : row.description;
+
+      btn.append(top, desc);
+      btn.addEventListener('click', () => {
+        confirmingId = '';
+        selectedId = row.id;
+        render();
+      });
+
+      inner.appendChild(btn);
+      wrap.appendChild(inner);
+      candListEl.appendChild(wrap);
+    });
+  }
+
+  function positionUnderline() {
+    const activeTab = detailRoot.querySelector('.dsse-subtab[aria-selected="true"]');
+    const line = detailRoot.querySelector('.dsse-subtab-line');
+    if (activeTab && line) {
+      line.style.width = `${activeTab.offsetWidth}px`;
+      line.style.transform = `translateX(${activeTab.offsetLeft}px)`;
+    }
+  }
+
+  function renderDetail() {
+    detailRoot.innerHTML = '';
+    const vis = filteredList();
+    const row = vis.find((x) => x.id === selectedId);
+
+    if (!row) {
+      const zero = document.createElement('div');
+      zero.className = 'dsse-zero';
+      const iconBox = document.createElement('div');
+      iconBox.className = 'dsse-zero-icon';
+      iconBox.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+      const h = document.createElement('div');
+      h.style.cssText = 'font-size:13.5px;font-weight:600;color:var(--dsw-label-primary)';
+      h.textContent = list.length === 0 ? '全部候选已处理' : '无匹配候选';
+      const sub = document.createElement('div');
+      sub.style.cssText = 'font-size:12px;color:var(--dsw-label-tertiary)';
+      sub.textContent = list.length === 0 ? '后续会话提炼出的新技能会出现在这里' : '尝试调整搜索词或切换上方过滤条件';
+      zero.append(iconBox, h, sub);
+      detailRoot.appendChild(zero);
+      return;
+    }
+
+    const head = document.createElement('div');
+    head.className = 'dsse-doc-head';
+
+    const meta = document.createElement('div');
+    meta.className = 'dsse-doc-meta';
+    const kindSpan = document.createElement('span');
+    kindSpan.textContent = `${row.kind === 'update' ? '修订已有技能' : '新建技能'} · ${row.age} 前`;
+    meta.appendChild(kindSpan);
+    if (row.stale) {
+      const staleSpan = document.createElement('span');
+      staleSpan.style.color = 'var(--dsw-danger)';
+      staleSpan.textContent = `· ${STALE_TEXT[row.stale.reason] || row.stale.reason}`;
+      meta.appendChild(staleSpan);
+    } else if (row.staged) {
+      const stagedSpan = document.createElement('span');
+      stagedSpan.style.color = 'var(--dsw-amber)';
+      stagedSpan.textContent = '· 等待定稿';
+      meta.appendChild(stagedSpan);
+    }
+
+    const title = document.createElement('h3');
+    title.className = 'dsse-doc-title';
+    title.textContent = row.name;
+
+    const desc = document.createElement('p');
+    desc.className = 'dsse-doc-desc';
+    desc.textContent = row.description;
+
+    const subtabs = document.createElement('div');
+    subtabs.className = 'dsse-subtabs';
+    subtabs.setAttribute('role', 'tablist');
+    const line = document.createElement('span');
+    line.className = 'dsse-subtab-line';
+
+    const tGuide = document.createElement('button');
+    tGuide.type = 'button';
+    tGuide.className = 'dsse-subtab';
+    tGuide.setAttribute('aria-selected', String(docTab === 'guide'));
+    tGuide.textContent = '规程';
+    tGuide.addEventListener('click', () => { docTab = 'guide'; renderDetail(); });
+
+    const tEv = document.createElement('button');
+    tEv.type = 'button';
+    tEv.className = 'dsse-subtab';
+    tEv.setAttribute('aria-selected', String(docTab === 'evidence'));
+    const evLabel = document.createElement('span');
+    evLabel.textContent = '证据';
+    const evCnt = document.createElement('span');
+    evCnt.className = 'dsse-subtab-cnt';
+    evCnt.textContent = String(row.evidence.length);
+    tEv.append(evLabel, evCnt);
+    tEv.addEventListener('click', () => { docTab = 'evidence'; renderDetail(); });
+
+    subtabs.append(tGuide, tEv, line);
+    head.append(meta, title, desc, subtabs);
+
+    const body = document.createElement('div');
+    body.className = 'dsse-doc-body';
+    const anim = document.createElement('div');
+    anim.className = 'dsse-doc-anim';
+
+    if (docTab === 'guide') {
+      if (row.whenToUse) {
+        const when = document.createElement('div');
+        when.className = 'dsse-when';
+        const k = document.createElement('span');
+        k.className = 'dsse-when-k';
+        k.textContent = '何时使用';
+        const v = document.createElement('span');
+        v.textContent = row.whenToUse;
+        when.append(k, v);
+        anim.appendChild(when);
+      }
+      anim.appendChild(renderMarkdown(row.body));
+    } else {
+      const evList = document.createElement('div');
+      evList.className = 'dsse-ev-list';
+      row.evidence.forEach((ev) => {
+        const card = document.createElement('div');
+        card.className = 'dsse-ev';
+        card.dataset.cls = ev.cls;
+        const src = document.createElement('div');
+        src.className = 'dsse-ev-src';
+        src.textContent = SRC_LABEL[ev.cls] || ev.cls;
+        const q = document.createElement('blockquote');
+        q.className = 'dsse-ev-quote';
+        q.textContent = ev.quote;
+        card.append(src, q);
+        evList.appendChild(card);
+      });
+      anim.appendChild(evList);
+    }
+    body.appendChild(anim);
+
+    const foot = document.createElement('footer');
+    foot.className = 'dsse-foot';
+    const hint = document.createElement('span');
+    hint.className = 'dsse-foot-hint';
+    if (row.stale) {
+      hint.dataset.tone = 'danger';
+      hint.textContent = STALE_TEXT[row.stale.reason] || '已失效';
+    } else if (row.staged) {
+      hint.dataset.tone = 'amber';
+      hint.textContent = '已批准，等待模型下次回复写出定稿';
+    } else {
+      hint.textContent = '↑↓ 切换候选 · / 搜索';
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'dsse-foot-actions';
+
+    const isConfirm = confirmingId === row.id;
+    const discardBtn = document.createElement('button');
+    discardBtn.type = 'button';
+    discardBtn.className = 'dsse-btn-ghost';
+    discardBtn.dataset.confirm = String(isConfirm);
+    discardBtn.textContent = isConfirm ? (row.stale ? '确认移除？' : '确认忽略？') : (row.stale ? '移除失效' : '忽略');
+    discardBtn.addEventListener('click', () => {
+      if (confirmingId !== row.id) {
+        confirmingId = row.id;
+        clearTimeout(confirmTimer);
+        confirmTimer = setTimeout(() => { confirmingId = ''; renderDetail(); }, 2500);
+        renderDetail();
+        return;
+      }
+      clearTimeout(confirmTimer);
+      handleDecide(row, 'discard');
+    });
+    actions.appendChild(discardBtn);
+
+    if (!row.stale) {
+      const approveBtn = document.createElement('button');
+      approveBtn.type = 'button';
+      approveBtn.className = 'dsse-btn-primary';
+      if (row.staged) {
+        approveBtn.disabled = true;
+        approveBtn.textContent = '等待定稿';
+      } else {
+        approveBtn.textContent = approvalMode === 'direct' ? '批准并写入' : '批准';
+        approveBtn.addEventListener('click', () => handleDecide(row, 'approve'));
+      }
+      actions.appendChild(approveBtn);
+    }
+
+    foot.append(hint, actions);
+    detailRoot.append(head, body, foot);
+    requestAnimationFrame(positionUnderline);
+  }
+
+  function render() {
+    renderList();
+    renderDetail();
+  }
+
+  document.querySelectorAll('#seg-filter .dsse-seg-btn').forEach((btn, idx) => {
+    btn.addEventListener('click', () => {
+      filter = btn.dataset.filter;
+      document.getElementById('seg-filter').dataset.index = String(idx);
+      document.querySelectorAll('#seg-filter .dsse-seg-btn').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      confirmingId = '';
+      render();
+    });
+  });
+
+  searchInput.addEventListener('input', (ev) => {
+    query = ev.target.value;
+    searchKbd.style.display = query ? 'none' : 'inline-block';
+    render();
+  });
+
+  window.addEventListener('keydown', (ev) => {
+    if (document.activeElement === searchInput) {
+      if (ev.key === 'Escape') { searchInput.blur(); return; }
+      if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+    }
+    if (ev.key === '/' && layer.dataset.open === 'true') {
+      ev.preventDefault();
+      searchInput.focus();
+      return;
+    }
+    if (ev.key === 'Escape') {
+      layer.dataset.open = layer.dataset.open === 'true' ? 'false' : 'true';
+      return;
+    }
+    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && layer.dataset.open === 'true') {
+      const vis = filteredList();
+      if (vis.length === 0) return;
+      ev.preventDefault();
+      const idx = vis.findIndex((x) => x.id === selectedId);
+      const next = ev.key === 'ArrowDown' ? (idx + 1) % vis.length : (idx - 1 + vis.length) % vis.length;
+      selectedId = vis[next].id;
+      confirmingId = '';
+      render();
+    }
+  });
+
+  const setOpen = (v) => { layer.dataset.open = String(v); };
+  document.getElementById('btn-close-x').addEventListener('click', () => setOpen(false));
+  layer.addEventListener('mousedown', (ev) => { if (ev.target === layer) setOpen(false); });
+  document.getElementById('btn-reopen').addEventListener('click', () => { setOpen(false); setTimeout(() => setOpen(true), 170); });
+  document.getElementById('btn-reset-queue').addEventListener('click', () => {
+    list = INITIAL.map((x) => ({ ...x }));
+    selectedId = 'c1';
+    confirmingId = '';
+    filter = 'all';
+    document.getElementById('seg-filter').dataset.index = '0';
+    document.querySelectorAll('#seg-filter .dsse-seg-btn').forEach((b, i) => b.setAttribute('aria-pressed', String(i === 0)));
+    render();
+    flashStatus('队列已重置', 'muted');
+  });
+
+  const syncBar = () => {
+    const dark = stage.dataset.dshTheme === 'dark';
+    const direct = approvalMode === 'direct';
+    document.documentElement.dataset.pageTheme = dark ? 'dark' : 'light';
+    document.getElementById('btn-theme-light').setAttribute('aria-pressed', String(!dark));
+    document.getElementById('btn-theme-dark').setAttribute('aria-pressed', String(dark));
+    document.getElementById('btn-mode-confirm').setAttribute('aria-pressed', String(!direct));
+    document.getElementById('btn-mode-direct').setAttribute('aria-pressed', String(direct));
+  };
+  document.getElementById('btn-theme-light').addEventListener('click', () => { stage.dataset.dshTheme = 'light'; syncBar(); });
+  document.getElementById('btn-theme-dark').addEventListener('click', () => { stage.dataset.dshTheme = 'dark'; syncBar(); });
+  document.getElementById('btn-mode-confirm').addEventListener('click', () => { approvalMode = 'confirm'; syncBar(); renderDetail(); });
+  document.getElementById('btn-mode-direct').addEventListener('click', () => { approvalMode = 'direct'; syncBar(); renderDetail(); });
+
+  syncBar();
+  render();
+})();
+</script>
+</body>
+</html>

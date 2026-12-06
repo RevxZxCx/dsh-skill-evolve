@@ -1397,6 +1397,10 @@ async function readCandidates(deps) {
         stale: row.stale === undefined || row.stale === null ? undefined : { reason: String(row.stale.reason ?? row.stale) },
         whenToUse: row.whenToUse === undefined ? undefined : clampText(row.whenToUse, 200),
         body: clampText(row.body, 4000),
+        // The queue has always carried this; the panel did not. A relative age
+        // is the cheapest way to let a person see which row is fresh without
+        // adding a second request or a second reason to poll.
+        createdAt: typeof row.createdAt === 'string' ? row.createdAt : undefined,
         evidence: Array.isArray(row.evidence)
           ? row.evidence.slice(0, 6).map((entry) => ({
               class: String(entry?.class ?? 'tool'),
@@ -1684,11 +1688,25 @@ async function quickActionCounts(deps, cwd) {
 }
 
 /**
+ * The one value `suggestSurface` may take, with the default for anything else.
+ *
+ * The config schema already constrains the key, but this route is also reached
+ * by a hand-edited file and by `applyOverride`, which merges blindly. A surface
+ * the client cannot draw would hide both offers at once instead of falling back
+ * to the one that shows everything.
+ *
+ * @param {unknown} value - the candidate.
+ * @returns {'both'|'chips'|'ghost'} the accepted surface.
+ */
+function normalizeSuggestSurface(value) {
+  return value === 'chips' || value === 'ghost' ? value : 'both'
+}
+
+/**
  * The settings the panel can change from inside itself.
  *
- * Five, and all five are about the panel. Everything that governs the detector
- * lives in the host's own settings UI, where changing it is a decision with a
- * diff.
+ * All of them are about the panel. Everything that governs the detector lives
+ * in the host's own settings UI, where changing it is a decision with a diff.
  *
  * @param {object} deps - the API dependencies.
  * @returns {object} the payload.
@@ -1699,6 +1717,16 @@ function readConfig(deps) {
     panelSummary: config.panelSummary === true,
     panelSummaryProvider: config.summaryProvider ?? '',
     panelSummaryModel: config.summaryModel ?? '',
+    // The top slot and the shortcut strip. Both were read by `readPanel` but
+    // missing here, so the settings dialog could not tell which card was on top
+    // and drew the shortcut switch in a state the host was not in.
+    topCard: config.topCard === 'quick' ? 'quick' : 'recap',
+    agentShortcuts: config.agentShortcuts !== false,
+    // Panel-only display preferences. They have no host settings row, so this
+    // route is their only reader and writer.
+    showSpeedBadge: config.showSpeedBadge !== false,
+    suggestSurface: normalizeSuggestSurface(config.suggestSurface),
+    reducedMotion: config.reducedMotion === true,
     // The monitor column. `monitorWidth` goes out as `null` rather than `0` when
     // the setting is not a number: the client treats a finite value as "start at
     // this width" and anything else as "use the designed default", and `0` is a
@@ -1793,6 +1821,12 @@ function writeConfig(deps, body) {
   // forwarded: `applyOverride` merges blindly, so a typo would otherwise sit in
   // the overrides and make `topCard` read as neither card.
   if (body?.topCard === 'recap' || body?.topCard === 'quick') patch.topCard = body.topCard
+  if (typeof body?.agentShortcuts === 'boolean') patch.agentShortcuts = body.agentShortcuts
+  if (typeof body?.showSpeedBadge === 'boolean') patch.showSpeedBadge = body.showSpeedBadge
+  if (body?.suggestSurface === 'both' || body?.suggestSurface === 'chips' || body?.suggestSurface === 'ghost') {
+    patch.suggestSurface = body.suggestSurface
+  }
+  if (typeof body?.reducedMotion === 'boolean') patch.reducedMotion = body.reducedMotion
   if (Object.keys(patch).length === 0) {
     return { ...readConfig(deps), ok: false, reason: 'nothing to change' }
   }
@@ -1808,17 +1842,20 @@ function writeConfig(deps, body) {
   // `applyOverride` drops both when the derived `panelSummary` flips. Nothing to
   // do here: a second reset would only be a second way to get it wrong.
   // The note used to promise "until the host restarts" for every switch. That
-  // is now half false: `topCard` is saved to `panel-prefs.json` and comes back
-  // after a restart, the rest still do not. A note that is wrong for the one
-  // switch a person would test it with is worse than no note, so it says which
-  // case this was.
+  // is now half false: the panel-only keys are saved to `panel-prefs.json` and
+  // come back after a restart, the rest still do not. A note that is wrong for
+  // the switch a person would test it with is worse than no note, so it says
+  // which case this was. A patch that mixes the two cases is a restart case:
+  // saying "remembered" while one of its keys is not would be the worse lie.
+  const remembered = new Set(['topCard', 'showSpeedBadge', 'suggestSurface', 'reducedMotion'])
+  const allRemembered = Object.keys(patch).every((key) => remembered.has(key))
   return {
     ...readConfig(deps),
     ok: true,
     applied: patch,
-    note: patch.topCard === undefined
-      ? 'this applies until the host restarts; set it in the plugin settings to keep it'
-      : 'the top card is remembered after a restart',
+    note: allRemembered
+      ? 'this is remembered after a restart'
+      : 'this applies until the host restarts; set it in the plugin settings to keep it',
   }
 }
 

@@ -2893,7 +2893,7 @@ check(
   const first = await instance.renderer.deepRender(cards)
   firstByClass(first, 'dsse-settings-open').props.onClick()
   const tree = await instance.renderer.deepRender(cards)
-  const checkbox = byClass(tree, 'dsse-check')[0]
+  const checkbox = bySetting(tree, 'panelSummary')
   check('the summary switch reflects the config in settings', checkbox?.props?.checked === true, String(checkbox?.props?.checked))
   checkbox.props.onChange({ target: { checked: false } })
   for (let turn = 0; turn < 8; turn += 1) await Promise.resolve()
@@ -2919,32 +2919,33 @@ check(
   const first = await instance.renderer.deepRender(cards)
   firstByClass(first, 'dsse-settings-open').props.onClick()
   const tree = await instance.renderer.deepRender(cards)
-  // The settings dialog now has two selects: the top-slot card and the model
-  // pair. The model pair is the one whose default option is the empty string --
-  // matching by class alone found the first one and asserted against the wrong
-  // control, which is exactly the kind of test that passes while the feature is
-  // broken. Pick by what the control means, not by where it happens to sit.
-  const selects = byClass(tree, 'dsse-select')
-  const isModelSelect = (node) => {
-    const kids = Array.isArray(node?.props?.children) ? node.props.children : [node?.props?.children]
-    return kids.some((option) => String(option?.props?.value) === '')
-  }
-  const select = selects.find(isModelSelect)
-  check('the model picker is offered in settings', select !== undefined, textOf(tree).slice(0, 200))
-  // One pair of keys serves two paid calls, so the label has to name both. It
-  // said "总结模型" while only the summary read it; the next-step offer reads the
-  // same pair, and a label naming one feature misstates what changing it does.
-  const labels = byClass(tree, 'dsse-setting-label').map((node) => textOf(node))
+  // The model is a searchable popover now, not a native select: the picker has
+  // to group by provider and filter while it is open, and a <select> can do
+  // neither. Open it the way the reader does, then choose an option.
+  const trigger = firstByClass(tree, 'dsse-combo-btn')
+  check('the model picker is offered in settings', trigger !== undefined, textOf(tree).slice(0, 200))
+  // One pair of keys serves two paid calls, so the label has to name both.
+  const labels = byClass(tree, 'dsse-label').map((node) => textOf(node))
   check(
     'the picker names both features that share the pair',
-    labels.some((text) => text.includes('摘要') && text.includes('建议')),
+    labels.some((text) => text.includes('辅助模型')),
     JSON.stringify(labels),
   )
-  check('and the note says they share one model', textOf(tree).includes('两处共用一个模型'), textOf(tree).slice(0, 200))
-  const options = Array.isArray(select?.props?.children) ? select.props.children : [select?.props?.children]
-  check('the picker has a default plus one real model', options.length === 2, String(options.length))
-  check('the default follows the plugin default', String(options[0]?.props?.value) === '', String(options[0]?.props?.value))
-  select.props.onChange({ target: { value: 'p\u0000m' } })
+  check('and the note says they share one model', textOf(tree).includes('摘要与建议共用'), textOf(tree).slice(0, 300))
+  trigger.props.onClick()
+  const opened = await instance.renderer.deepRender(cards)
+  const search = firstByClass(opened, 'dsse-combo-search')
+  check('opening the picker offers a search box', search !== undefined, textOf(opened).slice(0, 200))
+  const optionsBefore = byClass(opened, 'dsse-combo-opt').map((node) => textOf(node))
+  check('the picker lists the default and the advertised model', optionsBefore.includes('跟随当前会话') && optionsBefore.includes('M'), JSON.stringify(optionsBefore))
+  check('the options are grouped by provider', byClass(opened, 'dsse-combo-group').map((node) => textOf(node)).includes('p'), JSON.stringify(byClass(opened, 'dsse-combo-group').map((node) => textOf(node))))
+  search.props.onChange({ target: { value: 'no-such-model' } })
+  const filtered = await instance.renderer.deepRender(cards)
+  check('typing filters the model list', textOf(firstByClass(filtered, 'dsse-combo-list')).includes('无匹配模型'), textOf(firstByClass(filtered, 'dsse-combo-list')))
+  firstByClass(filtered, 'dsse-combo-search').props.onChange({ target: { value: '' } })
+  const restored = await instance.renderer.deepRender(cards)
+  const option = byClass(restored, 'dsse-combo-opt').find((node) => textOf(node) === 'M')
+  option.props.onClick()
   for (let turn = 0; turn < 8; turn += 1) await Promise.resolve()
   const post = instance.calls.find((row) => row.url.endsWith('/config') && row.init?.method === 'POST')
   check(
@@ -3159,6 +3160,12 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
+// The queue lets a decided row collapse for 190 ms before it removes it.
+// Microtasks settle the network reply; the clock has to be moved by hand.
+function flushLeave(instance) {
+  for (const entry of instance.timers.filter((row) => row.cleared === false && row.ms === 190)) entry.fn()
+}
+
 async function openReview(instance, sessionId = 'session-a') {
   const cards = instance.seat('cards')
   pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId }), 'dsse-toggle'))
@@ -3172,6 +3179,22 @@ function byAction(node, action) {
   const out = []
   walk(node, (row) => {
     if (row.props?.['data-action'] === action) out.push(row)
+  })
+  return out[0]
+}
+
+function bySetting(node, name) {
+  const out = []
+  walk(node, (row) => {
+    if (row.props?.['data-setting'] === name) out.push(row)
+  })
+  return out[0]
+}
+
+function byTab(node, tab) {
+  const out = []
+  walk(node, (row) => {
+    if (row.props?.['data-tab'] === tab && row.type === 'button') out.push(row)
   })
   return out[0]
 }
@@ -3226,6 +3249,7 @@ function byAction(node, action) {
   const posted = instance.calls.filter((row) => row.url.includes('/candidates') && row.init?.method === 'POST')
   check('approving posts to the decide route', posted.length === 1, String(posted.length))
   check('the post names the row and the action', posted.length === 1 && String(posted[0].init.body).includes('"action":"approve"') && String(posted[0].init.body).includes('"id":"a"'), String(posted[0]?.init?.body))
+  flushLeave(instance)
   const afterDecide = await instance.renderer.deepRender(cards)
   const remainingNames = byClass(afterDecide, 'dsse-candidate-name').map((node) => textOf(node))
   check('the approved row leaves the list', JSON.stringify(remainingNames) === '["office"]', JSON.stringify(remainingNames))
@@ -3362,6 +3386,7 @@ function byAction(node, action) {
   check('confirmation has not posted yet', instance.calls.some((row) => row.url.includes('/candidates') && row.init?.method === 'POST') === false)
   byAction(confirming, 'confirm-discard').props.onClick()
   await settle()
+  flushLeave(instance)
   const after = await instance.renderer.deepRender(cards)
   check('deciding one row removes exactly one row', byClass(after, 'dsse-candidate').length === 1, String(byClass(after, 'dsse-candidate').length))
   const left = byClass(after, 'dsse-candidate-name').map((node) => textOf(node)).join(' ')
@@ -3636,6 +3661,303 @@ function byAction(node, action) {
 
 
 // ---------------------------------------------------------------------------
+// The redesigned settings dialog: three pages, live reads, real switches
+// ---------------------------------------------------------------------------
+
+{
+  let configReads = 0
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = (init) => {
+    if (init?.method === 'POST') return { ok: true, data: { panelSummary: true, monitorColumn: true, topCard: 'recap', showSpeedBadge: true, suggestSurface: 'both', reducedMotion: false, agentShortcuts: true } }
+    configReads += 1
+    return { ok: true, data: { panelSummary: true, monitorColumn: true, topCard: 'recap', showSpeedBadge: true, suggestSurface: 'both', reducedMotion: false, agentShortcuts: true } }
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  const first = await instance.renderer.deepRender(cards)
+  firstByClass(first, 'dsse-settings-open').props.onClick()
+  const opened = await instance.renderer.deepRender(cards)
+  check('the dialog opens on the appearance page', byTab(opened, 'appearance')?.props?.['aria-selected'] === 'true', JSON.stringify(byTab(opened, 'appearance')?.props))
+  // Scoped to the page the person is looking at: the hidden pages are in the
+  // tree too, so walking the whole dialog would pass even if these two rows
+  // had been moved to another tab.
+  const appearance = byClass(opened, 'dsse-tabpanel').find((node) => node.props?.['data-tab'] === 'appearance')
+  check('the appearance page carries the speed and motion switches', bySetting(appearance, 'showSpeedBadge') !== undefined && bySetting(appearance, 'reducedMotion') !== undefined, textOf(appearance).slice(0, 200))
+  byTab(opened, 'ai').props.onClick()
+  const ai = await instance.renderer.deepRender(cards)
+  check('clicking a page selects it', byTab(ai, 'ai')?.props?.['aria-selected'] === 'true', JSON.stringify(byTab(ai, 'ai')?.props))
+  check('and shows the AI page', byClass(ai, 'dsse-tabpanel').find((node) => node.props?.['data-tab'] === 'ai')?.props?.hidden === false)
+  const keydown = instance.listeners.find((row) => row.type === 'keydown')
+  keydown.handler({ key: '3', target: { tagName: 'BODY' }, preventDefault() {} })
+  const shortcuts = await instance.renderer.deepRender(cards)
+  check('the number keys switch pages', byTab(shortcuts, 'shortcuts')?.props?.['aria-selected'] === 'true', JSON.stringify(byTab(shortcuts, 'shortcuts')?.props))
+  check('the dialog is not duplicated by the page shortcut', instance.listeners.filter((row) => row.type === 'keydown').length === 1, String(instance.listeners.filter((row) => row.type === 'keydown').length))
+  // Counted from just before the second click: a bare `>= 3` was already
+  // satisfied by the mount reads plus the first open, so it stayed green even
+  // if the reopen stopped refreshing.
+  const readsBeforeReopen = configReads
+  firstByClass(shortcuts, 'dsse-settings-open').props.onClick()
+  await settle()
+  check('reopening the dialog reads /config again', configReads === readsBeforeReopen + 1, `${readsBeforeReopen} → ${configReads}`)
+}
+
+{
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = (init) => init?.method === 'POST'
+    ? { ok: true, data: { panelSummary: true, monitorColumn: true, topCard: 'quick', showSpeedBadge: true, suggestSurface: 'both', reducedMotion: false, agentShortcuts: true } }
+    : { ok: true, data: { panelSummary: true, monitorColumn: true, topCard: 'quick', showSpeedBadge: true, suggestSurface: 'both', reducedMotion: false, agentShortcuts: true } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  const first = await instance.renderer.deepRender(cards)
+  firstByClass(first, 'dsse-settings-open').props.onClick()
+  const opened = await instance.renderer.deepRender(cards)
+  const summary = bySetting(opened, 'panelSummary')
+  check('the shortcut card locks the summary switch', summary?.props?.checked === false && summary?.props?.disabled === true, JSON.stringify({ checked: summary?.props?.checked, disabled: summary?.props?.disabled }))
+  check('and offers the one action that gets it back', textOf(opened).includes('已随快捷卡暂停') && textOf(opened).includes('切回总结'), textOf(opened).slice(0, 300))
+  const link = byClass(opened, 'dsse-text-link')[0]
+  link.props.onClick()
+  await settle()
+  const post = instance.calls.filter((row) => row.url.endsWith('/config') && row.init?.method === 'POST').at(-1)
+  const body = JSON.parse(String(post?.init?.body ?? '{}'))
+  check('switching back posts both the card and the summary', body.topCard === 'recap' && body.panelSummary === true, JSON.stringify(body))
+}
+
+{
+  let posted
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = (init) => {
+    if (init?.method === 'POST') {
+      posted = JSON.parse(String(init.body))
+      return { ok: true, data: { panelSummary: true, monitorColumn: true, topCard: 'recap', showSpeedBadge: true, suggestSurface: 'both', reducedMotion: false, agentShortcuts: true, monitorWidth: posted.monitorWidth } }
+    }
+    return { ok: true, data: { panelSummary: true, monitorColumn: true, topCard: 'recap', monitorWidth: 300, showSpeedBadge: true, suggestSurface: 'both', reducedMotion: false, agentShortcuts: true } }
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  const first = await instance.renderer.deepRender(cards)
+  firstByClass(first, 'dsse-settings-open').props.onClick()
+  const opened = await instance.renderer.deepRender(cards)
+  const widthSeg = byClass(opened, 'dsse-seg-3')[0]
+  const widthButtons = []
+  walk(widthSeg, (node) => {
+    if (node.type === 'button' && node.props?.['data-value'] !== undefined) widthButtons.push(node)
+  })
+  const narrow = widthButtons.find((node) => String(node.props?.['data-value']) === '220')
+  check('the width control offers the three tiers', narrow !== undefined, JSON.stringify(widthButtons.map((node) => node.props?.['data-value'])))
+  narrow.props.onClick()
+  await settle()
+  check('choosing a width posts it', posted?.monitorWidth === 220, JSON.stringify(posted))
+}
+
+{
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = { ok: true, data: { panelSummary: true, monitorColumn: true, topCard: 'recap', showSpeedBadge: false, suggestSurface: 'both', reducedMotion: false, agentShortcuts: true } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  const tree = await instance.renderer.deepRender(cards)
+  check('a hidden speed badge is not mounted at all', firstByClass(tree, 'dsse-speed') === undefined, textOf(tree).slice(0, 160))
+  // The badge mounts before the config answer arrives, so it may have made one
+  // request. Its only armed timer on this fixture is the 10 s idle retry (the
+  // fixture has no `/speed` route). Fire every timer still armed, whatever its
+  // delay: a cleanup that forgot to clear one would send a second request, and
+  // firing only a guessed set of delays would never reach it.
+  const before = instance.calls.filter((row) => row.url.includes('/speed')).length
+  const armed = instance.timers.filter((row) => row.cleared === false)
+  for (const entry of armed) entry.fn()
+  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve()
+  const after = instance.calls.filter((row) => row.url.includes('/speed')).length
+  check('and unmounting stops the speed poll', after === before, `${before} → ${after} after firing ${armed.length} timers`)
+}
+
+{
+  // A folded row is invisible, but CSS alone leaves its button in the tab order.
+  // A keyboard user could then press an invisible "切回总结" and silently turn a
+  // paid summary back on.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = (init) => init?.method === 'POST'
+    ? { ok: true, data: { panelSummary: true, monitorColumn: true, topCard: 'recap' } }
+    : { ok: true, data: { panelSummary: true, monitorColumn: true, topCard: 'recap' } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  const first = await instance.renderer.deepRender(cards)
+  firstByClass(first, 'dsse-settings-open').props.onClick()
+  byTab(await instance.renderer.deepRender(cards), 'ai').props.onClick()
+  const ai = await instance.renderer.deepRender(cards)
+  const folds = byClass(ai, 'dsse-fold')
+  check('the folded summary action is out of the tab order', folds[0]?.props?.inert === '' && folds[0]?.props?.['aria-hidden'] === 'true', JSON.stringify(folds[0]?.props))
+  check('the open suggestion sublist stays reachable', folds[1]?.props?.inert === undefined && folds[1]?.props?.['aria-hidden'] === 'false', JSON.stringify(folds[1]?.props))
+  const switches = byClass(ai, 'dsse-check')
+  check('every switch carries an accessible name', switches.length > 0 && switches.every((node) => typeof node.props?.['aria-label'] === 'string' && node.props['aria-label'] !== ''), JSON.stringify(switches.map((node) => node.props?.['aria-label'])))
+}
+
+{
+  // The model row is the last row of a scrolling pane, so the popover opens
+  // upward; a downward menu would be clipped at the pane's edge.
+  const sheet = readFileSync(join(repo, 'packages', 'ui-evolve', 'lib', 'client.js'), 'utf8')
+  check('the model popover opens upward', /\.dsse-combo-pop\{[^}]*bottom:calc\(100% \+ 5px\)/.test(sheet), 'popover still grows downward')
+  check('and animates from its bottom-right corner', /\.dsse-combo-pop\{[^}]*transform-origin:bottom right/.test(sheet), 'origin not bottom-right')
+}
+
+// ---------------------------------------------------------------------------
+// Candidate triage: filters, document tabs, keyboard, collapse and zero state
+// ---------------------------------------------------------------------------
+
+{
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/candidates'] = { ok: true, data: { candidates: [
+    { id: 'a', name: 'pdf-tools', description: 'work with pdfs', kind: 'create', body: '## 标题\n\n1. 第一步 `npm run gate:fast`\n\n```bash\nnpm run gate:fast\n```', whenToUse: 'WHEN-A', createdAt: new Date(Date.now() - 12 * 60000).toISOString(), evidence: [{ class: 'user', quote: 'USER-QUOTE' }] },
+    { id: 'b', name: 'office', description: 'office documents', kind: 'update', body: 'BODY-B', whenToUse: '', stale: { reason: 'expired' }, evidence: [] },
+  ] } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  const shown = await openReview(instance)
+  check('the row carries a short relative age', textOf(firstByClass(shown, 'dsse-cand-age')) !== '', textOf(firstByClass(shown, 'dsse-cand-age')))
+  check('the markdown body draws a heading and a list', textOf(firstByClass(shown, 'dsse-md')).includes('标题') && textOf(firstByClass(shown, 'dsse-md')).includes('第一步'), textOf(firstByClass(shown, 'dsse-md')))
+  check('a fenced block becomes a copyable pre', firstByClass(shown, 'dsse-pre') !== undefined && firstByClass(shown, 'dsse-copy-btn') !== undefined)
+  // Scan the bundle source, not the injected stylesheet: CSS text never
+  // contains JavaScript, so scanning `instance.styles` stayed green even for a
+  // renderer that emitted `dangerouslySetInnerHTML`. The element walk catches a
+  // prop that reached the tree; the source scan catches the call site.
+  const bundleSource = readFileSync(join(repo, 'packages', 'ui-evolve', 'lib', 'client.js'), 'utf8')
+  // Actual uses, not the word: the renderer's own comment says it never touches
+  // `innerHTML`, and that sentence must not fail this check.
+  const rawHtmlUse = /dangerouslySetInnerHTML|\.innerHTML\s*=|innerHTML\s*:/
+  check('the bundle never reaches for innerHTML', rawHtmlUse.test(bundleSource) === false, 'innerHTML found in client.js')
+  const rawHtmlProps = []
+  walk(shown, (node) => {
+    if (node.props?.dangerouslySetInnerHTML !== undefined || node.props?.innerHTML !== undefined) rawHtmlProps.push(node)
+  })
+  check('and no rendered node carries raw HTML', rawHtmlProps.length === 0, `${rawHtmlProps.length} nodes`)
+  byClass(shown, 'dsse-subtab').find((node) => textOf(node).includes('证据')).props.onClick()
+  const evidence = await instance.renderer.deepRender(cards)
+  check('the evidence tab switches the document', textOf(firstByClass(evidence, 'dsse-ev-list')).includes('USER-QUOTE'), textOf(firstByClass(evidence, 'dsse-ev-list')))
+  check('and marks the source class', firstByClass(evidence, 'dsse-ev')?.props?.['data-cls'] === 'user', String(firstByClass(evidence, 'dsse-ev')?.props?.['data-cls']))
+  const keydown = instance.listeners.find((row) => row.type === 'keydown')
+  keydown.handler({ key: 'ArrowDown', target: { tagName: 'BODY' }, preventDefault() {} })
+  const moved = await instance.renderer.deepRender(cards)
+  check('the down arrow walks the queue', textOf(firstByClass(moved, 'dsse-detail')).includes('office documents'), textOf(firstByClass(moved, 'dsse-detail')).slice(0, 120))
+  const filters = byClass(moved, 'dsse-seg-btn')
+  filters.find((node) => textOf(node) === '失效').props.onClick()
+  const staleOnly = await instance.renderer.deepRender(cards)
+  const names = byClass(staleOnly, 'dsse-candidate-name').map((node) => textOf(node))
+  check('the stale filter hides live rows', JSON.stringify(names) === '["office"]', JSON.stringify(names))
+  check('the stale filter is reflected in the header', byClass(staleOnly, 'dsse-seg-btn').find((node) => textOf(node) === '失效')?.props?.['aria-pressed'] === 'true')
+  byClass(staleOnly, 'dsse-seg-btn').find((node) => textOf(node) === '全部').props.onClick()
+  const all = await instance.renderer.deepRender(cards)
+  check('the all filter brings every row back', byClass(all, 'dsse-candidate').length === 2, String(byClass(all, 'dsse-candidate').length))
+}
+
+{
+  // A queue that is still loading or failed to load is not an empty queue. The
+  // right pane used to draw the checkmark for all three, which says the work is
+  // done when the truth is that nobody has read the queue yet.
+  for (const [label, route, expect] of [
+    ['loading', () => new Promise(() => {}), '正在读取待批准技能'],
+    ['unavailable', { ok: true, data: { available: false, reason: 'no host' } }, '待批准技能不可用'],
+    ['error', { ok: false, code: 'boom', error: 'queue unreadable' }, '待批准技能读取失败'],
+  ]) {
+    const routes = panelRoutes()
+    routes['/api/ui-evolve/candidates'] = route
+    const instance = boot({ routes })
+    instance.module.apply(instance.ctx)
+    const shown = await openReview(instance)
+    const detail = textOf(firstByClass(shown, 'dsse-detail'))
+    check(`a ${label} queue does not claim the work is done`, detail.includes(expect) && detail.includes('全部候选已处理') === false, detail)
+  }
+}
+
+{
+  // A staged row has been approved already; it stays listed so the person can
+  // see it waiting for the model, but it is no longer pending.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/candidates'] = (init) => init?.method === 'POST'
+    ? { ok: true, data: { ok: true, staged: true } }
+    : { ok: true, data: { candidates: [{ id: 'a', name: 'staged-one', description: 'd', kind: 'create', body: 'B', whenToUse: '' }] } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  const shown = await openReview(instance)
+  byAction(shown, 'approve').props.onClick()
+  await settle()
+  const after = await instance.renderer.deepRender(cards)
+  check('a staged row stays listed', byClass(after, 'dsse-candidate').length === 1, String(byClass(after, 'dsse-candidate').length))
+  byClass(after, 'dsse-seg-btn').find((node) => textOf(node) === '待批').props.onClick()
+  const pending = await instance.renderer.deepRender(cards)
+  check('the pending filter does not count a staged row', byClass(pending, 'dsse-candidate').length === 0, String(byClass(pending, 'dsse-candidate').length))
+}
+
+{
+  // A decided row keeps its node for 190 ms, but arrows must not land on it and
+  // a second decision must not re-select it: that would re-enable approve on
+  // work already done and allow a duplicate POST.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/candidates'] = (init) => init?.method === 'POST'
+    ? { ok: true, data: { ok: true } }
+    : { ok: true, data: { candidates: [
+      { id: 'a', name: 'first', description: 'd', kind: 'create', body: 'A', whenToUse: '' },
+      { id: 'b', name: 'second', description: 'd', kind: 'create', body: 'B', whenToUse: '' },
+    ] } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  const shown = await openReview(instance)
+  byAction(shown, 'discard').props.onClick()
+  byAction(await instance.renderer.deepRender(cards), 'confirm-discard').props.onClick()
+  await settle()
+  const keydown = instance.listeners.find((row) => row.type === 'keydown')
+  keydown.handler({ key: 'ArrowUp', target: { tagName: 'BODY' }, preventDefault() {} })
+  const moved = await instance.renderer.deepRender(cards)
+  check('arrow navigation skips a row that is collapsing', textOf(firstByClass(moved, 'dsse-detail')).includes('second'), textOf(firstByClass(moved, 'dsse-detail')).slice(0, 120))
+  flushLeave(instance)
+  const after = await instance.renderer.deepRender(cards)
+  check('and the collapsed row is gone', byClass(after, 'dsse-candidate').length === 1, String(byClass(after, 'dsse-candidate').length))
+}
+
+{
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/candidates'] = (init) => init?.method === 'POST'
+    ? { ok: true, data: { ok: true } }
+    : { ok: true, data: { candidates: [
+      { id: 'a', name: 'only-one', description: 'd', kind: 'create', body: 'B', whenToUse: '' },
+    ] } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const cards = instance.seat('cards')
+  const shown = await openReview(instance)
+  const discard = byAction(shown, 'discard')
+  discard.props.onClick()
+  const confirming = await instance.renderer.deepRender(cards)
+  const sameButton = byAction(confirming, 'confirm-discard')
+  check('discard confirms in place', sameButton !== undefined && sameButton.props?.['data-confirm'] === 'true', JSON.stringify(sameButton?.props))
+  check('the confirmation does not post yet', instance.calls.some((row) => row.url.includes('/candidates') && row.init?.method === 'POST') === false)
+  const confirmTimers = instance.timers.filter((row) => row.ms === 2500 && row.cleared === false)
+  check('the confirmation arms a 2.5 s timeout', confirmTimers.length === 1, String(confirmTimers.length))
+  for (const entry of confirmTimers) entry.fn()
+  const reverted = await instance.renderer.deepRender(cards)
+  check('the button returns to its normal label on its own', byAction(reverted, 'discard') !== undefined && byAction(reverted, 'confirm-discard') === undefined)
+  byAction(reverted, 'discard').props.onClick()
+  const again = await instance.renderer.deepRender(cards)
+  byAction(again, 'confirm-discard').props.onClick()
+  await settle()
+  const leaving = await instance.renderer.deepRender(cards)
+  check('the decided row collapses before it leaves', firstByClass(leaving, 'dsse-cand-wrap')?.props?.['data-leaving'] === 'true', String(firstByClass(leaving, 'dsse-cand-wrap')?.props?.['data-leaving']))
+  flushLeave(instance)
+  const zero = await instance.renderer.deepRender(cards)
+  check('an emptied queue shows the inbox zero state', textOf(firstByClass(zero, 'dsse-zero')).includes('全部候选已处理'), textOf(firstByClass(zero, 'dsse-zero')))
+}
+
+// ---------------------------------------------------------------------------
 // Slow responses cannot overwrite a newer session, queue, or config change
 // ---------------------------------------------------------------------------
 
@@ -3710,15 +4032,15 @@ function byAction(node, action) {
   const first = await instance.renderer.deepRender(cards)
   firstByClass(first, 'dsse-settings-open').props.onClick()
   const settings = await instance.renderer.deepRender(cards)
-  firstByClass(settings, 'dsse-check').props.onChange({ target: { checked: false } })
+  bySetting(settings, 'panelSummary').props.onChange({ target: { checked: false } })
   const changedAgain = await instance.renderer.deepRender(cards)
-  firstByClass(changedAgain, 'dsse-check').props.onChange({ target: { checked: true } })
+  bySetting(changedAgain, 'panelSummary').props.onChange({ target: { checked: true } })
   secondSave.resolve({ ok: true, data: { panelSummary: true, monitorColumn: true } })
   await settle()
   firstSave.resolve({ ok: true, data: { panelSummary: false, panelSide: 'left', panelCollapsed: false } })
   await settle()
   const after = await instance.renderer.deepRender(cards)
-  check('an older config response cannot roll back the latest choice', firstByClass(after, 'dsse-check')?.props?.checked === true, String(firstByClass(after, 'dsse-check')?.props?.checked))
+  check('an older config response cannot roll back the latest choice', bySetting(after, 'panelSummary')?.props?.checked === true, String(bySetting(after, 'panelSummary')?.props?.checked))
 }
 
 {
@@ -3734,7 +4056,7 @@ function byAction(node, action) {
   const first = await instance.renderer.deepRender(cards)
   firstByClass(first, 'dsse-settings-open').props.onClick()
   const settings = await instance.renderer.deepRender(cards)
-  firstByClass(settings, 'dsse-check').props.onChange({ target: { checked: false } })
+  bySetting(settings, 'panelSummary').props.onChange({ target: { checked: false } })
   await settle()
   const refused = await instance.renderer.deepRender(cards)
   // The only setting left is the summary switch, so that is the one the host
@@ -6551,7 +6873,10 @@ async function openPanel(routes, options) {
   check('the groups are spaced as separate blocks', /\.dsse-group\{[^}]*display:grid/.test(sheet), '')
   check('and the gap between them is drawn once', /\.dsse-group \+ \.dsse-group\{[^}]*margin-top/.test(sheet), '')
   check('a group heading is quieter than a row', /\.dsse-group-label\{[^}]*label-tertiary/.test(sheet), '')
-  check('and the dimming rules went with them', sheet.includes('data-noise') === false && sheet.includes('data-stale') === false, '')
+  // `data-stale` is legitimate on the candidate queue (it dims a row that can
+  // no longer be approved); what this pins is that the old file-row collector
+  // attributes and their dimming rule are gone.
+  check('and the dimming rules went with them', sheet.includes('data-noise') === false && /\.dsse-row\[data-stale/.test(sheet) === false, '')
 }
 
 {
@@ -9143,6 +9468,40 @@ async function openStream(instance) {
   check('and drops the key listener with it', fixture.keydowns().length === 0, `${fixture.keydowns().length} listeners left`)
 }
 
+// --- the suggestion surface ------------------------------------------------
+
+{
+  // The cards load the config; the suggestion seats are in other slots. They
+  // read the same published store, so one rendered card is enough to make the
+  // chosen surface visible to both.
+  const once = async (surface) => {
+    const routes = {
+      ...panelRoutes(),
+      ...suggestRoute(SUGGEST_TEXTS),
+      '/api/ui-evolve/config': { ok: true, data: { panelSummary: true, monitorColumn: true, suggestSurface: surface } },
+    }
+    const instance = boot({ routes })
+    instance.module.apply(instance.ctx)
+    pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+    await instance.renderer.deepRender(instance.seat('cards'))
+    await settle()
+    await instance.renderer.deepRender(instance.seat('cards'))
+    return instance
+  }
+
+  const ghostOnly = await once('ghost')
+  const chips = await settledSeat(ghostOnly, 'suggestions', { sessionId: 'session-a', turn: 1, useInput: inputHook(), inputActions: recordingActions() })
+  check('the ghost-only surface hides the chips', firstByClass(chips, 'dsse-suggest')?.props?.['data-shown'] === 'false', String(firstByClass(chips, 'dsse-suggest')?.props?.['data-shown']))
+
+  const chipsOnly = await once('chips')
+  const chipTree = await settledSeat(chipsOnly, 'suggestions', { sessionId: 'session-a', turn: 1, useInput: inputHook(), inputActions: recordingActions() })
+  check('the chips surface still draws the chips', firstByClass(chipTree, 'dsse-suggest')?.props?.['data-shown'] === 'true', String(firstByClass(chipTree, 'dsse-suggest')?.props?.['data-shown']))
+  const fixture = composerCard()
+  chipsOnly.renderer.setNodeForRef(fixture.anchor)
+  const ghost = await settledSeat(chipsOnly, 'ghost', { sessionId: 'session-a', turn: 1, useInput: inputHook(), inputActions: recordingActions() })
+  check('and hides the composer ghost', firstByClass(ghost, 'dsse-ghost')?.props?.['data-shown'] === 'false', String(firstByClass(ghost, 'dsse-ghost')?.props?.['data-shown']))
+}
+
 // --- the ghost's gates -----------------------------------------------------
 
 {
@@ -10403,7 +10762,7 @@ const treeNodes = (root, out = []) => {
   const openSettingsBtn = firstByClass(optimisticTree, 'dsse-settings-open')
   openSettingsBtn?.props?.onClick?.()
   const withSettingsTree = await sw.renderer.deepRender(sw.seat('cards'))
-  firstByClass(withSettingsTree, 'dsse-check')?.props?.onChange?.({ target: { checked: false } })
+  bySetting(withSettingsTree, 'panelSummary')?.props?.onChange?.({ target: { checked: false } })
   rejectTopPost?.(new Error('config rejected'))
   await settle()
   swTree = await sw.renderer.deepRender(sw.seat('cards'))

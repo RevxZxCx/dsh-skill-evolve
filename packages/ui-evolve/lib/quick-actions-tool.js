@@ -243,6 +243,12 @@ export function createShortcutTool(options = {}) {
     ? options.userSave
     : async () => ({ ok: false, reason: 'the personal shortcut card is not wired up in this build' })
   const userBudget = options.userBudget ?? { available: () => true, take: () => {} }
+  // The panel can turn the feature off while this process is running. The tool
+  // was registered at mount and cannot be unregistered without a restart, so the
+  // same switch has to be read at execute time: otherwise "off" still lets the
+  // model write into the strip, which is exactly the half of the feature the
+  // person meant to stop.
+  const enabled = typeof options.enabled === 'function' ? options.enabled : () => true
 
   return {
     name: 'create_shortcut',
@@ -274,6 +280,9 @@ export function createShortcutTool(options = {}) {
       }
     },
     async execute(args, exec) {
+      if (enabled() === false) {
+        return { ok: false, code: 'disabled', error: 'shortcut suggestions are turned off in the panel settings' }
+      }
       // The host hands the tool `exec.agent`, the same object every other tool in
       // this workspace reads. The strip is keyed by the session, not the agent:
       // an agent id can be reused across a resumed conversation, the session id

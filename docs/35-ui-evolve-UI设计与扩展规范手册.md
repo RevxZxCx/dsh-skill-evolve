@@ -148,6 +148,31 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - **头部固定，不放悬浮底角遮挡按钮**：下层卡片的折叠开关使用头部右侧常驻 `.dsse-head-toggle`，保证展开与收起前后鼠标坐标完全不动、且不遮挡列表最后一行内容。
 - **`flush: true` 全宽渐隐**：凡内容存在折叠与底部渐变遮罩（`::after`）的卡片，**务必**传入 `flush: true`（`data-flush="true"`），把内边距 `6px 8px` 放在内部的滚动/裁剪包裹器上，令 `::after` 渐隐渐变左右贴齐卡片边线 `left: 0; right: 0; bottom: 0`，杜绝内容区域与边框之间出现内部“白条”错层。
 
+### 4.5 设置与候选审核弹窗规范（docs/37 落地）
+
+**设置弹窗（`.dsse-settings-dialog`）**
+
+- 几何：桌面 `560 × 440 px` 一屏；`@media (max-width: 560px)` 折叠为顶部 3 段导航，宽度 `400 px`。左栏固定 `144 px`，共享 `.dsse-nav-pill` 激活滑块。
+- 分类只有三项：`外观` / `智能辅助` / `快捷操作`；支持非输入状态下按 `1/2/3` 切页。页签内容常驻 DOM，用 `hidden` 隐藏，避免切换时重复挂载/读配置。
+- 每一行是 `44 px` 单行（`.dsse-srow`：左标题 + 右控件），全窗最多两处必要短注。开关统一 `data-setting` 标识，测试按语义选择，不按位置。
+- 模型选择使用可搜索、按 provider 分组的 Popover（`.dsse-combo`），禁止退回原生 `<select>`；模型行位于可滚动面板末行，Popover 向**上**展开（`transform-origin: bottom right`），避免被面板裁剪；`Esc` 只收起 Popover。
+- 打开弹窗必须重新 `GET /config` 与 `/models`；`monitorWidth` 保存成功后同步 `bridge.monitorWidth` + `notify()`，让监视列即时缩放。
+- 底栏：左侧 `部分设置重启后恢复`，右侧「恢复默认」（2.5 s 原地二次确认）+「完成」。保存回执 `.dsse-status` 轻显 1.4 s；失败时对应行 `240 ms` 微震并回滚到 `confirmedConfig`。
+
+**候选审核弹窗（`.dsse-review-dialog`）**
+
+- 几何：`820 × 560 px`；三栏头部（标题 + 待批数 / `全部|待批|失效` 分段器 / 状态 + 关闭），左栏队列 `256 px`。
+- 列表每行两行：语义状态点（新建实心品牌点、修订空心环、等待定稿琥珀点、失效淡灰点）+ 等宽技能名 + 相对时间；第二行单行截断描述。禁止重复的灰色状态胶囊。
+- 右栏是唯一视觉记忆点：`规程 | 证据` 双视图；规程用零依赖安全 DOM Markdown（标题、有序/无序列表、行内代码、围栏代码 + 复制），**严禁 `innerHTML` / `dangerouslySetInnerHTML`**。
+- 键盘：非输入状态 `↑↓` 切换（循环）、`/` 聚焦搜索、`Esc` 先让搜索框失焦再关弹窗。
+- 决策：`忽略/移除失效` 按钮原地 2.5 s 变红二次确认，按钮坐标不变；写入成功后列表项 `190 ms` 折叠退场（`grid-template-rows: 1fr -> 0fr` + `translateX(-10px)`）再移除；队列清空显示「全部候选已处理」。
+- 后端拒绝（证据门失败）时底部按钮区水平微震，头部右侧显示原因。
+
+**动效与偏好**
+
+- 新增动效一律 `140–220 ms`，最长不超过 `240 ms`；`prefers-reduced-motion` 与面板内 `reducedMotion` 取并集：根属性 `html[data-dsse-reduced-motion="true"]` 与四个根节点（`.dsse-monitor`、`.dsse-layer`、`.dsse-suggest`、`.dsse-ghost`）的 `data-reduced-motion` 同时可读。
+- `panel-prefs.json` 只保存无宿主设置行的纯 UI 偏好：`topCard`、`showSpeedBadge`、`suggestSurface`、`reducedMotion`；其余键仍走进程内 override。
+
 ---
 
 ## 5 · 新增卡片部件的设计思路与落地模板

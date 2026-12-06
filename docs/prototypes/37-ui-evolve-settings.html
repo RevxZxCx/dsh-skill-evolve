@@ -1,0 +1,1345 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>37 · ui-evolve 设置界面重构离线原型（v2 极简高定）</title>
+<style>
+  /* 物理动效曲线（emil-design-eng：快启柔停 + 克制微弹簧，全部 <= 220ms） */
+  :root {
+    --page-bg: #f3f4f6;
+    --page-card: #ffffff;
+    --page-border: rgba(15, 17, 21, 0.11);
+    --page-fg: #111318;
+    --page-muted: #5c6270;
+    --page-brand: #2f4bd8;
+    --page-brand-fg: #ffffff;
+  }
+  html[data-page-theme="dark"] {
+    --page-bg: #0f1115;
+    --page-card: #181b21;
+    --page-border: rgba(255, 255, 255, 0.11);
+    --page-fg: #eceef2;
+    --page-muted: #9aa2b1;
+    --page-brand: #8aa0ff;
+    --page-brand-fg: #0f1320;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px;
+    background: var(--page-bg);
+    color: var(--page-fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 200ms ease, color 200ms ease;
+  }
+  .wrap { max-width: 1024px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+
+  /* 顶部零依赖演示控制台 */
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--page-card);
+    border: 1px solid var(--page-border);
+    font-size: 12px;
+  }
+  .bar-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .bar-title strong { font-size: 13.5px; font-weight: 600; }
+  .bar-title span { color: var(--page-muted); }
+  .bar-ctrls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .seg-wrap {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--page-bg);
+    border: 1px solid var(--page-border);
+  }
+  .seg-tab {
+    border: 0;
+    border-radius: 6px;
+    padding: 4px 10px;
+    background: transparent;
+    color: var(--page-muted);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .seg-tab[aria-pressed="true"] {
+    background: var(--page-card);
+    color: var(--page-fg);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .chk-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--page-bg);
+    border: 1px solid var(--page-border);
+    cursor: pointer;
+    user-select: none;
+  }
+  .chk-pill input { accent-color: var(--page-brand); margin: 0; }
+  .btn-replay {
+    border: 0;
+    border-radius: 8px;
+    padding: 5px 12px;
+    background: var(--page-brand);
+    color: var(--page-brand-fg);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .btn-replay:hover { opacity: 0.9; }
+
+  .dsh-stage {
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+    --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  /* 模拟 DSH 宿主 --dsw-* 双主题（克制中性表面 + 单一激活品牌色） */
+  .dsh-stage[data-dsh-theme="light"] {
+    --dsw-bg-base: #ffffff;
+    --dsw-bg-layer-1: #ffffff;
+    --dsw-bg-layer-2: #f7f7f9;
+    --dsw-bg-layer-3: #ededf1;
+    --dsw-border-l1: rgba(15, 17, 21, 0.07);
+    --dsw-border-l2: rgba(15, 17, 21, 0.11);
+    --dsw-border-l3: rgba(15, 17, 21, 0.18);
+    --dsw-label-primary: #111318;
+    --dsw-label-secondary: #5c6270;
+    --dsw-label-tertiary: #8c92a0;
+    --dsw-brand: #2f4bd8;
+    --dsw-brand-fg: #ffffff;
+    --dsw-brand-soft: rgba(47, 75, 216, 0.09);
+    --dsw-danger: #c8322b;
+    --dsw-success: #1f7a4d;
+    --dsw-scrim: rgba(15, 17, 21, 0.22);
+    --dsw-shadow-dialog: 0 22px 60px rgba(15, 17, 21, 0.16), 0 2px 10px rgba(15, 17, 21, 0.05);
+    --dsw-shadow-pop: 0 12px 32px rgba(15, 17, 21, 0.13), 0 1px 4px rgba(15, 17, 21, 0.06);
+    --dsw-thumb-shadow: 0 1px 2px rgba(15, 17, 21, 0.24);
+  }
+  .dsh-stage[data-dsh-theme="dark"] {
+    --dsw-bg-base: #14161b;
+    --dsw-bg-layer-1: #1b1e25;
+    --dsw-bg-layer-2: #222630;
+    --dsw-bg-layer-3: #2b303c;
+    --dsw-border-l1: rgba(255, 255, 255, 0.06);
+    --dsw-border-l2: rgba(255, 255, 255, 0.11);
+    --dsw-border-l3: rgba(255, 255, 255, 0.20);
+    --dsw-label-primary: #eceef2;
+    --dsw-label-secondary: #9aa2b1;
+    --dsw-label-tertiary: #6d7584;
+    --dsw-brand: #8aa0ff;
+    --dsw-brand-fg: #0f1320;
+    --dsw-brand-soft: rgba(138, 160, 255, 0.14);
+    --dsw-danger: #f0786f;
+    --dsw-success: #45c486;
+    --dsw-scrim: rgba(0, 0, 0, 0.48);
+    --dsw-shadow-dialog: 0 26px 70px rgba(0, 0, 0, 0.54), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --dsw-shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --dsw-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  }
+
+  /* 模拟 DSH 工作区背景（直观验证设置项实时联动） */
+  .mock-host {
+    position: relative;
+    min-height: 560px;
+    border-radius: 14px;
+    border: 1px solid var(--dsw-border-l2);
+    background: var(--dsw-bg-base);
+    color: var(--dsw-label-primary);
+    overflow: hidden;
+    display: flex;
+    transition: background-color 200ms var(--ease-smooth), color 200ms var(--ease-smooth);
+  }
+  .mock-chat {
+    flex: 1;
+    min-width: 0;
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    opacity: 0.55;
+  }
+  .mock-monitor {
+    flex: 0 0 auto;
+    width: 248px;
+    border-left: 1px solid var(--dsw-border-l1);
+    background: var(--dsw-bg-layer-2);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    transition: width 220ms var(--ease-out);
+  }
+  .mock-monitor[data-width="220"] { width: 192px; }
+  .mock-monitor[data-width="300"] { width: 248px; }
+  .mock-monitor[data-width="460"] { width: 312px; }
+  .mock-card {
+    border-radius: 10px;
+    border: 1px solid var(--dsw-border-l1);
+    background: var(--dsw-bg-layer-1);
+    padding: 9px 10px;
+  }
+  .mock-speed {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--dsw-brand-soft);
+    color: var(--dsw-brand);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    transition: opacity 160ms var(--ease-out), transform 180ms var(--ease-out);
+  }
+  .mock-speed[data-hidden="true"] {
+    opacity: 0;
+    transform: scale(0.9);
+    pointer-events: none;
+  }
+  .mock-speed-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--dsw-brand);
+  }
+
+  /* =========================================================================
+     极简高定设置弹窗（560 × 440 px，零装饰噪点）
+     ========================================================================= */
+  .dsse-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: var(--dsw-scrim);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    transition: opacity 160ms var(--ease-out);
+  }
+  .dsse-layer[data-open="false"] {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .dsse-dialog {
+    width: min(560px, 100%);
+    height: min(440px, calc(100% - 16px));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 14px;
+    border: 1px solid var(--dsw-border-l2);
+    background: var(--dsw-bg-layer-1);
+    color: var(--dsw-label-primary);
+    box-shadow: var(--dsw-shadow-dialog);
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    transition: opacity 170ms var(--ease-out), transform 220ms var(--ease-spring);
+  }
+  .dsse-layer[data-open="false"] .dsse-dialog {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+    transition: opacity 140ms var(--ease-out), transform 150ms var(--ease-out);
+  }
+
+  .dsse-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 14px 12px 18px;
+    border-bottom: 1px solid var(--dsw-border-l1);
+  }
+  .dsse-title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .dsse-head-right { display: flex; align-items: center; gap: 10px; }
+  .dsse-status {
+    font-size: 11.5px;
+    color: var(--dsw-success);
+    opacity: 0;
+    transform: translateY(2px);
+    transition: opacity 150ms var(--ease-out), transform 170ms var(--ease-out);
+    pointer-events: none;
+  }
+  .dsse-status[data-tone="error"] { color: var(--dsw-danger); }
+  .dsse-status[data-tone="muted"] { color: var(--dsw-label-secondary); }
+  .dsse-status[data-show="true"] { opacity: 1; transform: translateY(0); }
+
+  .dsse-icon-close {
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--dsw-label-tertiary);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background-color 130ms var(--ease-smooth), color 130ms var(--ease-smooth), transform 120ms var(--ease-out);
+  }
+  .dsse-icon-close:hover { background: var(--dsw-bg-layer-2); color: var(--dsw-label-primary); }
+  .dsse-icon-close:active { transform: scale(0.93); }
+
+  .dsse-body-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 144px minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .dsse-nav {
+    border-right: 1px solid var(--dsw-border-l1);
+    background: var(--dsw-bg-layer-2);
+    padding: 10px 8px;
+  }
+  .dsse-nav-list {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .dsse-nav-pill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--dsw-bg-layer-1);
+    border: 1px solid var(--dsw-border-l1);
+    box-shadow: 0 1px 3px rgba(15, 17, 21, 0.05);
+    transition: transform 200ms var(--ease-spring);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .dsse-nav-pill::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 2.5px;
+    border-radius: 0 2px 2px 0;
+    background: var(--dsw-brand);
+  }
+  .dsse-nav-btn {
+    position: relative;
+    z-index: 1;
+    height: 32px;
+    padding: 0 10px 0 11px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--dsw-label-secondary);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+    transition: color 140ms var(--ease-smooth);
+  }
+  .dsse-nav-btn:hover { color: var(--dsw-label-primary); }
+  .dsse-nav-btn[aria-selected="true"] { color: var(--dsw-label-primary); font-weight: 600; }
+  .dsse-nav-btn[aria-selected="true"] svg { color: var(--dsw-brand); }
+  .dsse-nav-btn svg { width: 14px; height: 14px; flex: 0 0 auto; }
+
+  .dsse-pane {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 20px;
+    scrollbar-width: thin;
+  }
+  .dsse-pane::-webkit-scrollbar { width: 4px; }
+  .dsse-pane::-webkit-scrollbar-thumb { background: var(--dsw-border-l3); border-radius: 2px; }
+
+  @keyframes dsse-tab-in {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .dsse-tabpanel {
+    display: flex;
+    flex-direction: column;
+    animation: dsse-tab-in 170ms var(--ease-out) backwards;
+  }
+  .dsse-tabpanel[hidden] { display: none; }
+
+  .dsse-sec-title {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--dsw-label-tertiary);
+  }
+
+  .dsse-card-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .dsse-vcard {
+    position: relative;
+    text-align: left;
+    padding: 9px 10px 10px;
+    border-radius: 10px;
+    border: 1.5px solid var(--dsw-border-l2);
+    background: var(--dsw-bg-layer-2);
+    color: var(--dsw-label-primary);
+    cursor: pointer;
+    transition: border-color 150ms var(--ease-smooth), background-color 150ms var(--ease-smooth), transform 130ms var(--ease-out);
+  }
+  .dsse-vcard:hover { border-color: var(--dsw-border-l3); background: var(--dsw-bg-layer-1); }
+  .dsse-vcard:active { transform: scale(0.985); }
+  .dsse-vcard[aria-pressed="true"] {
+    border-color: var(--dsw-brand);
+    background: var(--dsw-bg-layer-1);
+  }
+  .dsse-wire {
+    height: 40px;
+    border-radius: 6px;
+    border: 1px solid var(--dsw-border-l1);
+    background: var(--dsw-bg-base);
+    padding: 6px 8px;
+    margin-bottom: 7px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+  }
+  .wire-bar {
+    height: 4px;
+    border-radius: 99px;
+    background: var(--dsw-border-l2);
+    transition: background-color 180ms var(--ease-out), width 200ms var(--ease-out);
+  }
+  .dsse-vcard[aria-pressed="true"] .wire-bar.lead { background: var(--dsw-brand); }
+  .wire-tiles {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+  .wire-tile {
+    height: 18px;
+    border-radius: 4px;
+    background: var(--dsw-bg-layer-2);
+    border: 1px solid var(--dsw-border-l1);
+    transition: background-color 180ms var(--ease-out), border-color 180ms var(--ease-out);
+  }
+  .dsse-vcard[aria-pressed="true"] .wire-tile:nth-child(1),
+  .dsse-vcard[aria-pressed="true"] .wire-tile:nth-child(2) {
+    background: var(--dsw-brand-soft);
+    border-color: color-mix(in srgb, var(--dsw-brand) 36%, transparent);
+  }
+  .dsse-vcard-name {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .dsse-vcard-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--dsw-brand);
+    opacity: 0;
+    transform: scale(0.4);
+    transition: opacity 150ms var(--ease-out), transform 190ms var(--ease-spring);
+  }
+  .dsse-vcard[aria-pressed="true"] .dsse-vcard-dot { opacity: 1; transform: scale(1); }
+
+  .dsse-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 44px;
+    padding: 8px 0;
+  }
+  .dsse-row + .dsse-row { border-top: 1px solid var(--dsw-border-l1); }
+  .dsse-row[data-disabled="true"] { opacity: 0.48; }
+
+  @keyframes dsse-row-shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-3px); }
+    60% { transform: translateX(3px); }
+    85% { transform: translateX(-1.5px); }
+  }
+  .dsse-row[data-shake="true"] { animation: dsse-row-shake 240ms var(--ease-out); }
+
+  .dsse-row-text { min-width: 0; flex: 1; }
+  .dsse-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--dsw-label-primary);
+    line-height: 1.35;
+  }
+  .dsse-sub {
+    display: block;
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--dsw-label-tertiary);
+    line-height: 1.35;
+  }
+
+  .dsse-switch {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    flex: 0 0 auto;
+    cursor: pointer;
+    display: inline-flex;
+  }
+  .dsse-switch[data-disabled="true"] { cursor: not-allowed; }
+  .dsse-switch input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: inherit;
+    z-index: 2;
+  }
+  .dsse-track {
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--dsw-border-l3);
+    transition: background-color 160ms var(--ease-out);
+  }
+  .dsse-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    background: #ffffff;
+    box-shadow: var(--dsw-thumb-shadow);
+    transition: transform 200ms var(--ease-spring), width 110ms var(--ease-out);
+    pointer-events: none;
+  }
+  .dsse-switch:not([data-disabled="true"]):active .dsse-thumb { width: 19px; }
+  .dsse-switch input:checked + .dsse-track { background: var(--dsw-brand); }
+  .dsse-switch input:checked + .dsse-track + .dsse-thumb { transform: translateX(16px); }
+  .dsse-switch:not([data-disabled="true"]):active input:checked + .dsse-track + .dsse-thumb { transform: translateX(13px); }
+  .dsse-switch input:focus-visible + .dsse-track { outline: 2px solid var(--dsw-brand); outline-offset: 2px; }
+
+  .dsse-seg {
+    position: relative;
+    display: inline-grid;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--dsw-bg-layer-2);
+    border: 1px solid var(--dsw-border-l1);
+    flex: 0 0 auto;
+  }
+  .dsse-seg-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 112px; }
+  .dsse-seg-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 162px; }
+  .dsse-seg-thumb {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    border-radius: 6px;
+    background: var(--dsw-bg-layer-1);
+    box-shadow: 0 1px 2px rgba(15, 17, 21, 0.08);
+    transition: transform 200ms var(--ease-spring);
+    pointer-events: none;
+  }
+  .dsse-seg-2 .dsse-seg-thumb { width: calc(50% - 2px); }
+  .dsse-seg-3 .dsse-seg-thumb { width: calc(33.333% - 1.5px); }
+  .dsse-seg[data-index="1"] .dsse-seg-thumb { transform: translateX(100%); }
+  .dsse-seg[data-index="2"] .dsse-seg-thumb { transform: translateX(200%); }
+  .dsse-seg-btn {
+    position: relative;
+    z-index: 1;
+    border: 0;
+    background: transparent;
+    color: var(--dsw-label-secondary);
+    padding: 4px 8px;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 140ms var(--ease-smooth);
+  }
+  .dsse-seg-btn[aria-pressed="true"] { color: var(--dsw-label-primary); font-weight: 600; }
+
+  .dsse-fold {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition: grid-template-rows 200ms var(--ease-out), opacity 150ms var(--ease-out);
+  }
+  .dsse-fold[data-open="false"] { grid-template-rows: 0fr; opacity: 0; }
+  .dsse-fold-inner { overflow: hidden; }
+  .dsse-sublist {
+    margin: 2px 0 6px 6px;
+    padding-left: 12px;
+    border-left: 1.5px solid var(--dsw-border-l2);
+  }
+  .dsse-sublist .dsse-row { min-height: 38px; padding: 6px 0; border-top: 0; }
+  .dsse-sublist .dsse-label { font-size: 12.5px; color: var(--dsw-label-secondary); font-weight: 400; }
+
+  .dsse-inline-action {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px;
+    margin-bottom: 6px;
+    border-radius: 7px;
+    background: var(--dsw-bg-layer-2);
+    font-size: 11.5px;
+    color: var(--dsw-label-secondary);
+  }
+  .dsse-text-link {
+    border: 0;
+    background: transparent;
+    color: var(--dsw-brand);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 5px;
+  }
+  .dsse-text-link:hover { background: var(--dsw-brand-soft); }
+
+  .dsse-combo { position: relative; width: 184px; flex: 0 0 auto; }
+  .dsse-combo-btn {
+    width: 100%;
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 8px;
+    border: 1px solid var(--dsw-border-l2);
+    background: var(--dsw-bg-layer-1);
+    color: var(--dsw-label-primary);
+    font: inherit;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    cursor: pointer;
+    transition: border-color 140ms;
+  }
+  .dsse-combo-btn:hover { border-color: var(--dsw-border-l3); }
+  .dsse-combo[data-open="true"] .dsse-combo-btn { border-color: var(--dsw-brand); }
+  .dsse-combo-pop {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 5px);
+    width: 244px;
+    border-radius: 10px;
+    border: 1px solid var(--dsw-border-l2);
+    background: var(--dsw-bg-layer-1);
+    box-shadow: var(--dsw-shadow-pop);
+    z-index: 40;
+    overflow: hidden;
+    transform-origin: top right;
+    opacity: 0;
+    transform: translateY(-4px) scale(0.95);
+    pointer-events: none;
+    transition: opacity 140ms var(--ease-out), transform 170ms var(--ease-spring);
+  }
+  .dsse-combo[data-open="true"] .dsse-combo-pop {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+  }
+  .dsse-combo-search {
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    border-bottom: 1px solid var(--dsw-border-l1);
+    background: var(--dsw-bg-layer-2);
+    color: var(--dsw-label-primary);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+  .dsse-combo-list { max-height: 176px; overflow-y: auto; padding: 4px; }
+  .dsse-combo-group {
+    padding: 5px 8px 2px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--dsw-label-tertiary);
+  }
+  .dsse-combo-opt {
+    width: 100%;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--dsw-label-primary);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+  .dsse-combo-opt:hover { background: var(--dsw-bg-layer-2); }
+  .dsse-combo-opt[aria-selected="true"] {
+    color: var(--dsw-brand);
+    font-weight: 600;
+    background: var(--dsw-brand-soft);
+  }
+
+  .dsse-foot {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--dsw-border-l1);
+    background: var(--dsw-bg-layer-2);
+  }
+  .dsse-foot-note { font-size: 11px; color: var(--dsw-label-tertiary); }
+  .dsse-foot-btns { display: flex; align-items: center; gap: 6px; }
+  .dsse-btn-ghost {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 0;
+    background: transparent;
+    color: var(--dsw-label-secondary);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background-color 130ms, color 130ms, transform 110ms var(--ease-out);
+  }
+  .dsse-btn-ghost:hover { background: var(--dsw-bg-layer-3); color: var(--dsw-label-primary); }
+  .dsse-btn-ghost[data-confirm="true"] { color: var(--dsw-danger); font-weight: 600; }
+  .dsse-btn-ghost:active { transform: scale(0.97); }
+  .dsse-btn-primary {
+    height: 30px;
+    padding: 0 13px;
+    border-radius: 7px;
+    border: 0;
+    background: var(--dsw-brand);
+    color: var(--dsw-brand-fg);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: opacity 130ms, transform 110ms var(--ease-out);
+  }
+  .dsse-btn-primary:hover { opacity: 0.9; }
+  .dsse-btn-primary:active { transform: scale(0.97); }
+
+  .dsh-stage[data-viewport="compact"] .dsse-dialog {
+    width: min(400px, 100%);
+    height: min(480px, calc(100% - 16px));
+  }
+  .dsh-stage[data-viewport="compact"] .dsse-body-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .dsh-stage[data-viewport="compact"] .dsse-nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--dsw-border-l1);
+    padding: 7px 12px;
+  }
+  .dsh-stage[data-viewport="compact"] .dsse-nav-list {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+  .dsh-stage[data-viewport="compact"] .dsse-nav-pill { display: none; }
+  .dsh-stage[data-viewport="compact"] .dsse-nav-btn { justify-content: center; padding: 0 6px; height: 30px; }
+  .dsh-stage[data-viewport="compact"] .dsse-nav-btn[aria-selected="true"] {
+    background: var(--dsw-bg-layer-1);
+    border: 1px solid var(--dsw-border-l2);
+  }
+
+  .dsh-stage[data-motion="reduced"] *,
+  .dsh-stage[data-motion="reduced"] *::before,
+  .dsh-stage[data-motion="reduced"] *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dsh-stage *, .dsh-stage *::before, .dsh-stage *::after {
+      animation-duration: 0.001ms !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="bar">
+      <div class="bar-title">
+        <strong>37 · ui-evolve 设置原型</strong>
+        <span>快捷键：1/2/3 切页 · Esc 开合（零外网依赖，离线可用）</span>
+      </div>
+      <div class="bar-ctrls">
+        <div class="seg-wrap" role="group" aria-label="主题">
+          <button id="btn-theme-light" type="button" class="seg-tab" aria-pressed="true">浅色</button>
+          <button id="btn-theme-dark" type="button" class="seg-tab" aria-pressed="false">深色</button>
+        </div>
+        <div class="seg-wrap" role="group" aria-label="视口">
+          <button id="btn-vp-wide" type="button" class="seg-tab" aria-pressed="true">桌面 560px</button>
+          <button id="btn-vp-compact" type="button" class="seg-tab" aria-pressed="false">窄屏 400px</button>
+        </div>
+        <label class="chk-pill">
+          <input id="chk-fail" type="checkbox">
+          <span>模拟保存失败</span>
+        </label>
+        <button id="btn-reopen" type="button" class="btn-replay">重播入场</button>
+      </div>
+    </div>
+
+    <div id="stage" class="dsh-stage" data-dsh-theme="light" data-motion="rich" data-viewport="wide">
+      <div class="mock-host">
+        <div class="mock-chat">
+          <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--dsw-border-l1);padding-bottom:8px;font-size:12px">
+            <span style="font-weight:600">DeepSeek Harness</span>
+            <span style="color:var(--dsw-label-tertiary)">列宽 <strong id="bg-width-readout">300px</strong></span>
+          </div>
+          <div style="align-self:flex-end;padding:7px 11px;border-radius:10px;background:var(--dsw-bg-layer-2);font-size:12px">重构 ui-evolve 设置界面并对齐极简 UI 规范</div>
+          <div style="font-size:12px;color:var(--dsw-label-secondary)">改动左侧设置项，背景监视列与底部建议会即时联动预览。</div>
+          <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">
+            <div id="bg-chips" style="display:flex;flex-wrap:wrap;gap:5px">
+              <span style="font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--dsw-border-l2);background:var(--dsw-bg-layer-2)">对齐实现细节 ↵</span>
+              <span style="font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--dsw-border-l2);background:var(--dsw-bg-layer-2)">检查窄屏适配 ↵</span>
+              <span id="bg-chip-3" style="font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--dsw-border-l2);background:var(--dsw-bg-layer-2)">启动开发分支 ↵</span>
+            </div>
+            <div style="padding:8px 11px;border-radius:9px;border:1px solid var(--dsw-border-l2);background:var(--dsw-bg-layer-1);font-size:11.5px;color:var(--dsw-label-tertiary);display:flex;align-items:center;gap:6px">
+              <span id="bg-ghost-text" style="font-style:italic">按 Tab 采纳下一轮建议…</span>
+              <span id="bg-ghost-key" style="font-size:10px;padding:0 4px;border-radius:4px;border:1px solid var(--dsw-border-l2)">Tab</span>
+            </div>
+          </div>
+        </div>
+
+        <aside id="bg-monitor" class="mock-monitor" data-width="300">
+          <div class="mock-card">
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:7px">
+              <span style="font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;background:var(--dsw-brand-soft);color:var(--dsw-brand)">建议 2</span>
+              <span id="bg-speed" class="mock-speed" style="margin-left:auto" data-hidden="false">
+                <span class="mock-speed-dot"></span><span>52</span><span style="font-size:9px;opacity:.75">tok/s</span>
+              </span>
+            </div>
+            <div style="font-size:11px;color:var(--dsw-label-secondary);padding-top:6px;border-top:1px solid var(--dsw-border-l1)">
+              <strong id="bg-topcard-label" style="color:var(--dsw-label-primary)">上一轮总结</strong>
+            </div>
+            <div id="bg-topcard-body" style="margin-top:4px;font-size:11px;color:var(--dsw-label-tertiary);line-height:1.45">
+              本轮已对齐 37 号设计方案。
+            </div>
+          </div>
+          <div class="mock-card" style="font-size:11px;color:var(--dsw-label-secondary)">
+            <div style="font-weight:600;color:var(--dsw-label-primary);margin-bottom:4px">技能与 MCP</div>
+            <div style="display:flex;gap:4px">
+              <span style="padding:2px 6px;border-radius:99px;background:var(--dsw-bg-layer-2)">ui-evolve</span>
+              <span style="padding:2px 6px;border-radius:99px;background:var(--dsw-bg-layer-2)">emil-design</span>
+            </div>
+          </div>
+        </aside>
+
+        <div id="layer" class="dsse-layer" data-open="true" role="presentation">
+          <section class="dsse-dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+            <header class="dsse-head">
+              <h2 id="dlg-title" class="dsse-title">面板设置</h2>
+              <div class="dsse-head-right">
+                <span id="save-status" class="dsse-status" data-show="false" role="status" aria-live="polite">已保存</span>
+                <button id="btn-close-x" class="dsse-icon-close" type="button" aria-label="关闭" title="Esc">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+            </header>
+
+            <div class="dsse-body-grid">
+              <nav class="dsse-nav" aria-label="设置分类">
+                <div class="dsse-nav-list" role="tablist">
+                  <div id="nav-pill" class="dsse-nav-pill" aria-hidden="true"></div>
+                  <button class="dsse-nav-btn" role="tab" data-tab="appearance" aria-selected="true" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+                    <span>外观</span>
+                  </button>
+                  <button class="dsse-nav-btn" role="tab" data-tab="ai" aria-selected="false" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>
+                    <span>智能辅助</span>
+                  </button>
+                  <button class="dsse-nav-btn" role="tab" data-tab="shortcuts" aria-selected="false" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                    <span>快捷操作</span>
+                  </button>
+                </div>
+              </nav>
+
+              <main class="dsse-pane">
+                <section id="panel-appearance" class="dsse-tabpanel" role="tabpanel">
+                  <h3 class="dsse-sec-title">顶部主卡</h3>
+                  <div class="dsse-card-grid">
+                    <button id="vc-recap" class="dsse-vcard" type="button" aria-pressed="true">
+                      <div class="dsse-wire">
+                        <div class="wire-bar lead" style="width:38%"></div>
+                        <div class="wire-bar" style="width:88%"></div>
+                        <div class="wire-bar" style="width:66%"></div>
+                      </div>
+                      <div class="dsse-vcard-name">
+                        <span>上一轮总结</span>
+                        <span class="dsse-vcard-dot" aria-hidden="true"></span>
+                      </div>
+                    </button>
+                    <button id="vc-quick" class="dsse-vcard" type="button" aria-pressed="false">
+                      <div class="dsse-wire">
+                        <div class="wire-tiles">
+                          <div class="wire-tile"></div><div class="wire-tile"></div><div class="wire-tile"></div><div class="wire-tile"></div>
+                        </div>
+                      </div>
+                      <div class="dsse-vcard-name">
+                        <span>快捷操作</span>
+                        <span class="dsse-vcard-dot" aria-hidden="true"></span>
+                      </div>
+                    </button>
+                  </div>
+
+                  <div class="dsse-row" id="row-width">
+                    <div class="dsse-row-text"><span class="dsse-label">监视列宽度</span></div>
+                    <div id="seg-width" class="dsse-seg dsse-seg-3" data-index="1" role="group" aria-label="监视列宽度">
+                      <span class="dsse-seg-thumb" aria-hidden="true"></span>
+                      <button class="dsse-seg-btn" type="button" data-val="220" title="220 px" aria-pressed="false">窄</button>
+                      <button class="dsse-seg-btn" type="button" data-val="300" title="300 px" aria-pressed="true">标准</button>
+                      <button class="dsse-seg-btn" type="button" data-val="460" title="460 px" aria-pressed="false">宽</button>
+                    </div>
+                  </div>
+
+                  <div class="dsse-row" id="row-speed">
+                    <div class="dsse-row-text"><span class="dsse-label">顶栏速度胶囊</span></div>
+                    <label class="dsse-switch">
+                      <input id="sw-speed" type="checkbox" checked>
+                      <span class="dsse-track"></span>
+                      <span class="dsse-thumb"></span>
+                    </label>
+                  </div>
+
+                  <div class="dsse-row" id="row-motion">
+                    <div class="dsse-row-text"><span class="dsse-label">精简动效</span></div>
+                    <label class="dsse-switch">
+                      <input id="sw-reduced" type="checkbox">
+                      <span class="dsse-track"></span>
+                      <span class="dsse-thumb"></span>
+                    </label>
+                  </div>
+                </section>
+
+                <section id="panel-ai" class="dsse-tabpanel" role="tabpanel" hidden>
+                  <div class="dsse-row" id="row-summary" data-disabled="false">
+                    <div class="dsse-row-text"><span class="dsse-label">每轮自动总结</span></div>
+                    <label id="wrap-sw-summary" class="dsse-switch" data-disabled="false">
+                      <input id="sw-summary" type="checkbox" checked>
+                      <span class="dsse-track"></span>
+                      <span class="dsse-thumb"></span>
+                    </label>
+                  </div>
+
+                  <div id="fold-summary-lock" class="dsse-fold" data-open="false">
+                    <div class="dsse-fold-inner">
+                      <div class="dsse-inline-action">
+                        <span>已随快捷卡暂停</span>
+                        <button id="btn-switch-recap" class="dsse-text-link" type="button">切回总结</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="dsse-row" id="row-suggest" style="border-top:1px solid var(--dsw-border-l1)">
+                    <div class="dsse-row-text"><span class="dsse-label">下一轮建议</span></div>
+                    <label class="dsse-switch">
+                      <input id="sw-suggest" type="checkbox" checked>
+                      <span class="dsse-track"></span>
+                      <span class="dsse-thumb"></span>
+                    </label>
+                  </div>
+
+                  <div id="fold-suggest" class="dsse-fold" data-open="true">
+                    <div class="dsse-fold-inner">
+                      <div class="dsse-sublist">
+                        <div class="dsse-row" id="row-suggest-count">
+                          <div class="dsse-row-text"><span class="dsse-label">建议条数</span></div>
+                          <div id="seg-count" class="dsse-seg dsse-seg-2" data-index="1" role="group" aria-label="建议条数">
+                            <span class="dsse-seg-thumb" aria-hidden="true"></span>
+                            <button class="dsse-seg-btn" type="button" data-val="2" aria-pressed="false">2 条</button>
+                            <button class="dsse-seg-btn" type="button" data-val="3" aria-pressed="true">3 条</button>
+                          </div>
+                        </div>
+                        <div class="dsse-row" id="row-suggest-surface">
+                          <div class="dsse-row-text"><span class="dsse-label">展示方式</span></div>
+                          <div id="seg-surface" class="dsse-seg dsse-seg-3" data-index="0" role="group" aria-label="展示方式">
+                            <span class="dsse-seg-thumb" aria-hidden="true"></span>
+                            <button class="dsse-seg-btn" type="button" data-val="both" aria-pressed="true">全部</button>
+                            <button class="dsse-seg-btn" type="button" data-val="chips" aria-pressed="false">芯片</button>
+                            <button class="dsse-seg-btn" type="button" data-val="ghost" aria-pressed="false">幽灵</button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="dsse-row" id="row-model">
+                    <div class="dsse-row-text">
+                      <span class="dsse-label">辅助模型</span>
+                      <span class="dsse-sub">摘要与建议共用</span>
+                    </div>
+                    <div id="model-combo" class="dsse-combo" data-open="false">
+                      <button id="model-trigger" class="dsse-combo-btn" type="button" aria-haspopup="listbox" aria-expanded="false">
+                        <span id="model-trigger-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">跟随当前会话</span>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+                      </button>
+                      <div class="dsse-combo-pop" role="listbox">
+                        <input id="model-search" class="dsse-combo-search" type="text" placeholder="搜索模型…">
+                        <div id="model-list" class="dsse-combo-list"></div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section id="panel-shortcuts" class="dsse-tabpanel" role="tabpanel" hidden>
+                  <div class="dsse-row" id="row-agent-sc">
+                    <div class="dsse-row-text">
+                      <span class="dsse-label">允许模型推荐快捷方式</span>
+                      <span class="dsse-sub">写入会话建议带 · 工具注册需重启</span>
+                    </div>
+                    <label class="dsse-switch">
+                      <input id="sw-agent-sc" type="checkbox" checked>
+                      <span class="dsse-track"></span>
+                      <span class="dsse-thumb"></span>
+                    </label>
+                  </div>
+                  <p style="margin:14px 0 0;font-size:11.5px;color:var(--dsw-label-tertiary)">
+                    技能检测相关设置位于 <code style="font-family:var(--mono)">@revxz/dsh-skill-evolve</code>
+                  </p>
+                </section>
+              </main>
+            </div>
+
+            <footer class="dsse-foot">
+              <span class="dsse-foot-note">部分设置重启后恢复</span>
+              <div class="dsse-foot-btns">
+                <button id="btn-reset" class="dsse-btn-ghost" data-confirm="false" type="button">恢复默认</button>
+                <button id="btn-done" class="dsse-btn-primary" type="button">完成</button>
+              </div>
+            </footer>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const DEFAULTS = {
+    topCard: 'recap',
+    monitorWidth: 300,
+    showSpeedBadge: true,
+    reducedMotion: false,
+    panelSummary: true,
+    panelSuggestions: true,
+    suggestionCount: 3,
+    suggestSurface: 'both',
+    model: '',
+    agentShortcuts: true,
+  };
+  let state = { ...DEFAULTS };
+  let statusTimer = null;
+  let resetTimer = null;
+
+  const MODELS = [
+    { group: '默认', value: '', label: '跟随当前会话' },
+    { group: 'DeepSeek', value: 'deepseek\u0000deepseek-chat', label: 'DeepSeek Chat' },
+    { group: 'DeepSeek', value: 'deepseek\u0000deepseek-reasoner', label: 'DeepSeek Reasoner' },
+    { group: 'Anthropic', value: 'anthropic\u0000claude-haiku-4-5', label: 'Claude Haiku 4.5' },
+    { group: 'Anthropic', value: 'anthropic\u0000claude-sonnet-4-5', label: 'Claude Sonnet 4.5' },
+    { group: 'OpenAI', value: 'openai\u0000gpt-4.1-mini', label: 'GPT-4.1 mini' },
+    { group: 'Google', value: 'google\u0000gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+  ];
+
+  const stage = document.getElementById('stage');
+  const layer = document.getElementById('layer');
+  const failChk = document.getElementById('chk-fail');
+  const statusEl = document.getElementById('save-status');
+
+  const isReduced = () => state.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function flashStatus(text, tone = 'ok') {
+    statusEl.textContent = text;
+    statusEl.dataset.tone = tone;
+    statusEl.dataset.show = 'true';
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { statusEl.dataset.show = 'false'; }, 1400);
+  }
+
+  function shakeRow(id) {
+    const el = document.getElementById(id);
+    if (!el || isReduced()) return;
+    el.dataset.shake = 'false';
+    void el.offsetWidth;
+    el.dataset.shake = 'true';
+    setTimeout(() => { el.dataset.shake = 'false'; }, 250);
+  }
+
+  function applyPatch(patch, { rowId, label = '已保存' } = {}) {
+    if (failChk.checked) {
+      if (rowId) shakeRow(rowId);
+      flashStatus('保存失败', 'error');
+      render();
+      return false;
+    }
+    state = { ...state, ...patch };
+    render();
+    flashStatus(label, label === '已应用' ? 'muted' : 'ok');
+    return true;
+  }
+
+  const navBtns = Array.from(document.querySelectorAll('.dsse-nav-btn'));
+  const navPill = document.getElementById('nav-pill');
+  function switchTab(tab) {
+    navBtns.forEach((btn, idx) => {
+      const sel = btn.dataset.tab === tab;
+      btn.setAttribute('aria-selected', String(sel));
+      if (sel) navPill.style.transform = `translateY(${idx * 34}px)`;
+    });
+    ['appearance', 'ai', 'shortcuts'].forEach((id) => {
+      document.getElementById(`panel-${id}`).hidden = id !== tab;
+    });
+  }
+  navBtns.forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+  const combo = document.getElementById('model-combo');
+  const modelSearch = document.getElementById('model-search');
+  const modelList = document.getElementById('model-list');
+  function renderModels(q = '') {
+    const query = q.trim().toLowerCase();
+    modelList.innerHTML = '';
+    const groups = new Map();
+    MODELS.forEach((m) => {
+      if (query && !`${m.group} ${m.label} ${m.value}`.toLowerCase().includes(query)) return;
+      if (!groups.has(m.group)) groups.set(m.group, []);
+      groups.get(m.group).push(m);
+    });
+    if (groups.size === 0) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding:12px;text-align:center;font-size:11.5px;color:var(--dsw-label-tertiary)';
+      empty.textContent = '无匹配模型';
+      modelList.appendChild(empty);
+      return;
+    }
+    groups.forEach((items, gName) => {
+      const g = document.createElement('div');
+      g.className = 'dsse-combo-group';
+      g.textContent = gName;
+      modelList.appendChild(g);
+      items.forEach((m) => {
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = 'dsse-combo-opt';
+        opt.setAttribute('aria-selected', String(state.model === m.value));
+        opt.textContent = m.label;
+        opt.addEventListener('click', () => {
+          combo.dataset.open = 'false';
+          document.getElementById('model-trigger').setAttribute('aria-expanded', 'false');
+          applyPatch({ model: m.value }, { rowId: 'row-model', label: '已应用' });
+        });
+        modelList.appendChild(opt);
+      });
+    });
+  }
+  document.getElementById('model-trigger').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const open = combo.dataset.open !== 'true';
+    combo.dataset.open = String(open);
+    ev.currentTarget.setAttribute('aria-expanded', String(open));
+    if (open) {
+      modelSearch.value = '';
+      renderModels('');
+      setTimeout(() => modelSearch.focus(), 16);
+    }
+  });
+  modelSearch.addEventListener('input', (ev) => renderModels(ev.target.value));
+  document.addEventListener('mousedown', (ev) => {
+    if (!combo.contains(ev.target)) {
+      combo.dataset.open = 'false';
+      document.getElementById('model-trigger').setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  document.getElementById('vc-recap').addEventListener('click', () => {
+    if (state.topCard !== 'recap') applyPatch({ topCard: 'recap' }, { label: '已保存' });
+  });
+  document.getElementById('vc-quick').addEventListener('click', () => {
+    if (state.topCard !== 'quick') applyPatch({ topCard: 'quick' }, { label: '已保存' });
+  });
+  document.querySelectorAll('#seg-width .dsse-seg-btn').forEach((b) => {
+    b.addEventListener('click', () => applyPatch({ monitorWidth: Number(b.dataset.val) }, { rowId: 'row-width', label: '已应用' }));
+  });
+  document.getElementById('sw-speed').addEventListener('change', (ev) => {
+    applyPatch({ showSpeedBadge: ev.target.checked }, { rowId: 'row-speed', label: '已保存' });
+  });
+  document.getElementById('sw-reduced').addEventListener('change', (ev) => {
+    applyPatch({ reducedMotion: ev.target.checked }, { rowId: 'row-motion', label: '已保存' });
+  });
+  document.getElementById('sw-summary').addEventListener('change', (ev) => {
+    applyPatch({ panelSummary: ev.target.checked }, { rowId: 'row-summary', label: '已应用' });
+  });
+  document.getElementById('btn-switch-recap').addEventListener('click', () => {
+    applyPatch({ topCard: 'recap', panelSummary: true }, { rowId: 'row-summary', label: '已保存' });
+  });
+  document.getElementById('sw-suggest').addEventListener('change', (ev) => {
+    applyPatch({ panelSuggestions: ev.target.checked }, { rowId: 'row-suggest', label: '已应用' });
+  });
+  document.querySelectorAll('#seg-count .dsse-seg-btn').forEach((b) => {
+    b.addEventListener('click', () => applyPatch({ suggestionCount: Number(b.dataset.val) }, { rowId: 'row-suggest-count', label: '已应用' }));
+  });
+  document.querySelectorAll('#seg-surface .dsse-seg-btn').forEach((b) => {
+    b.addEventListener('click', () => applyPatch({ suggestSurface: b.dataset.val }, { rowId: 'row-suggest-surface', label: '已保存' }));
+  });
+  document.getElementById('sw-agent-sc').addEventListener('change', (ev) => {
+    applyPatch({ agentShortcuts: ev.target.checked }, { rowId: 'row-agent-sc', label: '已应用' });
+  });
+
+  const resetBtn = document.getElementById('btn-reset');
+  resetBtn.addEventListener('click', () => {
+    if (resetBtn.dataset.confirm !== 'true') {
+      resetBtn.dataset.confirm = 'true';
+      resetBtn.textContent = '确认恢复？';
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        resetBtn.dataset.confirm = 'false';
+        resetBtn.textContent = '恢复默认';
+      }, 2500);
+      return;
+    }
+    clearTimeout(resetTimer);
+    resetBtn.dataset.confirm = 'false';
+    resetBtn.textContent = '恢复默认';
+    applyPatch({ ...DEFAULTS }, { label: '已恢复默认' });
+  });
+
+  const setOpen = (v) => { layer.dataset.open = String(v); };
+  document.getElementById('btn-close-x').addEventListener('click', () => setOpen(false));
+  document.getElementById('btn-done').addEventListener('click', () => setOpen(false));
+  layer.addEventListener('mousedown', (ev) => { if (ev.target === layer) setOpen(false); });
+  document.getElementById('btn-reopen').addEventListener('click', () => {
+    setOpen(false);
+    setTimeout(() => setOpen(true), 170);
+  });
+
+  const syncBar = () => {
+    const dark = stage.dataset.dshTheme === 'dark';
+    const compact = stage.dataset.viewport === 'compact';
+    document.documentElement.dataset.pageTheme = dark ? 'dark' : 'light';
+    document.getElementById('btn-theme-light').setAttribute('aria-pressed', String(!dark));
+    document.getElementById('btn-theme-dark').setAttribute('aria-pressed', String(dark));
+    document.getElementById('btn-vp-wide').setAttribute('aria-pressed', String(!compact));
+    document.getElementById('btn-vp-compact').setAttribute('aria-pressed', String(compact));
+  };
+  document.getElementById('btn-theme-light').addEventListener('click', () => { stage.dataset.dshTheme = 'light'; syncBar(); });
+  document.getElementById('btn-theme-dark').addEventListener('click', () => { stage.dataset.dshTheme = 'dark'; syncBar(); });
+  document.getElementById('btn-vp-wide').addEventListener('click', () => { stage.dataset.viewport = 'wide'; syncBar(); });
+  document.getElementById('btn-vp-compact').addEventListener('click', () => { stage.dataset.viewport = 'compact'; syncBar(); });
+
+  window.addEventListener('keydown', (ev) => {
+    if (document.activeElement === modelSearch) {
+      if (ev.key === 'Escape') { combo.dataset.open = 'false'; modelSearch.blur(); }
+      return;
+    }
+    if (ev.key === 'Escape') setOpen(layer.dataset.open !== 'true');
+    if (layer.dataset.open === 'true') {
+      if (ev.key === '1') switchTab('appearance');
+      if (ev.key === '2') switchTab('ai');
+      if (ev.key === '3') switchTab('shortcuts');
+    }
+  });
+
+  function render() {
+    stage.dataset.motion = state.reducedMotion ? 'reduced' : 'rich';
+    const isQuick = state.topCard === 'quick';
+    document.getElementById('vc-recap').setAttribute('aria-pressed', String(!isQuick));
+    document.getElementById('vc-quick').setAttribute('aria-pressed', String(isQuick));
+    document.getElementById('bg-topcard-label').textContent = isQuick ? '快捷操作' : '上一轮总结';
+    document.getElementById('bg-topcard-body').textContent = isQuick
+      ? '[ gate:fast ]  [ sync ]  [ verify ]'
+      : '本轮已对齐 37 号设计方案。';
+
+    const widths = [220, 300, 460];
+    const segW = document.getElementById('seg-width');
+    segW.dataset.index = String(Math.max(0, widths.indexOf(state.monitorWidth)));
+    segW.querySelectorAll('.dsse-seg-btn').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.val) === state.monitorWidth)));
+    document.getElementById('bg-monitor').dataset.width = String(state.monitorWidth);
+    document.getElementById('bg-width-readout').textContent = `${state.monitorWidth}px`;
+
+    document.getElementById('sw-speed').checked = state.showSpeedBadge;
+    document.getElementById('bg-speed').dataset.hidden = String(!state.showSpeedBadge);
+    document.getElementById('sw-reduced').checked = state.reducedMotion;
+
+    const effSummary = !isQuick && state.panelSummary;
+    const swSum = document.getElementById('sw-summary');
+    swSum.checked = effSummary;
+    swSum.disabled = isQuick;
+    document.getElementById('row-summary').dataset.disabled = String(isQuick);
+    document.getElementById('wrap-sw-summary').dataset.disabled = String(isQuick);
+    document.getElementById('fold-summary-lock').dataset.open = String(isQuick);
+
+    document.getElementById('sw-suggest').checked = state.panelSuggestions;
+    document.getElementById('fold-suggest').dataset.open = String(state.panelSuggestions);
+    const segC = document.getElementById('seg-count');
+    segC.dataset.index = state.suggestionCount === 3 ? '1' : '0';
+    segC.querySelectorAll('.dsse-seg-btn').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.val) === state.suggestionCount)));
+    const surfaces = ['both', 'chips', 'ghost'];
+    const segS = document.getElementById('seg-surface');
+    segS.dataset.index = String(Math.max(0, surfaces.indexOf(state.suggestSurface)));
+    segS.querySelectorAll('.dsse-seg-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.val === state.suggestSurface)));
+
+    const showChips = state.panelSuggestions && state.suggestSurface !== 'ghost';
+    const showGhost = state.panelSuggestions && state.suggestSurface !== 'chips';
+    document.getElementById('bg-chips').style.display = showChips ? 'flex' : 'none';
+    document.getElementById('bg-chip-3').style.display = state.suggestionCount >= 3 ? 'inline-block' : 'none';
+    document.getElementById('bg-ghost-text').style.opacity = showGhost ? '1' : '0.35';
+    document.getElementById('bg-ghost-text').textContent = showGhost ? '按 Tab 采纳下一轮建议…' : '输入消息…';
+    document.getElementById('bg-ghost-key').style.display = showGhost ? 'inline-block' : 'none';
+
+    const foundModel = MODELS.find((m) => m.value === state.model) || MODELS[0];
+    document.getElementById('model-trigger-label').textContent = foundModel.label;
+    document.getElementById('sw-agent-sc').checked = state.agentShortcuts;
+  }
+
+  syncBar();
+  switchTab('appearance');
+  render();
+})();
+</script>
+</body>
+</html>

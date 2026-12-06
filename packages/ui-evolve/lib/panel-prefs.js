@@ -22,11 +22,17 @@
  *
  * ## What is deliberately not here
  *
- * Every key except `topCard`. The other panel settings have a real row in the
- * plugin settings dialog and the host writes those; a second copy here would
- * be a split brain the moment the two disagreed, and there is no way to tell
- * which one the person meant. `topCard` has no settings row at all — the panel
- * switch is its only control — which is why it is the one that has to be kept.
+ * Only keys with no row of their own in the host's plugin settings dialog.
+ * `topCard` and the three panel-only display preferences (`showSpeedBadge`,
+ * `suggestSurface`, `reducedMotion`) are changed nowhere else, so the panel is
+ * their only control and losing them on restart reads as a broken switch. Every
+ * other panel setting has a real host row; a second copy here would be a split
+ * brain the moment the two disagreed, and there is no way to tell which one the
+ * person meant.
+ *
+ * The document shape did not change when the three keys were added, so the
+ * version stays at 1: a file written by the older build holds only `topCard`,
+ * which this build still accepts.
  *
  * @module @revxz/dsh-ui-evolve/lib/panel-prefs
  */
@@ -40,10 +46,13 @@ import { stateDir } from '@revxz/dsh-evolve-core'
 export const PANEL_PREFS_VERSION = 1
 
 /** The only keys this file may hold. A file with others is filtered on read. */
-export const PREFERRED_KEYS = Object.freeze(['topCard'])
+export const PREFERRED_KEYS = Object.freeze(['topCard', 'showSpeedBadge', 'suggestSurface', 'reducedMotion'])
 
 /** The values `topCard` may take, mirroring `config.js`. */
 export const TOP_CARDS = Object.freeze(['recap', 'quick'])
+
+/** The values `suggestSurface` may take, mirroring `config.js`. */
+export const SUGGEST_SURFACES = Object.freeze(['both', 'chips', 'ghost'])
 
 /**
  * Whether a value is one the panel would draw a card for.
@@ -53,6 +62,35 @@ export const TOP_CARDS = Object.freeze(['recap', 'quick'])
  */
 export function isTopCard(value) {
   return typeof value === 'string' && TOP_CARDS.includes(value)
+}
+
+/**
+ * Whether a value is a surface the next-step offer can use.
+ *
+ * @param {unknown} value - the candidate.
+ * @returns {boolean} true for a known surface.
+ */
+export function isSuggestSurface(value) {
+  return typeof value === 'string' && SUGGEST_SURFACES.includes(value)
+}
+
+/**
+ * Whether a key/value pair is one this build can apply.
+ *
+ * The type is per key, not "any JSON": a hand-edited `"showSpeedBadge": "no"` is
+ * truthy in JavaScript, and letting it through would make the switch read as on
+ * while the badge's own `!== false` guard also read it as on -- two answers to
+ * one question.
+ *
+ * @param {string} key - one of `PREFERRED_KEYS`.
+ * @param {unknown} value - the candidate.
+ * @returns {boolean} true when the pair is valid.
+ */
+export function isValidPref(key, value) {
+  if (key === 'topCard') return isTopCard(value)
+  if (key === 'suggestSurface') return isSuggestSurface(value)
+  if (key === 'showSpeedBadge' || key === 'reducedMotion') return typeof value === 'boolean'
+  return false
 }
 
 /**
@@ -140,10 +178,10 @@ export class PanelPrefs {
       ? parsed.prefs
       : {}
     for (const key of PREFERRED_KEYS) {
-      // Only a value this build can draw is accepted. A file naming a card that
-      // was removed in a later version would otherwise put the panel on a card
-      // that does not exist, which draws as nothing at all.
-      if (key === 'topCard' ? isTopCard(source[key]) : source[key] !== undefined) prefs[key] = source[key]
+      // Only a value this build can apply is accepted. A file naming a card or
+      // surface that was removed in a later version would otherwise put the
+      // panel in a state it cannot draw.
+      if (isValidPref(key, source[key]) === true) prefs[key] = source[key]
     }
     this.cached = { version: PANEL_PREFS_VERSION, prefs }
     return prefs
@@ -161,8 +199,13 @@ export class PanelPrefs {
    */
   async set(key, value) {
     if (PREFERRED_KEYS.includes(key) === false) return { ok: false, reason: `"${key}" is not a saved preference` }
-    if (key === 'topCard' && isTopCard(value) === false) {
-      return { ok: false, reason: `topCard must be one of ${TOP_CARDS.join(', ')}` }
+    if (isValidPref(key, value) === false) {
+      const allowed = key === 'topCard'
+        ? TOP_CARDS.join(', ')
+        : key === 'suggestSurface'
+          ? SUGGEST_SURFACES.join(', ')
+          : 'a boolean'
+      return { ok: false, reason: `${key} must be ${allowed}` }
     }
     // Queued behind the previous write, not run beside it. Two switches pressed
     // in the same frame would otherwise both read the old document, both build

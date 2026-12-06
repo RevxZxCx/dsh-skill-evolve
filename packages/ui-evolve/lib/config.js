@@ -164,5 +164,41 @@ export const Config = z.object({
    * the person already paid for), the strip is five rows in a corner, and a
    * feature nobody switches on is a feature nobody has.
    */
-  agentShortcuts: z.boolean().default(true)
+  agentShortcuts: z.boolean().default(true),
+
+  /**
+   * Draw the speed capsule in the panel's top row.
+   *
+   * The capsule keeps a request open for most of a second while a reply arrives,
+   * and an idle one holds a long poll on the server. That is the right price for
+   * a number a person glances at, but not for someone who never looks: turning
+   * this off unmounts the badge, so the `/speed` route stops receiving requests
+   * altogether (there is no timer left to turn off).
+   *
+   * No host settings row, like `topCard`: the panel is its only control, so it is
+   * one of the keys `lib/panel-prefs.js` remembers across restarts.
+   */
+  showSpeedBadge: z.boolean().default(true),
+
+  /**
+   * Which surface the next-step offer appears on.
+   *
+   * `both` keeps the three chips under a finished answer and the ghost line in
+   * an empty composer. `chips` and `ghost` keep one and drop the other, for a
+   * person who likes the offer but not one of the places it lands.
+   *
+   * A display choice only: `panelSuggestions` is the switch that stops the paid
+   * call, and it stays independent on purpose.
+   */
+  suggestSurface: z.union([z.const('both'), z.const('chips'), z.const('ghost')]).default('both'),
+
+  /**
+   * Shorten every animation the panel draws.
+   *
+   * The host's `prefers-reduced-motion` remains the system-level answer; this is
+   * the same choice made per panel, for a person who wants the animations gone
+   * without changing it for every application. CSS gets a root attribute and the
+   * JS primitives (`reducedMotion()`) read this before they spawn anything.
+   */
+  reducedMotion: z.boolean().default(false)
 })
