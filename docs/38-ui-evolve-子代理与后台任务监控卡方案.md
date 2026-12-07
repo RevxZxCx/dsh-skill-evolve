@@ -1,6 +1,6 @@
 # 38 · `ui-evolve` 子代理与后台任务监控卡方案
 
-> **状态**：**已定稿（待开发 Agent 实施）**（2026-12-07）  
+> **状态**：**已实施**（2026-12-07，提交 `c2f2411`，两轮独立审查与四项验收 P2 修复均已闭环）  
 > **配套离线可交互原型**：[`prototypes/38-ui-evolve-activity-card.html`](./prototypes/38-ui-evolve-activity-card.html)（v2 极简去框版）  
 > **适用手册**：[`27-开发与集成手册.md`](./27-开发与集成手册.md) §2 / §7、[`28-性能审查手册.md`](./28-性能审查手册.md)、[`35-ui-evolve-UI设计与扩展规范手册.md`](./35-ui-evolve-UI设计与扩展规范手册.md)、[`37-ui-evolve-设置与候选审核界面重构方案.md`](./37-ui-evolve-设置与候选审核界面重构方案.md)  
 > **任务交接单**：[`tasks/2026-12-07-activity-card.md`](./tasks/2026-12-07-activity-card.md)

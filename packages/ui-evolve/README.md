@@ -130,7 +130,7 @@ this conversation. It is fed from host events only — `subagent/start`,
   `uiWorkspace.openSession` (the small side icon uses
   `sidebarRight.openResource`); clicking a job pins its preview. A running job
   can be stopped with `■`, then `■ 确认` within 2.5s, which calls
-  `jobs.kill(jobId, sessionId)` or falls back to `POST /activity { op: "kill" }`.
+  `jobs.kill(sessionId, jobId)` or falls back to `POST /activity { op: "kill" }`.
 - **Text is text.** Every stream fragment and log line is a JSX text node; this
   card never uses `innerHTML`.
 

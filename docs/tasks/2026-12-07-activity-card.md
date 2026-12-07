@@ -1,8 +1,8 @@
 ---
 id: task-20261207-activity-card
 title: 在 ui-evolve 新增「代理与任务」独立监控卡与后台任务三层进度引擎
-status: in_progress
-stage: Step 10/10（代码、测试、变异、两轮独立审查、宿主重启与真机交互验收均已完成）
+status: done
+stage: Step 10/10（已验收、文档收尾并结项）
 owner: impl-agent
 updated: 2026-12-07
 scope_files:
@@ -70,8 +70,8 @@ forbidden_files:
   - `client.js` 的 `<ActivityCard />`、左侧浮层、钉住、2.5s 二次确认终止与设置开关；
   - 新增 `test/job-progress.test.mjs`、`test/activity.test.mjs`、`scripts/mutate-activity.mjs`（29 锚点，0 survived / 0 not applied / 0 crashed）与 `scripts/mutation-progress.mjs`，并给全部变异脚本补 `[i/N]`/OSC 9;4 进度；
   - `docs/27` §3/§7、`docs/35` §4.6、`packages/ui-evolve/README.md` 已同步；`gate:fast` 通过（5744 passed / 0 failed，perf 0）；`gate:mutate --changed` 12 套全绿；
-  - 独立审查首轮 3 P1 / 7 P2 全修，delta 复核 1 P2 修复后 CONFIRMED，无新增 P0/P1/P2；宿主已重启，真实配对浏览器验证 `/activity`、`/activity-stream`、空态 0 占位、设置行与 Network。
+  - 独立审查首轮 3 P1 / 7 P2 全修，delta 复核 1 P2 修复后 CONFIRMED，无新增 P0/P1/P2；宿主已重启，真实配对浏览器验证 `/activity`、`/activity-stream`、空态 0 占位、设置行与 Network（提交 `c2f2411`，四项验收 P2 修复与文档收尾已完成）。
 - **未完成 / 阻塞点**：
   - 无。L1/L2 确定进度条与 ETA 需一条带分母的真实命令，当前由 `test/job-progress.test.mjs` 与 `scripts/mutate-activity.mjs` 覆盖；深色主题由 `test/tokens.test.mjs` 守门。
 - **下一步第一条动作**：
-  - 归档任务单；如后续要补 L1/L2 真机证据，在宿主里跑一条打印 `[i/N]` 的命令（例如 `npm run gate:mutate`）并观察卡片百分比/ETA。
+  - 已结项并完成文档状态收尾；如后续要补 L1/L2 真机证据，可在宿主里跑一条打印 `[i/N]` 的命令（例如 `npm run gate:mutate`）并观察卡片百分比/ETA。

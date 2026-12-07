@@ -13,7 +13,6 @@
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
-| [`2026-12-07-activity-card.md`](../tasks/2026-12-07-activity-card.md) | in_progress | Step 10/10（代码、测试、变异、两轮独立审查、宿主重启与真机交互验收均已完成） | impl-agent | 在 ui-evolve 新增「代理与任务」独立监控卡与后台任务三层进度引擎 |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
 
 ## 3. 待闭环真机验收 / 阻塞项
@@ -26,7 +25,8 @@
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
 | 2026-12-07 | status | S-20261207-workflow-guards / done | 流程优化三项护栏落地（审查并发≤3、禁空转轮询、防死锁 .mutate.lock）并收尾推送 | [`2026-12-07-status-workflow-guards.md`](./entries/2026-12-07-status-workflow-guards.md) |
-| 2026-12-07 | status | S-20261207-activity-card / verified | ui-evolve「代理与任务」活动卡与后台任务三层进度引擎落地并完成真机验收 | [`2026-12-07-status-activity-card.md`](./entries/2026-12-07-status-activity-card.md) |
+| 2026-12-07 | status | S-20261207-activity-card / superseded | ui-evolve「代理与任务」活动卡与后台任务三层进度引擎落地并完成真机验收 | [`2026-12-07-status-activity-card.md`](./entries/2026-12-07-status-activity-card.md) |
+| 2026-12-07 | status | S-20261207-activity-card-wrapup / done | ui-evolve「代理与任务」活动卡文档状态收尾与任务单结项 | [`2026-12-07-status-activity-card-wrapup.md`](./entries/2026-12-07-status-activity-card-wrapup.md) |
 | 2026-12-07 | review | R-20261207-workflow-guards / closed | 开发流程三项护栏独立审查：首轮 1 条 P2 过期锁清理竞态修复，delta 复核 0 发现 | [`2026-12-07-review-workflow-guards.md`](./entries/2026-12-07-review-workflow-guards.md) |
 | 2026-12-07 | review | R-20261207-activity-card / closed | 代理与任务活动卡独立审查：首轮 3 P1 / 7 P2 / 8 P3，delta 复核 1 P2 修复后 0 新增 P0/P1/P2 | [`2026-12-07-review-activity-card.md`](./entries/2026-12-07-review-activity-card.md) |
 | 2026-12-07 | decision | D-20261207-workflow-guards / applied | 流程优化三项护栏：审查并发≤3、禁空转轮询与防死锁变异互斥锁 | [`2026-12-07-decision-workflow-guards.md`](./entries/2026-12-07-decision-workflow-guards.md) |
@@ -39,7 +39,6 @@
 | 2026-12-06 | defect | DEF-20261206-mutation-runner-crash-scoring / fixed | 变异脚本把「没跑出 tally 的套件」算成负数，抵消真实失败，三条已被杀死的变异被报成 SURVIVED | [`2026-12-06-defect-mutation-runner-crash-scoring.md`](./entries/2026-12-06-defect-mutation-runner-crash-scoring.md) |
 | 2026-12-06 | defect | DEF-20261206-monitor-tier-default / fixed | 监视列三档宽度的中间档（340）比默认宽度（300）宽，一次吸附就把没人拖过的列拉宽 | [`2026-12-06-defect-monitor-tier-default.md`](./entries/2026-12-06-defect-monitor-tier-default.md) |
 | 2026-12-06 | defect | DEF-20261206-monitor-page-lifecycle / fixed | 监视侧栏把「会话体」当成永久节点：换页不消失、新会话不显示、宿主侧栏开关后卡在中央 | [`2026-12-06-defect-monitor-page-lifecycle.md`](./entries/2026-12-06-defect-monitor-page-lifecycle.md) |
-| 2026-12-06 | decision | D-20261206-ui-settings-review-redesign / applied | 设置与候选审核界面按 docs/37 重构，并采用 D1–D4 推荐默认 | [`2026-12-06-decision-ui-settings-review-redesign.md`](./entries/2026-12-06-decision-ui-settings-review-redesign.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
