@@ -11136,7 +11136,10 @@ const treeNodes = (root, out = []) => {
   const rows = byClass(tree, 'dsse-act-row')
   check('the activity card lists every item', rows.length === 3, String(rows.length))
   check('and it leads with the active subagent', rows[0]?.props?.['data-kind'] === 'subagent', JSON.stringify(rows.map((row) => row.props?.['data-kind'])))
-  check('the running job shows a determinate metric', textOf(rows[1]).includes('65%'), textOf(rows[1]))
+  // The bar draws the percentage, so the metric beside the title is the ETA
+  // — a second `65%` next to the bar is the redundancy this increment removes.
+  check('the running job shows the ETA, not a second percent', textOf(rows[1]).includes('~24s') && textOf(rows[1]).includes('65%') === false, textOf(rows[1]))
+  check('and the subline carries the fraction', textOf(rows[1]).includes('48/74'), textOf(rows[1]))
   check('the stopped job is a single compact row', rows[2]?.props?.['data-settled'] === 'true', JSON.stringify(rows[2]?.props?.['data-settled']))
   check('the card itself carries the new class', firstByClass(tree, 'dsse-act-card') !== undefined)
 
@@ -11348,6 +11351,53 @@ const treeNodes = (root, out = []) => {
   firstByClass(tree, 'dsse-act-kill')?.props?.onClick?.()
   await settle()
   check('the injected job service is called with the session first', killed.length === 1 && killed[0][0] === 'session-a' && killed[0][1] === 'job-1', JSON.stringify(killed))
+}
+
+{
+  // The B increment: a determinate job with a rate shows the rate, the OSC
+  // state colours the bar, and the popover strips the redundant percent.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = { ok: true, data: { panelSummary: true, monitorColumn: true, showActivityCard: true } }
+  const downloader = {
+    id: 'job-dl',
+    kind: 'job',
+    title: 'curl -O example.tar.gz',
+    jobKind: 'bash',
+    status: 'running',
+    live: true,
+    startedAt: 0,
+    finishedAt: null,
+    lastActivityAt: 0,
+    progress: { mode: 'determinate', percent: 45, current: 460, total: 1024, rateText: '12.5M/s', etaMs: 40000, silentMs: 0, oscState: 4 },
+    latestLine: '45  1024M',
+  }
+  const errored = {
+    ...downloader,
+    id: 'job-err',
+    title: 'curl -O broken.tar.gz',
+    progress: { ...downloader.progress, percent: 30, rateText: '3.1M/s', oscState: 2 },
+  }
+  routes['/api/ui-evolve/activity'] = { ok: true, data: { revision: 1, items: [downloader, errored] } }
+  routes['/api/ui-evolve/activity-stream'] = { ok: true, data: { item: downloader, stream: { lines: ['45  1024M'], progress: downloader.progress } } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  let tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const rows = byClass(tree, 'dsse-act-row')
+  const row = rows[0]
+  check('the rate replaces the redundant percent', textOf(row).includes('12.5M/s') && textOf(row).includes('45%') === false, textOf(row))
+  check('the warning OSC state tones the bar', byClass(row, 'dsse-act-bar-fill')[0]?.props?.['data-tone'] === 'warning', JSON.stringify(byClass(row, 'dsse-act-bar-fill')[0]?.props?.['data-tone']))
+  check('the error OSC state tones the other bar', byClass(rows[1], 'dsse-act-bar-fill')[0]?.props?.['data-tone'] === 'danger', JSON.stringify(byClass(rows[1], 'dsse-act-bar-fill')[0]?.props?.['data-tone']))
+  const anchor = { getBoundingClientRect: () => ({ left: 600, top: 100, right: 880, bottom: 130, width: 280, height: 30 }) }
+  row?.props?.onPointerEnter?.({ pointerType: 'mouse', currentTarget: anchor })
+  instance.timers.find((entry) => entry.ms === 150 && entry.cleared === false)?.fn?.()
+  await instance.renderer.deepRender(instance.seat('cards'))
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const popover = firstByClass(tree, 'dsse-act-popover')
+  check('the popover shows the fraction and the rate', textOf(popover).includes('460/1024') && textOf(popover).includes('12.5M/s'), textOf(popover).slice(0, 200))
+  check('and drops the percent from the strip', textOf(popover).includes('45%') === false, textOf(popover).slice(0, 200))
 }
 
 {

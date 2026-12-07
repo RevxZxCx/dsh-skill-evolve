@@ -2099,6 +2099,50 @@ function heldBodyOf(res) {
 }
 
 {
+  // The lazy backfill: the route asks the tracker to fold the session's
+  // persisted history in before it answers, and an aborted hydration does
+  // not take the answer down with it.
+  const hydrated = []
+  const res = await route(
+    {
+      activity: {
+        list: () => ({ ok: true, revision: 0, items: [] }),
+        waitAfter: async () => {},
+        hydrate: async (agentId, signal) => { hydrated.push([agentId, typeof signal?.aborted === 'boolean']) },
+      },
+    },
+    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-9` }),
+  )
+  check('the activity route hydrates the session', hydrated.length === 1 && hydrated[0][0] === 'agent-9', JSON.stringify(hydrated))
+  check('and it passes a request-bound signal', hydrated[0]?.[1] === true, JSON.stringify(hydrated))
+  check('and the answer is still the list', res.statusCode === 200 && bodyOf(res).ok === true, String(res.body))
+
+  const aborted = await route(
+    {
+      activity: {
+        list: () => ({ ok: true, revision: 0, items: [] }),
+        waitAfter: async () => {},
+        hydrate: async () => { throw Object.assign(new Error('cancelled'), { name: 'AbortError' }) },
+      },
+    },
+    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-9` }),
+  )
+  check('an aborted hydration does not break the answer', aborted.statusCode === 200 && bodyOf(aborted).ok === true, String(aborted.body))
+
+  const refused = await route(
+    {
+      activity: {
+        list: () => ({ ok: true, revision: 0, items: [] }),
+        waitAfter: async () => {},
+        hydrate: async () => { throw new Error('disk on fire') },
+      },
+    },
+    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-9` }),
+  )
+  check('a real hydration failure is still reported', refused.statusCode === 200 && bodyOf(refused).ok === false, String(refused.body))
+}
+
+{
   const killed = []
   const res = await route(
     {

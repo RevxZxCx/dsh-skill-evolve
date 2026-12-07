@@ -24,6 +24,7 @@ import { readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assertNoActiveMutateLock } from '../scripts/mutation-lock.mjs'
+import { clearProgress, progressPrefix, reportProgress } from '../scripts/mutation-progress.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const suitesDir = process.env.SKILL_EVOLVE_TEST_DIR ?? here
@@ -59,7 +60,9 @@ let failed = 0
 const broken = []
 const slowSuites = []
 
-for (const file of files) {
+for (const [offset, file] of files.entries()) {
+  const index = offset + 1
+  reportProgress(index, files.length)
   const startedAt = Date.now()
   const result = spawnSync(process.execPath, [join(suitesDir, file)], {
     encoding: 'utf8',
@@ -76,7 +79,7 @@ for (const file of files) {
     if (Number.isFinite(SUITE_MAX_MS) && SUITE_MAX_MS > 0 && elapsedMs > SUITE_MAX_MS) {
       failed += 1
       const how = `exceeded suite budget (${elapsedMs}ms > ${SUITE_MAX_MS}ms)`
-      console.log(`  FAIL ${file.padEnd(24)} ${how}`)
+      console.log(`  ${progressPrefix(index, files.length)}FAIL ${file.padEnd(24)} ${how}`)
       broken.push({
         file,
         how,
@@ -85,7 +88,7 @@ for (const file of files) {
       continue
     }
     passed += Number(tally[1])
-    console.log(`  ok   ${file.padEnd(24)} ${tally[1]} passed, 0 failed (${elapsedMs}ms)`)
+    console.log(`  ${progressPrefix(index, files.length)}ok   ${file.padEnd(24)} ${tally[1]} passed, 0 failed (${elapsedMs}ms)`)
     if (Number.isFinite(SUITE_WARN_MS) && SUITE_WARN_MS > 0 && elapsedMs > SUITE_WARN_MS) {
       slowSuites.push({ file, elapsedMs })
     }
@@ -108,9 +111,10 @@ for (const file of files) {
       : result.signal !== null
         ? `killed by ${result.signal}`
         : `exit ${result.status}`
-  console.log(`  FAIL ${file.padEnd(24)} ${how}${tally === null ? ', no tally' : ''}`)
+  console.log(`  ${progressPrefix(index, files.length)}FAIL ${file.padEnd(24)} ${how}${tally === null ? ', no tally' : ''}`)
   broken.push({ file, how, output: output.trim().split('\n').slice(-12).join('\n') })
 }
+clearProgress()
 
 for (const item of broken) {
   console.log(`\n--- ${item.file} (${item.how}) ---\n${item.output}`)

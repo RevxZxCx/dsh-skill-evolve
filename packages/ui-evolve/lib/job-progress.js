@@ -85,10 +85,10 @@ const KNOWN_FRACTION = /(?:\[|\()?\s*(?:\bstep\b|\bphase\b|\bprogress\b|阶段|�
 const BRACKET_FRACTION = /\[\s*(\d{1,6})\s*(?:\/|／|\bof\b)\s*(\d{1,6})\s*\]/i
 /** Any bare `a/b`, used only after the guards above have run. */
 const BARE_FRACTION = /(?<![\d./-])(\d{1,6})\s*(?:\/|／|\bof\b)\s*(\d{1,6})(?![\d./-])/i
-/** `progress: 65%`, `完成 65%`, `▸ 65%`. */
-const KNOWN_PERCENT = /(?:\bprogress\b|\bpercent\b|\bpct\b|阶段|进度|完成|▸)\s*[:\-]?\s*(\d{1,3})\s*%/i
+/** `progress: 65%`, `完成 65%`, `▸ 65%` — decimals allowed since F5. */
+const KNOWN_PERCENT = /(?:\bprogress\b|\bpercent\b|\bpct\b|阶段|进度|完成|▸)\s*[:\-]?\s*(\d{1,3}(?:\.\d{1,2})?)\s*%/i
 /** `[65%]`, a percentage a program printed as a progress field. */
-const BRACKET_PERCENT = /\[\s*(\d{1,3})\s*%\s*\]/
+const BRACKET_PERCENT = /\[\s*(\d{1,3}(?:\.\d{1,2})?)\s*%\s*\]/
 
 /** `=== [label] ===`, `=== label ===`. */
 const EQUALS_HEADING = /^=+\s*\[?\s*(.+?)\s*\]?\s*=+$/
@@ -144,6 +144,93 @@ function splitTrailingEscape(text) {
   const complete = /^(?:\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b(?!\[|\])[@-_])/.exec(candidate)
   if (complete !== null) return { body: text, tail: '' }
   return { body: text.slice(0, at), tail: candidate }
+}
+
+// ---------------------------------------------------------------------------
+// L2 progress families (docs/39 A3)
+//
+// Real terminal output from `curl`, `wget`, `git --progress`, `yt-dlp`,
+// `aria2c`, `rsync`, `rclone`, `tqdm`, `ollama`, `ffmpeg`, `webpack`, `7z` and
+// friends carries the number in six distinct shapes. Each family below is a
+// small state machine over one cleaned line; all of them are stricter than
+// "a percent appeared", because the failure mode that matters is a fake
+// progress bar, not a missing one.
+// ---------------------------------------------------------------------------
+
+/** A progress bar glyph run: Unicode blocks, an ASCII `[===> ]` bar, or `curl -#`'s bare `####`. */
+const BAR_GLYPHS = /(?:[█▓▒░▏▎▍▌▋▊▉━]{2,})|(?:\[[=>#-]{3,}\s*\])|(?:#{4,})/
+/** A percentage, optionally with one or two decimals (F5 relaxes the old integer-only form). */
+const DECIMAL_PERCENT = /(?<![\d.])(\d{1,3}(?:\.\d{1,2})?)\s*%/
+/** A transfer rate: `12.5 MB/s`, `35.20it/s`, `14.1M/s`. */
+const RATE_TEXT = /(\d+(?:\.\d+)?\s?(?:[KMGT]i?B|[KMGT]?B|it|files?|pkg)\s*\/\s*s|\d+(?:\.\d+)?\s?[KMGT]?\s*\/\s*s)/i
+/** The words that make a percentage a progress statement rather than a statistic. */
+const TRANSFER_CONTEXT = /\b(?:Receiving|Counting|Compressing|Resolving|download\w*|Transferred|upload\w*|pulling|Copying|Fetching)\b|\bETA\b|\bremaining\b/i
+/** A `wget` non-TTY progress line: `10.2M ..........`. */
+const WGET_DOTS = /^\s*\d+(?:\.\d+)?[KMG]\s+\.{5,}/i
+/** `curl`'s default table header. The data rows below it carry a percent. */
+const CURL_TABLE_HEADER = /%\s*Total.*%\s*Received/i
+/**
+ * `curl` data row: ` 45  1024M   45  460M    0     0  12.5M     0  0:00:38  0:00:38 --:--:-- 12.5M`.
+ *
+ * Column one is `% Total`, the last column is the speed (`12.5M`, or `0` for
+ * nothing yet). The middle is whatever widths the header printed; only the
+ * two ends are read. The quantifier form is deliberate: twelve separate
+ * `(?:\s+\S+)` groups do not match here, the repeated group does.
+ */
+const CURL_TABLE_ROW = /^\s*(\d{1,3})(?:\s+\S+){10}\s+(\S+)\s*$/i
+/** `ffmpeg`'s `Duration: 00:01:23.45` banner. */
+const MEDIA_DURATION = /Duration:\s*(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/i
+/** `ffmpeg`'s per-frame `time=00:00:45.12` / `speed= 1.8x` frame line. */
+const MEDIA_TIME = /\btime=(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/i
+const MEDIA_SPEED = /\bspeed=\s*(\d+(?:\.\d+)?x)/i
+/** A build/test verb that makes a bare percentage a progress statement (F5). */
+const BUILD_VERB = /(\d{1,3}(?:\.\d{1,2})?)\s*%\s*(?:\w+\s+)?(?:building|EXECUTING|compil(?:e|ing)|sealing|optimizing)/i
+/** A parenthesised fraction, `(2/5)`, fed to the two-rise confirmation channel. */
+const PAREN_FRACTION = /\(\s*(\d{1,6})\s*(?:\/|／|\bof\b)\s*(\d{1,6})\s*\)/
+/**
+ * Words that make a percentage a statistic about something else, never
+ * progress: a bare `95%` in a line about coverage is the coverage number.
+ */
+const NON_PROGRESS_WORD = /\b(?:cpu|mem(?:ory)?|ram|disk|battery|coverage|hit\s*rate|error|fail(?:ed|ure)?|pass(?:ed|es)?|discount|tax|loss|accuracy)\b|成功率|覆盖率|占用|命中率|错误率/i
+/** The jitter guard: direction reversals counted inside a sliding window. */
+const JITTER_WINDOW_MS = 2000
+/** A reversal only counts when the drop is this big, in percentage points. */
+const JITTER_DROP_MIN = 10
+/** This many reversals inside the window marks the stream jittered. */
+const JITTER_REVERSALS = 3
+/** This many clean rises (and this much quiet) clear the jittered flag. */
+const JITTER_CLEAR_RISES = 3
+
+/**
+ * How many bytes one unit stands for.
+ *
+ * The suffixes are treated as binary (`K` = `KiB`), which is within 2.4% of the
+ * decimal reading `curl`/`wget` print; that is far inside what a progress bar
+ * can display, and one convention is simpler than two.
+ *
+ * @param {number} value - the number.
+ * @param {string} unit - the unit suffix.
+ * @returns {number} bytes.
+ */
+function bytesOf(value, unit) {
+  const text = String(unit).toUpperCase()
+  if (text.startsWith('T')) return value * 1024 ** 4
+  if (text.startsWith('G')) return value * 1024 ** 3
+  if (text.startsWith('M')) return value * 1024 ** 2
+  if (text.startsWith('K')) return value * 1024
+  return value
+}
+
+/**
+ * `HH:MM:SS.ss` to seconds.
+ *
+ * @param {string} hours - the hour part.
+ * @param {string} minutes - the minute part.
+ * @param {string} seconds - the seconds part.
+ * @returns {number} the total seconds.
+ */
+function secondsOf(hours, minutes, seconds) {
+  return Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)
 }
 
 /**
@@ -343,6 +430,40 @@ export class ProgressParser {
     this.lastPercentAt = 0
     this.rises = 0
     this.rate = null
+    /** The current line being redrawn in place (`\r`), never a log line. */
+    this.transientLine = ''
+    /** The throughput rate as printed (`12.5 MB/s`, `1.8x`), capped at 24 chars. */
+    this.rateText = ''
+    /** The transferred/total pair in bytes (`1023.2M/1024M`). */
+    this.transferredText = ''
+    /** `curl`'s multi-column table was seen; its data rows carry `% Total`. */
+    this.curlTableMode = false
+    /** `ffmpeg`'s declared duration, in seconds, when it printed one. */
+    this.mediaDurationSec = null
+    /** A bare percentage is being observed before it is believed (F6). */
+    this.percentCandidate = null
+    /** The interleaved-stream jitter guard (docs/39 A4). */
+    this.jittered = false
+    /** `{ at, percent }` marks of recent reversals, newest last. */
+    this.jitterMarks = []
+    /** Clean rises since the last reversal, for leaving the jittered state. */
+    this.jitterRises = 0
+    /** When the last reversal happened, to separate interleave from restart. */
+    this.lastJitterAt = 0
+    /** When the last rise happened; a drop after one is an interleave mark. */
+    this.lastRiseAt = undefined
+    /**
+     * Per-channel line state (`stdout` is folded into `default`: a redrawn
+     * progress bar on one stream and a phase line on another are different
+     * terminal buffers, but both are "not stderr").
+     *
+     * @type {Map<string, { partial: string, column: number, escapeTail: string }>}
+     */
+    this.channels = new Map()
+    /** The channel the shared `partial`/`column`/`escapeTail` currently mirror. */
+    this.activeChannel = 'stdout'
+    /** The channel whose frame is the current transient line. */
+    this.transientChannel = ''
   }
 
   /**
@@ -362,25 +483,69 @@ export class ProgressParser {
    * @param {number} [at] - when it arrived.
    * @returns {{ changed: boolean, line?: string }} what was noticed.
    */
-  feed(chunkText, at) {
+  feed(chunkText, at, channel = 'default') {
+    // The line state is per channel. Merging the streams into one buffer let a
+    // `log` phase line interleave with a redrawn progress bar and commit as a
+    // single line (`phase: scanning 45.2M/s`), so each stream keeps its own
+    // buffer, cursor and escape tail. The shared `partial`/`column`/`escapeTail`
+    // fields stay bound to the most recently fed channel, which is what the
+    // direct `feed(text)` callers of today always fed.
+    const key = channel === 'stderr' || channel === 'log' ? channel : 'stdout'
+    const state = this.channelState(key)
+    // The frame this channel is redrawing lives in the shared transient line.
+    // When a *different* channel painted it last, the new channel starts its
+    // own line instead of inheriting it: a log line and a progress bar are
+    // two terminal buffers, and interleaving them must not concatenate.
+    if (state.partial.length === 0 && this.transientChannel !== key && this.transientLine.length > 0 && this.transientLine !== '') {
+      // `transientLine` still describes the previous channel's frame; keep it
+      // until that channel says something else or a newline commits history.
+      state.partial = ''
+      state.column = 0
+    }
     const now = Number.isFinite(at) ? at : this.clockNow()
     if (typeof chunkText !== 'string' || chunkText.length === 0) return { changed: false }
     let changed = false
     let newestLine
     // A sequence split by the previous read is stitched back on before any
     // parsing: stripping the head of a CSI code is not the same as removing it.
-    const stitched = `${this.escapeTail}${chunkText}`
-    this.escapeTail = ''
+    const stitched = `${state.escapeTail}${chunkText}`
+    state.escapeTail = ''
     const split = splitTrailingEscape(stitched)
-    this.escapeTail = split.tail
+    state.escapeTail = split.tail
     // OSC frames are extracted before any stripping, because stripping removes
-    // the sequence that carries the number.
-    let rest = split.body.replace(OSC_PROGRESS, (match, state, percent) => {
-      this.noteOsc(Number(state), percent === undefined ? null : Number(percent), now)
+    // the sequence that carries the number. They are job-wide facts, not part
+    // of any one channel's line, so they are consumed here whatever the stream.
+    let rest = split.body.replace(OSC_PROGRESS, (match, oscState, percent) => {
+      this.noteOsc(Number(oscState), percent === undefined ? null : Number(percent), now)
       changed = true
       return ''
     })
     rest = stripAnsi(rest).replace(/\r\n/g, '\n')
+    // A redrawn progress frame that is still in flight is the live frame, and
+    // the next chunk continues or replaces it — not appends to it. A trailing
+    // `\r` ends a live frame: the terminal redraws on top of it, so what the
+    // next chunk says replaces the frame rather than continuing it.
+    if (rest.endsWith('\r') === true) state.partial = ''
+    // A chunk that starts a fresh line (the previous frame was committed by a
+    // newline elsewhere, or the ring cut between two frames) begins at column
+    // zero of an empty buffer: the redraw starts over, it does not write on
+    // top of a stale frame. `column` alone would leave the old text under the
+    // new one, which is what a terminal does *within* a frame — but across
+    // frames the producer always redraws the whole line, so keeping the tail
+    // only ever shows `40%nloading 30% 45.2M/s`.
+    if (rest.startsWith('\n') === true) {
+      // The chunk opens with a newline, so whatever this channel had buffered
+      // is a complete line: commit it before starting the new one (the old
+      // `partial` behaviour), rather than dropping it.
+      if (state.partial.trim().length > 0) {
+        if (this.commitLine(state.partial, now, key) === true) {
+          changed = true
+          newestLine = this.lastLine
+        }
+      }
+      state.partial = ''
+      state.column = 0
+    }
     if (rest.length > 0) {
       const pieces = rest.split('\n')
       for (let index = 0; index < pieces.length; index += 1) {
@@ -392,34 +557,164 @@ export class ProgressParser {
         // commonest case: `10%\r` then `20%\r` in two reads must leave `20%`,
         // not `10%20%`, and the cursor is the state that distinguishes them.
         if (index > 0) {
-          this.partial = ''
-          this.column = 0
+          state.partial = ''
+          state.column = 0
         }
         for (let part = 0; part < carriage.length; part += 1) {
           const segment = carriage[part]
           if (segment.length > 0) {
-            const before = this.partial.slice(0, this.column)
-            const after = this.partial.slice(this.column + segment.length)
-            this.partial = `${before}${segment}${after}`
-            this.column += segment.length
+            const before = state.partial.slice(0, state.column)
+            const after = state.partial.slice(state.column + segment.length)
+            state.partial = `${before}${segment}${after}`
+            state.column += segment.length
           }
-          if (part < carriage.length - 1) this.column = 0
+          // A `\r` inside the chunk moves the cursor home: what follows is
+          // written on top of what came before, not after it. Resetting the
+          // column to zero and leaving the buffer is the overwrite; the next
+          // segment's `slice(0, 0)` is the start of the redraw.
+          if (part < carriage.length - 1) state.column = 0
         }
         const isLast = index === pieces.length - 1
         if (isLast) {
           // The partial line and the cursor survive into the next read.
           continue
         }
-        const line = this.partial
-        this.partial = ''
-        this.column = 0
-        if (this.commitLine(line, now) === true) {
+        const line = state.partial
+        state.partial = ''
+        state.column = 0
+        if (this.commitLine(line, now, key) === true) {
           changed = true
           newestLine = this.lastLine
         }
       }
     }
+    // A channel that ends on a redrawn line (`\r` with no `\n` yet) still has
+    // something to say: `curl`, `tqdm` and `git --progress` may never send a
+    // newline. It is parsed as the current frame but never stored as log.
+    if (state.partial.trim().length > 0) {
+      if (this.commitTransient(state.partial, now) === true) changed = true
+      this.transientChannel = key
+      // A trailing `\r` ends the live frame. The next read redraws the line
+      // from column zero; keeping this buffer would append the next frame to
+      // it and, at the next newline, commit both as one log line.
+      if (rest.endsWith('\r') === true) {
+        state.partial = ''
+        state.column = 0
+      }
+    }
+    // The most recently fed channel is the one `resetChannel` and the
+    // legacy field readers (tests, the gap reset) see.
+    this.partial = state.partial
+    this.column = state.column
+    this.escapeTail = state.escapeTail
+    this.activeChannel = key
     return newestLine === undefined ? { changed } : { changed, line: newestLine }
+  }
+
+  /**
+   * One channel's line state, created on first use.
+   *
+   * `stdout` and the legacy `default` name are the same buffer: a job's output
+   * ring folds them, and a redrawn frame must survive whichever name the
+   * caller used to open it.
+   *
+   * @param {string} channel - `stdout` / `stderr` / `log` / `default`.
+   * @returns {{ partial: string, column: number, escapeTail: string }} the state.
+   */
+  channelState(channel) {
+    const key = channel === 'stderr' || channel === 'log' ? channel : 'stdout'
+    let state = this.channels.get(key)
+    if (state !== undefined) return state
+    state = { partial: '', column: 0, escapeTail: '' }
+    this.channels.set(key, state)
+    return state
+  }
+
+  /**
+   * Feed a whole read of the output ring, keeping channels apart.
+   *
+   * `gapBefore` resets the channel's line state: bytes were dropped before this
+   * chunk, so the partial line it continues is not the line the terminal holds.
+   *
+   * @param {Array<{ text?: string, channel?: string, gapBefore?: true }>} chunks - the ring chunks in offset order.
+   * @param {number} [at] - when they arrived.
+   * @returns {{ changed: boolean, line?: string }} what was noticed.
+   */
+  feedChunks(chunks, at) {
+    const now = Number.isFinite(at) ? at : this.clockNow()
+    let changed = false
+    let newestLine
+    if (Array.isArray(chunks) === false) return { changed }
+    for (const chunk of chunks) {
+      if (chunk === null || typeof chunk !== 'object') continue
+      const channel = chunk.channel === 'stderr' || chunk.channel === 'log' ? chunk.channel : 'stdout'
+      if (chunk.gapBefore === true) this.resetChannel(channel)
+      const answer = this.feed(String(chunk.text ?? ''), now, channel)
+      if (answer.changed === true) changed = true
+      if (answer.line !== undefined) newestLine = answer.line
+    }
+    return newestLine === undefined ? { changed } : { changed, line: newestLine }
+  }
+
+  /**
+   * Forget the in-flight line state of the active channel.
+   *
+   * Called on `gapBefore`: the bytes before this chunk were dropped, so the
+   * partial line it continues is not the line the terminal holds.
+   *
+   * @returns {void}
+   */
+  resetChannel(channel) {
+    const state = this.channelState(typeof channel === 'string' && channel.length > 0 ? channel : this.activeChannel)
+    this.transientLine = ''
+    state.partial = ''
+    state.column = 0
+    state.escapeTail = ''
+    this.partial = ''
+    this.column = 0
+    this.escapeTail = ''
+    // The gap dropped the bytes the last reading came from, so the last
+    // reading is about output that no longer exists. Keeping it would put an
+    // old percentage on a new bar — the one thing the reset is for.
+    this.linePercent = null
+    this.lastPercent = null
+    this.lastPercentAt = 0
+    this.rises = 0
+    this.rate = null
+    this.candidate = null
+    this.percentCandidate = null
+    this.lastRiseAt = undefined
+  }
+
+  /**
+   * Parse a redrawn line without storing it as history.
+   *
+   * A spinner or an in-place percentage refresh would otherwise fill the
+   * sixty-line window within a second. The frame still updates the activity
+   * clock, the phase label and every L2 rule; it only skips the log push.
+   *
+   * @param {string} raw - the in-flight line.
+   * @param {number} now - arrival time.
+   * @returns {boolean} whether anything visible was noticed.
+   */
+  commitTransient(raw, now) {
+    const clean = cap(String(raw).replace(/\s+$/, ''))
+    if (clean.length === 0) return false
+    // A spinner is motion without information: it keeps the pulse alive and
+    // says nothing the label cannot.
+    if (/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏|/\\-\s]+$/.test(clean)) {
+      this.lastActivityAt = now
+      return false
+    }
+    // The same live line redrawn. The frame is *replaced* by the newest text,
+    // not appended to it — `partial` carries the cursor model, and the
+    // transient line is only ever what the channel's buffer holds.
+    this.transientLine = clean
+    this.lastActivityAt = now
+    const label = this.labelOf(clean)
+    if (label !== null && label.length > 0) this.label = label
+    this.parseLine(clean, now)
+    return true
   }
 
   /**
@@ -429,9 +724,16 @@ export class ProgressParser {
    * @param {number} now - arrival time.
    * @returns {boolean} whether anything visible was found.
    */
-  commitLine(raw, now) {
+  commitLine(raw, now, channel = 'stdout') {
     const clean = String(raw).replace(/\s+$/, '')
     if (clean.length === 0) return false
+    // A spinner committed on a newline carries nothing: it is motion, and the
+    // rule that keeps it out of the live frame keeps it out of the log too.
+    // The character class must not swallow a bare separator (`---`): that is
+    // the phase boundary the separator rule owns, not motion.
+    const isSeparator = SEPARATOR_ONLY.test(clean)
+    const isSpinner = /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏|\s]+$/.test(clean)
+    if (isSeparator === false && isSpinner === true) return false
     const line = cap(clean)
     const separator = SEPARATOR_ONLY.test(line.trim())
     // A separator is a phase boundary. It may name the phase but it is never
@@ -441,6 +743,13 @@ export class ProgressParser {
       this.lastLine = line
       this.lines.push(line)
       if (this.lines.length > MAX_LOG_LINES) this.lines.splice(0, this.lines.length - MAX_LOG_LINES)
+    }
+    // A real newline ends the redrawn frame *of this channel*: another
+    // channel's live frame must survive it, and its partial line must not be
+    // cleared just because a log line committed.
+    if (this.transientChannel === channel) {
+      this.transientLine = ''
+      this.transientChannel = ''
     }
     this.lastActivityAt = now
     const label = this.labelOf(line)
@@ -490,22 +799,69 @@ export class ProgressParser {
    * @returns {void}
    */
   parseLine(line, now) {
+    // Rate and byte ratio are per line, not per job: a stale `12.5MB/s` from
+    // an earlier frame must not make a later bare `95%` look like a transfer
+    // (that would bypass F6) nor keep showing a ratio the current frame no
+    // longer prints.
+    this.rateText = ''
+    this.transferredText = ''
+    const hasRate = this.captureRateText(line)
     const cleaned = withoutNoise(line)
+    // F3 — `curl`'s default table. The header gates the state machine; the
+    // data rows carry a percent in column one and a speed at the end.
+    if (CURL_TABLE_HEADER.test(line) === true) this.curlTableMode = true
+    if (this.curlTableMode === true && CURL_TABLE_ROW.test(line) === true) {
+      const row = CURL_TABLE_ROW.exec(line)
+      const value = Number(row[1])
+      if (value >= 0 && value <= 100) {
+        this.linePercent = value
+        this.notePercent(value, now)
+      }
+      // The last column is the speed: `12.5M` is `12.5M/s`, `--`/`0` is
+      // "nothing yet". A `0` reading is the table's idle row, not a rate.
+      const speed = typeof row[2] === 'string' ? row[2] : ''
+      if (/^\d+(?:\.\d+)?[KMGT]?\/s$/i.test(speed) === true) this.noteRateText(speed)
+      else if (/^\d+(?:\.\d+)?[KMGT]?$/i.test(speed) === true && speed !== '0') this.noteRateText(`${speed}/s`)
+      return
+    }
+    // F4 — `ffmpeg`'s time/duration state machine.
+    if (MEDIA_DURATION.test(line) === true) {
+      const duration = MEDIA_DURATION.exec(line)
+      const total = secondsOf(duration[1], duration[2], duration[3])
+      if (total > 0) this.mediaDurationSec = total
+    }
+    if (this.mediaDurationSec !== null && MEDIA_TIME.test(line) === true) {
+      const time = MEDIA_TIME.exec(line)
+      const current = secondsOf(time[1], time[2], time[3])
+      const percent = Math.max(0, Math.min(100, Math.round((current / this.mediaDurationSec) * 100)))
+      this.linePercent = percent
+      this.notePercent(percent, now)
+      const speed = MEDIA_SPEED.exec(line)
+      if (speed !== null) this.noteRateText(speed[1])
+      return
+    }
+    // The fraction channel, unchanged: explicit wins, bracket/bare confirm.
     const known = KNOWN_FRACTION.exec(cleaned)
     if (known !== null) {
       const current = Number(known[1])
       const total = Number(known[2])
+      // A transfer-context line whose numbers are byte magnitudes, not counts
+      // (`Fetching 12.5G/50G`): the decimal ratio is read by F2 instead, and a
+      // fraction must never claim a decimal numerator.
+      const decimalRatio = /(\d+\.\d+)\s*[KMGT]i?B?\s*\/\s*(\d+(?:\.\d+)?)\s*[KMGT]i?B?/i.test(line)
+      if (decimalRatio === true) return
+      if (Number.isInteger(current) === false || Number.isInteger(total) === false) return
       if (validFraction(current, total)) this.acceptFraction(current, total, now)
     } else {
       const bracket = BRACKET_FRACTION.exec(cleaned)
-      const bare = bracket ?? BARE_FRACTION.exec(cleaned)
+      const bare = bracket ?? PAREN_FRACTION.exec(cleaned) ?? BARE_FRACTION.exec(cleaned)
       if (bare !== null) {
         const current = Number(bare[1])
         const total = Number(bare[2])
         if (validFraction(current, total)) this.candidateFraction(current, total, now)
       }
     }
-    const percent = KNOWN_PERCENT.exec(cleaned)
+    const percent = KNOWN_PERCENT.exec(line)
     if (percent !== null) {
       const value = Number(percent[1])
       if (value >= 0 && value <= 100) {
@@ -521,6 +877,140 @@ export class ProgressParser {
         this.linePercent = value
         this.notePercent(value, now)
       }
+      return
+    }
+    // F1 — a bar glyph plus a number is a statement from the tool's own
+    // renderer (`tqdm`, `ollama`, `cargo`, `curl -#`), believed at once — but
+    // a line about coverage/CPU/failures is a statistic even when someone drew
+    // a rule around it.
+    if (BAR_GLYPHS.test(line) === true && NON_PROGRESS_WORD.test(cleaned) === false) {
+      const decimal = DECIMAL_PERCENT.exec(cleaned)
+      if (decimal !== null) {
+        const value = Number(decimal[1])
+        if (value >= 0 && value <= 100) {
+          this.linePercent = value
+          this.notePercent(value, now)
+          return
+        }
+      }
+      const fraction = BRACKET_FRACTION.exec(cleaned) ?? BARE_FRACTION.exec(cleaned)
+      if (fraction !== null) {
+        const current = Number(fraction[1])
+        const total = Number(fraction[2])
+        if (validFraction(current, total)) {
+          this.acceptFraction(current, total, now)
+          return
+        }
+      }
+    }
+    // F2 — a transfer line may carry a percentage or a byte ratio without
+    // either being labelled "progress". A printed rate is itself the
+    // signature of a transfer: `30% 1.2 MB/s` is a downloader, and a
+    // percentage next to a rate is progress, not a statistic.
+    if (TRANSFER_CONTEXT.test(line) === true || WGET_DOTS.test(line) === true || hasRate === true) {
+      // The byte ratio is read first: `512M/1024M (50%)` carries both, and
+      // the ratio is the more informative half — the percentage can be
+      // re-derived from it, the ratio cannot from the percentage.
+      const ratio = /(\d+(?:\.\d+)?)\s*([KMGT]i?B?)\s*\/\s*(\d+(?:\.\d+)?)\s*([KMGT]i?B?)/i.exec(line)
+      if (ratio !== null) {
+        const current = bytesOf(Number(ratio[1]), ratio[2])
+        const total = bytesOf(Number(ratio[3]), ratio[4])
+        if (total > 0 && current <= total) {
+          this.transferredText = `${ratio[1]}${ratio[2]}/${ratio[3]}${ratio[4]}`
+          this.linePercent = Math.max(0, Math.min(100, Math.round((current / total) * 100)))
+          this.notePercent(this.linePercent, now)
+          return
+        }
+      }
+      const decimal = DECIMAL_PERCENT.exec(cleaned)
+      if (decimal !== null && NON_PROGRESS_WORD.test(cleaned) === false) {
+        const value = Number(decimal[1])
+        if (value >= 0 && value <= 100) {
+          this.linePercent = value
+          this.notePercent(value, now)
+          return
+        }
+      }
+    }
+    // F5 — a build verb after the number makes it a build percentage.
+    const build = BUILD_VERB.exec(cleaned)
+    if (build !== null) {
+      const value = Number(build[1])
+      if (value >= 0 && value <= 100) {
+        this.linePercent = value
+        this.notePercent(value, now)
+        return
+      }
+    }
+    // F6 — nothing above claimed the number, so it enters observation: a bare
+    // `65%` in a statistics line is not progress, and the monotonic channel is
+    // the only honest way to believe one. A line that talks about coverage,
+    // CPU, failures and the like never enters at all: three rising coverage
+    // readings are still coverage.
+    if (NON_PROGRESS_WORD.test(cleaned) === true) return
+    const barePercent = DECIMAL_PERCENT.exec(cleaned)
+    if (barePercent !== null) {
+      const value = Number(barePercent[1])
+      if (value >= 0 && value <= 100) this.candidatePercent(value, now)
+    }
+  }
+
+  /**
+   * Capture the throughput rate a line prints, if any.
+   *
+   * @param {string} line - one cleaned line.
+   * @returns {void}
+   */
+  captureRateText(line) {
+    // `ffmpeg`'s `1.8x` is a multiple, not a byte rate, but it is exactly the
+    // "how fast is it going" number the card wants.
+    const speed = MEDIA_SPEED.exec(line)
+    if (speed !== null) {
+      this.noteRateText(speed[1])
+      return true
+    }
+    const rate = RATE_TEXT.exec(line)
+    if (rate === null) return false
+    // A `wget` dot line prints the speed without `/s`; the table normalises it.
+    this.noteRateText(rate[1].replace(/\s+/g, ''))
+    return true
+  }
+
+  /**
+   * Store a rate reading under the 24-character cap.
+   *
+   * @param {string} text - the rate as printed.
+   * @returns {void}
+   */
+  noteRateText(text) {
+    if (typeof text !== 'string' || text.length === 0) return
+    this.rateText = cap(text.replace(/\s+/g, ''), 24)
+  }
+
+  /**
+   * F6: observe a bare percentage until it has risen twice.
+   *
+   * The first two reads only watch. A `95%` in a coverage line is flat or
+   * random; a real progress read climbs, and the cost of waiting is one or two
+   * refreshes before the bar appears.
+   *
+   * @param {number} percent - 0-100.
+   * @param {number} now - arrival time.
+   * @returns {void}
+   */
+  candidatePercent(percent, now) {
+    const value = Math.max(0, Math.min(100, percent))
+    const previous = this.percentCandidate
+    if (previous === null || value < previous.percent || value === previous.percent) {
+      this.percentCandidate = { percent: value, rises: 0 }
+      return
+    }
+    const rises = previous.rises + 1
+    this.percentCandidate = { percent: value, rises }
+    if (rises >= 2) {
+      this.percentCandidate = null
+      this.linePercent = value
+      this.notePercent(value, now)
     }
   }
 
@@ -591,10 +1081,36 @@ export class ProgressParser {
    */
   notePercent(percent, now) {
     const value = Math.max(0, Math.min(100, Math.round(percent)))
+    // Any accepted reading supersedes a bare-percentage observation: a stale
+    // candidate must not later promote an old value over a live one.
+    this.percentCandidate = null
     if (this.lastPercent === null) {
       this.lastPercent = value
       this.lastPercentAt = now
       this.rises = 0
+      return
+    }
+    if (this.jittered === true) {
+      // Several producers interleaving their own counters. The display is frozen
+      // at the high-water mark: a rise moves both the high-water and the bar, a
+      // drop is ignored (and recorded as the reversal clock for the exit rule).
+      if (value > this.lastPercent) {
+        this.jitterRises += 1
+        this.lastPercent = value
+        this.lastPercentAt = now
+        this.linePercent = value
+        if (this.jitterRises >= JITTER_CLEAR_RISES && now - this.lastJitterAt >= JITTER_WINDOW_MS) {
+          this.jittered = false
+          this.jitterMarks = []
+          this.jitterRises = 0
+          this.rises = 0
+          this.rate = null
+        }
+      } else if (value < this.lastPercent) {
+        this.jitterRises = 0
+        this.lastJitterAt = now
+        this.linePercent = this.lastPercent
+      }
       return
     }
     if (value > this.lastPercent) {
@@ -606,15 +1122,42 @@ export class ProgressParser {
       this.rises += 1
       this.lastPercent = value
       this.lastPercentAt = now
+      this.lastRiseAt = now
       return
     }
     if (value < this.lastPercent) {
-      // A restart or a retry: the old estimate describes work that will not be
-      // done, so it is dropped rather than allowed to look like a setback.
+      // A big drop that follows a recent rise is the signature of interleaved
+      // counters (two layers each printing their own 0-100). On the third
+      // reversal inside the window the stream is marked jittered and the bar
+      // freezes at the high-water mark — the drop that trips the guard must not
+      // become the displayed value. Other drops are plain resets.
+      const drop = this.lastPercent - value
+      const precededByRise = this.lastRiseAt !== undefined && now - this.lastRiseAt <= JITTER_WINDOW_MS
+      const marks = this.jitterMarks.filter((entry) => now - entry.at <= JITTER_WINDOW_MS)
+      if (drop >= JITTER_DROP_MIN && precededByRise === true) {
+        marks.push({ at: now })
+        if (marks.length >= JITTER_REVERSALS) {
+          this.jittered = true
+          this.lastJitterAt = now
+          this.jitterRises = 0
+          this.jitterMarks = marks.filter((entry) => now - entry.at <= JITTER_WINDOW_MS)
+          if (this.jitterMarks.length === 0) this.jitterMarks.push({ at: now })
+          // Keep `lastPercent` (the high-water) and show it, not this drop.
+          this.linePercent = this.lastPercent
+          this.rises = 0
+          this.rate = null
+          return
+        }
+      }
+      this.jitterMarks = marks
       this.lastPercent = value
       this.lastPercentAt = now
       this.rises = 0
       this.rate = null
+      this.linePercent = value
+      // A run of drops with no intervening rise is one reset, not three
+      // reversals: clearing the rise mark keeps `40→25→10→0` from tripping.
+      this.lastRiseAt = undefined
     }
   }
 
@@ -710,7 +1253,7 @@ export class ProgressParser {
    * The current answer for the card and the preview.
    *
    * @param {number} [at] - the time to answer for.
-   * @returns {{ mode: 'determinate' | 'indeterminate', percent?: number, current?: number, total?: number, label?: string, etaMs?: number, silentMs: number, lastLine?: string, oscState?: number, historyMedianMs?: number }} the snapshot.
+   * @returns {{ mode: 'determinate' | 'indeterminate', percent?: number, current?: number, total?: number, label?: string, etaMs?: number, silentMs: number, lastLine?: string, rateText?: string, transferredText?: string, oscState?: number, historyMedianMs?: number }} the snapshot.
    */
   snapshot(at) {
     const now = Number.isFinite(at) ? at : this.clockNow()
@@ -751,11 +1294,17 @@ export class ProgressParser {
       answer.percent = percent
       if (typeof current === 'number') answer.current = current
       if (typeof total === 'number') answer.total = total
-      const eta = this.etaAt(percent, now)
+      // A jittered stream has no honest rate left to multiply the remainder by.
+      const eta = this.jittered === true ? null : this.etaAt(percent, now)
       if (eta !== null) answer.etaMs = eta
     }
     if (this.label.length > 0) answer.label = this.label
-    if (this.lastLine.length > 0) answer.lastLine = this.lastLine
+    // The redrawn frame is the truth about "now"; the last committed line is
+    // only the truth about "at the last newline".
+    const visible = this.transientLine.length > 0 ? this.transientLine : this.lastLine
+    if (visible.length > 0) answer.lastLine = visible
+    if (this.rateText.length > 0) answer.rateText = this.rateText
+    if (this.transferredText.length > 0) answer.transferredText = this.transferredText
     if (this.oscState !== null) answer.oscState = this.oscState
     const historyMedian = this.history?.median(this.signature)
     if (typeof historyMedian === 'number') answer.historyMedianMs = historyMedian
@@ -816,4 +1365,10 @@ export {
   validFraction,
   commandSignature,
   medianOf,
+  bytesOf,
+  secondsOf,
+  JITTER_WINDOW_MS,
+  JITTER_DROP_MIN,
+  JITTER_REVERSALS,
+  JITTER_CLEAR_RISES,
 }

@@ -326,7 +326,39 @@ export function apply(ctx, config, options) {
     // The host's run info carries identity but not a human title. This lookup
     // is optional (the tracker falls back to the provider/id), and reading it
     // lazily means a host without a session registry still gets a card.
-    getSession: (id) => service('sessions')?.get?.(id)
+    getSession: (id) => service('sessions')?.get?.(id),
+    /**
+     * Lazy backfill from the session's own persisted log.
+     *
+     * The card's list is in memory, so a restart or a reopened session
+     * otherwise starts empty. `sessionPersistence` is a read-only service:
+     * one `open` + `read` per session lifetime, never a writer, and never
+     * touched by `/panel`. A host without the service leaves this undefined
+     * and the tracker simply never backfills.
+     */
+    readSessionEvents: async (sessionId, signal) => {
+      const persistence = service('sessionPersistence')
+      if (persistence === undefined || persistence === null || typeof persistence.open !== 'function') return null
+      let handle
+      try {
+        handle = await persistence.open(sessionId, 'read', signal === undefined ? {} : { signal })
+        const result = await handle.read(handle.inheritedEventCount ?? 0, undefined, signal === undefined ? {} : { signal })
+        return Array.isArray(result?.events) ? result.events : null
+      } catch (error) {
+        // A session that was never persisted is the normal "nothing to fold
+        // in" answer, not a failure worth a log line on every reopen.
+        if (error?.name === 'SessionPersistenceNotFoundError') return null
+        throw error
+      } finally {
+        if (handle !== undefined && handle !== null && typeof handle.close === 'function') {
+          try {
+            await handle.close()
+          } catch {
+            /* a read handle that cannot close still released its data */
+          }
+        }
+      }
+    }
   })
 
   const speeds = new SpeedMeter()

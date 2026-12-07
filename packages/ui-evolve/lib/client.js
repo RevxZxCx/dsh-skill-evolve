@@ -1790,6 +1790,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-act-bar{position:relative;height:2px;width:100%;border-radius:999px;background:var(--dsw-alias-bg-layer-3,#eef0f4);overflow:hidden;margin-top:1px}
 .dsse-act-bar-fill{height:100%;border-radius:inherit;background:var(--dsw-alias-state-business-primary,#2f4bd8);transition:width 220ms var(--dsse-ease-out,ease-out)}
 .dsse-act-bar-fill[data-tone="warning"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-bar-fill[data-tone="danger"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
 .dsse-act-card .dsse-act-wrap[data-open="true"]{max-height:310px}
 
 /* 左侧弹出浮层：中性背景 + 发丝边线 + 纯图标头栏 + 原点感知动效 */
@@ -4549,13 +4550,19 @@ function openQuickUrl(value) {
       const progress = item.progress ?? { mode: 'indeterminate' }
       if (item.status === 'stopping') return { text: '终止中…', mono: false, pulse: true, stall: true }
       if (progress.mode === 'determinate') {
+        // With a bar on the row, the percentage is drawn — printing it again
+        // beside the title is the redundancy the card removes. The fraction,
+        // the transferred bytes or the phase label say more than `45%`, and
+        // the newest output line is the honest fallback when none of them
+        // exist (no more `${progress.percent}%`).
         const fraction = typeof progress.current === 'number' && typeof progress.total === 'number'
           ? `${progress.current}/${progress.total}`
-          : `${progress.percent}%`
-        const text = typeof progress.label === 'string' && progress.label.length > 0
-          ? `${progress.label} · ${fraction}`
-          : fraction
-        return { text, mono: false, pulse: false, stall: false }
+          : ''
+        const ratio = typeof progress.transferredText === 'string' ? progress.transferredText : ''
+        const label = typeof progress.label === 'string' && progress.label.length > 0 ? progress.label : ''
+        const latest = typeof item.latestLine === 'string' && item.latestLine.length > 0 ? item.latestLine : ''
+        const body = fraction.length > 0 ? fraction : ratio.length > 0 ? ratio : label.length > 0 ? label : latest
+        return { text: body.length > 0 ? body : '…', mono: body === latest, pulse: false, stall: false }
       }
       const silentSeconds = Math.floor((Number.isFinite(progress.silentMs) ? progress.silentMs : now - item.lastActivityAt) / 1000)
       const latest = typeof item.latestLine === 'string' && item.latestLine.length > 0 ? item.latestLine : `${silentSeconds}s`
@@ -4578,9 +4585,14 @@ function openQuickUrl(value) {
       const progress = item.progress ?? {}
       if (live === true) {
         if (item.status === 'stopping') return { text: '终止中', tone: 'warning' }
+        // A determinate job draws its bar; the number beside the title is
+        // then the *rate* (and the ETA), not a second copy of the percentage.
         if (progress.mode === 'determinate' && typeof progress.percent === 'number') {
+          const rate = typeof progress.rateText === 'string' && progress.rateText.length > 0 ? progress.rateText : ''
           const eta = typeof progress.etaMs === 'number' && progress.etaMs > 0 ? ` · ~${activityDuration(progress.etaMs)}` : ''
-          return { text: `${progress.percent}%${eta}`, tone: '' }
+          if (rate.length > 0) return { text: `${rate}${eta}`, tone: '' }
+          if (eta.length > 0) return { text: `~${activityDuration(progress.etaMs)}`, tone: '' }
+          return { text: activityDuration(now - item.startedAt), tone: '' }
         }
         const silent = Number.isFinite(progress.silentMs) ? progress.silentMs : now - item.lastActivityAt
         return { text: activityDuration(now - item.startedAt), tone: silent >= 60000 ? 'warning' : '' }
@@ -4590,6 +4602,26 @@ function openQuickUrl(value) {
         text: item.detail === undefined || item.detail === '' ? activityDuration(ended - item.startedAt) : item.detail,
         tone: item.status === 'failed' ? 'danger' : item.status === 'killed' ? 'warning' : '',
       }
+    }
+
+    /**
+     * The tone a progress bar draws in.
+     *
+     * `stopping` is amber and `failed` red, as before; on top of those the OSC
+     * 9;4 state colours the bar: 2 is the producer's error signal, 4 its
+     * warning. A bar that keeps drawing brand blue while the tool is reporting
+     * a problem is a bar that lies.
+     *
+     * @param {object} item - the item.
+     * @param {object} progress - its progress snapshot.
+     * @returns {string | undefined} the tone.
+     */
+    function activityBarTone(item, progress) {
+      if (item.status === 'stopping') return 'warning'
+      if (item.status === 'failed') return 'danger'
+      if (progress?.oscState === 2) return 'danger'
+      if (progress?.oscState === 4) return 'warning'
+      return undefined
     }
 
     /**
@@ -5154,7 +5186,7 @@ function openQuickUrl(value) {
                       className: 'dsse-act-bar',
                       children: jsx('div', {
                         className: 'dsse-act-bar-fill',
-                        'data-tone': item.status === 'stopping' ? 'warning' : undefined,
+                        'data-tone': activityBarTone(item, progress),
                         style: { width: `${Math.max(2, Math.min(100, Number.isFinite(progress.percent) ? progress.percent : 0))}%` },
                       }),
                     })
@@ -5237,20 +5269,24 @@ function openQuickUrl(value) {
         }
       } else if (popProgress !== null) {
         if (popProgress.mode === 'determinate' && typeof popProgress.percent === 'number') {
+          // The bar below is the percentage. The row beside it is the fraction
+          // or the transferred bytes; the right side is the rate and the ETA —
+          // never a second copy of the number the bar already draws.
           const fraction = typeof popProgress.current === 'number' && typeof popProgress.total === 'number'
-            ? `${popProgress.current}/${popProgress.total} · ${popProgress.percent}%`
-            : `${popProgress.percent}%`
+            ? `${popProgress.current}/${popProgress.total}`
+            : ''
+          const ratio = typeof popProgress.transferredText === 'string' ? popProgress.transferredText : ''
+          const label = typeof popProgress.label === 'string' && popProgress.label.length > 0 ? popProgress.label : ''
+          const left = fraction.length > 0 ? fraction : ratio.length > 0 ? ratio : label
+          const rate = typeof popProgress.rateText === 'string' && popProgress.rateText.length > 0 ? popProgress.rateText : ''
+          const eta = live === true && typeof popProgress.etaMs === 'number' && popProgress.etaMs > 0 ? `~${activityDuration(popProgress.etaMs)}` : ''
+          const right = rate.length > 0 && eta.length > 0 ? `${rate} · ${eta}` : rate.length > 0 ? rate : eta
           strip.push(jsxs('div', {
             key: 'kv',
             className: 'dsse-act-pop-kv',
             children: [
-              jsx('span', { className: 'dsse-act-pop-k', children: fraction }),
-              jsx('span', {
-                className: 'dsse-act-pop-v',
-                children: live === true && typeof popProgress.etaMs === 'number' && popProgress.etaMs > 0
-                  ? `~${activityDuration(popProgress.etaMs)}`
-                  : (popProgress.label ?? ''),
-              }),
+              jsx('span', { className: 'dsse-act-pop-k', children: left }),
+              jsx('span', { className: 'dsse-act-pop-v', children: right }),
             ],
           }))
           strip.push(jsx('div', {
@@ -5258,7 +5294,7 @@ function openQuickUrl(value) {
             className: 'dsse-act-pop-bar',
             children: jsx('div', {
               className: 'dsse-act-pop-bar-fill',
-              'data-tone': view.status === 'stopping' ? 'warning' : view.status === 'failed' ? 'danger' : undefined,
+              'data-tone': activityBarTone(view, popProgress),
               style: { width: `${Math.max(0, Math.min(100, popProgress.percent))}%` },
             }),
           }))

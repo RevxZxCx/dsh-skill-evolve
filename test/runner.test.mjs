@@ -102,6 +102,13 @@ try {
 
   const failOutcome = runSuite(slowDir, { SKILL_EVOLVE_SUITE_WARN_MS: '20', SKILL_EVOLVE_SUITE_MAX_MS: '50' })
   check('a suite slower than MAX_MS fails the runner', failOutcome.code === 1 && /exceeded suite budget/.test(failOutcome.output), failOutcome.output)
+
+  // docs/39 增量 D：每套执行时的 `[i/N]` 前缀与 OSC 9;4。
+  const prefixOutcome = runSuite(cleanDir)
+  check('a clean run prints the [i/N] prefix', /\[1\/1\] ok\s+only\.test\.mjs/.test(prefixOutcome.output), prefixOutcome.output.split('\n').find((line) => line.includes('only')) ?? '')
+  const oscOutcome = runSuite(cleanDir, { DSH_OSC_PROGRESS: '1' })
+  check('DSH_OSC_PROGRESS emits the OSC progress frame', oscOutcome.output.includes('\x1b]9;4;1;100\x07') || oscOutcome.output.includes('\x1b]9;4;1;'), JSON.stringify(oscOutcome.output.slice(0, 60)))
+  check('and clears the taskbar progress at the end', oscOutcome.output.endsWith('\x1b]9;4;0\x07') || oscOutcome.output.includes('\x1b]9;4;0\x07'), JSON.stringify(oscOutcome.output.slice(-40)))
 } catch (error) {
   console.error(error)
   process.exit(1)

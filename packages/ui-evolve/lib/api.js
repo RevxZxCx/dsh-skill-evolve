@@ -1134,6 +1134,20 @@ function createPanelApi(deps) {
           return json(res, 200, { ok: false, code: 'error.activity.absent', error: 'this panel does not track subagents or jobs' }, headOnly)
         }
         if (headOnly === true) return json(res, 200, { ok: true, data: { agent: agentId } }, true)
+        // Lazy backfill from the session's persisted log. Once per session
+        // lifetime (the tracker marks it), so a restarted host shows the last
+        // six things this conversation did instead of an empty card — and an
+        // aborted request leaves the mark unset so the next one retries.
+        if (typeof deps.activity.hydrate === 'function') {
+          const hydration = new AbortController()
+          if (typeof req?.once === 'function') req.once('close', () => hydration.abort())
+          await deps.activity.hydrate(agentId, hydration.signal).catch((error) => {
+            // An aborted read is the request going away, not a failure: the
+            // list below is still the honest answer for whatever is live.
+            if (error?.name === 'AbortError' || hydration.signal.aborted === true) return undefined
+            throw error
+          })
+        }
         await activityWait(deps, req, agentId, url.searchParams)
         return json(res, 200, { ok: true, data: deps.activity.list(agentId) }, headOnly)
       }

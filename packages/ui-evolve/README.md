@@ -115,9 +115,11 @@ this conversation. It is fed from host events only — `subagent/start`,
 `/panel` payload or its revision counter.
 
 - **Running never hides, stopped is short.** Running and stopping rows stay at
-  the top in start order; at most six stopped rows are kept, newest first, and
-  they expire after ten minutes. A `bash`/`pwsh` job that settles inside 1.5s
-  was a foreground tool call and is discarded without a row.
+  the top in start order; at most six stopped rows are kept, newest first, with
+  no time-based expiry — a person returning after twenty minutes still sees the
+  last six. A `bash`/`pwsh` job that settles inside 1.5s was a foreground tool
+  call and is discarded without a row. A settled background row survives the
+  host's immediate `removed` event; only the FIFO removes it.
 - **The list is a summary.** `/activity` returns a title, a phase/status, a
   timestamp and a progress snapshot per row. `/activity-stream` returns the
   capped stream (8 KB prose, 2 KB reasoning, 60 cleaned log lines) and is only

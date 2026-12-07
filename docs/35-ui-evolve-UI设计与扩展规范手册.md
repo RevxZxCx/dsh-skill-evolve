@@ -199,6 +199,13 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - `/activity-stream` 只在 Hover 或钉住时每 `500ms` 拉取；关闭浮层即停止，后台标签页加倍间隔。
 - `reducedMotion` 或 `prefers-reduced-motion` 下冻结轨道/脉冲/插入符，但保留静态品牌指示环。
 
+**进度语义（docs/39 增量）**
+
+- 有确定进度条时，主行右侧与浮层不再重复 `%`：主行显示 `rateText · ~ETA`，副行优先 `current/total` → `transferredText` → `label` → 最新清洗行；浮层左 `current/total`/字节比/阶段，右 `rate · ~eta`。
+- 停止态只按 FIFO≤6 保留，**没有 10 分钟 TTL**；宿主对已完成前台命令立即发 `removed`，但已显身的后台终态行必须保留到 FIFO 淘汰。冷启动/切回历史会话由 `subagent/catalog` 与 `job/settled` 惰性回填最近 ≤6 条。
+- 进度条色态：`stopping`/OSC 4 为 `warning`，`failed`/OSC 2 为 `danger`；主条与浮层条使用同一 `activityBarTone`。
+- 解析按 `channel` 隔离，`gapBefore` 重置对应通道；`\r` 原地刷新只作为瞬态帧，不进入 60 行永久日志；F1–F6 覆盖 `tqdm`/`curl`/`wget`/`ffmpeg`/构建器与裸百分比，F6 对统计词与抖动有门控。
+
 ---
 
 ## 5 · 新增卡片部件的设计思路与落地模板

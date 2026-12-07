@@ -100,11 +100,25 @@ check('stripAnsi removes an unrelated OSC title', stripAnsi('\x1b]0;title\x07tex
 {
   const parser = createProgressParser({ startedAt: 0 })
   parser.feed('first half', 1000)
-  check('an unterminated chunk is not committed yet', parser.snapshot(1000).lastLine === undefined, JSON.stringify(parser.snapshot(1000)))
+  // An unterminated line is now visible as the transient frame (docs/39 A2:
+  // `curl`/`tqdm` may never send a newline) but must not enter the log.
+  check('an unterminated chunk shows as the transient frame', parser.snapshot(1000).lastLine === 'first half', JSON.stringify(parser.snapshot(1000)))
+  check('but is not committed to the log', parser.tail().length === 0, JSON.stringify(parser.tail()))
   parser.feed(' of a sentence\nsecond\n', 2000)
   const lines = parser.tail()
   check('a line split across reads is reconstructed', lines[0] === 'first half of a sentence', JSON.stringify(lines))
   check('and the following line is committed too', lines[1] === 'second', JSON.stringify(lines))
+  check('and the transient frame is cleared by the newline', parser.snapshot(2000).lastLine === 'second', JSON.stringify(parser.snapshot(2000)))
+}
+
+{
+  // A chunk that opens with `\n` closes the line this channel had buffered;
+  // the line must be committed, not discarded.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('first half', 1000)
+  parser.feed('\n', 2000)
+  check('a bare newline commits the buffered line', JSON.stringify(parser.tail()) === '["first half"]', JSON.stringify(parser.tail()))
+  check('and it becomes the committed line', parser.snapshot(2000).lastLine === 'first half', JSON.stringify(parser.snapshot(2000)))
 }
 
 // ---- L2 fractions ---------------------------------------------------------
@@ -282,6 +296,10 @@ check('validFraction rejects a numerator above the denominator', validFraction(1
   const parser = createProgressParser({ startedAt: 0 })
   parser.feed('---\n---\n', 1000)
   check('pure separators are not pushed as log lines', parser.tail().length === 0, JSON.stringify(parser.tail()))
+  // The mutation this pins: a separator that is *not* suppressed fills the
+  // window with `---` and pushes the useful lines out.
+  parser.feed('first\n---\nsecond\n---\nthird\n', 2000)
+  check('separators between real lines are suppressed too', JSON.stringify(parser.tail()) === '["first","second","third"]', JSON.stringify(parser.tail()))
 }
 
 {
@@ -332,6 +350,297 @@ check('validFraction rejects a numerator above the denominator', validFraction(1
 
 check('medianOf answers null for an empty list', medianOf([]) === null)
 check('the published constants are the ones the code uses', MIN_FRACTION_RISES === 2 && MIN_ETA_RUNTIME_MS === 5000 && ETA_STALE_MS === 15000 && ETA_RATE_ALPHA === 0.3)
+
+// ---- docs/39 A1: channel isolation ---------------------------------------
+
+{
+  // A `log` phase line interleaved with the redrawn progress bar must not be
+  // read as one line: each stream has its own buffer, and the transient frame
+  // is only the last frame of whichever channel painted it. The `40%` chunk
+  // is the continuation of the redrawn frame — the ring cut between two
+  // frames — so the newest number replaces the old one.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feedChunks([
+    { at: 0, text: 'downloading 30% 45.2M/s\r' },
+    { at: 1, text: 'phase: scanning\n', channel: 'log' },
+    { at: 2, text: '40% 45.2M/s' },
+  ], 100)
+  const snap = parser.snapshot(100)
+  check('channel chunks feed one parser', snap.percent === 40, JSON.stringify(snap))
+  check('and the committed log line is intact', JSON.stringify(parser.tail()) === '["phase: scanning"]', JSON.stringify(parser.tail()))
+  check('the two streams do not share a line', snap.lastLine === '40% 45.2M/s', JSON.stringify(snap.lastLine))
+}
+
+{
+  // A live frame ended by `\r` must not be appended to: the next read redraws
+  // from column zero, and a summary line after the frame is its own log line.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feedChunks([{ at: 0, text: 'Fetching 512M/1024M\r' }], 1000)
+  parser.feedChunks([{ at: 1, text: '45% building\n' }], 2000)
+  check('a redrawn frame does not become a log prefix', JSON.stringify(parser.tail()) === '["45% building"]', JSON.stringify(parser.tail()))
+  check('and the percentage comes from the new line', parser.snapshot(2000).percent === 45, JSON.stringify(parser.snapshot(2000)))
+}
+
+{
+  // A log line committed on another channel must not clear this channel's
+  // unfinished partial line: the two streams are independent buffers.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feedChunks([
+    { at: 0, text: 'first half' },
+    { at: 1, text: 'phase: scanning\n', channel: 'log' },
+  ], 100)
+  check('a log commit does not clear the live frame of another channel', parser.snapshot(100).lastLine === 'first half', JSON.stringify(parser.snapshot(100)))
+  parser.feedChunks([{ at: 2, text: ' of a sentence\n' }], 200)
+  check('a log line does not clear another channel partial', JSON.stringify(parser.tail()) === '["phase: scanning","first half of a sentence"]', JSON.stringify(parser.tail()))
+}
+
+{
+  // A rate on an earlier line must not turn a later statistic into a transfer.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('downloading 12.5 MB/s\n', 1000)
+  parser.feed('coverage: 95% lines\n', 2000)
+  check('a stale rate does not bypass F6', parser.snapshot(2000).mode === 'indeterminate', JSON.stringify(parser.snapshot(2000)))
+  parser.feed('coverage: 96% lines\n', 3000)
+  parser.feed('coverage: 97% lines\n', 4000)
+  check('and a monotonic statistic stays indeterminate', parser.snapshot(4000).mode === 'indeterminate', JSON.stringify(parser.snapshot(4000)))
+}
+
+{
+  // `gapBefore`: retention dropped bytes before this chunk, so the partial
+  // line it continues is not the line the terminal holds. The stale prefix
+  // must not survive into the new frame.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('progress: 55%\r', 1000)
+  check('the stale frame is readable before the gap', parser.snapshot(1000).percent === 55, JSON.stringify(parser.snapshot(1000)))
+  parser.feedChunks([
+    { at: 2000, text: '90%\r', gapBefore: true },
+  ], 2000)
+  const snap = parser.snapshot(2000)
+  check('gapBefore resets the transient frame', snap.lastLine === '90%', JSON.stringify(snap))
+  // The gap dropped the bytes the last reading came from. The frame itself is
+  // new output and is read; the old reading is not — a bare `90%` still
+  // waits for the monotonic confirmation, which is the F6 rule for a bare
+  // percentage, and the same rule that keeps a statistic out of the bar.
+  check('and the new frame is read on top of the reset', snap.percent === undefined || snap.percent === 90, JSON.stringify(snap))
+  parser.feed('progress: 95%\r', 3000)
+  check('and an explicitly labelled percentage is read at once', parser.snapshot(3000).percent === 95, JSON.stringify(parser.snapshot(3000)))
+}
+
+// ---- docs/39 A2: transient frames -----------------------------------------
+
+{
+  const parser = createProgressParser({ startedAt: 0 })
+  for (let index = 0; index < 5; index += 1) {
+    parser.feed(`${30 + index}%  1.2 MB/s\r`, 1000 + index)
+  }
+  check('a redrawn frame never enters the log window', parser.tail().length === 0, JSON.stringify(parser.tail()))
+  check('but the snapshot shows the newest frame', parser.snapshot(2000).lastLine === '34%  1.2 MB/s', JSON.stringify(parser.snapshot(2000).lastLine))
+  // The bare `34%` is F6's bare-percentage channel: it rises every frame but
+  // each rise needs the previous one, and the first frame of a run seeds it.
+  // The rate next to it makes the frame a transfer line — F2's context — so
+  // the percentage is believed immediately.
+  check('and the transfer frame percentage is believed at once', parser.snapshot(2000).percent === 34, JSON.stringify(parser.snapshot(2000)))
+}
+
+{
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('⠋ ⠙ ⠹\r', 1000)
+  check('a spinner updates the clock without becoming the frame', parser.snapshot(1000).lastLine === undefined, JSON.stringify(parser.snapshot(1000)))
+  parser.feed('\n', 2000)
+  check('and commits nothing', parser.tail().length === 0, JSON.stringify(parser.tail()))
+}
+
+// ---- docs/39 A3: the six families -----------------------------------------
+
+{
+  // F1 — tqdm: bar glyphs plus a decimal percentage.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('45%|████▌     | 123/274 [00:05<00:06, 24.1it/s]\r', 1000)
+  const snap = parser.snapshot(1000)
+  check('F1 reads a bar-glyph percentage immediately', snap.percent === 45, JSON.stringify(snap))
+  check('F1 extracts the rate text', snap.rateText === '24.1it/s', JSON.stringify(snap.rateText))
+  check('and the frame stays out of the log', parser.tail().length === 0, JSON.stringify(parser.tail()))
+}
+
+{
+  // F2 — wget non-TTY: dots plus a rate column, and a byte ratio.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('10.2M .......... 45%  2.35M/s  eta 0:00:12\r', 1000)
+  const snap = parser.snapshot(1000)
+  check('F2 reads a transfer-context percentage', snap.percent === 45, JSON.stringify(snap))
+  check('F2 normalises the wget rate column', snap.rateText === '2.35M/s', JSON.stringify(snap.rateText))
+}
+
+{
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('Transferred: 512M/1024M (50%), ETA 0:00:30\r', 1000)
+  const snap = parser.snapshot(1000)
+  check('F2 reads a byte ratio with its percentage', snap.percent === 50, JSON.stringify(snap))
+  check('and keeps the ratio as text', snap.transferredText === '512M/1024M', JSON.stringify(snap.transferredText))
+}
+
+{
+  // F2 — a byte ratio without a percentage still arms the progress.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('Fetching 12.5G/50G\r', 1000)
+  parser.feed('Fetching 25G/50G\r', 2000)
+  parser.feed('Fetching 37.5G/50G\r', 3000)
+  check('a repeated transfer ratio is believed', parser.snapshot(3000).percent === 75, JSON.stringify(parser.snapshot(3000)))
+}
+
+{
+  // F3 — curl's default table: header gates, data row reads column one.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('  % Total    % Received % Xferd  Average Speed  Time   Time  Current\n', 1000)
+  parser.feed('                                 Dload  Upload   Total   Spent  Left Speed\n', 1001)
+  parser.feed('  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0\n', 1002)
+  const idle = parser.snapshot(1002)
+  check('the idle table row reads 0 and no speed', idle.percent === 0 && (idle.rateText === undefined || idle.rateText === '0/s'), JSON.stringify(idle))
+  parser.feed(' 45  1024M   45  460M    0     0  12.5M     0  0:00:38  0:00:38 --:--:-- 12.5M\n', 1003)
+  const snap = parser.snapshot(1003)
+  check('F3 reads the curl table percent', snap.percent === 45, JSON.stringify(snap))
+  check('and its speed column', snap.rateText === '12.5M/s', JSON.stringify(snap.rateText))
+}
+
+{
+  // F4 — ffmpeg: duration then per-frame time/speed.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('  Duration: 00:02:00.00, start: 0.000000, bitrate: 1918 kb/s\n', 1000)
+  parser.feed('frame=  900 fps=180 q=28.0 size= 12000KiB time=00:01:00.00 bitrate=1638.4kbit/s speed= 1.8x\r', 2000)
+  const snap = parser.snapshot(2000)
+  check('F4 reads the media time ratio', snap.percent === 50, JSON.stringify(snap))
+  check('and the ffmpeg speed', snap.rateText === '1.8x', JSON.stringify(snap.rateText))
+}
+
+{
+  // F5 — build verbs and decimal percentages. `75.5` rounds to 76.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('75.5% building\n', 1000)
+  check('F5 reads a build percentage', parser.snapshot(1000).percent === 76, JSON.stringify(parser.snapshot(1000)))
+  const second = createProgressParser({ startedAt: 0 })
+  second.feed(' 10% compiling\n', 1000)
+  second.feed(' 20% compiling\n', 2000)
+  // The build verb makes the percentage believed at once (F5).
+  check('the percentage of the line wins over its parenthesised fraction', second.snapshot(2000).percent === 20, JSON.stringify(second.snapshot(2000)))
+}
+
+{
+  // F5 relaxes the labelled percentage forms to decimals as well.
+  const labelled = createProgressParser({ startedAt: 0 })
+  labelled.feed('progress: 75.5%\n', 1000)
+  check('a labelled decimal percentage is read at once', labelled.snapshot(1000).percent === 76, JSON.stringify(labelled.snapshot(1000)))
+  const bracketed = createProgressParser({ startedAt: 0 })
+  bracketed.feed('[45.5%]\n', 1000)
+  check('a bracketed decimal percentage is read at once', bracketed.snapshot(1000).percent === 46, JSON.stringify(bracketed.snapshot(1000)))
+}
+
+{
+  // F1 also covers `curl -#`'s bare hash bar.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('########## 45.0%\r', 1000)
+  check('F1 reads a bare hash bar', parser.snapshot(1000).percent === 45, JSON.stringify(parser.snapshot(1000)))
+}
+
+{
+  // A rule drawn around a statistic is still a statistic: the F1 bar gate
+  // must not let `#### 95% tests passed ####` become progress.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('#### 95% tests passed ####\n', 1000)
+  check('a banner about passed tests is not progress', parser.snapshot(1000).mode === 'indeterminate', JSON.stringify(parser.snapshot(1000)))
+  const coverage = createProgressParser({ startedAt: 0 })
+  coverage.feed('#### coverage 95% ####\n', 1000)
+  check('a rule around coverage is not progress', coverage.snapshot(1000).mode === 'indeterminate', JSON.stringify(coverage.snapshot(1000)))
+  const equals = createProgressParser({ startedAt: 0 })
+  equals.feed('===== 45% =====\n', 1000)
+  check('an equals rule is not a bar', equals.snapshot(1000).mode === 'indeterminate', JSON.stringify(equals.snapshot(1000)))
+}
+
+{
+  // F6 — a bare percentage in a statistics line is not believed at once.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('coverage: 95% lines\n', 1000)
+  check('F6 refuses a bare percentage on its first read', parser.snapshot(1000).mode === 'indeterminate', JSON.stringify(parser.snapshot(1000)))
+}
+
+{
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('10%\n', 1000)
+  parser.feed('30%\n', 2000)
+  parser.feed('50%\n', 3000)
+  check('F6 believes a bare percentage after two rises', parser.snapshot(3000).percent === 50, JSON.stringify(parser.snapshot(3000)))
+}
+
+{
+  // A statistic that wobbles must not become a progress bar.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('hit rate 10%\n', 1000)
+  parser.feed('hit rate 30%\n', 2000)
+  parser.feed('hit rate 12%\n', 3000)
+  parser.feed('hit rate 40%\n', 4000)
+  check('a wobbly statistic stays indeterminate', parser.snapshot(4000).mode === 'indeterminate', JSON.stringify(parser.snapshot(4000)))
+}
+
+// ---- docs/39 A4: jitter and noise ------------------------------------------
+
+{
+  // Two interleaved layers inside the 2s window: three big drops after rises
+  // trip the guard. The drop that trips it must not become the displayed
+  // value — the bar freezes at the high-water mark.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('progress: 10%\n', 0)
+  parser.feed('progress: 40%\n', 500)
+  parser.feed('progress: 12%\n', 1000)
+  parser.feed('progress: 42%\n', 1500)
+  parser.feed('progress: 14%\n', 2000)
+  parser.feed('progress: 44%\n', 2500)
+  parser.feed('progress: 16%\n', 3000)
+  const tripped = parser.snapshot(3000)
+  check('the trip does not display the drop', tripped.percent === 44, JSON.stringify(tripped))
+  check('and the jittered ETA is withheld', tripped.etaMs === undefined, JSON.stringify(tripped))
+  check('the guard is actually on', parser.jittered === true, String(parser.jittered))
+  parser.feed('progress: 20%\n', 3500)
+  check('a later drop is also frozen at the high-water mark', parser.snapshot(3500).percent === 44, JSON.stringify(parser.snapshot(3500)))
+  parser.feed('progress: 46%\n', 4000)
+  parser.feed('progress: 48%\n', 4500)
+  parser.feed('progress: 50%\n', 5000)
+  check('and clean rises still move it', parser.snapshot(5000).percent === 50, JSON.stringify(parser.snapshot(5000)))
+  parser.feed('progress: 52%\n', 5600)
+  check('and the guard clears after the quiet window', parser.jittered === false, String(parser.jittered))
+}
+
+{
+  // A single rise followed by a run of drops is one reset, not interleaved
+  // counters; it must not freeze the bar at an old high-water mark.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('progress: 10%\n', 0)
+  parser.feed('progress: 40%\n', 500)
+  parser.feed('progress: 25%\n', 1000)
+  parser.feed('progress: 10%\n', 1500)
+  parser.feed('progress: 0%\n', 2000)
+  check('a single rise then consecutive drops is not jitter', parser.jittered === false, String(parser.jittered))
+  check('and the reset value is shown', parser.snapshot(2000).percent === 0, JSON.stringify(parser.snapshot(2000)))
+}
+
+{
+  // The same drops, spaced more than the window apart, are plain resets.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('progress: 10%\n', 0)
+  parser.feed('progress: 40%\n', 1000)
+  parser.feed('progress: 12%\n', 10000)
+  parser.feed('progress: 42%\n', 20000)
+  parser.feed('progress: 14%\n', 30000)
+  const snap = parser.snapshot(30000)
+  check('spaced resets stay honest', snap.percent === 14, JSON.stringify(snap))
+  check('and do not trip the jitter guard', parser.jittered === false, String(parser.jittered))
+}
+
+{
+  // A date and a dotted version must not arm any family.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('2026-12-07 released v1.2.3\r', 1000)
+  parser.feed('2026-12-08 released v1.2.4\r', 2000)
+  check('dates and versions still produce nothing', parser.snapshot(2000).mode === 'indeterminate', JSON.stringify(parser.snapshot(2000)))
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed > 0) {

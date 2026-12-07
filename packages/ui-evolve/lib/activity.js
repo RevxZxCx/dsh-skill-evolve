@@ -29,7 +29,11 @@ import { CommandDurationHistory, commandSignature, createProgressParser } from '
 
 /** How many stopped items are kept per session. */
 const MAX_SETTLED_FIFO = 6
-/** How long a stopped item is kept before it is pruned. */
+/**
+ * The 10-minute TTL this module used to have, kept only so the exported
+ * constant stays meaningful to existing importers and tests. The eviction
+ * path no longer reads it: stopped history is bounded by the FIFO alone.
+ */
 const SETTLED_TTL_MS = 10 * 60_000
 /** A job that lives shorter than this was probably a foreground command. */
 const FOREGROUND_DEBOUNCE_MS = 1500
@@ -160,7 +164,9 @@ function later(callback, ms) {
  * @returns {{ revision: number, waiters: Set<() => void>, items: Map<string, object> }} the bucket.
  */
 function blankBucket() {
-  return { revision: 0, waiters: new Set(), items: new Map() }
+  // `parentSessionId` is filled in by `bucketOf` on creation so a hydrated
+  // record can name the session it belongs to without a second lookup.
+  return { revision: 0, waiters: new Set(), items: new Map(), parentSessionId: '' }
 }
 
 /**
@@ -177,11 +183,19 @@ export class ActivityTracker {
    * @param {() => number} [options.now] - clock, injectable for tests.
    * @param {(...parts: any[]) => void} [options.log] - logger sink.
    * @param {(id: string) => any} [options.getSession] - optional session lookup.
+   * @param {(sessionId: string, signal?: AbortSignal) => Promise<readonly object[] | null>} [options.readSessionEvents] - optional persistence reader for lazy backfill.
    */
   constructor(options = {}) {
     this.now = typeof options.now === 'function' ? options.now : () => Date.now()
     this.log = typeof options.log === 'function' ? options.log : () => {}
     this.getSession = typeof options.getSession === 'function' ? options.getSession : undefined
+    this.readSessionEvents = typeof options.readSessionEvents === 'function' ? options.readSessionEvents : undefined
+    /** Sessions whose persisted history has been folded in (or refused once). */
+    this.hydratedSessions = new Set()
+    /** In-flight hydrations, keyed by session (single-flight dedup). */
+    this.hydrating = new Map()
+    /** Sessions forgotten while a hydration was in flight. */
+    this.abandonedHydrations = new Set()
     /** @type {Map<string, { revision: number, waiters: Set<() => void>, items: Map<string, object> }>} */
     this.buckets = new Map()
     /** @type {Map<string, string>} child session id → parent session id */
@@ -211,6 +225,7 @@ export class ActivityTracker {
     if (existing !== undefined) return existing
     if (create !== true) return undefined
     const created = blankBucket()
+    created.parentSessionId = key
     this.buckets.set(key, created)
     return created
   }
@@ -733,14 +748,14 @@ export class ActivityTracker {
     }
     if (read === null || typeof read !== 'object') return
     const chunks = Array.isArray(read.chunks) ? read.chunks : []
-    let text = ''
-    for (const chunk of chunks) {
-      if (typeof chunk?.text === 'string') text += chunk.text
-    }
     if (Number.isFinite(read.next)) record.cursor = read.next
-    if (text.length === 0) return
+    if (chunks.length === 0) return
     const now = this.now()
-    record.parser.feed(text, now)
+    // The ring's own chunk shape (channel, gapBefore) is fed through
+    // unchanged: merging stdout/stderr/log into one string let a `log` phase
+    // line interleave with a redrawn progress bar, and the merged buffer lost
+    // the `gapBefore` marker that says bytes were dropped.
+    record.parser.feedChunks(chunks, now)
     record.lastActivityAt = now
     if (record.visible === true) this.bump(record.parentSessionId)
   }
@@ -786,6 +801,13 @@ export class ActivityTracker {
   /**
    * A job was removed from the host's visible set.
    *
+   * `dsh-tool-bash` / `dsh-tool-pwsh` settle a completed foreground command
+   * and immediately `remove()` it. A record that already settled *and* passed
+   * the debounce is a background task the card should keep: removing it there
+   * made every >1.5s command vanish the moment it finished. Only the
+   * foreground case (debounced, never revealed) and the unsettled case are
+   * deletions; the settled background case stays for FIFO eviction.
+   *
    * @param {object} record - the record.
    * @param {object} bucket - the owning bucket.
    * @param {number} now - removal time.
@@ -794,7 +816,12 @@ export class ActivityTracker {
   removeJob(record, bucket, now) {
     const foreground = record.debounced === true && now - record.startedAt < FOREGROUND_DEBOUNCE_MS
     const visible = record.visible === true
+    const settled = LIVE_STATUSES.has(record.status) === false
     this.releaseRecord(record)
+    if (settled === true && visible === true) {
+      // The card keeps it; FIFO is the only thing that removes it now.
+      return
+    }
     bucket.items.delete(record.id)
     // The host removes a foreground command as soon as it settles. There is no
     // stopped row to show, so there is nothing to announce either.
@@ -802,25 +829,23 @@ export class ActivityTracker {
   }
 
   /**
-   * Drop stopped records beyond the FIFO or the TTL.
+   * Drop stopped records beyond the FIFO.
    *
    * Running and stopping records are never candidates. The sort is by
    * `finishedAt`, newest first, and everything after the sixth slot goes.
+   * There is no TTL: a stopped row stays until the seventh stops, because
+   * "what finished recently" is exactly what the card is for and a person
+   * returning after twenty minutes should still see the last six.
    *
    * @param {object} bucket - one session's bucket.
-   * @param {number} now - the time to prune for.
+   * @param {number} [now] - the time to prune for (kept for call-site compatibility).
    * @returns {number} how many were dropped.
    */
   evictSettled(bucket, now) {
+    void now
     const settled = []
     for (const record of bucket.items.values()) {
       if (LIVE_STATUSES.has(record.status) === true) continue
-      const finishedAt = Number.isFinite(record.finishedAt) ? record.finishedAt : record.startedAt
-      if (now - finishedAt > SETTLED_TTL_MS) {
-        this.releaseRecord(record)
-        bucket.items.delete(record.id)
-        continue
-      }
       settled.push(record)
     }
     settled.sort((a, b) => {
@@ -1055,6 +1080,177 @@ export class ActivityTracker {
   }
 
   /**
+   * Fold the session's persisted history into the list, once.
+   *
+   * The list is in memory, so a restart or a reopened session starts empty.
+   * The host persists the two durable facts this card describes —
+   * `subagent/catalog` (the parent's child roster) and `job/settled` (every
+   * settled job) — and reading them once per session lifetime is the honest
+   * way to show "what this conversation has been doing" without any new disk
+   * state of our own.
+   *
+   * The read is single-flight: concurrent requests share the promise, and an
+   * aborted one does not mark the session hydrated so the next request can
+   * retry. A refusal (no persistence, unreadable file) is marked hydrated:
+   * retrying a file that does not exist on every poll is a read per poll.
+   *
+   * @param {string} sessionId - the session to backfill.
+   * @param {AbortSignal} [signal] - cancellation for the persistence read.
+   * @returns {Promise<void>} resolves when the fold is done (or skipped).
+   */
+  async hydrate(sessionId, signal) {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return
+    if (this.readSessionEvents === undefined) return
+    if (this.hydratedSessions.has(sessionId) === true) return
+    const running = this.hydrating.get(sessionId)
+    if (running !== undefined) return running
+    const work = this.hydrateOnce(sessionId, signal)
+    this.hydrating.set(sessionId, work)
+    try {
+      await work
+    } finally {
+      if (this.hydrating.get(sessionId) === work) this.hydrating.delete(sessionId)
+    }
+  }
+
+  /**
+   * One hydration attempt.
+   *
+   * @param {string} sessionId - the session.
+   * @param {AbortSignal} [signal] - cancellation.
+   * @returns {Promise<void>} the attempt.
+   */
+  async hydrateOnce(sessionId, signal) {
+    let events
+    try {
+      events = await this.readSessionEvents(sessionId, signal)
+    } catch (error) {
+      // An aborted read is not a refusal: the session may well be readable
+      // next time, and marking it hydrated would lock out the retry.
+      if (signal?.aborted === true || String(error?.name ?? '') === 'AbortError') throw error
+      this.log('activity: could not read the session history:', error?.message ?? error)
+      this.hydratedSessions.add(sessionId)
+      return
+    }
+    if (signal?.aborted === true) throw new Error('hydration was cancelled')
+    // `forget` ran while the read was out: the session it belonged to is gone,
+    // and folding the events now would recreate its bucket after release.
+    if (this.abandonedHydrations.delete(sessionId) === true) return
+    if (events === null || Array.isArray(events) === false) {
+      // No persistence for this session: nothing to retry, and a read per
+      // poll would be traffic. Marked once, answered forever.
+      this.hydratedSessions.add(sessionId)
+      return
+    }
+    const bucket = this.bucketOf(sessionId, true)
+    let added = 0
+    for (const event of events) {
+      const type = event?.type
+      if (type !== 'subagent/catalog' && type !== 'job/settled') continue
+      const data = event?.data
+      if (data === null || typeof data !== 'object') continue
+      if (type === 'subagent/catalog') {
+        if (this.hydrateCatalog(bucket, data) === true) added += 1
+      } else if (this.hydrateSettledJob(bucket, data) === true) {
+        added += 1
+      }
+    }
+    this.hydratedSessions.add(sessionId)
+    if (added > 0) {
+      this.evictSettled(bucket, this.now())
+      this.bump(sessionId)
+    }
+  }
+
+  /**
+   * Fold one `subagent/catalog` entry into a bucket.
+   *
+   * @param {object} bucket - the session's bucket.
+   * @param {object} data - the catalog entry.
+   * @returns {boolean} whether a record was added.
+   */
+  hydrateCatalog(bucket, data) {
+    const id = typeof data.childId === 'string' ? data.childId : ''
+    if (id.length === 0) return false
+    // A live record of the same child wins: the host is still running it and
+    // its stream is worth more than the durable one-liner.
+    if (bucket.items.has(id) === true) return false
+    const mode = data.mode === 'one-shot' || data.mode === 'continuable' ? data.mode : 'unknown'
+    const startedAt = Number.isFinite(data.childCreatedAt) ? data.childCreatedAt : this.now()
+    const record = {
+      kind: 'subagent',
+      id,
+      parentSessionId: bucket.parentSessionId ?? UNOWNED_KEY,
+      title: capText(String(data.label ?? data.name ?? id), 160),
+      mode,
+      external: data.mode === 'external',
+      provider: '',
+      status: 'completed',
+      startedAt,
+      finishedAt: startedAt,
+      lastActivityAt: startedAt,
+      phase: 'idle',
+      streamAvailable: false,
+      activeTool: '',
+      reasoning: '',
+      text: '',
+      outputTimer: null,
+      revealTimer: null,
+      bumpTimer: null,
+      lastBumpAt: 0,
+      visible: true
+    }
+    bucket.items.set(id, record)
+    return true
+  }
+
+  /**
+   * Fold one `job/settled` entry into a bucket.
+   *
+   * A foreground-shaped shell job (`< 1.5s`) is skipped: it was an ordinary
+   * tool call, and the live list already applies the same rule.
+   *
+   * @param {object} bucket - the session's bucket.
+   * @param {object} data - the settled job record.
+   * @returns {boolean} whether a record was added.
+   */
+  hydrateSettledJob(bucket, data) {
+    const id = typeof data.jobId === 'string' ? data.jobId : ''
+    if (id.length === 0) return false
+    if (bucket.items.has(id) === true) return false
+    const kind = typeof data.kind === 'string' ? data.kind : 'job'
+    const startedAt = Number.isFinite(data.startedAt) ? data.startedAt : 0
+    const finishedAt = Number.isFinite(data.finishedAt) ? data.finishedAt : startedAt
+    if ((kind === 'bash' || kind === 'pwsh') && finishedAt - startedAt < FOREGROUND_DEBOUNCE_MS) return false
+    const parser = createProgressParser({ startedAt, now: this.now })
+    parser.lastActivityAt = finishedAt
+    const record = {
+      kind: 'job',
+      id,
+      parentSessionId: bucket.parentSessionId ?? UNOWNED_KEY,
+      title: capText(String(data.label ?? kind ?? id), 160),
+      jobKind: kind,
+      status: typeof data.status === 'string' ? data.status : 'completed',
+      startedAt,
+      finishedAt,
+      lastActivityAt: finishedAt,
+      detail: capText(String(data.detail ?? ''), 160),
+      visible: true,
+      hiddenUntil: startedAt,
+      debounced: false,
+      cursor: 0,
+      outputTimer: null,
+      revealTimer: null,
+      bumpTimer: null,
+      lastBumpAt: 0,
+      signature: commandSignature(String(data.label ?? '')),
+      parser
+    }
+    bucket.items.set(id, record)
+    return true
+  }
+
+  /**
    * Drop everything held for a session.
    *
    * @param {string} sessionId - the session that closed.
@@ -1062,6 +1258,12 @@ export class ActivityTracker {
    */
   forget(sessionId) {
     const bucket = this.buckets.get(sessionId)
+    // The hydration state is per session lifetime, not per bucket: a closed
+    // session may be reopened, and the reopened one must be allowed to fold
+    // its history in again.
+    this.hydratedSessions.delete(sessionId)
+    if (this.hydrating.has(sessionId) === true) this.abandonedHydrations.add(sessionId)
+    this.hydrating.delete(sessionId)
     if (bucket === undefined) return
     for (const record of bucket.items.values()) this.releaseRecord(record)
     bucket.items.clear()

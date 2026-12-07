@@ -61,9 +61,9 @@ const mutations = [
   {
     label: 'a carriage return appends instead of overwriting',
     file: progress,
-    from: `            const before = this.partial.slice(0, this.column)
-            const after = this.partial.slice(this.column + segment.length)`,
-    to: `            const before = this.partial
+    from: `            const before = state.partial.slice(0, state.column)
+            const after = state.partial.slice(state.column + segment.length)`,
+    to: `            const before = state.partial
             const after = ''`,
     suites: ['test/job-progress.test.mjs'],
     why: 'a progress bar redrawn with `\\r` becomes one ever-growing line',
@@ -87,7 +87,7 @@ const mutations = [
   {
     label: 'a bare fraction is never promoted',
     file: progress,
-    from: '      const bare = bracket ?? BARE_FRACTION.exec(cleaned)',
+    from: '      const bare = bracket ?? PAREN_FRACTION.exec(cleaned) ?? BARE_FRACTION.exec(cleaned)',
     to: '      const bare = null',
     suites: ['test/job-progress.test.mjs'],
     why: 'the card would stay indeterminate through a run that prints `[48/74]` every line',
@@ -193,12 +193,28 @@ const mutations = [
     why: 'six stopped rows is the product decision, and seven is a card that grows',
   },
   {
-    label: 'the TTL never expires a stopped item',
+    label: 'the FIFO keeps the oldest settled items instead of the newest',
     file: activity,
-    from: '      if (now - finishedAt > SETTLED_TTL_MS) {',
-    to: '      if (false) {',
+    from: `    settled.sort((a, b) => {
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt
+      return bAt - aAt
+    })`,
+    to: `    settled.sort((a, b) => {
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt
+      return aAt - bAt
+    })`,
     suites: ['test/activity.test.mjs'],
-    why: 'a card left open overnight would list yesterday\'s commands',
+    why: 'the newest six stay and the oldest six go; reversing the sort keeps the wrong six',
+  },
+  {
+    label: 'settled records are never evicted at all',
+    file: activity,
+    from: '    for (const record of settled.slice(MAX_SETTLED_FIFO)) {',
+    to: '    for (const record of []) {',
+    suites: ['test/activity.test.mjs'],
+    why: 'a card left open all day would list every command it ever finished',
   },
   {
     label: 'stopped items are sorted oldest first',
@@ -313,6 +329,87 @@ const mutations = [
     to: `    } else if (this.hostMode === null && this.oscMode === 'determinate' && typeof this.oscPercent === 'number') {`,
     suites: ['test/job-progress.test.mjs'],
     why: 'a workflow that reports a phase label must not hide the number its own stdout/OSC carries',
+  },
+  {
+    label: 'a settled background job is removed with the foreground one',
+    file: activity,
+    from: '    if (settled === true && visible === true) {',
+    to: '    if (false) {',
+    suites: ['test/activity.test.mjs'],
+    why: 'the host removes a completed foreground command immediately; a settled background row must stay',
+  },
+  {
+    label: 'an aborted hydration marks the session as read',
+    file: activity,
+    from: "      if (signal?.aborted === true || String(error?.name ?? '') === 'AbortError') throw error",
+    to: '      if (false) throw error',
+    suites: ['test/activity.test.mjs'],
+    why: 'an aborted read must leave the session unmarked so the next request retries',
+  },
+  {
+    label: 'gapBefore keeps the dropped channel state',
+    file: progress,
+    from: '      if (chunk.gapBefore === true) this.resetChannel(channel)',
+    to: '      if (false) this.resetChannel(channel)',
+    suites: ['test/job-progress.test.mjs'],
+    why: 'the bytes the last reading came from were dropped; keeping the line and percentage puts an old number on a new bar',
+  },
+  {
+    label: 'the jitter trip displays the drop it counted',
+    file: progress,
+    from: `          // Keep \`lastPercent\` (the high-water) and show it, not this drop.
+          this.linePercent = this.lastPercent`,
+    to: `          // Keep \`lastPercent\` (the high-water) and show it, not this drop.
+          this.linePercent = value`,
+    suites: ['test/job-progress.test.mjs'],
+    why: 'the bar would snap backwards to another layer\'s counter the moment the guard trips',
+  },
+  {
+    label: 'a statistics line enters the bare-percentage channel',
+    file: progress,
+    from: '    if (NON_PROGRESS_WORD.test(cleaned) === true) return',
+    to: '    if (false) return',
+    suites: ['test/job-progress.test.mjs'],
+    why: 'three rising coverage readings are still coverage, not a progress bar',
+  },
+  {
+    label: 'a frame ended by carriage return is kept as the next line prefix',
+    file: progress,
+    from: `      if (rest.endsWith('\\r') === true) {
+        state.partial = ''
+        state.column = 0
+      }
+    }`,
+    to: `      void 0
+    }`,
+    suites: ['test/job-progress.test.mjs'],
+    why: 'the next read redraws from column zero; keeping the buffer appends the summary to the bar and commits both',
+  },
+  {
+    label: 'a banner of passed tests is read as a progress bar',
+    file: progress,
+    from: '    if (BAR_GLYPHS.test(line) === true && NON_PROGRESS_WORD.test(cleaned) === false) {',
+    to: '    if (BAR_GLYPHS.test(line) === true) {',
+    suites: ['test/job-progress.test.mjs'],
+    why: 'a rule drawn around coverage/pass counts is still a statistic, not progress',
+  },
+  {
+    label: 'a log line clears another channel\'s partial line',
+    file: progress,
+    from: '    if (this.transientChannel === channel) {',
+    to: '    if (true) {',
+    suites: ['test/job-progress.test.mjs'],
+    why: 'the streams are independent buffers; committing a log line must not discard the progress bar\'s unfinished line',
+  },
+  {
+    label: 'a run of drops counts as repeated reversals',
+    file: progress,
+    from: `      // A run of drops with no intervening rise is one reset, not three
+      // reversals: clearing the rise mark keeps \`40→25→10→0\` from tripping.
+      this.lastRiseAt = undefined`,
+    to: '      void 0',
+    suites: ['test/job-progress.test.mjs'],
+    why: 'one rise followed by consecutive drops is a single reset, not interleaved counters',
   },
 ]
 
