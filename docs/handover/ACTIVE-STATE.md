@@ -5,9 +5,9 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-07-status-workflow-guards.md`](./entries/2026-12-07-status-workflow-guards.md)（2026-12-07）
-- **摘要**：流程优化三项护栏落地（审查并发≤3、禁空转轮询、防死锁 .mutate.lock）并收尾推送
-- **记录基线**：gate:fast 5540 passed / 0 failed；独立审查两轮 0 P0/P1/P2
+- **最近状态条目**：[`2026-12-08-status-activity-progress-v2-wrapup.md`](./entries/2026-12-08-status-activity-progress-v2-wrapup.md)（2026-12-08）
+- **摘要**：docs/39 后台进度扩展与活动卡常驻二轮验收与文档收尾
+- **记录基线**：gate:fast 5854 passed / 0 failed；perf-budget 0；提交 8668915 + 35d7b35 与本次文档收尾
 
 ## 2. 进行中任务（`docs/tasks/`）
 
@@ -24,9 +24,10 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-08 | status | S-20261208-activity-progress-v2-wrapup / done | docs/39 后台进度扩展与活动卡常驻二轮验收与文档收尾 | [`2026-12-08-status-activity-progress-v2-wrapup.md`](./entries/2026-12-08-status-activity-progress-v2-wrapup.md) |
 | 2026-12-07 | status | S-20261207-workflow-guards / done | 流程优化三项护栏落地（审查并发≤3、禁空转轮询、防死锁 .mutate.lock）并收尾推送 | [`2026-12-07-status-workflow-guards.md`](./entries/2026-12-07-status-workflow-guards.md) |
 | 2026-12-07 | status | S-20261207-mutation-speed-budget / done | 变异提速与单套件耗时预算落地：全量 12 套从 23.2 分钟降至 8.6 分钟（0 逃逸） | [`2026-12-07-status-mutation-speed-budget.md`](./entries/2026-12-07-status-mutation-speed-budget.md) |
-| 2026-12-07 | status | S-20261207-activity-progress-v2 / verified | 后台进度解析扩展（F1–F6/通道隔离/抖动）、活动卡去冗余 % 与跑完常驻/冷回填落地 | [`2026-12-07-status-activity-progress-v2.md`](./entries/2026-12-07-status-activity-progress-v2.md) |
+| 2026-12-07 | status | S-20261207-activity-progress-v2 / superseded | 后台进度解析扩展（F1–F6/通道隔离/抖动）、活动卡去冗余 % 与跑完常驻/冷回填落地 | [`2026-12-07-status-activity-progress-v2.md`](./entries/2026-12-07-status-activity-progress-v2.md) |
 | 2026-12-07 | status | S-20261207-activity-card / superseded | ui-evolve「代理与任务」活动卡与后台任务三层进度引擎落地并完成真机验收 | [`2026-12-07-status-activity-card.md`](./entries/2026-12-07-status-activity-card.md) |
 | 2026-12-07 | status | S-20261207-activity-card-wrapup / done | ui-evolve「代理与任务」活动卡文档状态收尾与任务单结项 | [`2026-12-07-status-activity-card-wrapup.md`](./entries/2026-12-07-status-activity-card-wrapup.md) |
 | 2026-12-07 | review | R-20261207-workflow-guards / closed | 开发流程三项护栏独立审查：首轮 1 条 P2 过期锁清理竞态修复，delta 复核 0 发现 | [`2026-12-07-review-workflow-guards.md`](./entries/2026-12-07-review-workflow-guards.md) |
@@ -38,7 +39,6 @@
 | 2026-12-06 | status | S-20261206-ui-settings-review-redesign / done | 设置弹窗与候选审核按 docs/37 重构落地，独立审查两轮收敛 | [`2026-12-06-status-ui-settings-review-redesign.md`](./entries/2026-12-06-status-ui-settings-review-redesign.md) |
 | 2026-12-06 | status | S-20261206-ui-process-optimizations / done | 开发流程优化落地：变异写盘重试、live-probe 探针、审查按单元喂 diff | [`2026-12-06-status-ui-process-optimizations.md`](./entries/2026-12-06-status-ui-process-optimizations.md) |
 | 2026-12-06 | status | S-20261206-ui-monitor-page-lifecycle / superseded | 监控侧栏页面生命周期修复：换页隐藏并归还宽度、新会话恢复显示、宿主侧栏开合后归位 | [`2026-12-06-status-ui-monitor-page-lifecycle.md`](./entries/2026-12-06-status-ui-monitor-page-lifecycle.md) |
-| 2026-12-06 | status | S-20261206-ui-monitor-page-lifecycle-verified / verified | 监控侧栏页面生命周期修复已在重启后的宿主上完成真机验收 | [`2026-12-06-status-ui-monitor-page-lifecycle-verified.md`](./entries/2026-12-06-status-ui-monitor-page-lifecycle-verified.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

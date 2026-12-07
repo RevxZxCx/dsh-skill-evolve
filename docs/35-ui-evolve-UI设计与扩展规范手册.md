@@ -190,18 +190,18 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 - Hover 行 `150ms` 开、移出 `180ms` 关；浮层固定定位在列左侧，宽度 `260–360px`，头部 `36px` 纯图标栏（打开会话 / 钉住 / 关闭）。移入浮层取消关闭，移出重新计时。
 - 点击子代理走 `uiWorkspace.openSession(address)`，右侧小图标走 `sidebarRight.openResource(dsh-resource://subagentchat/session/...)`；外部子代理不提供本地跳转。
-- 点击后台任务钉住浮层；底部纯图标 `■` 第一次只进入 `2.5s` 二次确认（原地变红 `■ 确认`），第二次才调用 `jobs.kill(jobId, sessionId)`，无该服务时回退 `POST /activity { op: 'kill' }`。
+- 点击后台任务钉住浮层；底部纯图标 `■` 第一次只进入 `2.5s` 二次确认（原地变红 `■ 确认`），第二次才调用 `jobs.kill(sessionId, jobId)`，无该服务时回退 `POST /activity { op: 'kill' }`。
 - 流式区显示 reasoning（左侧 2px 发丝引用）、正文与闪烁插入符；用户上滚时出现「回到底部」纯图标按钮。
 
 **省流与降级**
 
 - `/activity` 在列表非空时用 `after=<revision>` 长轮询；列表为空时停止长轮询，改为 `5s` 普通读。`document.visibilityState === 'hidden'` 时中止在途请求并停止计时器，回到前台立即刷新。
-- `/activity-stream` 只在 Hover 或钉住时每 `500ms` 拉取；关闭浮层即停止，后台标签页加倍间隔。
+- `/activity-stream` 仅在 Hover 或钉住时按需拉取（活跃项每 `500ms` 轮询，已停项仅首拉一次）；关闭浮层或 `document.visibilityState === 'hidden'` 时立即 abort 停拉，回到前台恢复。
 - `reducedMotion` 或 `prefers-reduced-motion` 下冻结轨道/脉冲/插入符，但保留静态品牌指示环。
 
 **进度语义（docs/39 增量）**
 
-- 有确定进度条时，主行右侧与浮层不再重复 `%`：主行显示 `rateText · ~ETA`，副行优先 `current/total` → `transferredText` → `label` → 最新清洗行；浮层左 `current/total`/字节比/阶段，右 `rate · ~eta`。
+- 有确定进度条时，主行右侧与浮层不再重复 `%`：主行右侧显示 `rateText · ~ETA`，副行优先 `label · current/total`（无 `label` 时 `current/total`）→ `label · transferredText`（无 `label` 时 `transferredText`）→ `label` → 最新清洗行；浮层左 `current/total`/字节比/阶段，右 `rate · ~eta`。
 - 停止态只按 FIFO≤6 保留，**没有 10 分钟 TTL**；宿主对已完成前台命令立即发 `removed`，但已显身的后台终态行必须保留到 FIFO 淘汰。冷启动/切回历史会话由 `subagent/catalog` 与 `job/settled` 惰性回填最近 ≤6 条。
 - 进度条色态：`stopping`/OSC 4 为 `warning`，`failed`/OSC 2 为 `danger`；主条与浮层条使用同一 `activityBarTone`。
 - 解析按 `channel` 隔离，`gapBefore` 重置对应通道；`\r` 原地刷新只作为瞬态帧，不进入 60 行永久日志；F1–F6 覆盖 `tqdm`/`curl`/`wget`/`ffmpeg`/构建器与裸百分比，F6 对统计词与抖动有门控。

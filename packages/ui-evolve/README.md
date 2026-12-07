@@ -111,8 +111,11 @@ The "代理与任务" card lists the subagents and background jobs that belong t
 this conversation. It is fed from host events only — `subagent/start`,
 `subagent/end`, the child's own `agent/assistant-stream` frames and the
 `jobs.events` registry — into the purely in-memory tracker in
-`lib/activity.js`. Nothing is written to disk, and nothing is added to the
-`/panel` payload or its revision counter.
+`lib/activity.js`. On a session's first `GET /activity`, it lazily backfills up
+to six recent stopped `subagent/catalog` and `job/settled` entries from the
+host's read-only `sessionPersistence` service so a restarted or reopened
+conversation keeps its history. Nothing is written to disk, and nothing is
+added to the `/panel` payload or its revision counter.
 
 - **Running never hides, stopped is short.** Running and stopping rows stay at
   the top in start order; at most six stopped rows are kept, newest first, with
@@ -123,11 +126,17 @@ this conversation. It is fed from host events only — `subagent/start`,
 - **The list is a summary.** `/activity` returns a title, a phase/status, a
   timestamp and a progress snapshot per row. `/activity-stream` returns the
   capped stream (8 KB prose, 2 KB reasoning, 60 cleaned log lines) and is only
-  asked while the pointer is over a row or the reader pinned it.
+  asked while the pointer is over a row or the reader pinned it (once for
+  stopped rows, 500ms polling for live rows, aborted on hide/close).
 - **Progress is layered, never invented.** L1 is the host's `progress` line and
-  OSC 9;4; L2 is output parsing with monotonic-confirmation and anti-noise
-  guards; L3 is an honest indeterminate pulse. An ETA requires a determinate
-  reading, five seconds of runtime, two real rises and a rise in the last 15s.
+  OSC 9;4 (with states 2/4 colouring the bar danger/warning); L2 parses
+  per-channel streams (`stdout`/`stderr`/`log` with `gapBefore` resets and
+  in-place `\r` transient frames kept out of the 60-line log) across six CLI
+  families with anti-noise, statistics-blacklist, monotonic-confirmation and
+  multi-layer jitter guards; L3 is an honest indeterminate pulse. When a
+  determinate bar is shown, the card drops the redundant `%` and puts the
+  throughput rate and ETA beside the row. An ETA requires a determinate reading,
+  five seconds of runtime, two real rises and a rise in the last 15s.
 - **Interaction.** Clicking a subagent opens its session through
   `uiWorkspace.openSession` (the small side icon uses
   `sidebarRight.openResource`); clicking a job pins its preview. A running job
