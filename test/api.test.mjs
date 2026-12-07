@@ -44,6 +44,11 @@ function check(label, condition, detail) {
   }
   failed += 1
   failures.push(detail === undefined ? label : `${label} — ${detail}`)
+  if (process.env.DSH_MUTATE_FAIL_FAST === '1') {
+    console.log(`\n${passed} passed, ${failed} failed`)
+    for (const failure of failures) console.log(`  FAIL ${failure}`)
+    process.exit(1)
+  }
 }
 
 const tempDirs = []

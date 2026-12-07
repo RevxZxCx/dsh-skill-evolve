@@ -43,10 +43,10 @@ const suites = {
 }
 
 /** Run the runner against a directory of suites and return its result. */
-function runSuite(dir) {
+function runSuite(dir, extraEnv = {}) {
   const result = spawnSync(process.execPath, [runner], {
     encoding: 'utf8',
-    env: { ...process.env, SKILL_EVOLVE_TEST_DIR: dir }
+    env: { ...process.env, SKILL_EVOLVE_TEST_DIR: dir, ...extraEnv }
   })
   return {
     code: result.status,
@@ -88,6 +88,20 @@ try {
   const cleanOutcome = runSuite(cleanDir)
   check('an all-clean run exits 0', cleanOutcome.code === 0, `exit ${cleanOutcome.code}`)
   check('an all-clean run totals its assertions', /\n3 passed, 0 failed/.test(cleanOutcome.output), cleanOutcome.output.slice(-60))
+
+  // Per-suite duration budget: warn above WARN_MS and fail above MAX_MS.
+  const slowDir = join(root, 'slow')
+  await mkdir(slowDir, { recursive: true })
+  await writeFile(
+    join(slowDir, 'slow.test.mjs'),
+    `await new Promise((r) => setTimeout(r, 120))\nconsole.log('1 passed, 0 failed')\nprocess.exit(0)\n`,
+    'utf8',
+  )
+  const warnOutcome = runSuite(slowDir, { SKILL_EVOLVE_SUITE_WARN_MS: '50', SKILL_EVOLVE_SUITE_MAX_MS: '5000' })
+  check('a suite slower than WARN_MS warns without failing', warnOutcome.code === 0 && /WARN \[slow-suite\]/.test(warnOutcome.output), warnOutcome.output)
+
+  const failOutcome = runSuite(slowDir, { SKILL_EVOLVE_SUITE_WARN_MS: '20', SKILL_EVOLVE_SUITE_MAX_MS: '50' })
+  check('a suite slower than MAX_MS fails the runner', failOutcome.code === 1 && /exceeded suite budget/.test(failOutcome.output), failOutcome.output)
 } catch (error) {
   console.error(error)
   process.exit(1)

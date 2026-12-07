@@ -23,7 +23,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply as applyPanel, Config as PanelConfig } from '../packages/ui-evolve/lib/index.js'
 import { SessionStore, VERSION } from '../packages/ui-evolve/lib/session-store.js'
-import { normalizeSpeedSample } from '../packages/ui-evolve/lib/session-state.js'
+import { normalizeSpeedSample, WRITE_DELAY_MS } from '../packages/ui-evolve/lib/session-state.js'
+
+const TEST_PERSIST_DELAY_MS = 25
+function mountPanel(ctx, config, extra = {}) {
+  return applyPanel(ctx, config, { persistDelayMs: TEST_PERSIST_DELAY_MS, ...extra })
+}
 
 let passed = 0
 let failed = 0
@@ -36,6 +41,11 @@ function check(label, condition, detail) {
   }
   failed += 1
   failures.push(detail === undefined ? label : `${label} — ${detail}`)
+  if (process.env.DSH_MUTATE_FAIL_FAST === '1') {
+    console.log(`\n${passed} passed, ${failed} failed`)
+    for (const failure of failures) console.log(`  FAIL ${failure}`)
+    process.exit(1)
+  }
 }
 
 const tempRoots = []
@@ -258,7 +268,7 @@ async function waitForFile(path, timeoutMs = 4000) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (existsSync(path)) return true
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await new Promise((resolve) => setTimeout(resolve, 10))
   }
   return false
 }
@@ -274,7 +284,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   process.env.DSH_HOME = root
 
   const first = fakeHost()
-  applyPanel(first.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(first.ctx, PanelConfig({ panelSummary: false }))
   check('the first host registered its route', first.routes.has('/api/ui-evolve') === true)
 
   const session = fakeSession('session-restart-me')
@@ -299,7 +309,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   // The restart. A second plugin instance on the same home has no memory of the
   // first one's events — exactly what a host restart looks like from here.
   const second = fakeHost()
-  applyPanel(second.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(second.ctx, PanelConfig({ panelSummary: false }))
   const reloaded = await second.panel(session.id)
 
   check('a fresh host still answers for the session', reloaded.ok === true, JSON.stringify(reloaded)?.slice(0, 200))
@@ -339,7 +349,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   process.env.DSH_HOME = home
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession('session-files', home)
   host.agents.set(session.id, session)
 
@@ -399,7 +409,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   const stored = await waitForFile(join(stateDir(home), `${session.id}.json`))
   check('the session was written down', stored, join(stateDir(home), `${session.id}.json`))
   const restarted = fakeHost()
-  applyPanel(restarted.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(restarted.ctx, PanelConfig({ panelSummary: false }))
   const reloaded = await restarted.panel(session.id)
   check(
     'the list survives a restart',
@@ -419,7 +429,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   process.env.DSH_HOME = home
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession('session-interrupted', home)
   host.agents.set(session.id, session)
 
@@ -477,7 +487,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   process.env.DSH_HOME = home
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession('session-turn-stamp', home)
   host.agents.set(session.id, session)
 
@@ -531,7 +541,7 @@ console.log('persistence — the panel describes a conversation, not a process')
 
   // A fresh host, same state directory: this is the restart.
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession('session-restarted', 'F:/work')
   const before = (await seed.inspect('session-restarted')).value
   check('the seed file describes a conversation', before?.turns === 7, JSON.stringify(before?.turns))
@@ -608,7 +618,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   })
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession('session-early', 'F:/work')
   host.agents.set(session.id, session)
 
@@ -641,7 +651,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   process.env.DSH_HOME = root
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession('session-just-talked')
   host.agents.set(session.id, session)
   work(host, session, { said: 'I read the file and it was fine.' })
@@ -654,7 +664,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   check('the file carries the finished turn with nothing else in it', stored?.previous?.turn === 1, JSON.stringify(stored)?.slice(0, 200))
 
   const second = fakeHost()
-  applyPanel(second.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(second.ctx, PanelConfig({ panelSummary: false }))
   const reloaded = await second.panel(session.id)
   check('and a restart still finds the turn', reloaded.data?.turn === 1, JSON.stringify(reloaded.data?.turn))
 }
@@ -668,7 +678,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   process.env.DSH_HOME = root
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession('session-disposed')
   host.agents.set(session.id, session)
   work(host, session, { skill: 'beta', said: 'Done.' })
@@ -721,7 +731,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   })
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession('session-cleared')
   host.agents.set(session.id, session)
   // One fact of our own, so the record exists and has something to write. It has
@@ -752,7 +762,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   process.env.DSH_HOME = root
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const one = fakeSession('session-one')
   const two = fakeSession('session-two')
   host.agents.set(one.id, one)
@@ -812,7 +822,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   })
 
   const host = fakeHost(services)
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const kept = fakeSession('session-kept')
   const gone = fakeSession('session-archived')
   host.agents.set(kept.id, kept)
@@ -894,7 +904,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   await mkdir(dir, { recursive: true })
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
 
   // A file that names a different session is the case this guards: a rename or a
   // copy would otherwise make one conversation's panel answer for another.
@@ -962,7 +972,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   process.on('unhandledRejection', onRejection)
   try {
     const host = fakeHost(services)
-    applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+    mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
     check('the panel registered a sweep', ticks.length === 1, String(ticks.length))
     check('and it waits a minute between sweeps', ticks[0]?.ms === 60 * 1000, String(ticks[0]?.ms))
 
@@ -1033,7 +1043,7 @@ console.log('persistence — the panel describes a conversation, not a process')
   let host
   try {
     host = fakeHost(services)
-    applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+    mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   } finally {
     globalThis.setInterval = realSetInterval
   }
@@ -1151,7 +1161,7 @@ async function attachMidTurn(tag) {
   let host
   try {
     host = fakeHost(services)
-    applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+    mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   } finally {
     globalThis.setInterval = realSetInterval
   }
@@ -1255,7 +1265,7 @@ async function attachMidTurn(tag) {
     new Promise((resolve) => {
       hang = resolve
     })
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }), { changes })
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }), { changes })
 
   const session = fakeSession('session-hanging-sweep')
   host.agents.set(session.id, session)
@@ -1330,7 +1340,7 @@ function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 
   process.env.DSH_HOME = root
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession('session-speed-written')
   host.agents.set(session.id, session)
   work(host, session, { said: 'a turn that finished' })
@@ -1347,7 +1357,7 @@ function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 
   // A second host on the same home is what a restart looks like from here: no
   // memory of the first one's events, and only the file to answer with.
   const second = fakeHost()
-  applyPanel(second.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(second.ctx, PanelConfig({ panelSummary: false }))
   const reloaded = second.agents
   reloaded.set(session.id, session)
   const readSpeed = async () => {
@@ -1408,7 +1418,7 @@ function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 
     const id = `session-speed-bad-${index}`
     await writeFile(join(dir, `${id}.json`), JSON.stringify({ version: VERSION, session: id, state: 4, lastSpeed }), 'utf8')
     const host = fakeHost()
-    applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+    mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
     const session = fakeSession(id)
     host.agents.set(session.id, session)
     const route = host.routes.get('/api/ui-evolve')
@@ -1452,7 +1462,7 @@ function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 
       'utf8'
     )
     const host = fakeHost()
-    applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+    mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
     const session = fakeSession(id)
     host.agents.set(session.id, session)
     const route = host.routes.get('/api/ui-evolve')
@@ -1495,7 +1505,7 @@ function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 
   )
   const readOld = async (id) => {
     const host = fakeHost()
-    applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+    mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
     const session = fakeSession(id)
     host.agents.set(session.id, session)
     const route = host.routes.get('/api/ui-evolve')
@@ -1582,7 +1592,7 @@ function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 
   )
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession(id)
   host.agents.set(session.id, session)
   // An event arrives before anything has read the file: the ordinary
@@ -1629,7 +1639,7 @@ function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 
   )
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession(id)
   host.agents.set(session.id, session)
   // The panel is read first, so the file is in memory before any event arrives.
@@ -1640,10 +1650,11 @@ function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 
   const store = new SessionStore({ root: dir })
   // The seeded file has no `updated` stamp; the panel's own write adds one. A
   // refused sample schedules no write at all, so the honest check is to wait
-  // past the one-second coalescing delay and find the file untouched — waiting
-  // for a change that should never come would pass for the wrong reason.
+  // past the test coalescing delay (8x TEST_PERSIST_DELAY_MS = 200ms) and find
+  // the file untouched — waiting for a change that should never come would pass
+  // for the wrong reason.
   let stored = await store.read(id)
-  for (let attempt = 0; attempt < 75; attempt += 1) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 20))
     stored = await store.read(id)
   }
@@ -1661,7 +1672,7 @@ function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 
   process.env.DSH_HOME = root
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession('session-speed-only')
   host.agents.set(session.id, session)
   settledStep(host, session, { tokens: 90, ms: 1000 })
@@ -1717,7 +1728,7 @@ function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 
   )
 
   const host = fakeHost()
-  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  mountPanel(host.ctx, PanelConfig({ panelSummary: false }))
   const session = fakeSession(id)
   host.agents.set(session.id, session)
   // No panel read first: the event arrives, the write is scheduled, and the load
@@ -1732,6 +1743,8 @@ function settledStep(host, session, { tokens, ms, model = 'model-a', provider = 
   }
   check("a newer reading on disk wins the merge", stored?.lastSpeed?.tokens === 900, JSON.stringify(stored?.lastSpeed))
 }
+
+check('the default write coalescing delay stays 1000ms', WRITE_DELAY_MS === 1000, String(WRITE_DELAY_MS))
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed > 0) {

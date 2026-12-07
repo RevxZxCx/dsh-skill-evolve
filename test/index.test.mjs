@@ -26,6 +26,10 @@ function check(name, condition, detail = '') {
   } else {
     fail += 1
     console.log(`  FAIL ${name} ${detail}`)
+    if (process.env.DSH_MUTATE_FAIL_FAST === '1') {
+      console.log(`\n${pass} passed, ${fail} failed`)
+      process.exit(1)
+    }
   }
 }
 

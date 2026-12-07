@@ -382,6 +382,9 @@ export function apply(ctx, config, options) {
    * fact.
    */
   const sessionState = new SessionState({
+    ...(Number.isFinite(options?.persistDelayMs) && options.persistDelayMs >= 0
+      ? { delayMs: options.persistDelayMs }
+      : {}),
     snapshotOf(sessionId) {
       const view = transcripts.view(sessionId)
       if (view === undefined) return undefined

@@ -41,6 +41,8 @@ if (!lockGuard.ok) {
 // that - but a real spin) would otherwise wedge the runner with no output.
 // The budget is generous because the slowest suite here spawns children.
 const SUITE_TIMEOUT_MS = Number(process.env.SKILL_EVOLVE_TEST_TIMEOUT_MS ?? 120000)
+const SUITE_WARN_MS = Number(process.env.SKILL_EVOLVE_SUITE_WARN_MS ?? 4000)
+const SUITE_MAX_MS = Number(process.env.SKILL_EVOLVE_SUITE_MAX_MS ?? 8000)
 
 const files = readdirSync(suitesDir)
   .filter((name) => name.endsWith('.test.mjs'))
@@ -55,21 +57,38 @@ if (files.length === 0) {
 let passed = 0
 let failed = 0
 const broken = []
+const slowSuites = []
 
 for (const file of files) {
+  const startedAt = Date.now()
   const result = spawnSync(process.execPath, [join(suitesDir, file)], {
     encoding: 'utf8',
     timeout: SUITE_TIMEOUT_MS,
     killSignal: 'SIGKILL'
   })
+  const elapsedMs = Date.now() - startedAt
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`
   const tally = output.match(/(\d+) passed, (\d+) failed/)
   // `status` is null when the child died on a signal, which is a failure too.
   const cleanExit = result.status === 0 && result.signal === null
 
   if (cleanExit && tally !== null && Number(tally[2]) === 0) {
+    if (Number.isFinite(SUITE_MAX_MS) && SUITE_MAX_MS > 0 && elapsedMs > SUITE_MAX_MS) {
+      failed += 1
+      const how = `exceeded suite budget (${elapsedMs}ms > ${SUITE_MAX_MS}ms)`
+      console.log(`  FAIL ${file.padEnd(24)} ${how}`)
+      broken.push({
+        file,
+        how,
+        output: 'Use short test delays (e.g. persistDelayMs) or split slow assertions into a dedicated suite.',
+      })
+      continue
+    }
     passed += Number(tally[1])
-    console.log(`  ok   ${file.padEnd(24)} ${tally[1]} passed, 0 failed`)
+    console.log(`  ok   ${file.padEnd(24)} ${tally[1]} passed, 0 failed (${elapsedMs}ms)`)
+    if (Number.isFinite(SUITE_WARN_MS) && SUITE_WARN_MS > 0 && elapsedMs > SUITE_WARN_MS) {
+      slowSuites.push({ file, elapsedMs })
+    }
     continue
   }
 
@@ -95,6 +114,13 @@ for (const file of files) {
 
 for (const item of broken) {
   console.log(`\n--- ${item.file} (${item.how}) ---\n${item.output}`)
+}
+
+if (slowSuites.length > 0) {
+  console.log(`\nWARN [slow-suite] suites slower than ${SUITE_WARN_MS}ms:`)
+  for (const s of slowSuites) {
+    console.log(`  WARN ${s.file.padEnd(24)} ${s.elapsedMs}ms`)
+  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

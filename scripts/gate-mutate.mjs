@@ -131,6 +131,9 @@ function main() {
   const listOnly = args.includes('--list')
   const runAll = args.includes('--all')
   const runChanged = args.includes('--changed')
+  const noFailFast = args.includes('--no-fail-fast')
+  const failFast = !noFailFast && process.env.DSH_MUTATE_FAIL_FAST !== '0'
+  const suiteWarnMs = Number(process.env.DSH_MUTATE_SUITE_WARN_MS ?? 120_000)
   const filters = args.filter((a) => !a.startsWith('--'))
 
   if (listOnly || args.length === 0) {
@@ -189,20 +192,34 @@ function main() {
     process.exit(143)
   })
 
+  const totalStart = Date.now()
+  const timings = []
   try {
     for (const [offset, script] of selected.entries()) {
       const index = offset + 1
       reportProgress(index, selected.length)
       console.log(`\n${progressPrefix(index, selected.length)}=== [gate:mutate] node ${script} ===`)
+      const suiteStart = Date.now()
       const res = spawnSync(process.execPath, [script], {
         cwd: root,
         stdio: 'inherit',
-        env: { ...process.env, [CHILD_ENV_KEY]: '1' },
+        env: {
+          ...process.env,
+          [CHILD_ENV_KEY]: '1',
+          ...(failFast ? { DSH_MUTATE_FAIL_FAST: '1' } : {}),
+        },
       })
+      const elapsedMs = Date.now() - suiteStart
+      timings.push({ script, elapsedMs })
+      const sec = (elapsedMs / 1000).toFixed(1)
       if ((res.status ?? 1) !== 0) {
         clearProgress()
-        console.error(`\nFAIL [gate:mutate] ${script} exited with code ${res.status ?? 1}.`)
+        console.error(`\nFAIL [gate:mutate] ${script} exited with code ${res.status ?? 1} after ${sec}s.`)
         process.exit(res.status ?? 1)
+      }
+      console.log(`=== [gate:mutate] ${script} finished in ${sec}s ===`)
+      if (Number.isFinite(suiteWarnMs) && suiteWarnMs > 0 && elapsedMs > suiteWarnMs) {
+        console.warn(`WARN [mutate-budget] ${script} took ${sec}s (> ${(suiteWarnMs / 1000).toFixed(0)}s budget)`)
       }
     }
     clearProgress()
@@ -210,7 +227,12 @@ function main() {
     cleanup()
   }
 
-  console.log(`\nPASS [gate:mutate] all ${selected.length} selected mutation suites passed.`)
+  const totalSec = ((Date.now() - totalStart) / 1000).toFixed(1)
+  console.log('\nSuite timings:')
+  for (const t of [...timings].sort((a, b) => b.elapsedMs - a.elapsedMs)) {
+    console.log(`  ${(t.elapsedMs / 1000).toFixed(1).padStart(6)}s  ${t.script}`)
+  }
+  console.log(`\nPASS [gate:mutate] all ${selected.length} selected mutation suites passed in ${totalSec}s.`)
   process.exit(0)
 }
 

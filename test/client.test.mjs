@@ -39,6 +39,10 @@ function check(label, condition, detail) {
   }
   failed += 1
   failures.push(detail === undefined ? label : `${label} — ${detail}`)
+  if (process.env.DSH_MUTATE_FAIL_FAST === '1') {
+    report()
+    process.exit(1)
+  }
 }
 
 // A crash is not a failure to anything that greps output for failures. Before

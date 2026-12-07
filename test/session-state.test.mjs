@@ -9,6 +9,7 @@
  */
 
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -18,6 +19,16 @@ import { SessionState, STATE_VERSION, readState } from '../packages/ui-evolve/li
 let passed = 0
 let failed = 0
 const failures = []
+const tempRoots = []
+process.on('exit', () => {
+  for (const dir of tempRoots) {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+    } catch {
+      // A leftover directory is better than masking the failing assertion.
+    }
+  }
+})
 
 function check(label, condition, detail) {
   if (condition) {
@@ -26,6 +37,11 @@ function check(label, condition, detail) {
   }
   failed += 1
   failures.push(detail === undefined ? label : `${label} — ${detail}`)
+  if (process.env.DSH_MUTATE_FAIL_FAST === '1') {
+    console.log(`\n${passed} passed, ${failed} failed`)
+    for (const failure of failures) console.log(`  FAIL ${failure}`)
+    process.exit(1)
+  }
 }
 
 /**
@@ -37,6 +53,7 @@ function check(label, condition, detail) {
  */
 async function fixture(options = {}) {
   const root = join(tmpdir(), `dsse-session-state-${randomUUID()}`)
+  tempRoots.push(root)
   await mkdirp(root)
   const log = []
   const restored = []

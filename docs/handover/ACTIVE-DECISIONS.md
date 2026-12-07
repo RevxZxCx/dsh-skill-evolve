@@ -8,6 +8,7 @@
 | 编号 | 日期 | 影响范围 | 决策 | 文件 |
 | --- | --- | --- | --- | --- |
 | D-20261207-workflow-guards | 2026-12-07 | scripts, test, docs | 流程优化三项护栏：审查并发≤3、禁空转轮询与防死锁变异互斥锁 | [`2026-12-07-decision-workflow-guards.md`](./entries/2026-12-07-decision-workflow-guards.md) |
+| D-20261207-mutation-speed-budget | 2026-12-07 | ui-evolve, scripts, test, docs | 缩短持久化测试防抖、启用变异首败短路并增设单套件耗时预算与变异准入标准 | [`2026-12-07-decision-mutation-speed-budget.md`](./entries/2026-12-07-decision-mutation-speed-budget.md) |
 | D-20261206-ui-settings-review-redesign | 2026-12-06 | ui-evolve | 设置与候选审核界面按 docs/37 重构，并采用 D1–D4 推荐默认 | [`2026-12-06-decision-ui-settings-review-redesign.md`](./entries/2026-12-06-decision-ui-settings-review-redesign.md) |
 | D-20261206-process-optimizations | 2026-12-06 | docs, scripts, test | 开发流程提速：变异写盘统一重试、真机探针脚本化、审查按单元喂 diff | [`2026-12-06-decision-process-optimizations.md`](./entries/2026-12-06-decision-process-optimizations.md) |
 | D-20261205-speed-v2 | 2026-12-05 | ui-evolve, test, scripts, docs | 速度胶囊改用全量 decode 同口径 + 线性估算 + 固定分母 + EWMA，并持久化单步权威速度 | [`2026-12-05-decision-speed-v2.md`](./entries/2026-12-05-decision-speed-v2.md) |
