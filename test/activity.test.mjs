@@ -369,28 +369,73 @@ function job(overrides) {
 }
 
 {
-  // An abort must not mark the session hydrated: the next request retries.
+  // One caller's abort must only end that caller's wait: the shared read keeps
+  // going for the other request, and the reader's signal is not the caller's.
   let now = 0
   let calls = 0
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
   const tracker = createActivityTracker({
     now: () => now,
     readSessionEvents: async (id, signal) => {
       calls += 1
-      if (calls === 1 && signal?.aborted === true) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
-      if (calls === 1) {
-        signal?.throwIfAborted?.()
-        throw Object.assign(new Error('cancelled'), { name: 'AbortError' })
-      }
+      await gate
+      if (signal?.aborted === true) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
       return [{ type: 'job/settled', data: { jobId: 'job-old', kind: 'workflow', label: 'w', startedAt: 0, finishedAt: 5000, status: 'completed' } }]
     },
   })
   const controller = new AbortController()
-  controller.abort()
   const first = tracker.hydrate('session-a', controller.signal).then(() => 'ok', (error) => error.name)
-  check('an aborted hydration does not mark the session', (await first) === 'AbortError', String(await first))
-  check('and the session is not hydrated', tracker.hydratedSessions.has('session-a') === false)
+  const second = tracker.hydrate('session-a')
+  controller.abort()
+  release()
+  check('an aborted caller gets an AbortError', (await first) === 'AbortError', String(await first))
+  await second
+  check('the other caller still gets its hydration', tracker.hydratedSessions.has('session-a') === true && tracker.list('session-a', now).items.length === 1, JSON.stringify(tracker.list('session-a', now).items))
+  check('and the shared read ran once', calls === 1, String(calls))
+}
+
+{
+  // `forget` aborts the shared read: a disposed session is not recreated by a
+  // late hydration, and the waiting request sees an AbortError.
+  let now = 0
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const tracker = createActivityTracker({
+    now: () => now,
+    readSessionEvents: async (id, signal) => {
+      await gate
+      if (signal?.aborted === true) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
+      return [{ type: 'job/settled', data: { jobId: 'job-old', kind: 'workflow', label: 'w', startedAt: 0, finishedAt: 5000, status: 'completed' } }]
+    },
+  })
+  const waiting = tracker.hydrate('session-a').then(() => 'ok', (error) => error.name)
+  tracker.forget('session-a')
+  release()
+  check('forget cancels an in-flight hydration', (await waiting) === 'AbortError', String(await waiting))
+  check('and the session is not marked hydrated', tracker.hydratedSessions.has('session-a') === false)
+  check('and no bucket is recreated', tracker.buckets.has('session-a') === false)
+  check('and the abandoned marker is cleared', tracker.abandonedHydrations.has('session-a') === false)
+}
+
+{
+  // The read can resolve just before `forget`; the post-read abort path must
+  // also clear the abandoned marker so a reopened session folds on its first
+  // request instead of skipping one.
+  let now = 0
+  let calls = 0
+  const tracker = createActivityTracker({
+    now: () => now,
+    readSessionEvents: async () => {
+      calls += 1
+      return [{ type: 'job/settled', data: { jobId: 'job-old', kind: 'workflow', label: 'w', startedAt: 0, finishedAt: 5000, status: 'completed' } }]
+    },
+  })
+  const waiting = tracker.hydrate('session-a').then(() => 'ok', (error) => error.name)
+  tracker.forget('session-a')
+  check('a post-read forget still rejects with AbortError', (await waiting) === 'AbortError', String(await waiting))
   await tracker.hydrate('session-a')
-  check('the next request retries and succeeds', tracker.hydratedSessions.has('session-a') === true && tracker.list('session-a', now).items.length === 1, JSON.stringify(tracker.list('session-a', now).items))
+  check('a reopened session folds on its first request', tracker.list('session-a', now).items.length === 1 && calls === 2, JSON.stringify({ calls, items: tracker.list('session-a', now).items.length }))
 }
 
 {

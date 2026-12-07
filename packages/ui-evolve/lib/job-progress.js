@@ -425,6 +425,10 @@ export class ProgressParser {
     this.linePercent = null
     /** The fraction L2 is still watching. */
     this.candidate = null
+    /** A counter advanced per parsed line, so same-line fraction+percent coexist. */
+    this.lineSerial = 0
+    /** The line serial that accepted the current fraction. */
+    this.fractionSerial = -1
     /** Percentage plumbing for the ETA. */
     this.lastPercent = null
     this.lastPercentAt = 0
@@ -521,11 +525,6 @@ export class ProgressParser {
       return ''
     })
     rest = stripAnsi(rest).replace(/\r\n/g, '\n')
-    // A redrawn progress frame that is still in flight is the live frame, and
-    // the next chunk continues or replaces it — not appends to it. A trailing
-    // `\r` ends a live frame: the terminal redraws on top of it, so what the
-    // next chunk says replaces the frame rather than continuing it.
-    if (rest.endsWith('\r') === true) state.partial = ''
     // A chunk that starts a fresh line (the previous frame was committed by a
     // newline elsewhere, or the ring cut between two frames) begins at column
     // zero of an empty buffer: the redraw starts over, it does not write on
@@ -569,10 +568,13 @@ export class ProgressParser {
             state.column += segment.length
           }
           // A `\r` inside the chunk moves the cursor home: what follows is
-          // written on top of what came before, not after it. Resetting the
-          // column to zero and leaving the buffer is the overwrite; the next
-          // segment's `slice(0, 0)` is the start of the redraw.
-          if (part < carriage.length - 1) state.column = 0
+          // written on top of what came before, not after it. The redraw
+          // replaces the frame, so an old tail shorter than the new text must
+          // not survive (`Downloading 30%...\r40%...` stays clean).
+          if (part < carriage.length - 1) {
+            state.column = 0
+            if (carriage[part + 1].length > 0) state.partial = ''
+          }
         }
         const isLast = index === pieces.length - 1
         if (isLast) {
@@ -683,6 +685,8 @@ export class ProgressParser {
     this.rate = null
     this.candidate = null
     this.percentCandidate = null
+    this.fraction = null
+    this.fractionSerial = -1
     this.lastRiseAt = undefined
   }
 
@@ -799,12 +803,12 @@ export class ProgressParser {
    * @returns {void}
    */
   parseLine(line, now) {
-    // Rate and byte ratio are per line, not per job: a stale `12.5MB/s` from
-    // an earlier frame must not make a later bare `95%` look like a transfer
-    // (that would bypass F6) nor keep showing a ratio the current frame no
-    // longer prints.
-    this.rateText = ''
-    this.transferredText = ''
+    this.lineSerial += 1
+    // `hasRate` is the *current line's* answer: a stale `12.5MB/s` from an
+    // earlier frame must not make a later bare `95%` look like a transfer
+    // (that would bypass F6). The displayed rate itself is not cleared per
+    // line — a log line printed between two progress frames would otherwise
+    // make the right-hand rate blink off and on.
     const hasRate = this.captureRateText(line)
     const cleaned = withoutNoise(line)
     // F3 — `curl`'s default table. The header gates the state machine; the
@@ -814,8 +818,7 @@ export class ProgressParser {
       const row = CURL_TABLE_ROW.exec(line)
       const value = Number(row[1])
       if (value >= 0 && value <= 100) {
-        this.linePercent = value
-        this.notePercent(value, now)
+        this.setLinePercent(value, now)
       }
       // The last column is the speed: `12.5M` is `12.5M/s`, `--`/`0` is
       // "nothing yet". A `0` reading is the table's idle row, not a rate.
@@ -834,8 +837,7 @@ export class ProgressParser {
       const time = MEDIA_TIME.exec(line)
       const current = secondsOf(time[1], time[2], time[3])
       const percent = Math.max(0, Math.min(100, Math.round((current / this.mediaDurationSec) * 100)))
-      this.linePercent = percent
-      this.notePercent(percent, now)
+      this.setLinePercent(percent, now)
       const speed = MEDIA_SPEED.exec(line)
       if (speed !== null) this.noteRateText(speed[1])
       return
@@ -865,8 +867,7 @@ export class ProgressParser {
     if (percent !== null) {
       const value = Number(percent[1])
       if (value >= 0 && value <= 100) {
-        this.linePercent = value
-        this.notePercent(value, now)
+        this.setLinePercent(value, now)
       }
       return
     }
@@ -874,8 +875,7 @@ export class ProgressParser {
     if (bracketPercent !== null) {
       const value = Number(bracketPercent[1])
       if (value >= 0 && value <= 100) {
-        this.linePercent = value
-        this.notePercent(value, now)
+        this.setLinePercent(value, now)
       }
       return
     }
@@ -888,8 +888,7 @@ export class ProgressParser {
       if (decimal !== null) {
         const value = Number(decimal[1])
         if (value >= 0 && value <= 100) {
-          this.linePercent = value
-          this.notePercent(value, now)
+          this.setLinePercent(value, now)
           return
         }
       }
@@ -917,8 +916,7 @@ export class ProgressParser {
         const total = bytesOf(Number(ratio[3]), ratio[4])
         if (total > 0 && current <= total) {
           this.transferredText = `${ratio[1]}${ratio[2]}/${ratio[3]}${ratio[4]}`
-          this.linePercent = Math.max(0, Math.min(100, Math.round((current / total) * 100)))
-          this.notePercent(this.linePercent, now)
+          this.setLinePercent(Math.max(0, Math.min(100, Math.round((current / total) * 100))), now)
           return
         }
       }
@@ -926,8 +924,7 @@ export class ProgressParser {
       if (decimal !== null && NON_PROGRESS_WORD.test(cleaned) === false) {
         const value = Number(decimal[1])
         if (value >= 0 && value <= 100) {
-          this.linePercent = value
-          this.notePercent(value, now)
+          this.setLinePercent(value, now)
           return
         }
       }
@@ -937,8 +934,7 @@ export class ProgressParser {
     if (build !== null) {
       const value = Number(build[1])
       if (value >= 0 && value <= 100) {
-        this.linePercent = value
-        this.notePercent(value, now)
+        this.setLinePercent(value, now)
         return
       }
     }
@@ -969,9 +965,18 @@ export class ProgressParser {
       this.noteRateText(speed[1])
       return true
     }
+    // A `wget` dot line prints the speed without `/s` (`10.2M 1s`); the
+    // table normalises it. RATE_TEXT requires the `/s`, so this is its own
+    // shape rather than a special case bolted onto that regex.
+    if (WGET_DOTS.test(line) === true) {
+      const dots = /(\d+(?:\.\d+)?[KMG])\s+(?:\d+(?:\.\d+)?[smh]|--:--:--)\b/i.exec(line)
+      if (dots !== null) {
+        this.noteRateText(`${dots[1]}/s`)
+        return true
+      }
+    }
     const rate = RATE_TEXT.exec(line)
     if (rate === null) return false
-    // A `wget` dot line prints the speed without `/s`; the table normalises it.
     this.noteRateText(rate[1].replace(/\s+/g, ''))
     return true
   }
@@ -1009,9 +1014,33 @@ export class ProgressParser {
     this.percentCandidate = { percent: value, rises }
     if (rises >= 2) {
       this.percentCandidate = null
-      this.linePercent = value
-      this.notePercent(value, now)
+      this.setLinePercent(value, now)
     }
+  }
+
+  /**
+   * Accept a percentage from a trusted line and drop the previous stage's
+   * fraction.
+   *
+   * A `git clone` moves from `Receiving objects: 100% (1000/1000)` to
+   * `Resolving deltas: 10% (5/50)`. Keeping the old fraction would make
+   * `snapshot()` (which prefers a fraction) stay at 100% for the new stage;
+   * the new line's percentage is the current truth.
+   *
+   * @param {number} value - 0-100.
+   * @param {number} now - arrival time.
+   * @returns {void}
+   */
+  setLinePercent(value, now) {
+    // A line may print both a fraction and a percentage (`tqdm`, git). The
+    // fraction was accepted earlier in this same parseLine and describes this
+    // line; only a fraction left over from a *previous* line is stale.
+    if (this.fractionSerial !== this.lineSerial) {
+      this.fraction = null
+      this.fractionSerial = -1
+    }
+    this.linePercent = value
+    this.notePercent(value, now)
   }
 
   /**
@@ -1025,6 +1054,7 @@ export class ProgressParser {
   acceptFraction(current, total, now) {
     this.candidate = null
     this.fraction = { current, total, explicit: true }
+    this.fractionSerial = this.lineSerial
     this.notePercent(this.percentOf(current, total), now)
   }
 
@@ -1037,13 +1067,23 @@ export class ProgressParser {
    * @returns {void}
    */
   candidateFraction(current, total, now) {
+    // An explicit stage fraction (`Step 3/10`) is only replaced by another
+    // explicit line or a percentage. A run of unrelated bare fractions
+    // (`Retrying (1/3)` …) must not promote over it and flash the stage away.
+    if (this.fraction !== null && this.fraction.explicit === true) return
+    // A different denominator on a *confirmed* (non-explicit) fraction is a
+    // new stage; an explicit `Step` fraction is displaced only by another
+    // explicit line or a percentage, not by an unrelated `Retrying (1/3)`.
+    if (this.fraction !== null && this.fraction.total !== total && this.fraction.explicit === false) this.fraction = null
     if (this.fraction !== null && this.fraction.explicit === false && this.fraction.total === total) {
       // Once promoted, later lines of the same run keep it moving.
       if (current >= this.fraction.current) {
         this.fraction = { current, total, explicit: false }
+        this.fractionSerial = this.lineSerial
         this.notePercent(this.percentOf(current, total), now)
       } else {
         this.fraction = null
+        this.fractionSerial = -1
       }
       return
     }
@@ -1057,6 +1097,7 @@ export class ProgressParser {
     if (rises >= MIN_FRACTION_RISES) {
       this.candidate = null
       this.fraction = { current, total, explicit: false }
+      this.fractionSerial = this.lineSerial
       this.notePercent(this.percentOf(current, total), now)
     }
   }

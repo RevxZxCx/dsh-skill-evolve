@@ -1,7 +1,7 @@
 ---
 id: task-20261207-activity-progress-v2
 title: 扩展 ui-evolve 后台进度解析覆盖率、去冗余百分比并修复活动卡跑完消失与冷回填
-status: in_progress
+status: done
 stage: Step 10/10（代码、测试、变异、两轮独立审查、真机验收与台账归档全部闭环）
 owner: impl-agent
 updated: 2026-12-07
@@ -79,9 +79,9 @@ forbidden_files:
 
 ## 3. 验证矩阵（Verification Matrix）
 
-- [x] `npm run gate:fast`（`5813 passed, 0 failed`，perf-budget：`0`）
-- [x] `npm run gate:mutate -- --changed`（8 套全绿：activity 41/41、checklist 147/147、language 218/218、persistence 84/84、speed 74/74、suggest 140/140、bundle 4/4、panel 14/14）
-- [x] `bounded-diff-code-review`（一次性独立子代理；首轮 3 P1 / 6 P2 全修，复核待写）
+- [x] `npm run gate:fast`（`5854 passed, 0 failed`，perf-budget：`0`）
+- [x] `npm run gate:mutate -- --changed`（5 套全绿：activity 47/47、checklist 148/148、speed 74/74、suggest 140/140、bundle 4/4）
+- [x] `bounded-diff-code-review`（一次性独立子代理；首轮 3 P1 / 6 P2、delta 2 P2、验收 3 P1 / 3 P2、复核 2 P2 全修，最终确认无新增 P0/P1/P2）
 - [x] 宿主重启 + 真机交互验收（F1–F6、去冗余 %、跑完保留、冷回填、`[i/N]` 进度）
 - [x] 分片台账已写入 `docs/handover/entries/` 并运行 `npm run handover:build`
 
@@ -90,7 +90,7 @@ forbidden_files:
 - **已完成**：
   - 调研宿主 `JobChunk`（`channel`/`gapBefore`）、`sessionPersistence` 只读事件与 `subagent/catalog` / `job/settled` 事件格式；
   - 增量 A–D 全部落地：`job-progress.js` 通道隔离/`gapBefore`/瞬态帧/F1–F6/抖动与速率；`activity.js` 保留已显身终态、去 TTL、`hydrate` 惰性回填；`client.js` 去冗余 `%`/rate/ETA/oscState 色态；`test/run.mjs` `[i/N]` 与 OSC；
-  - `gate:fast` 已通过，`gate:mutate --changed` 8 套全绿（activity 41/41、checklist 147/147 等）；
+  - `gate:fast` 5854/0，`gate:mutate --changed` 全绿（activity 47/47、checklist 148/148 等）；
   - 独立审查首轮 3 P1 / 6 P2 已修（瞬态帧拼日志、stale rate 绕过 F6、F6 黑名单、jitter 冻结、F5 小数、主条 danger、F1 `curl -#`、变异锚点与文档）。
 - **未完成 / 阻塞点**：
   - 无。两轮 delta 复核均 CONFIRMED；真机已验证 `[i/N]` 进度、跑完常驻与重启冷回填。

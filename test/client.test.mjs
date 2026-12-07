@@ -11139,7 +11139,7 @@ const treeNodes = (root, out = []) => {
   // The bar draws the percentage, so the metric beside the title is the ETA
   // — a second `65%` next to the bar is the redundancy this increment removes.
   check('the running job shows the ETA, not a second percent', textOf(rows[1]).includes('~24s') && textOf(rows[1]).includes('65%') === false, textOf(rows[1]))
-  check('and the subline carries the fraction', textOf(rows[1]).includes('48/74'), textOf(rows[1]))
+  check('and the subline carries the label with the fraction', textOf(rows[1]).includes('mutate-speed.mjs · 48/74'), textOf(rows[1]))
   check('the stopped job is a single compact row', rows[2]?.props?.['data-settled'] === 'true', JSON.stringify(rows[2]?.props?.['data-settled']))
   check('the card itself carries the new class', firstByClass(tree, 'dsse-act-card') !== undefined)
 

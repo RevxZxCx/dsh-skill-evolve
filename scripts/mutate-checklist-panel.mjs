@@ -1327,6 +1327,13 @@ const mutations = [
     to: '            void 0',
     suites: ['test/client.test.mjs'],
   },
+  {
+    label: 'the activity subline drops the phase label',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: '          ? (label.length > 0 ? `${label} · ${detail}` : detail)',
+    to: '          ? detail',
+    suites: ['test/client.test.mjs'],
+  },
 ]
 
 function failures(output) {

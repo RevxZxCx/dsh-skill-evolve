@@ -5,7 +5,7 @@ type: status
 status: verified
 title: 后台进度解析扩展（F1–F6/通道隔离/抖动）、活动卡去冗余 % 与跑完常驻/冷回填落地
 packages: [ui-evolve, scripts, test, docs]
-baseline: gate:fast 5834 passed / 0 failed；gate:mutate --changed 8 套全绿；独立审查两轮 0 新增 P0/P1/P2
+baseline: gate:fast 5854 passed / 0 failed；gate:mutate --changed 全绿；独立审查多轮最终 0 新增 P0/P1/P2
 ---
 
 # 2026-12-07 · 后台进度扩展与活动卡常驻（docs/39）
@@ -24,9 +24,10 @@ baseline: gate:fast 5834 passed / 0 failed；gate:mutate --changed 8 套全绿�
 
 ## 验证
 
-- `npm run gate:fast`：**5834 passed / 0 failed**；perf-budget 全 0。
-- `npm run gate:mutate -- --changed`：**8 套全绿**（activity 41/41、checklist 147/147、language 218/218、persistence 84/84、speed 74/74、suggest 140/140、bundle 4/4、panel 14/14）。
-- 独立审查首轮 3 P1 / 6 P2 / 12 P3：P1/P2 全修；delta 复核另发现 2 P2（F1 绕过统计黑名单、log 行误清另一通道 partial），修复后再次 delta 复核 **CONFIRMED，无新增 P0/P1/P2**。
+- `npm run gate:fast`：**5854 passed / 0 failed**；perf-budget 全 0。
+- `npm run gate:mutate -- --changed`：**全绿**（activity 47/47、checklist 148/148、speed 74/74、suggest 140/140、bundle 4/4）。
+- 独立审查首轮 3 P1 / 6 P2 / 12 P3、delta 2 P2、验收轮 3 P1 / 3 P2、二次复核 2 P2：全部修复；最终 delta **CONFIRMED，无新增 P0/P1/P2**。
+  - 验收轮补修包括：跨 chunk 行不再被 trailing `\r` 吞掉、`\r` 重绘清残尾、旧 fraction 不遮蔽新阶段、wget dot 速率、subline `label · fraction`、hydrate 并发独立 signal、速率不逐行闪烁、同 line fraction+percent 共存、bare run 不顶掉显式阶段、post-read abort 清理 abandoned 标记。
 - 真机（宿主重启后）：
   - 后台运行 `npm run gate:fast`：卡片实时显示 `9/55`、进度条、`~16s` ETA，**不显示多余 `%`**；
   - 命令结束后行保留为 `exit code: 0` / completed，45s 后仍在（无 TTL）；

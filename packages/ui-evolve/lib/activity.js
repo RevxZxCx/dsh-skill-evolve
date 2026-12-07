@@ -159,6 +159,15 @@ function later(callback, ms) {
 }
 
 /**
+ * An abort-shaped error, so every layer can recognise cancellation by name.
+ *
+ * @returns {Error} the error.
+ */
+function abortError() {
+  return Object.assign(new Error('hydration was cancelled'), { name: 'AbortError' })
+}
+
+/**
  * A fresh bucket for one parent session.
  *
  * @returns {{ revision: number, waiters: Set<() => void>, items: Map<string, object> }} the bucket.
@@ -194,6 +203,8 @@ export class ActivityTracker {
     this.hydratedSessions = new Set()
     /** In-flight hydrations, keyed by session (single-flight dedup). */
     this.hydrating = new Map()
+    /** Each in-flight hydration's own cancellation (forget/dispose only). */
+    this.hydrationControllers = new Map()
     /** Sessions forgotten while a hydration was in flight. */
     this.abandonedHydrations = new Set()
     /** @type {Map<string, { revision: number, waiters: Set<() => void>, items: Map<string, object> }>} */
@@ -1098,19 +1109,43 @@ export class ActivityTracker {
    * @param {AbortSignal} [signal] - cancellation for the persistence read.
    * @returns {Promise<void>} resolves when the fold is done (or skipped).
    */
-  async hydrate(sessionId, signal) {
-    if (typeof sessionId !== 'string' || sessionId.length === 0) return
-    if (this.readSessionEvents === undefined) return
-    if (this.hydratedSessions.has(sessionId) === true) return
-    const running = this.hydrating.get(sessionId)
-    if (running !== undefined) return running
-    const work = this.hydrateOnce(sessionId, signal)
-    this.hydrating.set(sessionId, work)
-    try {
-      await work
-    } finally {
-      if (this.hydrating.get(sessionId) === work) this.hydrating.delete(sessionId)
+  hydrate(sessionId, signal) {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return Promise.resolve()
+    if (this.readSessionEvents === undefined) return Promise.resolve()
+    if (this.hydratedSessions.has(sessionId) === true) return Promise.resolve()
+    if (signal?.aborted === true) return Promise.reject(abortError())
+    let work = this.hydrating.get(sessionId)
+    if (work === undefined) {
+      // The shared read owns its own controller. Each caller's signal only
+      // controls *that caller's* wait: one browser tab navigating away must not
+      // abort the fold another tab is waiting on, and the shared rejection must
+      // not surface as a 500 to the caller that is still there.
+      const controller = new AbortController()
+      this.hydrationControllers.set(sessionId, controller)
+      work = this.hydrateOnce(sessionId, controller.signal)
+      this.hydrating.set(sessionId, work)
+      const cleanup = () => {
+        if (this.hydrating.get(sessionId) === work) this.hydrating.delete(sessionId)
+        if (this.hydrationControllers.get(sessionId) === controller) this.hydrationControllers.delete(sessionId)
+      }
+      work.then(cleanup, cleanup)
     }
+    if (signal === undefined) return work
+    return new Promise((resolve, reject) => {
+      let settled = false
+      const finish = (action, value) => {
+        if (settled === true) return
+        settled = true
+        if (typeof signal.removeEventListener === 'function') signal.removeEventListener('abort', onAbort)
+        action(value)
+      }
+      const onAbort = () => finish(reject, abortError())
+      signal.addEventListener('abort', onAbort, { once: true })
+      work.then(
+        () => finish(resolve),
+        (error) => finish(reject, error),
+      )
+    })
   }
 
   /**
@@ -1126,13 +1161,24 @@ export class ActivityTracker {
       events = await this.readSessionEvents(sessionId, signal)
     } catch (error) {
       // An aborted read is not a refusal: the session may well be readable
-      // next time, and marking it hydrated would lock out the retry.
-      if (signal?.aborted === true || String(error?.name ?? '') === 'AbortError') throw error
+      // next time, and marking it hydrated would lock out the retry. Removing
+      // the abandoned marker here is what lets a reopened session fold on its
+      // first request instead of skipping one poll.
+      if (signal?.aborted === true || String(error?.name ?? '') === 'AbortError') {
+        this.abandonedHydrations.delete(sessionId)
+        throw abortError()
+      }
       this.log('activity: could not read the session history:', error?.message ?? error)
       this.hydratedSessions.add(sessionId)
       return
     }
-    if (signal?.aborted === true) throw new Error('hydration was cancelled')
+    if (signal?.aborted === true) {
+      // The read resolved, then the request/session went away before the fold.
+      // The abandoned marker must go with it or a reopened session skips its
+      // first hydration.
+      this.abandonedHydrations.delete(sessionId)
+      throw abortError()
+    }
     // `forget` ran while the read was out: the session it belonged to is gone,
     // and folding the events now would recreate its bucket after release.
     if (this.abandonedHydrations.delete(sessionId) === true) return
@@ -1262,8 +1308,13 @@ export class ActivityTracker {
     // session may be reopened, and the reopened one must be allowed to fold
     // its history in again.
     this.hydratedSessions.delete(sessionId)
-    if (this.hydrating.has(sessionId) === true) this.abandonedHydrations.add(sessionId)
+    if (this.hydrating.has(sessionId) === true) {
+      this.abandonedHydrations.add(sessionId)
+      const controller = this.hydrationControllers.get(sessionId)
+      if (controller !== undefined) controller.abort()
+    }
     this.hydrating.delete(sessionId)
+    this.hydrationControllers.delete(sessionId)
     if (bucket === undefined) return
     for (const record of bucket.items.values()) this.releaseRecord(record)
     bucket.items.clear()
@@ -1295,6 +1346,11 @@ export class ActivityTracker {
     }
     this.jobsDetach = undefined
     this.jobs = undefined
+    for (const controller of this.hydrationControllers.values()) controller.abort()
+    this.hydrationControllers.clear()
+    this.hydrating.clear()
+    this.hydratedSessions.clear()
+    this.abandonedHydrations.clear()
     for (const bucket of this.buckets.values()) {
       for (const record of bucket.items.values()) this.releaseRecord(record)
       for (const wake of [...bucket.waiters]) wake()

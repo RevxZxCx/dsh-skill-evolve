@@ -59,14 +59,13 @@ const mutations = [
     why: 'colour codes become part of the "cleaned" line and every card shows escape soup',
   },
   {
-    label: 'a carriage return appends instead of overwriting',
+    label: 'a carriage-return redraw keeps the old tail',
     file: progress,
-    from: `            const before = state.partial.slice(0, state.column)
-            const after = state.partial.slice(state.column + segment.length)`,
-    to: `            const before = state.partial
-            const after = ''`,
+    from: `            state.column = 0
+            if (carriage[part + 1].length > 0) state.partial = ''`,
+    to: '            state.column = 0',
     suites: ['test/job-progress.test.mjs'],
-    why: 'a progress bar redrawn with `\\r` becomes one ever-growing line',
+    why: "a shorter redraw leaves the previous frame's tail on screen (`40%...30%...`)",
   },
   {
     label: 'validFraction accepts a numerator above the denominator',
@@ -341,8 +340,13 @@ const mutations = [
   {
     label: 'an aborted hydration marks the session as read',
     file: activity,
-    from: "      if (signal?.aborted === true || String(error?.name ?? '') === 'AbortError') throw error",
-    to: '      if (false) throw error',
+    from: `      if (signal?.aborted === true || String(error?.name ?? '') === 'AbortError') {
+        this.abandonedHydrations.delete(sessionId)
+        throw abortError()
+      }`,
+    to: `      if (false) {
+        throw abortError()
+      }`,
     suites: ['test/activity.test.mjs'],
     why: 'an aborted read must leave the session unmarked so the next request retries',
   },
@@ -410,6 +414,61 @@ const mutations = [
     to: '      void 0',
     suites: ['test/job-progress.test.mjs'],
     why: 'one rise followed by consecutive drops is a single reset, not interleaved counters',
+  },
+  {
+    label: 'a new percentage keeps the previous stage fraction',
+    file: progress,
+    from: `    if (this.fractionSerial !== this.lineSerial) {
+      this.fraction = null
+      this.fractionSerial = -1
+    }`,
+    to: `    if (this.fractionSerial !== this.lineSerial) {
+      this.fractionSerial = -1
+    }`,
+    suites: ['test/job-progress.test.mjs'],
+    why: 'git clone would stay at the previous stage\'s 100% through the next phase',
+  },
+  {
+    label: 'a wget dot line does not read its rate column',
+    file: progress,
+    from: "      const dots = /(\\d+(?:\\.\\d+)?[KMG])\\s+(?:\\d+(?:\\.\\d+)?[smh]|--:--:--)\\b/i.exec(line)\n      if (dots !== null) {\n        this.noteRateText(`${dots[1]}/s`)\n        return true\n      }",
+    to: '      void 0',
+    suites: ['test/job-progress.test.mjs'],
+    why: 'the non-TTY wget progress line prints its speed without /s',
+  },
+  {
+    label: 'forget leaves an in-flight hydration running',
+    file: activity,
+    from: `      const controller = this.hydrationControllers.get(sessionId)
+      if (controller !== undefined) controller.abort()`,
+    to: '      void 0',
+    suites: ['test/activity.test.mjs'],
+    why: 'a disposed session must not be recreated by a late hydration',
+  },
+  {
+    label: 'a same-line percentage drops the fraction it just accepted',
+    file: progress,
+    from: '    if (this.fractionSerial !== this.lineSerial) {',
+    to: '    if (true) {',
+    suites: ['test/job-progress.test.mjs'],
+    why: 'tqdm and git print the fraction and the percentage on the same line; the subline loses the fraction',
+  },
+  {
+    label: 'a promoted bare run replaces an explicit stage fraction',
+    file: progress,
+    from: '    if (this.fraction !== null && this.fraction.explicit === true) return',
+    to: '    void 0',
+    suites: ['test/job-progress.test.mjs'],
+    why: 'a run of `Retrying (1/3)…` must not promote over `Step 3/10`',
+  },
+  {
+    label: 'the post-read abort leaves the abandoned marker behind',
+    file: activity,
+    from: `      this.abandonedHydrations.delete(sessionId)
+      throw abortError()`,
+    to: `      throw abortError()`,
+    suites: ['test/activity.test.mjs'],
+    why: 'a reopened session would skip its first hydration after an in-flight forget',
   },
 ]
 

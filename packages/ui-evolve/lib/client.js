@@ -4561,7 +4561,12 @@ function openQuickUrl(value) {
         const ratio = typeof progress.transferredText === 'string' ? progress.transferredText : ''
         const label = typeof progress.label === 'string' && progress.label.length > 0 ? progress.label : ''
         const latest = typeof item.latestLine === 'string' && item.latestLine.length > 0 ? item.latestLine : ''
-        const body = fraction.length > 0 ? fraction : ratio.length > 0 ? ratio : label.length > 0 ? label : latest
+        // The phase label and the fraction are different facts and both fit:
+        // `数据扫描 · 2/20`, not one replacing the other.
+        const detail = fraction.length > 0 ? fraction : ratio.length > 0 ? ratio : ''
+        const body = detail.length > 0
+          ? (label.length > 0 ? `${label} · ${detail}` : detail)
+          : label.length > 0 ? label : latest
         return { text: body.length > 0 ? body : '…', mono: body === latest, pulse: false, stall: false }
       }
       const silentSeconds = Math.floor((Number.isFinite(progress.silentMs) ? progress.silentMs : now - item.lastActivityAt) / 1000)

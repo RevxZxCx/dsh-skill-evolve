@@ -112,6 +112,26 @@ check('stripAnsi removes an unrelated OSC title', stripAnsi('\x1b]0;title\x07tex
 }
 
 {
+  // A chunk that ends with both a newline and a redrawn frame must commit the
+  // line it continued, not drop the part that arrived before this read.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('hello ', 1000)
+  parser.feed('world\n45% 10MB/s\r', 2000)
+  check('a cross-chunk line is not swallowed by the trailing frame', JSON.stringify(parser.tail()) === '["hello world"]', JSON.stringify(parser.tail()))
+  check('and the frame is the current line', parser.snapshot(2000).lastLine === '45% 10MB/s', JSON.stringify(parser.snapshot(2000).lastLine))
+}
+
+{
+  // A redraw that opens with `\r` replaces the whole frame: the shorter new
+  // text must not leave the old tail on screen.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('Downloading 30% 10.0MB/s', 1000)
+  parser.feed('\r40% 12.0MB/s', 2000)
+  check('a carriage-return redraw replaces the frame', parser.snapshot(2000).lastLine === '40% 12.0MB/s', JSON.stringify(parser.snapshot(2000).lastLine))
+  check('and its percentage is the new one', parser.snapshot(2000).percent === 40, JSON.stringify(parser.snapshot(2000)))
+}
+
+{
   // A chunk that opens with `\n` closes the line this channel had buffered;
   // the line must be committed, not discarded.
   const parser = createProgressParser({ startedAt: 0 })
@@ -348,6 +368,43 @@ check('validFraction rejects a numerator above the denominator', validFraction(1
   check('and forgets the oldest first', history.median('cmd 0') === null && history.median(`cmd ${MAX_HISTORY_SIGNATURES + 4}`) === 1000, String(history.size))
 }
 
+{
+  // A new stage's percentage must not be shadowed by the previous stage's
+  // confirmed fraction (`git clone`'s Receiving → Resolving delta).
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('Step 1000/1000\n', 1000)
+  check('the first stage is complete', parser.snapshot(1000).percent === 100 && parser.snapshot(1000).current === 1000, JSON.stringify(parser.snapshot(1000)))
+  parser.feed('progress: 10%\n', 2000)
+  const next = parser.snapshot(2000)
+  check('a new percentage drops the old fraction', next.percent === 10 && next.current === undefined && next.total === undefined, JSON.stringify(next))
+}
+
+{
+  // A line that prints both a fraction and a percentage keeps both: the
+  // percentage is not a new stage, it is the same line's other reading.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('Step 3/4 progress: 75%\n', 1000)
+  const snap = parser.snapshot(1000)
+  check('a same-line fraction and percentage coexist', snap.current === 3 && snap.total === 4 && snap.percent === 75, JSON.stringify(snap))
+}
+
+{
+  // An unrelated bare fraction (`Retrying (1/3)`) must not displace an
+  // explicit stage fraction; only another explicit line or a percentage does.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('Step 3/10: build\n', 1000)
+  parser.feed('processed 3/4 batches\n', 2000)
+  const snap = parser.snapshot(2000)
+  check('an unrelated bare fraction leaves the explicit stage alone', snap.percent === 30 && snap.current === 3 && snap.total === 10, JSON.stringify(snap))
+  // A *run* of bare fractions may pass the two-rise confirmation; it still
+  // must not promote over the explicit stage.
+  parser.feed('Retrying (1/3)\n', 3000)
+  parser.feed('Retrying (2/3)\n', 4000)
+  parser.feed('Retrying (3/3)\n', 5000)
+  const after = parser.snapshot(5000)
+  check('and a promoted bare run does not replace it either', after.percent === 30 && after.current === 3 && after.total === 10, JSON.stringify(after))
+}
+
 check('medianOf answers null for an empty list', medianOf([]) === null)
 check('the published constants are the ones the code uses', MIN_FRACTION_RISES === 2 && MIN_ETA_RUNTIME_MS === 5000 && ETA_STALE_MS === 15000 && ETA_RATE_ALPHA === 0.3)
 
@@ -395,9 +452,12 @@ check('the published constants are the ones the code uses', MIN_FRACTION_RISES =
 }
 
 {
-  // A rate on an earlier line must not turn a later statistic into a transfer.
+  // A rate on an earlier line must not turn a later statistic into a transfer,
+  // but the displayed rate survives an unrelated log line (no blinking).
   const parser = createProgressParser({ startedAt: 0 })
   parser.feed('downloading 12.5 MB/s\n', 1000)
+  parser.feed('phase: scanning\n', 1500)
+  check('an unrelated line keeps the displayed rate', parser.snapshot(1500).rateText === '12.5MB/s', JSON.stringify(parser.snapshot(1500)))
   parser.feed('coverage: 95% lines\n', 2000)
   check('a stale rate does not bypass F6', parser.snapshot(2000).mode === 'indeterminate', JSON.stringify(parser.snapshot(2000)))
   parser.feed('coverage: 96% lines\n', 3000)
@@ -469,6 +529,11 @@ check('the published constants are the ones the code uses', MIN_FRACTION_RISES =
   const snap = parser.snapshot(1000)
   check('F2 reads a transfer-context percentage', snap.percent === 45, JSON.stringify(snap))
   check('F2 normalises the wget rate column', snap.rateText === '2.35M/s', JSON.stringify(snap.rateText))
+  const dots = createProgressParser({ startedAt: 0 })
+  dots.feed('50K .......... .......... .......... .......... ..........  24% 10.2M 1s\n', 1000)
+  const dotSnap = dots.snapshot(1000)
+  check('a wget dot line reads its percentage', dotSnap.percent === 24, JSON.stringify(dotSnap))
+  check('and its unit-less rate is normalised', dotSnap.rateText === '10.2M/s', JSON.stringify(dotSnap.rateText))
 }
 
 {
@@ -477,6 +542,18 @@ check('the published constants are the ones the code uses', MIN_FRACTION_RISES =
   const snap = parser.snapshot(1000)
   check('F2 reads a byte ratio with its percentage', snap.percent === 50, JSON.stringify(snap))
   check('and keeps the ratio as text', snap.transferredText === '512M/1024M', JSON.stringify(snap.transferredText))
+}
+
+{
+  // A confirmed (non-explicit) fraction is cleared as soon as a line with a
+  // different denominator arrives: it cannot describe the new run.
+  const parser = createProgressParser({ startedAt: 0 })
+  parser.feed('[1/10]\n', 0)
+  parser.feed('[2/10]\n', 1000)
+  parser.feed('[3/10]\n', 2000)
+  check('the first run is confirmed', parser.snapshot(2000).percent === 30, JSON.stringify(parser.snapshot(2000)))
+  parser.feed('[1/20]\n', 3000)
+  check('a different denominator clears the old confirmed fraction', parser.snapshot(3000).mode === 'indeterminate', JSON.stringify(parser.snapshot(3000)))
 }
 
 {
