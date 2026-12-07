@@ -90,6 +90,15 @@ const SPEED_WAIT_MS = 25 * 1000
 const SPEED_WAIT_STEP_MS = 100
 
 /**
+ * How long an activity read may be held open.
+ *
+ * The same budget as the speed badge for the same reason: it has to outlast the
+ * gap between two card updates without becoming an open socket a proxy will
+ * cut. The tracker owns the wait; this route only supplies the deadline.
+ */
+const ACTIVITY_WAIT_MS = 25 * 1000
+
+/**
  * Hold a request open until the number it names could have moved.
  *
  * A timer on the client discovers a change up to one interval late, and that
@@ -160,6 +169,38 @@ function holdRevision(read, req, params, limit) {
 function speedWait(deps, req, agentId, params) {
   if (typeof deps.speedRevision !== 'function') return Promise.resolve()
   return holdRevision(() => deps.speedRevision(agentId), req, params, SPEED_WAIT_MS)
+}
+
+/**
+ * Hold an activity request open until the list moves.
+ *
+ * The tracker holds the waiter because it is the only object that knows when
+ * the list changed; the request's own `close` event is bridged to an
+ * `AbortSignal` so a browser that navigates away does not leave a waiter (and
+ * its timer) behind for the whole deadline.
+ *
+ * @param {object} deps - the api dependencies.
+ * @param {import('node:http').IncomingMessage} req - the request, for its close.
+ * @param {string} agentId - the session being watched.
+ * @param {URLSearchParams} params - the request's query.
+ * @returns {Promise<void>} resolves when it is time to answer.
+ */
+function activityWait(deps, req, agentId, params) {
+  if (typeof deps.activity?.waitAfter !== 'function') return Promise.resolve()
+  const after = Number.parseInt(params.get('after') ?? '', 10)
+  if (Number.isFinite(after) === false) return Promise.resolve()
+  // A request that already went away before the listener was attached will
+  // never emit `close` again; answering now is what keeps a waiter from
+  // sitting out the whole deadline for a browser that is gone.
+  if (req?.destroyed === true || req?.aborted === true) return Promise.resolve()
+  const controller = new AbortController()
+  const onClose = () => controller.abort()
+  if (typeof req?.once === 'function') req.once('close', onClose)
+  return deps.activity
+    .waitAfter(agentId, after, ACTIVITY_WAIT_MS, controller.signal)
+    .finally(() => {
+      if (typeof req?.removeListener === 'function') req.removeListener('close', onClose)
+    })
 }
 
 /**
@@ -1051,6 +1092,73 @@ function createPanelApi(deps) {
         if (headOnly !== true) await speedWait(deps, req, agentId, url.searchParams)
         return json(res, 200, { ok: true, data: deps.speedOf(agentId) }, headOnly)
       }
+      // The subagent/job list. Its own route for the same reason the speed is:
+      // it changes while a turn is arriving, on a different clock from `/panel`,
+      // and folding it in would either drag the panel down to a sub-second beat
+      // or leave the card up to a minute stale.
+      //
+      // The wait is the tracker's own (`waitAfter`), which is what makes an
+      // idle card a held request rather than a timer. `HEAD` never waits: a
+      // probe has no body to fill.
+      if (path === `${ROUTE_PREFIX}/activity`) {
+        if (typeof agentId !== 'string' || agentId.length === 0) {
+          return json(res, 400, { ok: false, code: 'error.agent.missing', error: 'the activity route needs a session id' }, headOnly)
+        }
+        if (req.method === 'POST') {
+          const body = await readJsonBody(req)
+          if (body.ok === false) return json(res, body.status, { ok: false, code: body.code, error: body.error })
+          const op = body.value?.op
+          const jobId = body.value?.jobId
+          if (op !== 'kill') {
+            return json(res, 200, { ok: false, code: 'error.activity.op', error: 'the activity route only supports op=kill' })
+          }
+          if (typeof jobId !== 'string' || jobId.length === 0) {
+            return json(res, 200, { ok: false, code: 'error.activity.job.missing', error: 'the kill op needs a jobId' })
+          }
+          if (typeof deps.killJob !== 'function') {
+            return json(res, 200, { ok: false, code: 'error.jobs.absent', error: 'this host has no job service to stop' })
+          }
+          try {
+            const outcome = deps.killJob(agentId, jobId)
+            // `undefined` is "the service exists but refused/absent", which is
+            // not a success the card may show.
+            if (outcome === undefined || outcome === null) {
+              return json(res, 200, { ok: false, code: 'error.jobs.refused', error: 'the host did not accept the kill request' })
+            }
+            return json(res, 200, { ok: true, data: { jobId, outcome } })
+          } catch (error) {
+            return json(res, 200, { ok: false, code: 'error.activity.kill', error: `the job could not be stopped: ${error?.message ?? error}` })
+          }
+        }
+        if (typeof deps.activity?.list !== 'function') {
+          return json(res, 200, { ok: false, code: 'error.activity.absent', error: 'this panel does not track subagents or jobs' }, headOnly)
+        }
+        if (headOnly === true) return json(res, 200, { ok: true, data: { agent: agentId } }, true)
+        await activityWait(deps, req, agentId, url.searchParams)
+        return json(res, 200, { ok: true, data: deps.activity.list(agentId) }, headOnly)
+      }
+      // The full tail for one hovered item. On demand by construction: the card
+      // asks only while a pointer is over a row or the reader pinned it, so an
+      // idle panel sends nothing to this route at all.
+      if (path === `${ROUTE_PREFIX}/activity-stream`) {
+        if (typeof agentId !== 'string' || agentId.length === 0) {
+          return json(res, 400, { ok: false, code: 'error.agent.missing', error: 'the activity stream route needs a session id' }, headOnly)
+        }
+        if (typeof deps.activity?.readStream !== 'function') {
+          return json(res, 200, { ok: false, code: 'error.activity.absent', error: 'this panel does not track subagents or jobs' }, headOnly)
+        }
+        if (headOnly === true) return json(res, 200, { ok: true, data: { streaming: false } }, true)
+        if (req.method === 'POST') {
+          return json(res, 405, { ok: false, code: 'error.method.unsupported', error: `${req.method} is not supported on a stream` })
+        }
+        const kind = url.searchParams.get('kind') ?? ''
+        const id = url.searchParams.get('id') ?? ''
+        const answer = deps.activity.readStream(agentId, kind, id)
+        if (answer.ok === false) {
+          return json(res, 200, { ok: false, code: 'error.activity.unknown', error: answer.reason }, headOnly)
+        }
+        return json(res, 200, { ok: true, data: answer }, headOnly)
+      }
       // "What should I do next". A read, and the only route in this plugin that
       // reaches a model on behalf of a turn that has already finished.
       //
@@ -1725,6 +1833,9 @@ function readConfig(deps) {
     // Panel-only display preferences. They have no host settings row, so this
     // route is their only reader and writer.
     showSpeedBadge: config.showSpeedBadge !== false,
+    // The subagent/job card. On by default like the speed badge; off unmounts
+    // the card, which is what stops its long poll at the source.
+    showActivityCard: config.showActivityCard !== false,
     suggestSurface: normalizeSuggestSurface(config.suggestSurface),
     reducedMotion: config.reducedMotion === true,
     // The monitor column. `monitorWidth` goes out as `null` rather than `0` when
@@ -1823,6 +1934,7 @@ function writeConfig(deps, body) {
   if (body?.topCard === 'recap' || body?.topCard === 'quick') patch.topCard = body.topCard
   if (typeof body?.agentShortcuts === 'boolean') patch.agentShortcuts = body.agentShortcuts
   if (typeof body?.showSpeedBadge === 'boolean') patch.showSpeedBadge = body.showSpeedBadge
+  if (typeof body?.showActivityCard === 'boolean') patch.showActivityCard = body.showActivityCard
   if (body?.suggestSurface === 'both' || body?.suggestSurface === 'chips' || body?.suggestSurface === 'ghost') {
     patch.suggestSurface = body.suggestSurface
   }
@@ -1847,7 +1959,7 @@ function writeConfig(deps, body) {
   // the switch a person would test it with is worse than no note, so it says
   // which case this was. A patch that mixes the two cases is a restart case:
   // saying "remembered" while one of its keys is not would be the worse lie.
-  const remembered = new Set(['topCard', 'showSpeedBadge', 'suggestSurface', 'reducedMotion'])
+  const remembered = new Set(['topCard', 'showSpeedBadge', 'showActivityCard', 'suggestSurface', 'reducedMotion'])
   const allRemembered = Object.keys(patch).every((key) => remembered.has(key))
   return {
     ...readConfig(deps),

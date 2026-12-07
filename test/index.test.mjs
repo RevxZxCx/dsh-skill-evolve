@@ -3972,6 +3972,75 @@ try {
 }
 
 
+// ---------------------------------------------------------------------------
+// 代理与任务：host events reach the tracker, and the two routes read it
+// ---------------------------------------------------------------------------
+{
+  const host = fakeHost()
+  const killed = []
+  host.ctx.jobs = {
+    events: { subscribe() { return () => {} } },
+    kill(jobId, caller) {
+      killed.push([jobId, caller])
+      return 'requested'
+    },
+  }
+  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  const parent = fakeAgent('session-activity', 'F:/some/project')
+  const child = fakeAgent('child-activity', 'F:/some/project')
+  host.agents.set(parent.id, parent)
+  host.agents.set(child.id, child)
+
+  const request = async (method, url, body) => {
+    const res = {
+      statusCode: undefined,
+      writableEnded: false,
+      once() { return this },
+      writeHead(code) { this.statusCode = code; return this },
+      end(payload) { this.writableEnded = true; this.body = payload; return this },
+    }
+    const chunks = body === undefined ? [] : [Buffer.from(JSON.stringify(body))]
+    await host.routes.get('/api/ui-evolve').handler({
+      url,
+      method,
+      headers: { host: '127.0.0.1:19387' },
+      async *[Symbol.asyncIterator]() { for (const chunk of chunks) yield chunk },
+    }, res)
+    return JSON.parse(res.body)
+  }
+  const list = () => request('GET', `/api/ui-evolve/activity?agent=${parent.id}`)
+  const stream = (kind, id) => request('GET', `/api/ui-evolve/activity-stream?agent=${parent.id}&kind=${kind}&id=${id}`)
+
+  const empty = await list()
+  check('the activity route answers an empty list', empty.ok === true && empty.data?.items?.length === 0, JSON.stringify(empty))
+
+  host.emit('subagent/start', { runId: 'run-1', id: child.id, parentSessionId: parent.id, provider: 'local', local: true })
+  const started = await list()
+  check('a subagent start reaches the card list', started.data?.items?.length === 1 && started.data.items[0].kind === 'subagent', JSON.stringify(started))
+  check('and its session id is the child', started.data?.items?.[0]?.id === child.id, JSON.stringify(started.data?.items))
+
+  host.emit('agent/assistant-stream', { agent: child, frame: { type: 'chunk', chunk: { type: 'text-delta', text: 'live child text' } } })
+  const streaming = await list()
+  check('a child delta becomes the card summary', streaming.data?.items?.[0]?.summary === 'live child text', JSON.stringify(streaming.data?.items?.[0]))
+  const detail = await stream('subagent', child.id)
+  check('the stream route returns the child prose', detail.data?.stream?.text === 'live child text', JSON.stringify(detail))
+
+  host.emit('agent/assistant-stream', { agent: child, frame: { type: 'chunk', chunk: { type: 'tool-call-delta', name: 'read_file', argumentsDelta: '{"path":"lib/api.js"}' } } })
+  const tool = await list()
+  check('a tool delta names the tool on the card', tool.data?.items?.[0]?.activeTool === 'read_file(lib/api.js)', JSON.stringify(tool.data?.items?.[0]))
+
+  const killedAnswer = await request('POST', `/api/ui-evolve/activity?agent=${parent.id}`, { op: 'kill', jobId: 'job-9' })
+  check('the kill route reaches the host job service', killedAnswer.data?.outcome === 'requested' && killed[0]?.[0] === 'job-9' && killed[0]?.[1] === parent.id, JSON.stringify({ killedAnswer, killed }))
+
+  host.emit('subagent/end', { runId: 'run-1', id: child.id, parentSessionId: parent.id, stopReason: 'completed' })
+  const ended = await list()
+  check('a subagent end is a stopped row', ended.data?.items?.[0]?.status === 'completed' && ended.data.items[0].live === false, JSON.stringify(ended.data?.items?.[0]))
+
+  host.emit('agent/disposed', { agent: parent })
+  const forgotten = await list()
+  check('disposing the session drops its activity', forgotten.data?.items?.length === 0, JSON.stringify(forgotten))
+}
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail === 0 ? 0 : 1)
 

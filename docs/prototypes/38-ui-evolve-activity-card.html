@@ -1,0 +1,1594 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-motion="rich">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>38 · ui-evolve 子代理与后台任务监控卡原型 v2</title>
+<style>
+/* ===========================================================================
+   严格对齐 docs/35 与 docs/37 UI 准则（frontend-design / ui-ux-pro-max / emil-design-eng）：
+   - 100% 沿用宿主 --dsw-* 配色语义，无自造霓虹色板；
+   - 去框去噪：无边框图标位 + 6px 语义状态点 + 1px 发丝分隔线 + 纯图标操作；
+   - 原点感知动效（≤240ms，scale(0.96) 起步）+ reduced-motion 双层降级。
+   =========================================================================== */
+:root{
+  --bg-base:#ffffff;
+  --bg-layer-1:#ffffff;
+  --bg-layer-2:#f6f7f9;
+  --bg-layer-3:#eef0f4;
+  --border-l1:rgba(15,17,21,.07);
+  --border-l2:rgba(15,17,21,.11);
+  --border-l3:rgba(15,17,21,.18);
+  --label-primary:#0f1115;
+  --label-secondary:#5b6270;
+  --label-tertiary:#8b92a1;
+  --brand:#2f4bd8;
+  --brand-soft:rgba(77,107,254,.12);
+  --brand-soft-2:rgba(77,107,254,.07);
+  --brand-glow:rgba(77,107,254,.13);
+  --success:#1f7a4d;
+  --warning:#b87314;
+  --danger:#c8322b;
+  --danger-soft:rgba(200,50,43,.10);
+  --radius-md:12px;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+
+  --dsse-ease-out:cubic-bezier(0.22, 1, 0.36, 1);
+  --dsse-ease-spring:cubic-bezier(0.34, 1.52, 0.64, 1);
+  --dsse-ease-smooth:cubic-bezier(0.4, 0, 0.2, 1);
+}
+html[data-theme="dark"]{
+  --bg-base:#16181d;
+  --bg-layer-1:#1e2128;
+  --bg-layer-2:#262a33;
+  --bg-layer-3:#2f343f;
+  --border-l1:rgba(255,255,255,.07);
+  --border-l2:rgba(255,255,255,.12);
+  --border-l3:rgba(255,255,255,.20);
+  --label-primary:#e8eaee;
+  --label-secondary:#a3aab8;
+  --label-tertiary:#767e8c;
+  --brand:#8aa0ff;
+  --brand-soft:rgba(138,160,255,.16);
+  --brand-soft-2:rgba(138,160,255,.08);
+  --brand-glow:rgba(138,160,255,.16);
+  --success:#45c486;
+  --warning:#e5a93c;
+  --danger:#f0786f;
+  --danger-soft:rgba(240,120,111,.16);
+}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg-base);color:var(--label-primary);font-family:var(--sans);font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased;transition:background-color 200ms var(--dsse-ease-smooth),color 200ms var(--dsse-ease-smooth)}
+
+/* ---------- 演示控制台 ---------- */
+.shell{max-width:1320px;margin:0 auto;padding:14px 22px 48px}
+.toolbar{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:10px 0 12px;margin-bottom:14px;background:color-mix(in srgb,var(--bg-base) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border-l1)}
+.toolbar-title{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-.01em;margin-right:4px}
+.ctrl-group{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;background:var(--bg-layer-2);border:1px solid var(--border-l1)}
+.ctrl-btn{border:0;background:transparent;color:var(--label-secondary);padding:4px 8px;border-radius:6px;font:inherit;font-size:11.5px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth)}
+.ctrl-btn:hover{color:var(--label-primary)}
+.ctrl-btn[aria-pressed="true"]{background:var(--bg-layer-1);color:var(--label-primary);font-weight:600;box-shadow:0 1px 2px rgba(15,17,21,.08)}
+.action-pill{border:1px solid var(--border-l2);background:var(--bg-layer-1);color:var(--label-primary);padding:4px 9px;border-radius:8px;font:inherit;font-size:11.5px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth),border-color 140ms var(--dsse-ease-smooth)}
+.action-pill:hover{background:var(--bg-layer-2);border-color:var(--border-l3)}
+.action-pill[data-live="true"]{border-color:var(--brand);background:var(--brand-soft-2);color:var(--brand)}
+.metrics{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--label-secondary);font-variant-numeric:tabular-nums}
+.metric-chip{padding:3px 8px;border-radius:999px;background:var(--brand-soft-2);color:var(--brand);font-weight:500}
+
+/* ---------- 模拟 DSH 主工作区 ---------- */
+.workspace{display:flex;gap:18px;align-items:flex-start}
+.chat-pane{flex:1;min-width:0;display:flex;flex-direction:column;min-height:700px;border:1px solid var(--border-l1);border-radius:14px;background:var(--bg-layer-1);overflow:hidden}
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--border-l1);font-size:13px;font-weight:600}
+.chat-head-sub{font-weight:400;color:var(--label-tertiary);font-size:11.5px}
+.chat-body{flex:1;padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.msg-user{align-self:flex-end;max-width:74%;padding:8px 12px;border-radius:12px;background:var(--bg-layer-2);font-size:13px}
+.msg-ai{max-width:92%;font-size:13px;color:var(--label-secondary)}
+.msg-ai p{margin:0 0 6px;color:var(--label-primary)}
+.msg-ai ul{margin:0;padding-left:18px;font-size:12.5px}
+.msg-ai li{margin:3px 0}
+
+.host-sim{margin-top:auto;border:1px solid var(--border-l1);border-radius:10px;background:var(--bg-layer-2);padding:8px 10px;display:grid;gap:6px}
+.host-sim-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;font-weight:600;color:var(--label-secondary)}
+.host-sim-badge{font-size:10.5px;padding:1px 7px;border-radius:999px;background:var(--brand-soft-2);color:var(--brand);font-weight:500}
+.host-sim-log{display:grid;gap:3px;font-family:var(--mono);font-size:10.5px;color:var(--label-secondary);max-height:92px;overflow-y:auto}
+.host-sim-line{padding:2px 6px;border-radius:4px;background:var(--bg-layer-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.child-drawer{display:none;border-top:1px solid var(--border-l2);background:var(--bg-base);padding:10px 16px}
+.child-drawer[data-open="true"]{display:block}
+.child-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.child-drawer-title{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+.child-drawer-mode{font-size:10.5px;padding:1px 6px;border-radius:999px;background:var(--bg-layer-2);color:var(--label-secondary)}
+.child-drawer-body{font-family:var(--mono);font-size:11px;line-height:1.5;color:var(--label-secondary);background:var(--bg-layer-2);border:1px solid var(--border-l1);border-radius:8px;padding:8px 10px;max-height:130px;overflow-y:auto;white-space:pre-wrap;word-break:break-word}
+
+.chat-foot{padding:0 16px 14px}
+.composer{border:1px solid var(--border-l2);border-radius:11px;background:var(--bg-base);padding:9px 12px}
+.composer-placeholder{font-size:12.5px;color:var(--label-tertiary)}
+
+/* ===========================================================================
+   右侧监控列（220 / 300 / 460 px 三档）
+   =========================================================================== */
+.dsse-monitor{position:relative;width:300px;flex:0 0 300px;max-height:760px;display:flex;flex-direction:column;background:var(--bg-base);border:1px solid var(--border-l1);border-radius:var(--radius-md);transition:width 220ms var(--dsse-ease-out),flex-basis 220ms var(--dsse-ease-out)}
+.dsse-monitor[data-w="220"]{width:220px;flex-basis:220px}
+.dsse-monitor[data-w="300"]{width:300px;flex-basis:300px}
+.dsse-monitor[data-w="460"]{width:460px;flex-basis:460px}
+.dsse-monitor-grip{position:absolute;left:-10px;top:0;bottom:0;width:16px;cursor:col-resize;display:flex;justify-content:center;align-items:center}
+.dsse-monitor-grip::after{content:"";width:3px;height:34px;border-radius:999px;background:transparent;transition:background-color 160ms var(--dsse-ease-smooth)}
+.dsse-monitor-grip:hover::after{background:var(--brand)}
+
+.dsse-monitor-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 12px;scrollbar-width:thin}
+.dsse-monitor-body::-webkit-scrollbar{width:5px}
+.dsse-monitor-body::-webkit-scrollbar-thumb{background:var(--border-l3);border-radius:3px}
+
+.dsse-rail{display:flex;flex-direction:column;gap:8px}
+
+@keyframes dsse-card-enter{from{opacity:0;transform:translateY(8px) scale(0.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+
+/* 聚光灯层 */
+.dsse-spot{position:relative}
+.dsse-spot::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1;background:radial-gradient(210px circle at var(--dsse-mx,50%) var(--dsse-my,50%),var(--brand-glow),transparent 72%);opacity:0;transition:opacity 200ms var(--dsse-ease-smooth)}
+.dsse-spot:hover::before{opacity:1}
+.dsse-spot > *{position:relative;z-index:2}
+
+/* ---------- 吸顶顶部主卡（极简参照） ---------- */
+.dsse-col-top{position:sticky;top:0;z-index:5;background:var(--bg-base);padding-bottom:2px}
+.dsse-col-card{border:1px solid var(--border-l2);border-radius:11px;background:var(--bg-layer-1);box-shadow:0 2px 10px rgba(15,17,21,.05);padding:8px 10px 7px;overflow:hidden}
+.dsse-top-row{display:flex;align-items:center;gap:4px;min-height:28px}
+.dsse-queue{display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:0 8px;border:1px solid var(--brand-soft);border-radius:8px;background:var(--brand-soft-2);color:var(--label-primary);font:inherit;font-size:12px;font-weight:500;cursor:pointer}
+.dsse-count{min-width:18px;padding:0 5px;border-radius:999px;background:var(--brand-soft);color:var(--brand);font-size:10.5px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}
+.dsse-speed{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:999px;color:var(--label-secondary);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsse-speed-dot{width:5px;height:5px;border-radius:50%;background:var(--brand)}
+.dsse-speed-unit{color:var(--label-tertiary);font-size:9.5px}
+.dsse-icon-btn{width:26px;height:26px;display:inline-grid;place-items:center;flex:0 0 auto;padding:0;border:0;border-radius:7px;background:transparent;color:var(--label-secondary);cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms}
+.dsse-icon-btn:hover{background:var(--bg-layer-2);color:var(--label-primary)}
+.dsse-icon{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.dsse-top-switch{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--border-l1)}
+.dsse-seg{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;padding:2px;border-radius:7px;background:var(--bg-layer-2)}
+.dsse-seg-thumb{position:absolute;top:2px;left:2px;bottom:2px;width:calc(50% - 2px);border-radius:5px;background:var(--bg-layer-1);box-shadow:0 1px 3px rgba(15,17,21,.08);transition:transform 220ms var(--dsse-ease-spring)}
+.dsse-seg[data-index="1"] .dsse-seg-thumb{transform:translateX(100%)}
+.dsse-seg button{position:relative;z-index:1;border:0;background:transparent;color:var(--label-tertiary);padding:1px 9px;border-radius:5px;font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}
+.dsse-seg button[aria-pressed="true"]{color:var(--label-primary);font-weight:600}
+.dsse-top-when{color:var(--label-tertiary);font-size:10.5px;white-space:nowrap}
+.dsse-recap-mini{margin:6px 0 0;font-size:11.5px;line-height:1.45;color:var(--label-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* ---------- 下半区通用卡片外壳 ---------- */
+.dsse-card{background:var(--bg-layer-1);border:1px solid var(--border-l2);border-radius:11px;overflow:hidden;transition:border-color 180ms var(--dsse-ease-smooth),box-shadow 180ms var(--dsse-ease-smooth);animation:dsse-card-enter 220ms var(--dsse-ease-out) backwards}
+.dsse-card:hover{border-color:var(--border-l3);box-shadow:0 4px 14px rgba(15,17,21,.05)}
+.dsse-card-head{display:flex;align-items:center;gap:6px;padding:5px 10px;border-bottom:1px solid var(--border-l1);min-height:28px}
+.dsse-card-title{margin:0;font-size:12px;line-height:1.35;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dsse-card-meta{color:var(--label-tertiary);font-size:10.5px;white-space:nowrap;font-variant-numeric:tabular-nums;transition:color 180ms}
+.dsse-card-meta[data-flash="true"]{color:var(--brand);font-weight:600}
+.dsse-head-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border:0;border-radius:6px;background:transparent;color:var(--label-secondary);font:inherit;font-size:10.5px;cursor:pointer;white-space:nowrap;flex:0 0 auto;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms}
+.dsse-head-toggle:hover{background:var(--bg-layer-2);color:var(--brand)}
+.dsse-chevron{width:11px;height:11px;transition:transform 180ms var(--dsse-ease-spring)}
+[aria-expanded="true"] .dsse-chevron{transform:rotate(180deg)}
+.dsse-card-body{padding:6px 8px}
+.dsse-card-body[data-flush="true"]{padding:0}
+
+/* ===========================================================================
+   NEW · 代理与任务（极简去框：无框图标位 + 6px 语义点 + 发丝分隔线）
+   =========================================================================== */
+.dsse-act-wrap{position:relative;padding:5px 6px;box-sizing:border-box;max-height:310px;overflow-y:auto;overscroll-behavior:contain;transition:max-height 240ms var(--dsse-ease-out)}
+.dsse-act-wrap[data-open="false"]{max-height:176px;overflow:hidden}
+.dsse-act-wrap[data-open="false"][data-has-more="true"]::after{
+  content:"";position:absolute;left:0;right:0;bottom:0;height:28px;pointer-events:none;z-index:4;
+  background:linear-gradient(to bottom,
+    color-mix(in srgb,var(--bg-layer-1) 0%,transparent) 0%,
+    color-mix(in srgb,var(--bg-layer-1) 62%,transparent) 52%,
+    var(--bg-layer-1) 96%);
+}
+
+.dsse-act-list{display:grid;gap:2px}
+.dsse-act-divider{height:1px;margin:3px 4px;background:var(--border-l1)}
+
+.dsse-act-row{position:relative;display:flex;align-items:flex-start;gap:6px;min-width:0;padding:4px 6px 4px 8px;border-radius:7px;cursor:pointer;text-align:left;transition:background-color 140ms var(--dsse-ease-smooth)}
+.dsse-act-row[data-settled="true"]{align-items:center;min-height:26px}
+.dsse-act-row::before{content:"";position:absolute;left:1px;top:5px;bottom:5px;width:2.5px;border-radius:99px;background:var(--brand);transform:scaleY(0);opacity:0;transition:transform 180ms var(--dsse-ease-spring),opacity 140ms}
+.dsse-act-row:hover{background:var(--bg-layer-2)}
+.dsse-act-row:hover::before{transform:scaleY(1);opacity:1}
+.dsse-act-row[data-pinned="true"]{background:var(--brand-soft-2)}
+.dsse-act-row[data-pinned="true"]::before{transform:scaleY(1);opacity:1}
+.dsse-act-row[data-external="true"]{cursor:default}
+
+/* 无边框 18x18 图标位 + 活跃动效 */
+.dsse-act-ico{position:relative;width:18px;height:18px;flex:0 0 18px;margin-top:1px;display:grid;place-items:center;color:var(--label-tertiary);transition:color 160ms}
+.dsse-act-row[data-settled="true"] .dsse-act-ico{margin-top:0}
+.dsse-act-ico svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-act-ico[data-live="true"]{color:var(--brand)}
+.dsse-act-ico[data-status="stopping"]{color:var(--warning)}
+
+/* 活跃态子代理：轻量化旋转轨道弧 */
+.dsse-act-ico[data-kind="subagent"][data-live="true"]::after{
+  content:"";position:absolute;inset:-2px;border-radius:999px;
+  border:1.5px solid transparent;border-top-color:var(--brand);border-right-color:color-mix(in srgb,var(--brand) 38%,transparent);
+  animation:dsse-act-orbit 1.4s linear infinite;pointer-events:none;
+}
+/* 活跃态后台任务：轻量化脉冲呼吸环 */
+.dsse-act-ico[data-kind="job"][data-live="true"]::after{
+  content:"";position:absolute;inset:-1px;border-radius:999px;
+  border:1.5px solid var(--brand);opacity:.55;
+  animation:dsse-act-ring 1.8s var(--dsse-ease-out) infinite;pointer-events:none;
+}
+@keyframes dsse-act-orbit{to{transform:rotate(360deg)}}
+@keyframes dsse-act-ring{0%{transform:scale(.92);opacity:.65}75%,100%{transform:scale(1.42);opacity:0}}
+
+/* 6px 语义状态点（停止态标出完成/失败/已停，活跃态不画多余小点保持干净） */
+.dsse-act-dot{position:absolute;right:-1.5px;bottom:-1.5px;width:6px;height:6px;border-radius:999px;border:1.5px solid var(--bg-layer-1);background:var(--label-tertiary)}
+.dsse-act-ico[data-live="true"] .dsse-act-dot{display:none}
+.dsse-act-dot[data-status="completed"]{background:var(--success)}
+.dsse-act-dot[data-status="failed"]{background:var(--danger)}
+.dsse-act-dot[data-status="killed"]{background:var(--warning)}
+
+.dsse-act-main{flex:1;min-width:0;display:grid;gap:2px}
+.dsse-act-top{display:flex;align-items:center;gap:5px;min-width:0}
+.dsse-act-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:500;line-height:1.35;color:var(--label-primary)}
+.dsse-act-row[data-settled="true"] .dsse-act-title{color:var(--label-secondary);font-weight:450}
+.dsse-act-metric{flex:0 0 auto;font-size:10px;color:var(--label-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
+.dsse-act-metric[data-live="true"]{color:var(--brand);font-weight:500}
+.dsse-act-metric[data-tone="danger"]{color:var(--danger)}
+.dsse-act-metric[data-tone="warning"]{color:var(--warning)}
+
+/* 子代理悬停旁路图标（零位移覆盖） */
+.dsse-act-aside-btn{display:none;flex:0 0 auto;width:18px;height:18px;padding:0;border:0;border-radius:5px;background:var(--bg-layer-1);color:var(--label-secondary);place-items:center;cursor:pointer;transition:color 120ms,background-color 120ms}
+.dsse-act-row[data-kind="subagent"][data-external="false"]:hover .dsse-act-aside-btn,
+.dsse-act-row[data-kind="subagent"][data-external="false"]:focus-within .dsse-act-aside-btn{display:inline-grid}
+.dsse-act-row[data-kind="subagent"][data-external="false"]:hover .dsse-act-metric{display:none}
+.dsse-act-aside-btn:hover{color:var(--brand);background:var(--brand-soft-2)}
+.dsse-act-aside-btn svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+.dsse-act-sub{display:flex;align-items:center;gap:5px;min-width:0;font-size:10.5px;line-height:1.3;color:var(--label-tertiary)}
+.dsse-act-sub-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-act-sub-text[data-mono="true"]{font-family:var(--mono);font-size:10px}
+.dsse-act-pulse{width:5px;height:5px;border-radius:50%;flex:0 0 auto;background:var(--success)}
+.dsse-act-pulse[data-stall="true"]{background:var(--warning)}
+
+.dsse-act-bar{position:relative;height:2px;width:100%;border-radius:999px;background:var(--bg-layer-3);overflow:hidden;margin-top:1px}
+.dsse-act-bar-fill{height:100%;border-radius:inherit;background:var(--brand);transition:width 220ms var(--dsse-ease-out)}
+.dsse-act-bar-fill[data-tone="warning"]{background:var(--warning)}
+
+/* ---------- 下方既有卡片参照 ---------- */
+.dsse-pill-flow{display:flex;flex-wrap:wrap;gap:4px}
+.dsse-pill{display:inline-flex;align-items:center;max-width:100%;height:22px;padding:0 7px;border:1px solid var(--border-l1);border-radius:999px;background:var(--bg-layer-2);color:var(--label-primary);font-size:10.5px}
+.dsse-pill[data-own="true"]{background:var(--brand-soft-2);border-color:var(--brand-soft);color:var(--brand)}
+.dsse-file-row{display:flex;align-items:center;gap:5px;height:23px;padding:0 4px;font-size:11px;color:var(--label-secondary)}
+.dsse-file-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:11px;color:var(--label-primary)}
+.dsse-file-size{flex:0 0 auto;font-size:10px;color:var(--label-tertiary);font-variant-numeric:tabular-nums}
+
+/* ===========================================================================
+   左侧弹出浮层（极简：中性背景 + 发丝边线 + 纯图标头栏 + 原点感知动效）
+   =========================================================================== */
+.dsse-popover{
+  position:fixed;z-index:80;width:360px;max-width:calc(100vw - 24px);
+  border:1px solid var(--border-l2);border-radius:11px;background:var(--bg-layer-1);
+  box-shadow:0 16px 42px rgba(15,17,21,.16),0 2px 8px rgba(15,17,21,.05);
+  display:none;flex-direction:column;overflow:hidden;
+  transform-origin:right center;
+  animation:dsse-pop-in 160ms var(--dsse-ease-out) both;
+}
+.dsse-popover[data-open="true"]{display:flex}
+@keyframes dsse-pop-in{from{opacity:0;transform:scale(0.96) translateX(6px)}to{opacity:1;transform:scale(1) translateX(0)}}
+
+.dsse-pop-head{display:flex;align-items:center;gap:7px;height:36px;padding:0 8px 0 10px;border-bottom:1px solid var(--border-l1);background:var(--bg-layer-1)}
+.dsse-pop-dot{width:6px;height:6px;border-radius:999px;flex:0 0 6px;background:var(--label-tertiary)}
+.dsse-pop-dot[data-status="running"]{background:var(--brand)}
+.dsse-pop-dot[data-status="stopping"],.dsse-pop-dot[data-status="killed"]{background:var(--warning)}
+.dsse-pop-dot[data-status="completed"]{background:var(--success)}
+.dsse-pop-dot[data-status="failed"]{background:var(--danger)}
+.dsse-pop-title{flex:1;min-width:0;font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.dsse-pop-actions{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto}
+.dsse-pop-ico-btn{width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--label-secondary);cursor:pointer;display:inline-grid;place-items:center;transition:background-color 120ms var(--dsse-ease-smooth),color 120ms}
+.dsse-pop-ico-btn:hover{background:var(--bg-layer-2);color:var(--label-primary)}
+.dsse-pop-ico-btn[aria-pressed="true"]{background:var(--brand-soft-2);color:var(--brand)}
+.dsse-pop-ico-btn[aria-pressed="true"] svg{transform:rotate(-25deg)}
+.dsse-pop-ico-btn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform 160ms var(--dsse-ease-spring)}
+
+/* 按需信息条（无多余说明文字） */
+.dsse-pop-strip{padding:6px 10px;border-bottom:1px solid var(--border-l1);display:grid;gap:4px;font-size:11px}
+.dsse-pop-strip:empty{display:none}
+.dsse-pop-kv{display:flex;align-items:center;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+.dsse-pop-k{color:var(--label-secondary)}
+.dsse-pop-k[data-tone="warning"]{color:var(--warning);font-weight:500}
+.dsse-pop-v{color:var(--label-tertiary)}
+.dsse-pop-bar{height:3px;border-radius:999px;background:var(--bg-layer-3);overflow:hidden}
+.dsse-pop-bar-fill{height:100%;background:var(--brand);border-radius:inherit;transition:width 220ms var(--dsse-ease-out)}
+.dsse-pop-bar-fill[data-tone="warning"]{background:var(--warning)}
+.dsse-pop-bar-fill[data-tone="danger"]{background:var(--danger)}
+.dsse-pop-tool-chip{display:inline-flex;align-items:center;padding:2px 6px;border-radius:5px;background:var(--brand-soft-2);color:var(--brand);font-family:var(--mono);font-size:10.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.dsse-pop-viewport{position:relative;background:var(--bg-base)}
+.dsse-pop-stream{max-height:220px;min-height:84px;overflow-y:auto;overscroll-behavior:contain;padding:8px 10px;font-size:11.5px;line-height:1.55;display:grid;gap:6px;scrollbar-width:thin}
+.dsse-pop-stream::-webkit-scrollbar{width:5px}
+.dsse-pop-stream::-webkit-scrollbar-thumb{background:var(--border-l3);border-radius:3px}
+.dsse-pop-reasoning{margin:0;padding:2px 0 2px 8px;border-left:2px solid var(--border-l2);color:var(--label-tertiary);font-style:italic;font-size:11px;white-space:pre-wrap;word-break:break-word}
+.dsse-pop-prose{margin:0;color:var(--label-primary);white-space:pre-wrap;word-break:break-word}
+.dsse-pop-caret{display:inline-block;width:5px;height:12px;margin-left:2px;vertical-align:-2px;background:var(--brand);border-radius:1px;animation:dsse-blink 900ms steps(2) infinite}
+@keyframes dsse-blink{0%,100%{opacity:1}50%{opacity:0}}
+.dsse-pop-log{margin:0;font-family:var(--mono);font-size:10.8px;line-height:1.5;color:var(--label-primary);white-space:pre-wrap;word-break:break-word}
+.dsse-pop-empty{margin:0;color:var(--label-tertiary);font-size:11.5px}
+
+/* 纯图标回到底部按钮 */
+.dsse-pop-follow{position:absolute;right:10px;bottom:8px;z-index:3;display:none;width:24px;height:24px;padding:0;place-items:center;border:1px solid var(--border-l2);border-radius:999px;background:var(--bg-layer-1);color:var(--brand);cursor:pointer;box-shadow:0 3px 10px rgba(15,17,21,.14)}
+.dsse-pop-follow[data-show="true"]{display:inline-grid}
+.dsse-pop-follow svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* 极简底栏：左纯数值，右纯图标终止（原地二次确认） */
+.dsse-pop-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:4px 8px 4px 10px;border-top:1px solid var(--border-l1);background:var(--bg-layer-1);font-size:10.5px;color:var(--label-tertiary);font-variant-numeric:tabular-nums}
+.dsse-kill-btn{height:24px;min-width:24px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--label-secondary);font:inherit;font-size:11px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;transition:background-color 140ms,color 140ms}
+.dsse-kill-btn:hover{background:var(--danger-soft);color:var(--danger)}
+.dsse-kill-btn[data-armed="true"]{background:var(--danger);color:#fff;padding:0 8px}
+.dsse-kill-btn svg{width:11px;height:11px;fill:currentColor}
+
+/* ---------- 减弱动效降级 ---------- */
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after{
+  animation-duration:0.001ms !important;
+  animation-iteration-count:1 !important;
+  transition-duration:0.001ms !important;
+}
+html[data-motion="reduced"] .dsse-spot::before{display:none !important}
+html[data-motion="reduced"] .dsse-act-ico[data-live="true"]::after{animation:none !important;border-color:var(--brand);opacity:.7}
+html[data-motion="reduced"] .dsse-pop-caret{animation:none !important}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{
+    animation-duration:0.001ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:0.001ms !important;
+  }
+  .dsse-spot::before{display:none !important}
+  .dsse-act-ico[data-live="true"]::after{animation:none !important;border-color:var(--brand);opacity:.7}
+  .dsse-pop-caret{animation:none !important}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="toolbar">
+    <h1 class="toolbar-title">38 · 代理与任务原型 v2</h1>
+    <div class="ctrl-group" role="group" aria-label="主题">
+      <button class="ctrl-btn" data-set-theme="light" aria-pressed="true">浅色</button>
+      <button class="ctrl-btn" data-set-theme="dark" aria-pressed="false">深色</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="列宽">
+      <button class="ctrl-btn" data-set-w="220" aria-pressed="false">220px</button>
+      <button class="ctrl-btn" data-set-w="300" aria-pressed="true">300px</button>
+      <button class="ctrl-btn" data-set-w="460" aria-pressed="false">460px</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="动效">
+      <button class="ctrl-btn" data-set-motion="rich" aria-pressed="true">标准动效</button>
+      <button class="ctrl-btn" data-set-motion="reduced" aria-pressed="false">减弱动效</button>
+    </div>
+    <button class="action-pill" id="btn-sim-toggle" data-live="true">⏸ 暂停</button>
+    <button class="action-pill" id="btn-add-subagent">+ 子代理</button>
+    <button class="action-pill" id="btn-add-job">+ 后台任务</button>
+    <button class="action-pill" id="btn-fifo-step">⚡ FIFO 淘汰</button>
+    <button class="action-pill" id="btn-toggle-empty">清空</button>
+    <button class="action-pill" id="btn-reset">重置</button>
+    <div class="metrics">
+      <span class="metric-chip" id="metric-width">300px · 净宽 278px</span>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <section class="chat-pane" aria-label="模拟会话">
+      <header class="chat-head">
+        <span>dsh-skill-evolve</span>
+        <span class="chat-head-sub">悬停看实时流 / 进度 · 点击子代理打开会话 · 点击任务钉住控制</span>
+      </header>
+      <div class="chat-body">
+        <div class="msg-user">帮我审查 ui-evolve 的改动并跑变异测试与全仓扫描。</div>
+        <div class="msg-ai">
+          <p>已按项目极简规范收敛右侧「代理与任务」卡与左侧浮层：</p>
+          <ul>
+            <li><b>去框去噪</b>：图标位去外框，仅以 <code>6px</code> 语义点与 <code>1px</code> 发丝分隔线区分状态；停止态收紧为单行。</li>
+            <li><b>纯图标操作</b>：浮层头栏的打开会话、钉住、关闭，以及底部终止与回到底部全部采用纯图标按钮。</li>
+            <li><b>无冗余说明</b>：去掉状态文案标签与内部实现术语，仅保留标题、进度比例、耗时与实时输出正文。</li>
+          </ul>
+        </div>
+
+        <div class="host-sim" aria-label="宿主调用追踪">
+          <div class="host-sim-head">
+            <span>宿主桥接事件</span>
+            <span class="host-sim-badge" id="sim-status-badge">运行中</span>
+          </div>
+          <div class="host-sim-log" id="host-log"></div>
+        </div>
+      </div>
+
+      <div class="child-drawer" id="child-drawer" data-open="false">
+        <div class="child-drawer-head">
+          <div class="child-drawer-title">
+            <span id="drawer-title">子代理会话</span>
+            <span class="child-drawer-mode" id="drawer-mode">uiWorkspace.openSession</span>
+          </div>
+          <button class="action-pill" type="button" id="drawer-close">返回</button>
+        </div>
+        <div class="child-drawer-body" id="drawer-body"></div>
+      </div>
+
+      <div class="chat-foot">
+        <div class="composer">
+          <div class="composer-placeholder">输入消息…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右侧监控列 -->
+    <aside class="dsse-monitor" id="monitor" data-w="300" aria-label="ui-evolve 监控面板">
+      <div class="dsse-monitor-grip"></div>
+      <div class="dsse-monitor-body">
+        <div class="dsse-rail" id="rail">
+
+          <!-- 1. 吸顶顶部主卡 -->
+          <div class="dsse-col-top">
+            <div class="dsse-col-card dsse-spot">
+              <div class="dsse-top-row">
+                <button class="dsse-queue" type="button">
+                  <span>建议</span>
+                  <span class="dsse-count">2</span>
+                </button>
+                <span class="dsse-speed">
+                  <span class="dsse-speed-dot"></span>
+                  <span>52.4</span>
+                  <span class="dsse-speed-unit">tok/s</span>
+                </span>
+                <button class="dsse-icon-btn" type="button" title="刷新" aria-label="刷新">
+                  <svg class="dsse-icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                </button>
+                <button class="dsse-icon-btn" type="button" title="设置" aria-label="设置">
+                  <svg class="dsse-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+                </button>
+              </div>
+              <div class="dsse-top-switch">
+                <div class="dsse-seg" id="top-seg" data-index="0">
+                  <span class="dsse-seg-thumb" aria-hidden="true"></span>
+                  <button type="button" data-top="recap" aria-pressed="true">总结</button>
+                  <button type="button" data-top="quick" aria-pressed="false">快捷</button>
+                </div>
+                <span class="dsse-top-when">1 分钟前</span>
+              </div>
+              <p class="dsse-recap-mini" id="top-recap-text">已派发子代理进行边界审查，并在后台跑受影响变异套件与全仓扫描。</p>
+            </div>
+          </div>
+
+          <!-- 2. 新增独立卡片：代理与任务 -->
+          <section class="dsse-card dsse-spot" id="activity-card" aria-label="代理与任务">
+            <header class="dsse-card-head">
+              <h3 class="dsse-card-title">代理与任务</h3>
+              <span class="dsse-card-meta" id="activity-meta"></span>
+              <button class="dsse-head-toggle" type="button" id="activity-toggle" aria-expanded="false" hidden>
+                <span id="activity-toggle-text"></span>
+                <svg class="dsse-icon dsse-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+            </header>
+            <div class="dsse-card-body" data-flush="true">
+              <div class="dsse-act-wrap" id="activity-wrap" data-open="false" data-has-more="false">
+                <div class="dsse-act-list" id="activity-list"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. 技能与 MCP -->
+          <section class="dsse-card dsse-spot" aria-label="技能与 MCP">
+            <header class="dsse-card-head">
+              <h3 class="dsse-card-title">技能与 MCP</h3>
+              <span class="dsse-card-meta">3 个</span>
+            </header>
+            <div class="dsse-card-body">
+              <div class="dsse-pill-flow">
+                <span class="dsse-pill" data-own="true">bounded-diff-code-review</span>
+                <span class="dsse-pill">ui-ux-pro-max</span>
+                <span class="dsse-pill">context7</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4. 产出文件 -->
+          <section class="dsse-card dsse-spot" aria-label="产出文件">
+            <header class="dsse-card-head">
+              <h3 class="dsse-card-title">产出文件</h3>
+              <span class="dsse-card-meta">2 个</span>
+            </header>
+            <div class="dsse-card-body">
+              <div class="dsse-file-row"><span class="dsse-file-name">38-ui-evolve-activity-card.html</span><span class="dsse-file-size">21 KB</span></div>
+              <div class="dsse-file-row"><span class="dsse-file-name">37-ui-evolve-设置与候选审核界面重构方案.md</span><span class="dsse-file-size">18 KB</span></div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- 左侧弹出式详情浮层（纯图标头栏，去冗余文本） -->
+<div class="dsse-popover" id="popover" data-open="false" role="dialog" aria-label="详情预览">
+  <header class="dsse-pop-head">
+    <span class="dsse-pop-dot" id="pop-dot"></span>
+    <div class="dsse-pop-title" id="pop-title"></div>
+    <div class="dsse-pop-actions">
+      <button class="dsse-pop-ico-btn" type="button" id="pop-open" title="打开子代理会话" aria-label="打开子代理会话" hidden>
+        <svg viewBox="0 0 24 24"><path d="M14 5h5v5"/><path d="M10 14L19 5"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>
+      </button>
+      <button class="dsse-pop-ico-btn" type="button" id="pop-pin" aria-pressed="false" title="钉住" aria-label="钉住">
+        <svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+      </button>
+      <button class="dsse-pop-ico-btn" type="button" id="pop-close" title="关闭" aria-label="关闭">
+        <svg viewBox="0 0 24 24"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg>
+      </button>
+    </div>
+  </header>
+  <div class="dsse-pop-strip" id="pop-strip"></div>
+  <div class="dsse-pop-viewport">
+    <div class="dsse-pop-stream" id="pop-stream"></div>
+    <button class="dsse-pop-follow" type="button" id="pop-follow" data-show="false" title="回到底部" aria-label="回到底部">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg>
+    </button>
+  </div>
+  <footer class="dsse-pop-foot">
+    <span id="pop-foot-meta"></span>
+    <button class="dsse-kill-btn" type="button" id="pop-kill" data-armed="false" title="终止任务" aria-label="终止任务" hidden></button>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const FOLDED_ACTIVITY = 4
+  const MAX_SETTLED_FIFO = 6
+  const KILL_ARM_MS = 2500
+
+  const state = {
+    simRunning: true,
+    expanded: false,
+    emptyMode: false,
+    items: [],
+    hoverId: null,
+    pinnedId: null,
+    activeAnchorEl: null,
+    openTimer: null,
+    closeTimer: null,
+    userScrolledUp: false,
+    armedKillId: null,
+    armedTimer: null,
+    fifoFlashUntil: 0,
+    seq: 1,
+    jobCycle: 0,
+  }
+
+  const SVG_SUBAGENT = '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2"/><path d="M12 13.5v2"/></svg>'
+  const SVG_JOB = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3"/><path d="M12 15h5"/></svg>'
+  const SVG_ASIDE = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>'
+  const SVG_STOP = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>'
+
+  function makeInitialItems() {
+    const now = Date.now()
+    return [
+      {
+        id: 'sub-review-u2',
+        kind: 'subagent',
+        title: '代码审查 · 单元 2',
+        mode: 'continuable',
+        status: 'running',
+        startedAt: now - 38000,
+        finishedAt: null,
+        lastActivityAt: now - 400,
+        streamAvailable: true,
+        phase: 'writing',
+        activeTool: 'read_file(packages/ui-evolve/lib/client.js)',
+        tokens: 18400,
+        reasoning: '正在核对 Modal 焦点回退与 panel-prefs 串行写盘逻辑…',
+        streamText: '已核对 settings.js 与 client.js 弹窗关闭流程：\n1. Esc 先收起模型 Popover，再关闭外层弹窗；\n2. 恢复默认 2.5s 二次确认在 unmount 时清理 timer；\n3. 正在检查第 3 处：',
+        streamChunks: [
+          '当 monitorWidth 写回失败时，',
+          '行级 240ms 微震触发并回滚到 confirmedConfig，',
+          '不会把未确认宽度留在 bridge.monitorWidth 上。\n',
+          '继续检查候选审核视图的 Markdown 渲染边界…',
+        ],
+        chunkCursor: 0,
+      },
+      {
+        id: 'job-mutate-1',
+        kind: 'job',
+        jobKind: 'bash',
+        title: 'npm run gate:mutate -- --changed',
+        status: 'running',
+        startedAt: now - 44000,
+        finishedAt: null,
+        lastActivityAt: now - 800,
+        progress: {
+          mode: 'determinate',
+          current: 48,
+          total: 74,
+          percent: 65,
+          label: 'mutate-speed.mjs',
+          etaMs: 24000,
+        },
+        logs: [
+          'Selected mutation suites (3):',
+          '  - scripts/mutate-language-and-files.mjs (218 killed)',
+          '=== [gate:mutate] node scripts/mutate-speed.mjs ===',
+          '[45/74] KILLED      speed: clamp density floor — 3 failed',
+          '[46/74] KILLED      speed: reset scale on model change — 2 failed',
+          '[47/74] KILLED      speed: keep last settled on restart — 5 failed',
+          '[48/74] KILLED      speed: skip short step (<20 tok) — 2 failed',
+        ],
+      },
+      {
+        id: 'job-rg-scan',
+        kind: 'job',
+        jobKind: 'bash',
+        title: 'rg 全仓引用与历史路径扫描',
+        status: 'running',
+        startedAt: now - 69000,
+        finishedAt: null,
+        lastActivityAt: now - 63000,
+        progress: {
+          mode: 'indeterminate',
+          historyMedianMs: 70000,
+        },
+        logs: [
+          '$ rg -n "subagent|job|sessionKnown" packages/',
+          'packages/ui-evolve/lib/index.js:412: ctx.get("skillEvolve")',
+          'packages/ui-evolve/lib/session-store.js:188: workspaceRegistry.sessionKnown',
+          'packages/ui-evolve/lib/client.js:412: ROUTE_PREFIX = "/api/ui-evolve"',
+        ],
+      },
+      {
+        id: 'sub-research-dsh',
+        kind: 'subagent',
+        title: '宿主源码调研 · dsh-jobs',
+        mode: 'one-shot',
+        status: 'completed',
+        startedAt: now - 165000,
+        finishedAt: now - 92000,
+        lastActivityAt: now - 92000,
+        streamAvailable: true,
+        phase: 'idle',
+        activeTool: '',
+        tokens: 12100,
+        reasoning: '已确认 dsh-jobs-local 的 OutputRing 与 readAt 非破坏性读取契约。',
+        streamText: '• ctx.jobs.readAt(id, from, owner) 不移动 modelCursor，适合观测者增量拉取；\n• dsh-tool-bash 前台命令结束会立刻 jobs.remove()，需在卡片层做 1.5s 防抖过滤。',
+        streamChunks: [],
+        chunkCursor: 0,
+      },
+      {
+        id: 'job-gate-fast',
+        kind: 'job',
+        jobKind: 'bash',
+        title: 'npm run gate:fast',
+        status: 'completed',
+        startedAt: now - 230000,
+        finishedAt: now - 211000,
+        lastActivityAt: now - 211000,
+        progress: { mode: 'determinate', current: 53, total: 53, percent: 100 },
+        detail: '19s',
+        logs: [
+          '=== [gate:fast] Full test suite (test/run.mjs) ===',
+          '5540 passed, 0 failed',
+          'PASS [gate:fast] all checks succeeded.',
+        ],
+      },
+      {
+        id: 'job-verify-live',
+        kind: 'job',
+        jobKind: 'bash',
+        title: 'npm run verify:live',
+        status: 'failed',
+        startedAt: now - 310000,
+        finishedAt: now - 306000,
+        lastActivityAt: now - 306000,
+        progress: { mode: 'indeterminate' },
+        detail: 'exit 1',
+        logs: [
+          '> node scripts/verify-live.mjs',
+          'GET http://127.0.0.1:19387/api/ui-evolve/config -> 401 error.auth.required',
+          '[exit code: 1]',
+        ],
+      },
+      {
+        id: 'sub-ext-acp',
+        kind: 'subagent',
+        title: '外部审核器 (ACP)',
+        mode: 'external',
+        status: 'inactive',
+        startedAt: now - 420000,
+        finishedAt: now - 380000,
+        lastActivityAt: now - 380000,
+        streamAvailable: false,
+        phase: 'idle',
+        activeTool: '',
+        tokens: 0,
+        reasoning: '',
+        streamText: '',
+        streamChunks: [],
+        chunkCursor: 0,
+      },
+    ]
+  }
+
+  state.items = makeInitialItems()
+
+  const el = {
+    monitor: document.getElementById('monitor'),
+    metricWidth: document.getElementById('metric-width'),
+    card: document.getElementById('activity-card'),
+    meta: document.getElementById('activity-meta'),
+    toggle: document.getElementById('activity-toggle'),
+    toggleText: document.getElementById('activity-toggle-text'),
+    wrap: document.getElementById('activity-wrap'),
+    list: document.getElementById('activity-list'),
+    hostLog: document.getElementById('host-log'),
+    simBadge: document.getElementById('sim-status-badge'),
+    drawer: document.getElementById('child-drawer'),
+    drawerTitle: document.getElementById('drawer-title'),
+    drawerMode: document.getElementById('drawer-mode'),
+    drawerBody: document.getElementById('drawer-body'),
+    drawerClose: document.getElementById('drawer-close'),
+    popover: document.getElementById('popover'),
+    popDot: document.getElementById('pop-dot'),
+    popTitle: document.getElementById('pop-title'),
+    popPin: document.getElementById('pop-pin'),
+    popOpen: document.getElementById('pop-open'),
+    popClose: document.getElementById('pop-close'),
+    popStrip: document.getElementById('pop-strip'),
+    popStream: document.getElementById('pop-stream'),
+    popFollow: document.getElementById('pop-follow'),
+    popFootMeta: document.getElementById('pop-foot-meta'),
+    popKill: document.getElementById('pop-kill'),
+  }
+
+  function appendHostLog(msg) {
+    const line = document.createElement('div')
+    line.className = 'host-sim-line'
+    const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    line.textContent = `[${ts}] ${msg}`
+    el.hostLog.prepend(line)
+    while (el.hostLog.children.length > 10) el.hostLog.lastChild.remove()
+  }
+
+  function isLive(item) {
+    return item.status === 'running' || item.status === 'stopping'
+  }
+
+  function fmtDur(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000))
+    if (s < 60) return `${s}s`
+    const m = Math.floor(s / 60)
+    const rem = s % 60
+    return `${m}m${String(rem).padStart(2, '0')}s`
+  }
+
+  function fmtTokens(n) {
+    if (!n || n <= 0) return ''
+    if (n < 1000) return `${n}`
+    return `${(n / 1000).toFixed(1)}k`
+  }
+
+  function orderedSplit() {
+    if (state.emptyMode) return { active: [], settled: [] }
+    const active = state.items.filter(isLive).sort((a, b) => a.startedAt - b.startedAt)
+    const settled = state.items
+      .filter((it) => !isLive(it))
+      .sort((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt))
+    return { active, settled }
+  }
+
+  function enforceSettledFifo() {
+    const settled = state.items
+      .filter((it) => !isLive(it))
+      .sort((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt))
+    if (settled.length <= MAX_SETTLED_FIFO) return 0
+    const dropIds = new Set(settled.slice(MAX_SETTLED_FIFO).map((it) => it.id))
+    state.items = state.items.filter((it) => !dropIds.has(it.id))
+    if (state.pinnedId && dropIds.has(state.pinnedId)) unpinPopover()
+    if (state.hoverId && dropIds.has(state.hoverId)) closeHoverPopover()
+    state.fifoFlashUntil = Date.now() + 1800
+    return dropIds.size
+  }
+
+  function activeSublineOf(item, now) {
+    if (item.kind === 'subagent') {
+      if (item.phase === 'tool' && item.activeTool) return { text: `▸ ${item.activeTool}`, mono: true, pulse: null }
+      if (item.phase === 'reasoning') return { text: item.reasoning || '…', mono: false, pulse: null }
+      const last = item.streamText.split('\n').filter(Boolean).pop() || '…'
+      return { text: last, mono: false, pulse: null }
+    }
+    const p = item.progress || { mode: 'indeterminate' }
+    if (item.status === 'stopping') return { text: '终止中…', mono: false, pulse: { stall: true } }
+    if (p.mode === 'determinate' || p.mode === 'phase') {
+      const frac = p.total ? `${p.current}/${p.total}` : `${p.percent}%`
+      const text = p.label ? `${p.label} · ${frac}` : frac
+      return { text, mono: false, pulse: null }
+    }
+    const silentSec = Math.floor((now - item.lastActivityAt) / 1000)
+    const lastLine = (item.logs[item.logs.length - 1] || '').trim()
+    return { text: lastLine || `${silentSec}s`, mono: true, pulse: { stall: silentSec >= 60 } }
+  }
+
+  function metricOf(item, now) {
+    const live = isLive(item)
+    if (item.kind === 'subagent') {
+      const dur = fmtDur((live ? now : (item.finishedAt ?? now)) - item.startedAt)
+      return { text: dur, live, tone: live ? 'brand' : '' }
+    }
+    const p = item.progress || {}
+    if (live) {
+      if (item.status === 'stopping') return { text: '终止中', live: true, tone: 'warning' }
+      if (p.mode === 'determinate' && typeof p.percent === 'number') {
+        const eta = typeof p.etaMs === 'number' && p.etaMs > 0 ? ` · ~${fmtDur(p.etaMs)}` : ''
+        return { text: `${p.percent}%${eta}`, live: true, tone: 'brand' }
+      }
+      const elapsed = fmtDur(now - item.startedAt)
+      return { text: elapsed, live: true, tone: (now - item.lastActivityAt >= 60000) ? 'warning' : 'brand' }
+    }
+    const dur = fmtDur((item.finishedAt ?? now) - item.startedAt)
+    return {
+      text: item.detail || dur,
+      live: false,
+      tone: item.status === 'failed' ? 'danger' : item.status === 'killed' ? 'warning' : '',
+    }
+  }
+
+  function buildRow(item, now) {
+    const live = isLive(item)
+    const row = document.createElement('div')
+    row.className = 'dsse-act-row'
+    row.tabIndex = 0
+    row.setAttribute('role', 'button')
+    row.dataset.id = item.id
+    row.dataset.kind = item.kind
+    row.dataset.settled = live ? 'false' : 'true'
+    row.dataset.external = item.mode === 'external' ? 'true' : 'false'
+    row.dataset.pinned = state.pinnedId === item.id ? 'true' : 'false'
+
+    const ico = document.createElement('span')
+    ico.className = 'dsse-act-ico'
+    ico.dataset.kind = item.kind
+    ico.dataset.live = live ? 'true' : 'false'
+    ico.dataset.status = item.status
+    ico.innerHTML = item.kind === 'subagent' ? SVG_SUBAGENT : SVG_JOB
+
+    const dot = document.createElement('span')
+    dot.className = 'dsse-act-dot'
+    dot.dataset.status = item.status
+    ico.appendChild(dot)
+
+    const main = document.createElement('div')
+    main.className = 'dsse-act-main'
+
+    const top = document.createElement('div')
+    top.className = 'dsse-act-top'
+
+    const title = document.createElement('span')
+    title.className = 'dsse-act-title'
+    title.textContent = item.title
+    title.title = item.title
+
+    const m = metricOf(item, now)
+    const metric = document.createElement('span')
+    metric.className = 'dsse-act-metric'
+    metric.textContent = m.text
+    metric.dataset.live = m.live ? 'true' : 'false'
+    if (m.tone) metric.dataset.tone = m.tone
+
+    top.append(title, metric)
+
+    if (item.kind === 'subagent' && item.mode !== 'external') {
+      const asideBtn = document.createElement('button')
+      asideBtn.type = 'button'
+      asideBtn.className = 'dsse-act-aside-btn'
+      asideBtn.title = '在右侧分栏打开'
+      asideBtn.setAttribute('aria-label', `在右侧分栏打开 ${item.title}`)
+      asideBtn.innerHTML = SVG_ASIDE
+      asideBtn.addEventListener('click', (e) => {
+        e.stopPropagation()
+        openSubagentSession(item, true)
+      })
+      top.appendChild(asideBtn)
+    }
+
+    main.appendChild(top)
+
+    if (live) {
+      const subData = activeSublineOf(item, now)
+      const sub = document.createElement('div')
+      sub.className = 'dsse-act-sub'
+      if (subData.pulse) {
+        const pDot = document.createElement('span')
+        pDot.className = 'dsse-act-pulse'
+        pDot.dataset.stall = subData.pulse.stall ? 'true' : 'false'
+        sub.appendChild(pDot)
+      }
+      const subText = document.createElement('span')
+      subText.className = 'dsse-act-sub-text'
+      subText.dataset.mono = subData.mono ? 'true' : 'false'
+      subText.textContent = subData.text
+      sub.appendChild(subText)
+      main.appendChild(sub)
+
+      if (item.kind === 'job' && item.progress?.mode === 'determinate') {
+        const bar = document.createElement('div')
+        bar.className = 'dsse-act-bar'
+        const fill = document.createElement('div')
+        fill.className = 'dsse-act-bar-fill'
+        if (item.status === 'stopping') fill.dataset.tone = 'warning'
+        fill.style.width = `${Math.max(2, Math.min(100, item.progress.percent))}%`
+        bar.appendChild(fill)
+        main.appendChild(bar)
+      }
+    }
+
+    row.append(ico, main)
+
+    row.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'touch') return
+      scheduleHoverOpen(item.id, row)
+    })
+    row.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'touch') return
+      scheduleHoverClose()
+    })
+    row.addEventListener('click', () => handleRowClick(item, row))
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        handleRowClick(item, row)
+      }
+    })
+    return row
+  }
+
+  function renderCard() {
+    const now = Date.now()
+    const { active, settled } = orderedSplit()
+    const total = active.length + settled.length
+
+    if (total === 0) {
+      el.card.style.display = 'none'
+      closeHoverPopover()
+      unpinPopover()
+      return
+    }
+    el.card.style.display = ''
+
+    el.meta.textContent = active.length > 0 ? `${active.length} 运行` : `${settled.length} 条`
+    el.meta.dataset.flash = now < state.fifoFlashUntil ? 'true' : 'false'
+
+    const foldable = total > FOLDED_ACTIVITY
+    el.toggle.hidden = !foldable
+    if (foldable) {
+      const open = state.expanded
+      el.toggle.setAttribute('aria-expanded', open ? 'true' : 'false')
+      el.toggleText.textContent = open ? '收起' : `+${total - FOLDED_ACTIVITY}`
+      el.wrap.dataset.open = open ? 'true' : 'false'
+      el.wrap.dataset.hasMore = open ? 'false' : 'true'
+    } else {
+      el.wrap.dataset.open = 'true'
+      el.wrap.dataset.hasMore = 'false'
+    }
+
+    const scrollTop = el.wrap.scrollTop
+    el.list.textContent = ''
+
+    for (const item of active) {
+      el.list.appendChild(buildRow(item, now))
+    }
+    if (active.length > 0 && settled.length > 0) {
+      const divider = document.createElement('div')
+      divider.className = 'dsse-act-divider'
+      el.list.appendChild(divider)
+    }
+    for (const item of settled) {
+      el.list.appendChild(buildRow(item, now))
+    }
+    el.wrap.scrollTop = scrollTop
+  }
+
+  function openSubagentSession(item, aside) {
+    const address = {
+      parentSessionId: 'session-main-001',
+      childSessionId: item.id,
+      mode: item.mode,
+    }
+    if (item.mode === 'external') {
+      appendHostLog(`external subagent "${item.title}" has no local session`)
+      return
+    }
+    if (aside) {
+      const uri = `dsh-resource://subagentchat/session/${encodeURIComponent(item.id)}?parent=${address.parentSessionId}&mode=${item.mode}`
+      appendHostLog(`sidebarRight.openResource("${uri}")`)
+      el.drawerMode.textContent = 'sidebarRight.openResource'
+    } else {
+      appendHostLog(`uiWorkspace.openSession(${JSON.stringify(address)})`)
+      el.drawerMode.textContent = 'uiWorkspace.openSession'
+    }
+    el.drawerTitle.textContent = item.title
+    el.drawerBody.textContent = item.streamText || '（暂无输出）'
+    el.drawer.dataset.open = 'true'
+    if (!aside) {
+      closeHoverPopover()
+      unpinPopover()
+    }
+  }
+
+  function handleRowClick(item, rowEl) {
+    if (item.kind === 'subagent') {
+      openSubagentSession(item, false)
+      return
+    }
+    if (state.pinnedId === item.id) {
+      unpinPopover()
+      return
+    }
+    pinPopover(item.id, rowEl)
+  }
+
+  function cancelPopoverTimers() {
+    if (state.openTimer) { clearTimeout(state.openTimer); state.openTimer = null }
+    if (state.closeTimer) { clearTimeout(state.closeTimer); state.closeTimer = null }
+  }
+
+  function scheduleHoverOpen(id, anchorEl) {
+    cancelPopoverTimers()
+    if (state.pinnedId && state.pinnedId !== id) return
+    if (state.hoverId === id && el.popover.dataset.open === 'true') {
+      state.activeAnchorEl = anchorEl
+      positionPopover()
+      return
+    }
+    state.openTimer = setTimeout(() => {
+      state.openTimer = null
+      state.hoverId = id
+      state.activeAnchorEl = anchorEl
+      state.userScrolledUp = false
+      renderPopover(true)
+    }, 150)
+  }
+
+  function scheduleHoverClose() {
+    cancelPopoverTimers()
+    if (state.pinnedId) return
+    state.closeTimer = setTimeout(() => {
+      state.closeTimer = null
+      closeHoverPopover()
+    }, 180)
+  }
+
+  function closeHoverPopover() {
+    state.hoverId = null
+    if (!state.pinnedId) {
+      el.popover.dataset.open = 'false'
+      state.activeAnchorEl = null
+    }
+  }
+
+  function pinPopover(id, anchorEl) {
+    cancelPopoverTimers()
+    state.pinnedId = id
+    state.hoverId = id
+    state.activeAnchorEl = anchorEl || el.list.querySelector(`[data-id="${id}"]`)
+    state.userScrolledUp = false
+    renderCard()
+    renderPopover(true)
+  }
+
+  function unpinPopover() {
+    state.pinnedId = null
+    state.hoverId = null
+    state.activeAnchorEl = null
+    clearArmedKill()
+    el.popover.dataset.open = 'false'
+    renderCard()
+  }
+
+  function currentPopoverItem() {
+    const targetId = state.pinnedId || state.hoverId
+    if (!targetId) return null
+    return state.items.find((it) => it.id === targetId) || null
+  }
+
+  function positionPopover() {
+    const anchor = state.activeAnchorEl && document.body.contains(state.activeAnchorEl)
+      ? state.activeAnchorEl
+      : el.monitor
+    const monRect = el.monitor.getBoundingClientRect()
+    const rowRect = anchor.getBoundingClientRect()
+    const popW = Math.min(360, Math.max(260, monRect.left - 24))
+    el.popover.style.width = `${popW}px`
+    const left = Math.max(12, monRect.left - popW - 10)
+    el.popover.style.left = `${left}px`
+
+    const popH = el.popover.offsetHeight || 260
+    const maxTop = window.innerHeight - popH - 12
+    const top = Math.max(12, Math.min(maxTop, rowRect.top - 10))
+    el.popover.style.top = `${top}px`
+  }
+
+  function renderPopover(forceScroll) {
+    const item = currentPopoverItem()
+    if (!item) {
+      el.popover.dataset.open = 'false'
+      return
+    }
+    const now = Date.now()
+    const live = isLive(item)
+    const isPinned = state.pinnedId === item.id
+
+    el.popover.dataset.open = 'true'
+    el.popDot.dataset.status = item.status
+    el.popTitle.textContent = item.title
+    el.popTitle.title = item.title
+
+    el.popPin.setAttribute('aria-pressed', isPinned ? 'true' : 'false')
+    el.popPin.title = isPinned ? '取消钉住' : '钉住'
+    el.popPin.setAttribute('aria-label', el.popPin.title)
+
+    if (item.kind === 'subagent') {
+      el.popOpen.hidden = item.mode === 'external'
+      el.popKill.hidden = true
+
+      el.popStrip.textContent = ''
+      if (live && item.phase === 'tool' && item.activeTool) {
+        const chip = document.createElement('div')
+        chip.className = 'dsse-pop-tool-chip'
+        chip.textContent = `▸ ${item.activeTool}`
+        el.popStrip.appendChild(chip)
+      }
+
+      const wasAtBottom = el.popStream.scrollHeight - el.popStream.scrollTop - el.popStream.clientHeight < 18
+      el.popStream.textContent = ''
+      if (!item.streamAvailable) {
+        const p = document.createElement('p')
+        p.className = 'dsse-pop-empty'
+        p.textContent = '无本地实时流'
+        el.popStream.appendChild(p)
+      } else {
+        if (item.reasoning) {
+          const r = document.createElement('p')
+          r.className = 'dsse-pop-reasoning'
+          r.textContent = item.reasoning
+          el.popStream.appendChild(r)
+        }
+        const prose = document.createElement('p')
+        prose.className = 'dsse-pop-prose'
+        prose.textContent = item.streamText || '…'
+        if (live && item.phase === 'writing') {
+          const caret = document.createElement('span')
+          caret.className = 'dsse-pop-caret'
+          prose.appendChild(caret)
+        }
+        el.popStream.appendChild(prose)
+      }
+      if (forceScroll || (!state.userScrolledUp && wasAtBottom)) {
+        el.popStream.scrollTop = el.popStream.scrollHeight
+        el.popFollow.dataset.show = 'false'
+      } else {
+        el.popFollow.dataset.show = 'true'
+      }
+
+      const dur = fmtDur((live ? now : (item.finishedAt ?? now)) - item.startedAt)
+      const tok = fmtTokens(item.tokens)
+      el.popFootMeta.textContent = tok ? `${dur} · ${tok}` : dur
+    } else {
+      el.popOpen.hidden = true
+      el.popStrip.textContent = ''
+
+      const p = item.progress || { mode: 'indeterminate' }
+      if (p.mode === 'determinate' && typeof p.percent === 'number') {
+        const bar = document.createElement('div')
+        bar.className = 'dsse-pop-bar'
+        const fill = document.createElement('div')
+        fill.className = 'dsse-pop-bar-fill'
+        if (item.status === 'stopping') fill.dataset.tone = 'warning'
+        if (item.status === 'failed') fill.dataset.tone = 'danger'
+        fill.style.width = `${p.percent}%`
+        bar.appendChild(fill)
+
+        const kv = document.createElement('div')
+        kv.className = 'dsse-pop-kv'
+        const left = document.createElement('span')
+        left.className = 'dsse-pop-k'
+        left.textContent = p.total ? `${p.current}/${p.total} · ${p.percent}%` : `${p.percent}%`
+        const right = document.createElement('span')
+        right.className = 'dsse-pop-v'
+        right.textContent = live && p.etaMs > 0 ? `~${fmtDur(p.etaMs)}` : (p.label || '')
+        kv.append(left, right)
+        el.popStrip.append(kv, bar)
+      } else if (live) {
+        const silentSec = Math.floor((now - item.lastActivityAt) / 1000)
+        const kv = document.createElement('div')
+        kv.className = 'dsse-pop-kv'
+        const left = document.createElement('span')
+        left.className = 'dsse-pop-k'
+        if (silentSec >= 60) left.dataset.tone = 'warning'
+        left.textContent = silentSec >= 60 ? `静默 ${silentSec}s` : `${silentSec}s 前输出`
+        const right = document.createElement('span')
+        right.className = 'dsse-pop-v'
+        right.textContent = p.historyMedianMs ? `上次 ~${fmtDur(p.historyMedianMs)}` : ''
+        kv.append(left, right)
+        el.popStrip.appendChild(kv)
+      }
+
+      const wasAtBottom = el.popStream.scrollHeight - el.popStream.scrollTop - el.popStream.clientHeight < 18
+      el.popStream.textContent = ''
+      const pre = document.createElement('pre')
+      pre.className = 'dsse-pop-log'
+      pre.textContent = item.logs.join('\n') || '…'
+      el.popStream.appendChild(pre)
+      if (forceScroll || (!state.userScrolledUp && wasAtBottom)) {
+        el.popStream.scrollTop = el.popStream.scrollHeight
+        el.popFollow.dataset.show = 'false'
+      } else {
+        el.popFollow.dataset.show = 'true'
+      }
+
+      const dur = fmtDur((live ? now : (item.finishedAt ?? now)) - item.startedAt)
+      el.popFootMeta.textContent = item.detail && !live ? `${dur} · ${item.detail}` : dur
+
+      if (item.status === 'running') {
+        el.popKill.hidden = false
+        const armed = state.armedKillId === item.id
+        el.popKill.dataset.armed = armed ? 'true' : 'false'
+        el.popKill.innerHTML = armed ? `${SVG_STOP}<span>确认</span>` : SVG_STOP
+        el.popKill.title = armed ? '再次点击确认终止' : '终止任务'
+      } else {
+        el.popKill.hidden = true
+      }
+    }
+
+    positionPopover()
+  }
+
+  function clearArmedKill() {
+    if (state.armedTimer) { clearTimeout(state.armedTimer); state.armedTimer = null }
+    state.armedKillId = null
+  }
+
+  function tickSimulation() {
+    if (!state.simRunning || state.emptyMode) {
+      renderCard()
+      if (el.popover.dataset.open === 'true') renderPopover(false)
+      return
+    }
+    const now = Date.now()
+    for (const item of state.items) {
+      if (item.status !== 'running') continue
+      if (item.kind === 'subagent') {
+        item.tokens += 85 + Math.floor(Math.random() * 70)
+        item.lastActivityAt = now
+        const roll = Math.random()
+        if (item.chunkCursor < item.streamChunks.length && roll > 0.25) {
+          item.phase = 'writing'
+          item.streamText += item.streamChunks[item.chunkCursor++]
+        } else if (roll < 0.22) {
+          item.phase = 'tool'
+          const tools = [
+            'read_file(packages/ui-evolve/lib/client.js)',
+            'grep("revisions.bump", packages/ui-evolve/lib/)',
+            'read_file(packages/ui-evolve/lib/api.js)',
+          ]
+          item.activeTool = tools[Math.floor(Math.random() * tools.length)]
+        } else {
+          item.phase = 'writing'
+          if (item.chunkCursor >= item.streamChunks.length) {
+            item.streamText += ' ✓'
+            if (item.streamText.length > 420) {
+              item.status = 'completed'
+              item.finishedAt = now
+              item.phase = 'idle'
+              appendHostLog(`subagent/end id=${item.id}`)
+              enforceSettledFifo()
+            }
+          }
+        }
+      } else if (item.kind === 'job') {
+        if (item.progress?.mode === 'determinate') {
+          item.lastActivityAt = now
+          item.progress.current = Math.min(item.progress.total, item.progress.current + 1)
+          item.progress.percent = Math.round((item.progress.current / item.progress.total) * 100)
+          item.progress.etaMs = (item.progress.total - item.progress.current) * 950
+          item.logs.push(`[${item.progress.current}/${item.progress.total}] KILLED      mutation #${item.progress.current} — 2 failed`)
+          if (item.logs.length > 40) item.logs.shift()
+          if (item.progress.current >= item.progress.total) {
+            item.status = 'completed'
+            item.finishedAt = now
+            item.detail = fmtDur(now - item.startedAt)
+            appendHostLog(`jobs/settled id=${item.id}`)
+            enforceSettledFifo()
+          }
+        } else if (Math.random() < 0.28) {
+          item.lastActivityAt = now
+          item.logs.push(`packages/ui-evolve/lib/session-state.js:${120 + Math.floor(Math.random() * 200)}`)
+          if (item.logs.length > 30) item.logs.shift()
+        }
+      }
+    }
+    renderCard()
+    if (el.popover.dataset.open === 'true') renderPopover(false)
+  }
+
+  document.querySelectorAll('[data-set-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.documentElement.dataset.theme = btn.dataset.setTheme
+      document.querySelectorAll('[data-set-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)))
+    })
+  })
+  document.querySelectorAll('[data-set-w]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const w = btn.dataset.setW
+      el.monitor.dataset.w = w
+      el.metricWidth.textContent = `${w}px · 净宽 ${Number(w) - 22}px`
+      document.querySelectorAll('[data-set-w]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)))
+      if (el.popover.dataset.open === 'true') setTimeout(positionPopover, 240)
+    })
+  })
+  document.querySelectorAll('[data-set-motion]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.documentElement.dataset.motion = btn.dataset.setMotion
+      document.querySelectorAll('[data-set-motion]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)))
+    })
+  })
+
+  document.querySelectorAll('#top-seg button').forEach((btn, idx) => {
+    btn.addEventListener('click', () => {
+      document.getElementById('top-seg').dataset.index = String(idx)
+      document.querySelectorAll('#top-seg button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)))
+      document.getElementById('top-recap-text').textContent = btn.dataset.top === 'quick'
+        ? '快捷模式已接管顶部槽位（已停用摘要调用）。'
+        : '已派发子代理进行边界审查，并在后台跑受影响变异套件与全仓扫描。'
+    })
+  })
+
+  el.toggle.addEventListener('click', () => {
+    state.expanded = !state.expanded
+    renderCard()
+    if (el.popover.dataset.open === 'true') positionPopover()
+  })
+
+  el.popover.addEventListener('pointerenter', () => cancelPopoverTimers())
+  el.popover.addEventListener('pointerleave', () => scheduleHoverClose())
+
+  el.popPin.addEventListener('click', () => {
+    const item = currentPopoverItem()
+    if (!item) return
+    if (state.pinnedId === item.id) {
+      state.pinnedId = null
+      renderCard()
+      renderPopover(false)
+    } else {
+      pinPopover(item.id, state.activeAnchorEl)
+    }
+  })
+
+  el.popOpen.addEventListener('click', () => {
+    const item = currentPopoverItem()
+    if (item && item.kind === 'subagent') openSubagentSession(item, false)
+  })
+
+  el.popClose.addEventListener('click', () => unpinPopover())
+
+  el.popStream.addEventListener('scroll', () => {
+    const atBottom = el.popStream.scrollHeight - el.popStream.scrollTop - el.popStream.clientHeight < 18
+    state.userScrolledUp = !atBottom
+    el.popFollow.dataset.show = state.userScrolledUp ? 'true' : 'false'
+  })
+
+  el.popFollow.addEventListener('click', () => {
+    state.userScrolledUp = false
+    el.popStream.scrollTop = el.popStream.scrollHeight
+    el.popFollow.dataset.show = 'false'
+  })
+
+  el.popKill.addEventListener('click', () => {
+    const item = currentPopoverItem()
+    if (!item || item.kind !== 'job' || item.status !== 'running') return
+    if (state.armedKillId !== item.id) {
+      clearArmedKill()
+      state.armedKillId = item.id
+      state.armedTimer = setTimeout(() => {
+        state.armedKillId = null
+        if (el.popover.dataset.open === 'true') renderPopover(false)
+      }, KILL_ARM_MS)
+      renderPopover(false)
+      return
+    }
+    clearArmedKill()
+    item.status = 'stopping'
+    appendHostLog(`ctx.jobs.kill("${item.id}")`)
+    renderCard()
+    renderPopover(false)
+    setTimeout(() => {
+      item.status = 'killed'
+      item.finishedAt = Date.now()
+      item.detail = '已终止'
+      item.logs.push('[killed]')
+      enforceSettledFifo()
+      appendHostLog(`jobs/settled id=${item.id} status=killed`)
+      renderCard()
+      if (el.popover.dataset.open === 'true') renderPopover(false)
+    }, 650)
+  })
+
+  el.drawerClose.addEventListener('click', () => {
+    el.drawer.dataset.open = 'false'
+  })
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && el.popover.dataset.open === 'true') unpinPopover()
+  })
+
+  document.addEventListener('pointerdown', (e) => {
+    if (el.popover.dataset.open !== 'true') return
+    if (el.popover.contains(e.target)) return
+    if (e.target.closest('.dsse-act-row')) return
+    unpinPopover()
+  })
+
+  document.getElementById('btn-sim-toggle').addEventListener('click', (e) => {
+    state.simRunning = !state.simRunning
+    e.currentTarget.dataset.live = state.simRunning ? 'true' : 'false'
+    e.currentTarget.textContent = state.simRunning ? '⏸ 暂停' : '▶ 继续'
+    el.simBadge.textContent = state.simRunning ? '运行中' : '已暂停'
+  })
+
+  document.getElementById('btn-add-subagent').addEventListener('click', () => {
+    state.emptyMode = false
+    const idx = state.seq++
+    const now = Date.now()
+    const item = {
+      id: `sub-worker-${idx}`,
+      kind: 'subagent',
+      title: `分析子代理 #${idx}`,
+      mode: 'continuable',
+      status: 'running',
+      startedAt: now,
+      finishedAt: null,
+      lastActivityAt: now,
+      streamAvailable: true,
+      phase: 'reasoning',
+      activeTool: 'read_file(packages/ui-evolve/lib/api.js)',
+      tokens: 420,
+      reasoning: `核查子代理 #${idx} 的目标路径与依赖关系…`,
+      streamText: '已定位关键模块：\n',
+      streamChunks: [
+        '• 核对 SSE 推送频次；\n',
+        '• 确认颜色 token 带兜底色；\n',
+        '• 验证 220px 窄列截断。',
+      ],
+      chunkCursor: 0,
+    }
+    state.items.unshift(item)
+    appendHostLog(`subagent/start id=${item.id}`)
+    renderCard()
+  })
+
+  document.getElementById('btn-add-job').addEventListener('click', () => {
+    state.emptyMode = false
+    const idx = state.seq++
+    const modePick = state.jobCycle++ % 3
+    const now = Date.now()
+    const item = modePick === 0
+      ? {
+          id: `job-l1-${idx}`,
+          kind: 'job',
+          jobKind: 'bash',
+          title: `node scripts/mutate-checklist-panel.mjs #${idx}`,
+          status: 'running',
+          startedAt: now,
+          finishedAt: null,
+          lastActivityAt: now,
+          progress: {
+            mode: 'determinate',
+            current: 18,
+            total: 143,
+            percent: 13,
+            label: 'mutate-checklist-panel',
+            etaMs: 118000,
+          },
+          logs: ['[16/143] KILLED      card flush fade', '[17/143] KILLED      fold threshold', '[18/143] KILLED      empty hides card'],
+        }
+      : modePick === 1
+        ? {
+            id: `job-l2-${idx}`,
+            kind: 'job',
+            jobKind: 'workflow',
+            title: `workflow · 文档与注册表巡检 #${idx}`,
+            status: 'running',
+            startedAt: now,
+            finishedAt: null,
+            lastActivityAt: now,
+            progress: {
+              mode: 'determinate',
+              current: 2,
+              total: 4,
+              percent: 50,
+              label: 'registration.test',
+              etaMs: 14000,
+            },
+            logs: ['▸ Step 1/4: docs.test.mjs passed', '▸ Step 2/4: registration.test.mjs running…'],
+          }
+        : {
+            id: `job-l3-${idx}`,
+            kind: 'job',
+            jobKind: 'bash',
+            title: `npm run probe:live #${idx}`,
+            status: 'running',
+            startedAt: now,
+            finishedAt: null,
+            lastActivityAt: now,
+            progress: {
+              mode: 'indeterminate',
+              historyMedianMs: 18000,
+            },
+            logs: ['Launching headless Chrome...', 'Injecting paired session cookie...'],
+          }
+    state.items.unshift(item)
+    appendHostLog(`jobs/registered id=${item.id}`)
+    renderCard()
+  })
+
+  document.getElementById('btn-fifo-step').addEventListener('click', () => {
+    state.emptyMode = false
+    const idx = state.seq++
+    const now = Date.now()
+    const failed = idx % 3 === 0
+    const item = {
+      id: `job-done-${idx}`,
+      kind: 'job',
+      jobKind: 'bash',
+      title: `node test/run.mjs client #${idx}`,
+      status: failed ? 'failed' : 'completed',
+      startedAt: now - 12000,
+      finishedAt: now,
+      lastActivityAt: now,
+      progress: { mode: 'determinate', current: 1, total: 1, percent: 100 },
+      detail: failed ? 'exit 1' : '12s',
+      logs: [failed ? 'FAIL client.test.mjs assertion' : 'ok client.test.mjs 1341 passed, 0 failed'],
+    }
+    state.items.push(item)
+    const dropped = enforceSettledFifo()
+    appendHostLog(dropped > 0 ? `FIFO 淘汰 ${dropped} 条最早结束项，活跃项置顶不变` : `新增结束项 ${item.id}`)
+    renderCard()
+  })
+
+  document.getElementById('btn-toggle-empty').addEventListener('click', (e) => {
+    state.emptyMode = !state.emptyMode
+    e.currentTarget.textContent = state.emptyMode ? '恢复' : '清空'
+    e.currentTarget.dataset.live = state.emptyMode ? 'true' : 'false'
+    appendHostLog(state.emptyMode ? 'emptyMode=true -> 卡片隐藏' : 'emptyMode=false -> 恢复渲染')
+    renderCard()
+  })
+
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    state.emptyMode = false
+    state.expanded = false
+    unpinPopover()
+    state.items = makeInitialItems()
+    el.drawer.dataset.open = 'false'
+    document.getElementById('btn-toggle-empty').textContent = '清空'
+    document.getElementById('btn-toggle-empty').dataset.live = 'false'
+    appendHostLog('已重置')
+    renderCard()
+  })
+
+  document.querySelectorAll('.dsse-spot').forEach((card) => {
+    let raf = 0
+    card.addEventListener('pointermove', (e) => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        const rect = card.getBoundingClientRect()
+        card.style.setProperty('--dsse-mx', `${e.clientX - rect.left}px`)
+        card.style.setProperty('--dsse-my', `${e.clientY - rect.top}px`)
+      })
+    })
+  })
+
+  appendHostLog('就绪：活跃项置顶永不淘汰，停止态 FIFO ≤ 6')
+  renderCard()
+  setInterval(tickSimulation, 1000)
+})()
+</script>
+</body>
+</html>

@@ -27,6 +27,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { writeWithRetry } from './write-with-retry.mjs'
+import { clearProgress, progressPrefix, reportProgress } from './mutation-progress.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 
@@ -820,8 +821,12 @@ const survived = []
 const notApplied = []
 const crashed = []
 
+let progressIndex = 0
 try {
   for (const mutation of mutations) {
+    progressIndex += 1
+    reportProgress(progressIndex, mutations.length)
+    const tag = progressPrefix(progressIndex, mutations.length)
     const original = fs.readFileSync(mutation.file, 'utf8')
     if (original.split(mutation.from).length - 1 !== 1) {
       notApplied.push(mutation.label)
@@ -832,13 +837,13 @@ try {
       const failed = failures(run(mutation.suites))
       if (failed > 0) {
         killed += 1
-        console.log(`KILLED      ${mutation.label}  (${failed} failed)`)
+        console.log(`${tag}KILLED      ${mutation.label}  (${failed} failed)`)
       } else if (failed === 0) {
         survived.push(mutation.label)
-        console.log(`SURVIVED    ${mutation.label}`)
+        console.log(`${tag}SURVIVED    ${mutation.label}`)
       } else {
         crashed.push(mutation.label)
-        console.log(`CRASHED     ${mutation.label}`)
+        console.log(`${tag}CRASHED     ${mutation.label}`)
       }
     } finally {
       // Restored per mutation, not per run: a later anchor is read from disk, and
@@ -855,6 +860,7 @@ try {
   }
 }
 
+clearProgress()
 for (const mutation of mutations) {
   if (notApplied.includes(mutation.label)) console.log(`\nANCHOR MISSING  ${mutation.label}\n  ${mutation.why}`)
   if (survived.includes(mutation.label)) console.log(`\nUNCOVERED       ${mutation.label}\n  ${mutation.why}`)

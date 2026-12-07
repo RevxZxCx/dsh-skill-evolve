@@ -16,6 +16,7 @@
 import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { writeWithRetry } from '../scripts/write-with-retry.mjs'
+import { clearProgress, progressPrefix, reportProgress } from '../scripts/mutation-progress.mjs'
 
 const cases = [
   {
@@ -178,10 +179,14 @@ const CHILD_TIMEOUT_MS = 120000
 let survived = 0
 let missing = 0
 let broken = 0
+let progressIndex = 0
 for (const entry of cases) {
+  progressIndex += 1
+  reportProgress(progressIndex, cases.length)
+  const tag = progressPrefix(progressIndex, cases.length)
   const original = readFileSync(entry.file, 'utf8')
   if (!original.includes(entry.from)) {
-    console.log(`MISSING ANCHOR  ${entry.label}`)
+    console.log(`${tag}MISSING ANCHOR  ${entry.label}`)
     missing += 1
     continue
   }
@@ -198,7 +203,7 @@ for (const entry of cases) {
     // even with its four `owned` assertions deleted. Check parseability first.
     const syntax = spawnSync('node', ['--check', entry.file], { encoding: 'utf8', timeout: CHILD_TIMEOUT_MS })
     if (syntax.status !== 0) {
-      console.log(`BROKEN MUTATION (does not parse)  ${entry.label}`)
+      console.log(`${tag}BROKEN MUTATION (does not parse)  ${entry.label}`)
       broken += 1
       continue
     }
@@ -219,13 +224,14 @@ for (const entry of cases) {
   // real throw from the mutated behaviour.
   const killed = failedCount === null ? exitCode !== 0 : failedCount > 0
   if (killed) {
-    console.log(`killed (${failedCount === null ? 'crashed' : `${failedCount} failed`})  ${entry.label}`)
+    console.log(`${tag}killed (${failedCount === null ? 'crashed' : `${failedCount} failed`})  ${entry.label}`)
   } else {
-    console.log(`SURVIVED (test is decorative)  ${entry.label}`)
+    console.log(`${tag}SURVIVED (test is decorative)  ${entry.label}`)
     survived += 1
   }
 }
 
+clearProgress()
 const total = cases.length
 console.log(
   `\n${total - survived - missing - broken}/${total} mutations killed` +

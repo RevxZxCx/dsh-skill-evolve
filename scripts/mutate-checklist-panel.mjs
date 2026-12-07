@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeWithRetry } from './write-with-retry.mjs'
+import { clearProgress, progressPrefix, reportProgress } from './mutation-progress.mjs'
 
 // Resolved from this file, not hard-coded: a fixed path makes the script patch one
 // checkout while running another checkout's tests, which reports a genuinely
@@ -328,12 +329,8 @@ const mutations = [
   {
     label: 'an empty rail takes the settings dialog down with it',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `      if (hasAnyCard === false && error === '') {
-        return stillLoading === false
-          ? settings`,
-    to: `      if (hasAnyCard === false && error === '') {
-        return stillLoading === false
-          ? null`,
+    from: '              children: [activityCard, settings],',
+    to: '              children: [activityCard],',
     suites: ['test/client.test.mjs'],
   },
   {
@@ -1299,6 +1296,37 @@ const mutations = [
           startStream()`,
     suites: ['test/client.test.mjs'],
   },
+  {
+    label: 'a settled activity row keeps polling its stream',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: '          if (target.live === false) return',
+    to: '          if (false) return',
+    suites: ['test/client.test.mjs'],
+  },
+  {
+    label: 'the activity stream request is sent without its abort signal',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: `              { signal: controller.signal },
+            )`,
+    to: `              {},
+            )`,
+    suites: ['test/client.test.mjs'],
+  },
+  {
+    label: 'the activity preview does not consume Escape',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: "          if (event?.key !== 'Escape') return",
+    to: '          if (false) return',
+    suites: ['test/client.test.mjs'],
+  },
+  {
+    label: 'the activity preview leaves its document listeners behind',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: `            document.removeEventListener('keydown', onKeyDown)
+            document.removeEventListener('pointerdown', onPointerDown)`,
+    to: '            void 0',
+    suites: ['test/client.test.mjs'],
+  },
 ]
 
 function failures(output) {
@@ -1343,19 +1371,23 @@ let crashed = 0
 let failed = 0
 const notes = []
 
+let progressIndex = 0
 for (const mutation of mutations) {
+  progressIndex += 1
+  reportProgress(progressIndex, mutations.length)
+  const tag = progressPrefix(progressIndex, mutations.length)
   const path = join(repo, mutation.file)
   const onDisk = readFileSync(path, 'utf8')
   const windows = onDisk.includes('\r\n')
   const original = windows ? onDisk.split('\r\n').join('\n') : onDisk
   if (original.includes(mutation.from) === false) {
-    notes.push(`NOT APPLIED  ${mutation.label} — anchor not found in ${mutation.file}`)
+    notes.push(`${tag}NOT APPLIED  ${mutation.label} — anchor not found in ${mutation.file}`)
     failed += 1
     continue
   }
   const mutated = original.split(mutation.from).join(mutation.to)
   if (mutated === original) {
-    notes.push(`NOT APPLIED  ${mutation.label} — replacement produced identical text`)
+    notes.push(`${tag}NOT APPLIED  ${mutation.label} — replacement produced identical text`)
     failed += 1
     continue
   }
@@ -1364,19 +1396,20 @@ for (const mutation of mutations) {
     const result = run(mutation.suites)
     if (result.crashed > 0) {
       crashed += 1
-      notes.push(`CRASHED      ${mutation.label} — ${result.detail}`)
+      notes.push(`${tag}CRASHED      ${mutation.label} — ${result.detail}`)
     } else if (result.total > 0) {
       killed += 1
-      notes.push(`KILLED       ${mutation.label} — ${result.detail}`)
+      notes.push(`${tag}KILLED       ${mutation.label} — ${result.detail}`)
     } else {
       survived += 1
-      notes.push(`SURVIVED     ${mutation.label}`)
+      notes.push(`${tag}SURVIVED     ${mutation.label}`)
     }
   } finally {
     writeWithRetry(path, onDisk)
   }
 }
 
+clearProgress()
 for (const note of notes) console.log(note)
 console.log(`\n${killed} killed, ${survived} survived, ${crashed} crashed, ${failed} not applied`)
 process.exit(survived === 0 && crashed === 0 && failed === 0 ? 0 : 1)

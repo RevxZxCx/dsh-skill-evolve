@@ -47,8 +47,8 @@ does not match, and throws on a duplicate. A new or renamed client bundle needs 
 
 ## Configuration
 
-Twelve keys, all optional. They are the panel's own; the detection settings live
-in `@revxz/dsh-skill-evolve`.
+Thirteen keys, all optional. They are the panel's own; the detection settings
+live in `@revxz/dsh-skill-evolve`.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -62,6 +62,7 @@ in `@revxz/dsh-skill-evolve`.
 | `topCard` | `"recap"` | Which card owns the top slot: `"recap"` (the previous-turn summary) or `"quick"` (your own shortcuts). Not a display switch — `"quick"` also derives `panelSummary: false` in `lib/index.js`, so the per-turn warm-up and the on-demand summary read both stop instead of running unseen |
 | `agentShortcuts` | `true` | Let the model suggest shortcuts into **this conversation's** grey strip: five rows, oldest replaced first, never counted against your own nineteen. Off means `create_shortcut` is not registered, the one-sentence prompt reminder stays empty, and the strip is neither read nor written; suggestions already stored are kept |
 | `showSpeedBadge` | `true` | Draw the tok/s capsule in the panel's top row. Off unmounts the badge, so `/speed` stops receiving requests entirely — no timer is left polling a number nobody draws. No host settings row; saved in `panel-prefs.json` |
+| `showActivityCard` | `true` | Draw the "代理与任务" (subagents and background jobs) card. Off unmounts it, so `/activity`, its long poll and the hover-only `/activity-stream` stop at the source. Nothing is asked before the config arrives. No host settings row; saved in `panel-prefs.json` |
 | `suggestSurface` | `"both"` | Where the next-step offer appears: `"both"` (chips under the answer and the ghost in an empty composer), `"chips"`, or `"ghost"`. A display choice only — `panelSuggestions` is the switch that stops the paid call. No host settings row; saved in `panel-prefs.json` |
 | `reducedMotion` | `false` | Cut the panel's animations to near-zero without changing the system preference. The CSS root attribute and the JS `reducedMotion()` helper both read it, and both still honour `prefers-reduced-motion`. No host settings row; saved in `panel-prefs.json` |
 
@@ -70,6 +71,10 @@ in `@revxz/dsh-skill-evolve`.
 The panel talks to the host over a prefix route registered at
 `/api/ui-evolve`: `GET|HEAD /panel`, `GET|HEAD /speed`, `GET /models`,
 `GET|POST /config`, `GET|POST /candidates`, `POST /propose`,
+`GET|HEAD /activity` (the activity card; `?after=<revision>` holds the read
+until the list moves, and `POST` accepts only `{ op: "kill", jobId }`),
+`GET|HEAD /activity-stream` (the full capped tail for one hovered or pinned
+row, asked only while it is on screen),
 `GET|HEAD /suggestions`, `GET|HEAD /quick-actions` (the shortcut card;
 `?filter=all|workspace|session&agent=<id>`; its answer also carries `agent:
 { items, cap }` for the five suggestions this conversation holds), `POST
@@ -81,7 +86,7 @@ succeeded), and `GET /events` (the event stream the panel subscribes to; it
 answers `text/event-stream`).
 
 `POST /config` is the second route that writes. The panel-only keys — `topCard`,
-`showSpeedBadge`, `suggestSurface`, `reducedMotion` — go to
+`showSpeedBadge`, `showActivityCard`, `suggestSurface`, `reducedMotion` — go to
 `stateDir()/panel-prefs.json` (see **What the panel remembers** below). Every
 other key stays the host's, which is why the reply to a config write says either
 "this is remembered after a restart" or "this applies until the host restarts" —
@@ -99,6 +104,35 @@ literal in both files. `test/route-prefix.test.mjs` is what keeps them equal, an
 exists because a mismatch is the quietest failure this plugin can have: the client
 mounts, renders, and gets a 404 on every request, which looks exactly like a session
 with nothing to show.
+
+### The activity card
+
+The "代理与任务" card lists the subagents and background jobs that belong to
+this conversation. It is fed from host events only — `subagent/start`,
+`subagent/end`, the child's own `agent/assistant-stream` frames and the
+`jobs.events` registry — into the purely in-memory tracker in
+`lib/activity.js`. Nothing is written to disk, and nothing is added to the
+`/panel` payload or its revision counter.
+
+- **Running never hides, stopped is short.** Running and stopping rows stay at
+  the top in start order; at most six stopped rows are kept, newest first, and
+  they expire after ten minutes. A `bash`/`pwsh` job that settles inside 1.5s
+  was a foreground tool call and is discarded without a row.
+- **The list is a summary.** `/activity` returns a title, a phase/status, a
+  timestamp and a progress snapshot per row. `/activity-stream` returns the
+  capped stream (8 KB prose, 2 KB reasoning, 60 cleaned log lines) and is only
+  asked while the pointer is over a row or the reader pinned it.
+- **Progress is layered, never invented.** L1 is the host's `progress` line and
+  OSC 9;4; L2 is output parsing with monotonic-confirmation and anti-noise
+  guards; L3 is an honest indeterminate pulse. An ETA requires a determinate
+  reading, five seconds of runtime, two real rises and a rise in the last 15s.
+- **Interaction.** Clicking a subagent opens its session through
+  `uiWorkspace.openSession` (the small side icon uses
+  `sidebarRight.openResource`); clicking a job pins its preview. A running job
+  can be stopped with `■`, then `■ 确认` within 2.5s, which calls
+  `jobs.kill(jobId, sessionId)` or falls back to `POST /activity { op: "kill" }`.
+- **Text is text.** Every stream fragment and log line is a JSX text node; this
+  card never uses `innerHTML`.
 
 ## What the panel remembers
 
@@ -195,7 +229,7 @@ not where a requested shortcut lands.
 **Two more files live in the same directory, and neither is per-conversation.**
 `quick-actions.json` holds the shortcut card's entries; `panel-prefs.json` holds
 the keys with no row in the plugin settings dialog: `topCard`, `showSpeedBadge`,
-`suggestSurface` and `reducedMotion` (`PANEL_PREFS_VERSION = 1`; the document
+`showActivityCard`, `suggestSurface` and `reducedMotion` (`PANEL_PREFS_VERSION = 1`; the document
 shape is still `{ version, prefs }`). They exist here because the panel is their
 only control: kept in memory alone they reverted on every restart, which read as
 a broken setting rather than a temporary one. The file is written atomically

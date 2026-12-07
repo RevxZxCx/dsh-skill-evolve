@@ -181,6 +181,20 @@ export const Config = z.object({
   showSpeedBadge: z.boolean().default(true),
 
   /**
+   * Draw the subagent/job card ("代理与任务") in the monitor column.
+   *
+   * The card holds a request open while it is empty and while something is
+   * running, so a person who never looks at it should stop paying for the
+   * polling as well as the pixels. Off unmounts the card, which is what stops
+   * `/activity` at the source; the hover stream route is already on demand and
+   * stops with the card.
+   *
+   * No host settings row: the panel's own settings dialog is its only control,
+   * so `lib/panel-prefs.js` remembers it across restarts.
+   */
+  showActivityCard: z.boolean().default(true),
+
+  /**
    * Which surface the next-step offer appears on.
    *
    * `both` keeps the three chips under a finished answer and the ghost line in

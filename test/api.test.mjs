@@ -2037,6 +2037,146 @@ function heldBodyOf(res) {
   check('the host is asked exactly once', asked.length === 1, `${asked.length} ask(s)`)
 }
 
+// ---- the activity routes -------------------------------------------------
+
+{
+  const asked = []
+  const payload = { ok: true, revision: 3, items: [{ id: 's1', kind: 'subagent', title: 'child', status: 'running', live: true }] }
+  const res = await route(
+    { activity: { list: (id) => { asked.push(id); return payload }, waitAfter: async () => {} } },
+    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-1` }),
+  )
+  check('the activity route answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and hands back the list', bodyOf(res).data?.items?.[0]?.id === 's1', String(res.body))
+  check('and it asks about the session in the query', asked[0] === 'agent-1', JSON.stringify(asked))
+}
+
+{
+  const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/activity` }))
+  check('an activity request without a session is a 400', res.statusCode === 400, String(res.statusCode))
+  check('and it names the missing id', bodyOf(res).code === 'error.agent.missing', String(res.body))
+  const empty = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=` }))
+  check('an empty session id is rejected too', empty.statusCode === 400, String(empty.statusCode))
+}
+
+{
+  const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-1` }))
+  check('a panel without a tracker answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and names the missing capability', bodyOf(res).code === 'error.activity.absent', String(res.body))
+}
+
+{
+  let asked = 0
+  const res = await route(
+    { activity: { list: () => ({ ok: true, revision: 0, items: [] }), waitAfter: async () => { asked += 1 } } },
+    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-1&after=9`, method: 'HEAD' }),
+  )
+  check('a head request to the activity route answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and carries no body', res.body === '' || res.body === undefined, String(res.body))
+  check('and a probe never waits', asked === 0, String(asked))
+}
+
+{
+  const waits = []
+  const res = await route(
+    {
+      activity: {
+        list: () => ({ ok: true, revision: 9, items: [] }),
+        waitAfter: async (...args) => { waits.push(args) },
+      },
+    },
+    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-1&after=3` }),
+  )
+  check('the activity long poll is held by the tracker', res.statusCode === 200, String(res.statusCode))
+  check('and it is given the caller revision', waits[0]?.[1] === 3, JSON.stringify(waits.map((row) => row.slice(0, 3))))
+  check('and a bounded deadline', waits[0]?.[2] === 25000, String(waits[0]?.[2]))
+  check('and a signal tied to the request', waits[0]?.[3] !== undefined && typeof waits[0][3].aborted === 'boolean', String(waits[0]?.[3]))
+}
+
+{
+  const killed = []
+  const res = await route(
+    {
+      activity: { list: () => ({ ok: true, revision: 0, items: [] }), waitAfter: async () => {} },
+      killJob: (agentId, jobId) => { killed.push([agentId, jobId]); return 'requested' },
+    },
+    fakeReq({
+      url: `${ROUTE_PREFIX}/activity?agent=agent-1`,
+      method: 'POST',
+      body: JSON.stringify({ op: 'kill', jobId: 'job-1' }),
+    }),
+  )
+  check('the kill op answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and reports the host outcome', bodyOf(res).data?.outcome === 'requested', String(res.body))
+  check('and it passes the session and job to the host', killed[0]?.[0] === 'agent-1' && killed[0]?.[1] === 'job-1', JSON.stringify(killed))
+}
+
+{
+  const activity = { list: () => ({ ok: true, revision: 0, items: [] }), waitAfter: async () => {} }
+  const wrongOp = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a`, method: 'POST', body: JSON.stringify({ op: 'start' }) }))
+  check('an unknown activity op is refused', bodyOf(wrongOp).ok === false && bodyOf(wrongOp).code === 'error.activity.op', String(wrongOp.body))
+  const noJob = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a`, method: 'POST', body: JSON.stringify({ op: 'kill' }) }))
+  check('a kill without a job id is refused', bodyOf(noJob).code === 'error.activity.job.missing', String(noJob.body))
+  const noService = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a`, method: 'POST', body: JSON.stringify({ op: 'kill', jobId: 'j' }) }))
+  check('a host without a jobs service says so', bodyOf(noService).code === 'error.jobs.absent', String(noService.body))
+  const refused = await route(
+    { activity, killJob: () => undefined },
+    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a`, method: 'POST', body: JSON.stringify({ op: 'kill', jobId: 'j' }) }),
+  )
+  check('a refused kill is not reported as success', bodyOf(refused).ok === false && bodyOf(refused).code === 'error.jobs.refused', String(refused.body))
+  const threw = await route(
+    { activity, killJob: () => { throw new Error('foreign job') } },
+    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a`, method: 'POST', body: JSON.stringify({ op: 'kill', jobId: 'j' }) }),
+  )
+  check('a kill that throws is a 200 with a reason', threw.statusCode === 200 && String(bodyOf(threw).error).includes('foreign job'), String(threw.body))
+}
+
+{
+  const asked = []
+  const res = await route(
+    {
+      activity: {
+        list: () => ({ ok: true, revision: 0, items: [] }),
+        waitAfter: async () => {},
+        readStream: (agentId, kind, id) => { asked.push([agentId, kind, id]); return { ok: true, item: { id }, stream: { text: 'live' } } },
+      },
+    },
+    fakeReq({ url: `${ROUTE_PREFIX}/activity-stream?agent=agent-1&kind=subagent&id=s1` }),
+  )
+  check('the activity stream route answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and hands back the stream', bodyOf(res).data?.stream?.text === 'live', String(res.body))
+  check('and it passes agent, kind and id', JSON.stringify(asked[0]) === '["agent-1","subagent","s1"]', JSON.stringify(asked))
+}
+
+{
+  const activity = { list: () => ({ ok: true, revision: 0, items: [] }), waitAfter: async () => {}, readStream: () => ({ ok: false, reason: 'no such item' }) }
+  const missing = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity-stream?agent=a` }))
+  check('a stream request without an id is refused by the tracker', bodyOf(missing).ok === false && bodyOf(missing).code === 'error.activity.unknown', String(missing.body))
+  const noAgent = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity-stream` }))
+  check('a stream request without a session is a 400', noAgent.statusCode === 400, String(noAgent.statusCode))
+  const head = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity-stream?agent=a&kind=job&id=j`, method: 'HEAD' }))
+  check('a stream probe answers 200 with no body', head.statusCode === 200 && (head.body === '' || head.body === undefined), String(head.body))
+  const post = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity-stream?agent=a`, method: 'POST', body: '{}' }))
+  check('a stream route refuses POST', post.statusCode === 405, String(post.statusCode))
+}
+
+{
+  const config = { showActivityCard: true }
+  const res = await route({ config: () => config }, fakeReq({ url: `${ROUTE_PREFIX}/config` }))
+  check('config reports the activity switch', bodyOf(res).data?.showActivityCard === true, String(res.body))
+  const applied = []
+  const write = await route(
+    {
+      config: () => config,
+      applyOverride: (patch) => { applied.push(patch); Object.assign(config, patch) },
+    },
+    fakeReq({ url: `${ROUTE_PREFIX}/config`, method: 'POST', body: JSON.stringify({ showActivityCard: false }) }),
+  )
+  check('the activity switch can be saved', bodyOf(write).data?.showActivityCard === false, String(write.body))
+  check('and it lands in the override', applied[0]?.showActivityCard === false, JSON.stringify(applied))
+  check('and it is remembered across restarts', String(bodyOf(write).data?.note).includes('remembered'), String(bodyOf(write).data?.note))
+}
+
 {
   const res = await route({ admission: () => 401 }, fakeReq({ url: `${ROUTE_PREFIX}/panel?agent=a` }))
   check('an unauthenticated request is a 401', res.statusCode === 401, String(res.statusCode))
@@ -2070,7 +2210,7 @@ function heldBodyOf(res) {
   // The gate covers every route, not only the one that lists files: `/candidates`
   // returns the queue, and `/propose` writes into the session.
   const refused = []
-  for (const path of ['/panel', '/candidates', '/models', '/config', '/speed']) {
+  for (const path of ['/panel', '/candidates', '/models', '/config', '/speed', '/activity?agent=a', '/activity-stream?agent=a']) {
     const res = await route({ admission: () => 401 }, fakeReq({ url: `${ROUTE_PREFIX}${path}` }))
     refused.push({ path, status: res.statusCode })
   }

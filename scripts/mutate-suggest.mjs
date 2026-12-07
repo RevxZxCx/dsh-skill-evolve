@@ -28,6 +28,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { writeWithRetry } from './write-with-retry.mjs'
+import { clearProgress, progressPrefix, reportProgress } from './mutation-progress.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 
@@ -1314,18 +1315,22 @@ const known = [
   "`excerptOf`'s ASCII lookahead is not mutated to `(?=\\s|$)`: `$` can only add one match, at the very last character of the window, and there `stop + 1` is exactly `window.length` -- the same cut the hard fallback makes. The mutant is equivalent, not surviving. `suggest.js` carries the same rule and the same note.",
 ]
 
+let progressIndex = 0
 try {
   for (const mutation of mutations) {
+    progressIndex += 1
+    reportProgress(progressIndex, mutations.length)
+    const tag = progressPrefix(progressIndex, mutations.length)
     if (backups.has(mutation.file) === false) backups.set(mutation.file, fs.readFileSync(mutation.file, 'utf8'))
     const original = backups.get(mutation.file)
     if (original.includes(mutation.from) === false) {
       notApplied.push(mutation.label)
-      console.log(`NOT APPLIED  ${mutation.label}`)
+      console.log(`${tag}NOT APPLIED  ${mutation.label}`)
       continue
     }
     if (original.split(mutation.from).length - 1 !== 1) {
       notApplied.push(mutation.label)
-      console.log(`NOT APPLIED  ${mutation.label} — anchor is not unique`)
+      console.log(`${tag}NOT APPLIED  ${mutation.label} — anchor is not unique`)
       continue
     }
     const mutated = original.split(mutation.from).join(mutation.to)
@@ -1334,19 +1339,19 @@ try {
       const failed = run(mutation.suites)
       if (failed > 0) {
         killed += 1
-        console.log(`KILLED      ${mutation.label} — ${failed} failed`)
+        console.log(`${tag}KILLED      ${mutation.label} — ${failed} failed`)
       } else if (failed === 0) {
         survived.push(mutation.label)
-        console.log(`SURVIVED    ${mutation.label}`)
+        console.log(`${tag}SURVIVED    ${mutation.label}`)
       } else {
         crashed.push(mutation.label)
-        console.log(`CRASHED     ${mutation.label}`)
+        console.log(`${tag}CRASHED     ${mutation.label}`)
       }
     } finally {
       writeWithRetry(mutation.file, original)
       if (fs.readFileSync(mutation.file, 'utf8') !== original) {
         crashed.push(`${mutation.label} (file was not restored)`)
-        console.log(`CRASHED     ${mutation.label} (file was not restored)`)
+        console.log(`${tag}CRASHED     ${mutation.label} (file was not restored)`)
       }
     }
   }
@@ -1354,6 +1359,7 @@ try {
   for (const [file, backup] of backups) writeWithRetry(file, backup)
 }
 
+clearProgress()
 for (const mutation of mutations) {
   if (survived.includes(mutation.label)) console.log(`\nUNCOVERED  ${mutation.label}\n  ${mutation.why}`)
   if (crashed.includes(mutation.label)) console.log(`\nCRASHED    ${mutation.label}\n  ${mutation.why}`)

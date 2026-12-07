@@ -16,6 +16,7 @@ import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { acquireMutateLock, CHILD_ENV_KEY, releaseMutateLock } from './mutation-lock.mjs'
+import { clearProgress, progressPrefix, reportProgress } from './mutation-progress.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -25,6 +26,13 @@ export const MUTATION_ROUTES = [
     triggers: [
       /^packages\/ui-evolve\/lib\/(deliverable|summarise|transcript|api|quick-actions-tool)\.js$/,
       /^scripts\/mutate-language-and-files\.mjs$/,
+    ],
+  },
+  {
+    script: 'scripts/mutate-activity.mjs',
+    triggers: [
+      /^packages\/ui-evolve\/lib\/(job-progress|activity)\.js$/,
+      /^scripts\/mutate-activity\.mjs$/,
     ],
   },
   {
@@ -182,18 +190,22 @@ function main() {
   })
 
   try {
-    for (const script of selected) {
-      console.log(`\n=== [gate:mutate] node ${script} ===`)
+    for (const [offset, script] of selected.entries()) {
+      const index = offset + 1
+      reportProgress(index, selected.length)
+      console.log(`\n${progressPrefix(index, selected.length)}=== [gate:mutate] node ${script} ===`)
       const res = spawnSync(process.execPath, [script], {
         cwd: root,
         stdio: 'inherit',
         env: { ...process.env, [CHILD_ENV_KEY]: '1' },
       })
       if ((res.status ?? 1) !== 0) {
+        clearProgress()
         console.error(`\nFAIL [gate:mutate] ${script} exited with code ${res.status ?? 1}.`)
         process.exit(res.status ?? 1)
       }
     }
+    clearProgress()
   } finally {
     cleanup()
   }

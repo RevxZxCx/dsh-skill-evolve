@@ -27,6 +27,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { writeWithRetry } from './write-with-retry.mjs'
+import { clearProgress, progressPrefix, reportProgress } from './mutation-progress.mjs'
 
 // Resolved from this file, not from the caller's directory. `execFileSync` below
 // runs with the repo root as its cwd, but `fs` does not follow that — so a run
@@ -119,16 +120,19 @@ const mutations = [
 const results = []
 let fatal = 0
 
+let progressIndex = 0
 for (const mutation of mutations) {
+  progressIndex += 1
+  reportProgress(progressIndex, mutations.length)
   if (!original.includes(mutation.from)) {
-    results.push({ label: mutation.label, outcome: 'ANCHOR MISSING' })
+    results.push({ index: progressIndex, label: mutation.label, outcome: 'ANCHOR MISSING' })
     fatal += 1
     continue
   }
   const mutated = original.replace(mutation.from, mutation.to)
   if (mutated === original) {
     // Belt and braces: an identical result means the anchor matched nothing useful.
-    results.push({ label: mutation.label, outcome: 'NOT APPLIED' })
+    results.push({ index: progressIndex, label: mutation.label, outcome: 'NOT APPLIED' })
     fatal += 1
     continue
   }
@@ -154,6 +158,7 @@ for (const mutation of mutations) {
     const crashed = counts.filter((count) => count < 0).length
     const failed = counts.filter((count) => count > 0).reduce((sum, count) => sum + count, 0)
     results.push({
+      index: progressIndex,
       label: mutation.label,
       outcome: crashed > 0
         ? `CRASHED (${crashed} suite(s) printed no tally)`
@@ -170,8 +175,9 @@ for (const mutation of mutations) {
 // The generated copy inside the bundle is still holding the last mutation.
 run({ ref: 'scripts/sync-gutter.mjs' })
 
+clearProgress()
 for (const result of results) {
-  console.log(`${result.outcome.padEnd(16)} ${result.label}`)
+  console.log(`${progressPrefix(result.index ?? 0, results.length)}${result.outcome.padEnd(16)} ${result.label}`)
   if (result.detail !== undefined) console.log(`                 ${result.detail}`)
 }
 

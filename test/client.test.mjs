@@ -980,12 +980,23 @@ function boot(options) {
     // it. Fixtures that describe a background tab set this explicitly.
     visibilityState: settings.visibilityState,
     visibilityListeners: [],
+    // Every document-level listener, by type. `visibilitychange` keeps its own
+    // list because existing suites drive the page state through it; the other
+    // types (keydown/pointerdown) are how the card's Escape/click-away pair can
+    // be exercised at all.
+    listeners: {},
     addEventListener: (type, handler) => {
+      const list = documentStub.listeners[type] ?? []
+      list.push(handler)
+      documentStub.listeners[type] = list
       if (type === 'visibilitychange') documentStub.visibilityListeners.push(handler)
     },
     removeEventListener: (type, handler) => {
-      if (type !== 'visibilitychange') return
-      documentStub.visibilityListeners = documentStub.visibilityListeners.filter((entry) => entry !== handler)
+      if (type === 'visibilitychange') {
+        documentStub.visibilityListeners = documentStub.visibilityListeners.filter((entry) => entry !== handler)
+      }
+      const list = documentStub.listeners[type]
+      if (list !== undefined) documentStub.listeners[type] = list.filter((entry) => entry !== handler)
     },
     getElementById: () => null,
     createElement: () => ({ id: '', textContent: '' }),
@@ -1017,13 +1028,15 @@ function boot(options) {
   }
 
   const openedResources = []
+  const openedResourceOptions = []
   const openedTabs = []
   const sidebarStub = settings.sidebar === false
     ? undefined
     : {
-        openResource: (address) => {
+        openResource: (address, options) => {
           if (settings.sidebarThrows === true) throw new Error('sidebarRight: nothing is on screen')
           openedResources.push(address)
+          openedResourceOptions.push(options)
         },
         // The browser tab is a separate capability from file preview, and it is
         // what a `web` shortcut opens. Without it the whole second injection is
@@ -1050,10 +1063,10 @@ function boot(options) {
     // has to load either way, which is the whole reason this is not in `inject`.
     inject(names, register) {
       injectedServices.push(names.slice())
-      if (names.includes('sidebarRight') === false) return () => {}
-      if (sidebarStub === undefined) return () => {}
+      // Optional services only. A child context is built from whatever this
+      // boot provided; a boot that provides none keeps the plugin on its
+      // fallback paths, which is the shape a host without the service has.
       const child = {
-        sidebarRight: sidebarStub,
         effect(inner, label) {
           effects.push(label)
           const cleanup = inner()
@@ -1066,6 +1079,20 @@ function boot(options) {
           return cleanup
         },
       }
+      let provided = false
+      if (names.includes('sidebarRight') && sidebarStub !== undefined) {
+        child.sidebarRight = sidebarStub
+        provided = true
+      }
+      if (names.includes('uiWorkspace') && settings.uiWorkspace !== undefined) {
+        child.uiWorkspace = settings.uiWorkspace
+        provided = true
+      }
+      if (names.includes('jobs') && settings.jobs !== undefined) {
+        child.jobs = settings.jobs
+        provided = true
+      }
+      if (provided === false) return () => {}
       const dispose = register(child)
       return typeof dispose === 'function' ? dispose : () => {}
     },
@@ -1139,7 +1166,10 @@ function boot(options) {
     const target = String(url)
     calls.push({ url: target, init })
     const path = target.replace('http://127.0.0.1:19387', '')
-    for (const [prefix, answer] of Object.entries(routes)) {
+    // Longest prefix first: `/activity` is a prefix of `/activity-stream`, and
+    // the real server matches exact paths. Insertion order would hand the
+    // stream request the list payload.
+    for (const [prefix, answer] of Object.entries(routes).sort((a, b) => b[0].length - a[0].length)) {
       if (path.startsWith(prefix) === false) continue
       if (answer instanceof Error) throw answer
       const payload = typeof answer === 'function' ? answer(init, target) : answer
@@ -1361,6 +1391,7 @@ function boot(options) {
     injectedNames,
     injectedServices,
     openedResources,
+    openedResourceOptions,
     requested,
     calls,
     styles,
@@ -1486,6 +1517,11 @@ function panelRoutes() {
     '/api/ui-evolve/models': { ok: true, data: { providers: [{ provider: 'p', models: [{ id: 'm', name: 'M' }] }] } },
     '/api/ui-evolve/propose': { ok: true, data: { hinted: true } },
     '/api/ui-evolve/candidates': { ok: true, data: { candidates: [] } },
+    // The activity card is mounted beside the others, so every fixture that
+    // turns the column on asks this route once. An empty answer keeps the card
+    // absent, which is the same rule the other cards follow.
+    '/api/ui-evolve/activity': { ok: true, data: { revision: 0, items: [] } },
+    '/api/ui-evolve/activity-stream': { ok: true, data: { item: {}, stream: {} } },
   }
 }
 
@@ -2426,7 +2462,9 @@ check(
   // panel content — no rail, no card, no header button — not that the tree is
   // `null`, which it never is.
   check('a session with nothing in it still draws the overlay wrapper', tree !== null && tree.props?.style?.inset === 0, JSON.stringify(tree === null ? null : tree.props?.style))
-  check('a session with nothing in it draws no rail at all', firstByClass(tree, 'dsse-rail') === undefined, textOf(tree).slice(0, 120))
+  // The rail is mounted so the self-hiding activity card can be given a chance
+  // to appear; with no cards it has no children and draws nothing (`:empty`).
+  check('a session with nothing in it draws no cards', byClass(tree, 'dsse-card').length === 0, textOf(tree).slice(0, 120))
   check('a session with nothing in it draws no header buttons', firstByClass(tree, 'dsse-refresh') === undefined && firstByClass(tree, 'dsse-settings-open') === undefined && firstByClass(tree, 'dsse-queue') === undefined, textOf(tree).slice(0, 120))
   check('a session with nothing in it draws no text at all', textOf(tree) === '', textOf(tree).slice(0, 120))
   check('cards with no content are hidden', byClass(tree, 'dsse-card').length === 0, String(byClass(tree, 'dsse-card').length))
@@ -5165,7 +5203,10 @@ function byTab(node, tab) {
   await settle()
   const emptied = await instance.renderer.deepRender(cards)
   check('emptying the cards leaves the open settings dialog alone', firstByClass(emptied, 'dsse-settings-dialog') !== undefined, textOf(emptied).slice(0, 140))
-  check('emptying the cards still hides the rail', firstByClass(emptied, 'dsse-rail') === undefined, textOf(emptied).slice(0, 140))
+  // The rail may remain as the mount point for the self-hiding activity card;
+  // what must be gone is every card, and the rail itself is empty apart from
+  // the dialog that is still open.
+  check('emptying the cards leaves no cards', byClass(emptied, 'dsse-card').length === 0, textOf(emptied).slice(0, 140))
 }
 
 // ---------------------------------------------------------------------------
@@ -5711,9 +5752,10 @@ function byTab(node, tab) {
   // to the tab. Deleting `removeEventListener` from the cleanup kept all of this
   // suite green, because nothing asserted the removal.
   //
-  // One listener per watcher is the correct count, not zero: the panel's own and
-  // the badge's. What must not happen is growth -- a third would mean an old one
-  // was never removed, and both would fire a fetch on every return.
+  // One listener per watcher is the correct count, not zero: the panel's own,
+  // the badge's, and the activity card's (when its config has arrived). What
+  // must not happen is growth -- a fourth would mean an old one was never
+  // removed, and both would fire a fetch on every return.
   //
   // The switch only tears anything down when the panel itself renders again --
   // rendering the toggle sets the session the cards read, but the cards' own
@@ -5728,7 +5770,7 @@ function byTab(node, tab) {
   const afterSecondSwitch = instance.document.visibilityListeners.length
   check(
     'the page-back listener does not accumulate across session switches',
-    afterSwitch === afterSecondSwitch && afterSwitch <= 2,
+    afterSwitch === afterSecondSwitch && afterSwitch <= 3,
     `${afterSwitch} then ${afterSecondSwitch} listener(s)`
   )
 }
@@ -11023,6 +11065,297 @@ const treeNodes = (root, out = []) => {
   await settle()
   const dragPosts2 = db.calls.filter((r) => String(r.url).includes('/config') && r.init?.method === 'POST').map((r) => JSON.parse(String(r.init.body)))
   check('dragging toward wide edge snaps strictly to tier 460', dragPosts2.some((p) => p.monitorWidth === 460), JSON.stringify(dragPosts2))
+}
+
+// ---------------------------------------------------------------------------
+// 代理与任务：the card, its hover preview, pinning and the kill path
+// ---------------------------------------------------------------------------
+{
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = {
+    ok: true,
+    data: { panelSummary: true, monitorColumn: true, showSpeedBadge: false, showActivityCard: true },
+  }
+  const subagent = {
+    id: 'sub-1',
+    kind: 'subagent',
+    title: '边界审查子代理',
+    mode: 'local',
+    status: 'running',
+    live: true,
+    startedAt: 0,
+    finishedAt: null,
+    lastActivityAt: 0,
+    phase: 'writing',
+    summary: '正在核对面板语义',
+    streamAvailable: true,
+  }
+  const job = {
+    id: 'job-1',
+    kind: 'job',
+    title: 'npm run gate:mutate',
+    jobKind: 'bash',
+    status: 'running',
+    live: true,
+    startedAt: 0,
+    finishedAt: null,
+    lastActivityAt: 0,
+    progress: { mode: 'determinate', current: 48, total: 74, percent: 65, label: 'mutate-speed.mjs', etaMs: 24000, silentMs: 800 },
+    latestLine: '[48/74] KILLED  speed: clamp',
+  }
+  const done = {
+    id: 'job-0',
+    kind: 'job',
+    title: 'npm run gate:fast',
+    jobKind: 'bash',
+    status: 'completed',
+    live: false,
+    startedAt: 0,
+    finishedAt: 19000,
+    lastActivityAt: 19000,
+    detail: '19s',
+    progress: { mode: 'determinate', percent: 100, silentMs: 0 },
+  }
+  routes['/api/ui-evolve/activity'] = { ok: true, data: { revision: 4, items: [subagent, job, done] } }
+  routes['/api/ui-evolve/activity-stream'] = {
+    ok: true,
+    data: {
+      item: subagent,
+      stream: { reasoning: '先核对活动卡的边界', text: '实时正文内容', activeTool: '', phase: 'writing', streamAvailable: true },
+    },
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  let tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const rows = byClass(tree, 'dsse-act-row')
+  check('the activity card lists every item', rows.length === 3, String(rows.length))
+  check('and it leads with the active subagent', rows[0]?.props?.['data-kind'] === 'subagent', JSON.stringify(rows.map((row) => row.props?.['data-kind'])))
+  check('the running job shows a determinate metric', textOf(rows[1]).includes('65%'), textOf(rows[1]))
+  check('the stopped job is a single compact row', rows[2]?.props?.['data-settled'] === 'true', JSON.stringify(rows[2]?.props?.['data-settled']))
+  check('the card itself carries the new class', firstByClass(tree, 'dsse-act-card') !== undefined)
+
+  // The side-panel affordance must use the host's subagent-chat resource kind,
+  // not a bare URI: the host's own parser rejects the wrong option shape.
+  const aside = firstByClass(rows[0], 'dsse-act-aside-btn')
+  aside?.props?.onClick?.({ stopPropagation: () => {} })
+  check(
+    'the side panel opens the subagent chat resource',
+    String(instance.openedResources.at(-1) ?? '').includes('dsh-resource://subagentchat/session/sub-1'),
+    JSON.stringify(instance.openedResources),
+  )
+  check(
+    'and passes the host resource options',
+    instance.openedResourceOptions.at(-1)?.kind === 'subagentchat' && instance.openedResourceOptions.at(-1)?.preferNewPane === true,
+    JSON.stringify(instance.openedResourceOptions),
+  )
+
+  const anchor = { getBoundingClientRect: () => ({ left: 600, top: 100, right: 880, bottom: 130, width: 280, height: 30 }) }
+  rows[0].props.onPointerEnter({ pointerType: 'mouse', currentTarget: anchor })
+  const hoverTimer = instance.timers.find((row) => row.ms === 150 && row.cleared === false)
+  check('hover schedules the preview after 150ms', hoverTimer !== undefined, JSON.stringify(instance.timers.map((row) => row.ms)))
+  hoverTimer?.fn?.()
+  // The state update mounts the popover and starts the stream effect; the
+  // request lands on the next microtask turn.
+  await instance.renderer.deepRender(instance.seat('cards'))
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const popover = firstByClass(tree, 'dsse-act-popover')
+  check('hovering a row opens the preview', popover !== undefined)
+  check('the preview carries the live prose', textOf(popover).includes('实时正文内容'), textOf(popover))
+  check('the preview asks the stream route on demand', instance.calls.some((row) => String(row.url).includes('/activity-stream')) === true)
+  const streamCalls = instance.calls.filter((row) => String(row.url).includes('/activity-stream'))
+  check(
+    'the stream request carries an abort signal',
+    streamCalls.every((row) => row.init !== undefined && typeof row.init.signal?.aborted === 'boolean'),
+    JSON.stringify(streamCalls.map((row) => Boolean(row.init?.signal))),
+  )
+
+  const jobRow = byClass(tree, 'dsse-act-row').find((row) => row.props?.['data-kind'] === 'job')
+  jobRow?.props?.onClick?.({ currentTarget: anchor })
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const kill = firstByClass(tree, 'dsse-act-kill')
+  check('pinning a job opens its control', kill !== undefined, textOf(tree).slice(0, 160))
+  kill?.props?.onClick?.()
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const armed = firstByClass(tree, 'dsse-act-kill')
+  check('the first press only arms the kill', armed?.props?.['data-armed'] === 'true' && textOf(armed).includes('确认'), JSON.stringify(armed?.props?.['data-armed']))
+  armed?.props?.onClick?.()
+  await settle()
+  const killCalls = instance.calls.filter((row) => String(row.url).includes('/activity') && row.init?.method === 'POST')
+  const kills = killCalls.map((row) => JSON.parse(String(row.init.body)))
+  check('the second press sends the kill', kills.some((body) => body.op === 'kill' && body.jobId === 'job-1'), JSON.stringify(kills))
+  check('the fallback URL names the session in the query', killCalls.some((row) => String(row.url).includes('agent=session-a')), JSON.stringify(killCalls.map((row) => row.url)))
+
+  // Escape closes a pinned preview; a click outside the card/popover does too.
+  const escapeHandlers = instance.document.listeners.keydown ?? []
+  check('a preview installs the Escape handler', escapeHandlers.length > 0, String(escapeHandlers.length))
+  // Any other key must be left alone; a handler that closes on every keydown
+  // would make the panel unusable while the preview is open.
+  const otherEvent = { key: 'a', defaultPrevented: false, preventDefault() { this.defaultPrevented = true }, stopPropagation() {} }
+  for (const handler of escapeHandlers) handler(otherEvent)
+  await instance.renderer.deepRender(instance.seat('cards'))
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('a non-Escape key does not close the preview', firstByClass(tree, 'dsse-act-popover') !== undefined && otherEvent.defaultPrevented === false, JSON.stringify(otherEvent))
+  const escapeEvent = {
+    key: 'Escape',
+    defaultPrevented: false,
+    propagationStopped: false,
+    preventDefault() { this.defaultPrevented = true },
+    stopPropagation() { this.propagationStopped = true },
+  }
+  for (const handler of escapeHandlers) handler(escapeEvent)
+  check('Escape is consumed so the host does not also stop the turn', escapeEvent.defaultPrevented === true && escapeEvent.propagationStopped === true, JSON.stringify(escapeEvent))
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('Escape closes the preview', firstByClass(tree, 'dsse-act-popover') === undefined)
+  check('and its keydown listener is removed with the preview', (instance.document.listeners.keydown ?? []).length === 0, String((instance.document.listeners.keydown ?? []).length))
+
+  const subRow = byClass(tree, 'dsse-act-row').find((row) => row.props?.['data-kind'] === 'subagent')
+  subRow?.props?.onPointerEnter?.({ pointerType: 'mouse', currentTarget: anchor })
+  instance.timers.find((entry) => entry.ms === 150 && entry.cleared === false)?.fn?.()
+  await instance.renderer.deepRender(instance.seat('cards'))
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const outsideHandlers = instance.document.listeners.pointerdown ?? []
+  check('a preview installs an outside-click handler', outsideHandlers.length > 0, String(outsideHandlers.length))
+  for (const handler of outsideHandlers) handler({ target: {} })
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('clicking outside the card closes the preview', firstByClass(tree, 'dsse-act-popover') === undefined)
+  check('and its pointerdown listener is removed with the preview', (instance.document.listeners.pointerdown ?? []).length === 0, String((instance.document.listeners.pointerdown ?? []).length))
+
+  // A stopped row will not change again: one read, no 500ms stream timer.
+  const settledRow = byClass(tree, 'dsse-act-row').find((row) => row.props?.['data-id'] === 'job-0')
+  check('the settled row is still on the card', settledRow !== undefined, JSON.stringify(byClass(tree, 'dsse-act-row').map((row) => row.props?.['data-id'])))
+  settledRow?.props?.onPointerEnter?.({ pointerType: 'mouse', currentTarget: anchor })
+  instance.timers.filter((entry) => entry.ms === 150 && entry.cleared === false).at(-1)?.fn?.()
+  await instance.renderer.deepRender(instance.seat('cards'))
+  await settle()
+  const settledCalls = instance.calls.filter((row) => String(row.url).includes('/activity-stream') && String(row.url).includes('id=job-0'))
+  check('a settled row reads its stream only once', settledCalls.length === 1, String(settledCalls.length))
+  check('and is not left on a 500ms stream timer', instance.timers.every((entry) => entry.ms !== 500 || entry.cleared === true), String(instance.timers.filter((entry) => entry.ms === 500 && entry.cleared === false).length))
+}
+
+{
+  // A session whose first reply has not finished has no turn, no skills and no
+  // files — every other card is empty. A background job started in that turn
+  // must still get its card: the rail is not suppressed before the activity
+  // card has had a chance to answer.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/panel'] = {
+    ok: true,
+    data: { turn: 0, calls: 0, failed: 0, summary: { reason: 'no completed turn yet' }, pendingCandidates: 0, skills: { available: true, skills: [] }, mcp: [], files: [], commands: [] },
+  }
+  routes['/api/ui-evolve/config'] = { ok: true, data: { panelSummary: true, monitorColumn: true, showActivityCard: true } }
+  routes['/api/ui-evolve/activity'] = {
+    ok: true,
+    data: { revision: 1, items: [{ id: 'job-early', kind: 'job', title: 'npm run probe:live', status: 'running', live: true, startedAt: 0, finishedAt: null, lastActivityAt: 0, progress: { mode: 'indeterminate', silentMs: 0 } }] },
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('a running job is drawn even when the other cards are empty', firstByClass(tree, 'dsse-act-card') !== undefined, textOf(tree).slice(0, 140))
+}
+
+{
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = { ok: true, data: { panelSummary: true, monitorColumn: true, showActivityCard: true } }
+  routes['/api/ui-evolve/activity'] = { ok: true, data: { revision: 0, items: [] } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('an empty activity list draws no card', firstByClass(tree, 'dsse-act-card') === undefined)
+}
+
+{
+  // An external subagent has no local session: the row must not offer the side
+  // panel, and the pinned preview must not offer "open session" at all. The
+  // mode is the host-safe `unknown`, not the old `external` string.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = { ok: true, data: { panelSummary: true, monitorColumn: true, showActivityCard: true } }
+  routes['/api/ui-evolve/activity'] = {
+    ok: true,
+    data: {
+      revision: 1,
+      items: [{
+        id: 'ext-1', kind: 'subagent', title: '外部审核器', mode: 'unknown', external: true,
+        status: 'running', live: true, startedAt: 0, finishedAt: null, lastActivityAt: 0,
+        phase: 'thinking', summary: 'remote', streamAvailable: false,
+      }],
+    },
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  let tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const row = byClass(tree, 'dsse-act-row')[0]
+  check('an external subagent is marked external on its row', row?.props?.['data-external'] === 'true', JSON.stringify(row?.props?.['data-external']))
+  check('and offers no side-panel button', byClass(row, 'dsse-act-aside-btn').length === 0)
+  const anchor = { getBoundingClientRect: () => ({ left: 600, top: 100, right: 880, bottom: 130, width: 280, height: 30 }) }
+  row?.props?.onPointerEnter?.({ pointerType: 'mouse', currentTarget: anchor })
+  instance.timers.find((entry) => entry.ms === 150 && entry.cleared === false)?.fn?.()
+  await instance.renderer.deepRender(instance.seat('cards'))
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const popover = firstByClass(tree, 'dsse-act-popover')
+  check('and its preview has no open-session control', byClass(popover, 'dsse-act-pop-ico').length === 2, String(byClass(popover, 'dsse-act-pop-ico').length))
+}
+
+{
+  // The injected browser-side jobs service takes `(sessionId, jobId)`, which is
+  // the opposite order from the server-side registry. A card that calls the
+  // injected service with the server order kills a job id that looks like a
+  // session — a failure the HTTP fallback cannot reveal.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = { ok: true, data: { panelSummary: true, monitorColumn: true, showActivityCard: true } }
+  const running = {
+    id: 'job-1', kind: 'job', title: 'npm run gate:mutate', status: 'running', live: true,
+    startedAt: 0, finishedAt: null, lastActivityAt: 0,
+    progress: { mode: 'indeterminate', silentMs: 0 },
+  }
+  routes['/api/ui-evolve/activity'] = { ok: true, data: { revision: 1, items: [running] } }
+  routes['/api/ui-evolve/activity-stream'] = { ok: true, data: { item: running, stream: { lines: [], progress: running.progress } } }
+  const killed = []
+  const instance = boot({
+    routes,
+    jobs: { kill: (sessionId, jobId) => { killed.push([sessionId, jobId]); return Promise.resolve('requested') } },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  let tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const row = byClass(tree, 'dsse-act-row')[0]
+  const anchor = { getBoundingClientRect: () => ({ left: 600, top: 100, right: 880, bottom: 130, width: 280, height: 30 }) }
+  row?.props?.onClick?.({ currentTarget: anchor })
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  firstByClass(tree, 'dsse-act-kill')?.props?.onClick?.()
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  firstByClass(tree, 'dsse-act-kill')?.props?.onClick?.()
+  await settle()
+  check('the injected job service is called with the session first', killed.length === 1 && killed[0][0] === 'session-a' && killed[0][1] === 'job-1', JSON.stringify(killed))
+}
+
+{
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = { ok: true, data: { panelSummary: true, monitorColumn: true, showActivityCard: false } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('turning the card off draws nothing', firstByClass(tree, 'dsse-act-card') === undefined)
+  check('and it asks the activity route not at all', instance.calls.some((row) => String(row.url).includes('/api/ui-evolve/activity')) === false, JSON.stringify(instance.calls.map((row) => row.url)))
 }
 
 report()

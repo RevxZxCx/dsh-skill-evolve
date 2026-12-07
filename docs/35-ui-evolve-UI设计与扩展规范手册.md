@@ -171,7 +171,33 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 **动效与偏好**
 
 - 新增动效一律 `140–220 ms`，最长不超过 `240 ms`；`prefers-reduced-motion` 与面板内 `reducedMotion` 取并集：根属性 `html[data-dsse-reduced-motion="true"]` 与四个根节点（`.dsse-monitor`、`.dsse-layer`、`.dsse-suggest`、`.dsse-ghost`）的 `data-reduced-motion` 同时可读。
-- `panel-prefs.json` 只保存无宿主设置行的纯 UI 偏好：`topCard`、`showSpeedBadge`、`suggestSurface`、`reducedMotion`；其余键仍走进程内 override。
+- `panel-prefs.json` 只保存无宿主设置行的纯 UI 偏好：`topCard`、`showSpeedBadge`、`showActivityCard`、`suggestSurface`、`reducedMotion`；其余键仍走进程内 override。
+
+### 4.6 「代理与任务」活动卡（docs/38 落地）
+
+**位置与去框**
+
+- 卡片插在 `.dsse-rail` 吸顶顶部卡之后、`技能与 MCP` 之前；空列表或 `showActivityCard: false` 时整卡返回 `null`（0 占位）。
+- 去框：18×18 无边框图标位 + `6px` 语义状态点 + `1px` 发丝分隔线；停止态压成单行 `min-height: 26px`。不做状态文字胶囊、不做工程术语。
+- 图标位动效：子代理活跃为轨道弧旋转（1.4s linear），后台任务活跃为脉冲呼吸环（1.8s）；停止态立刻停动画。
+
+**配色与 Token**
+
+- 全部颜色走宿主 `--dsw-*` 并带兜底色。警告色 **必须** 用 `--dsw-alias-state-warn-primary`（宿主没有 `--dsw-alias-state-warning-primary`）；品牌 `--dsw-alias-state-business-primary`、成功 `--dsw-alias-state-success-primary`、错误 `--dsw-alias-state-error-primary`。
+- 轨道/进度条只用 `transform` / `width` / `opacity`；HTMLElement 上禁止 `innerHTML`，所有正文、思考片段、日志与工具芯片都是 JSX 文本节点。
+
+**交互与浮层**
+
+- Hover 行 `150ms` 开、移出 `180ms` 关；浮层固定定位在列左侧，宽度 `260–360px`，头部 `36px` 纯图标栏（打开会话 / 钉住 / 关闭）。移入浮层取消关闭，移出重新计时。
+- 点击子代理走 `uiWorkspace.openSession(address)`，右侧小图标走 `sidebarRight.openResource(dsh-resource://subagentchat/session/...)`；外部子代理不提供本地跳转。
+- 点击后台任务钉住浮层；底部纯图标 `■` 第一次只进入 `2.5s` 二次确认（原地变红 `■ 确认`），第二次才调用 `jobs.kill(jobId, sessionId)`，无该服务时回退 `POST /activity { op: 'kill' }`。
+- 流式区显示 reasoning（左侧 2px 发丝引用）、正文与闪烁插入符；用户上滚时出现「回到底部」纯图标按钮。
+
+**省流与降级**
+
+- `/activity` 在列表非空时用 `after=<revision>` 长轮询；列表为空时停止长轮询，改为 `5s` 普通读。`document.visibilityState === 'hidden'` 时中止在途请求并停止计时器，回到前台立即刷新。
+- `/activity-stream` 只在 Hover 或钉住时每 `500ms` 拉取；关闭浮层即停止，后台标签页加倍间隔。
+- `reducedMotion` 或 `prefers-reduced-motion` 下冻结轨道/脉冲/插入符，但保留静态品牌指示环。
 
 ---
 

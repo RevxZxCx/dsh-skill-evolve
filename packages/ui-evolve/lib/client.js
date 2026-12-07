@@ -800,6 +800,7 @@ window.__ModuleLoader__.load({
    tertiary fill rather than naming a variable that would fall through. */
 .dsse-toggle[data-active="true"]:hover{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
 .dsse-rail{position:absolute;display:flex;flex-direction:column;gap:8px;overflow-y:auto;overflow-x:hidden;padding:0 2px 0 0;scrollbar-width:thin;font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-rail:empty{display:none}
 @keyframes dsse-card-enter{from{opacity:0;transform:translateY(10px) scale(0.975)}to{opacity:1;transform:translateY(0) scale(1)}}
 .dsse-rail[data-enter="true"] > *{animation:dsse-card-enter 280ms var(--dsse-ease-out,ease-out) both}
 .dsse-rail[data-enter="true"] > *:nth-child(2){animation-delay:45ms}
@@ -1732,6 +1733,113 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-quick-danger{margin-right:auto;border-color:var(--dsw-alias-state-error-primary, #d92d20);color:var(--dsw-alias-state-error-primary, #d92d20)}
 /* 特异性与 .dsse-btn:hover 相同，靠源序取胜太脆：写明两个类，挪位置也不会失效 */
 .dsse-quick-danger.dsse-btn:hover{background:var(--dsw-alias-interactive-bg-hover-danger, rgba(200,50,43,.08))}
+/* ==========================================================================
+   代理与任务（ActivityCard）—— 极简去框：无框图标位 + 6px 语义点 +
+   1px 发丝分隔线 + 纯图标操作。颜色全部走宿主 token 并带兜底色，警告色是
+   --dsw-alias-state-warn-primary（不是 warning-primary）。
+   ========================================================================== */
+.dsse-act-card{overflow:visible}
+.dsse-act-card .dsse-card-body{overflow:hidden}
+.dsse-act-wrap{position:relative;padding:5px 6px;box-sizing:border-box;max-height:310px;overflow-y:auto;overscroll-behavior:contain;transition:max-height 240ms var(--dsse-ease-out,ease-out);scrollbar-width:thin}
+.dsse-act-wrap[data-open="false"]{max-height:176px;overflow:hidden}
+.dsse-act-wrap[data-open="false"][data-has-more="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;pointer-events:none;z-index:1;background:linear-gradient(to bottom,transparent 0%,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 62%,transparent) 52%,var(--dsw-alias-bg-layer-1,#fff) 96%)}
+.dsse-act-wrap::-webkit-scrollbar{width:5px}
+.dsse-act-wrap::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:3px}
+.dsse-act-list{display:grid;gap:2px}
+.dsse-act-divider{height:1px;margin:3px 4px;background:var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-act-row{position:relative;display:flex;align-items:flex-start;gap:6px;min-width:0;padding:4px 6px 4px 8px;border:0;background:transparent;border-radius:7px;cursor:pointer;text-align:left;font:inherit;color:inherit;transition:background-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-act-row[data-settled="true"]{align-items:center;min-height:26px}
+.dsse-act-row::before{content:"";position:absolute;left:1px;top:5px;bottom:5px;width:2.5px;border-radius:99px;background:var(--dsw-alias-state-business-primary,#2f4bd8);transform:scaleY(0);opacity:0;transition:transform 180ms var(--dsse-ease-spring,ease),opacity 140ms}
+.dsse-act-row:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-act-row:hover::before{transform:scaleY(1);opacity:1}
+.dsse-act-row[data-pinned="true"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
+.dsse-act-row[data-pinned="true"]::before{transform:scaleY(1);opacity:1}
+.dsse-act-row:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
+.dsse-act-ico{position:relative;width:18px;height:18px;flex:0 0 18px;margin-top:1px;display:grid;place-items:center;color:var(--dsw-alias-label-tertiary,#8b92a1);transition:color 160ms}
+.dsse-act-row[data-settled="true"] .dsse-act-ico{margin-top:0}
+.dsse-act-ico svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-act-ico[data-live="true"]{color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-act-ico[data-status="stopping"]{color:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-ico[data-kind="subagent"][data-live="true"]::after{content:"";position:absolute;inset:-2px;border-radius:999px;border:1.5px solid transparent;border-top-color:var(--dsw-alias-state-business-primary,#2f4bd8);border-right-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,transparent);animation:dsse-act-orbit 1.4s linear infinite;pointer-events:none}
+.dsse-act-ico[data-kind="job"][data-live="true"]::after{content:"";position:absolute;inset:-1px;border-radius:999px;border:1.5px solid var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.55;animation:dsse-act-ring 1.8s var(--dsse-ease-out,ease-out) infinite;pointer-events:none}
+@keyframes dsse-act-orbit{to{transform:rotate(360deg)}}
+@keyframes dsse-act-ring{0%{transform:scale(.92);opacity:.65}75%,100%{transform:scale(1.42);opacity:0}}
+.dsse-act-dot{position:absolute;right:-1.5px;bottom:-1.5px;width:6px;height:6px;border-radius:999px;border:1.5px solid var(--dsw-alias-bg-layer-1,#fff);background:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-act-ico[data-live="true"] .dsse-act-dot{display:none}
+.dsse-act-dot[data-status="completed"]{background:var(--dsw-alias-state-success-primary,#1f7a4d)}
+.dsse-act-dot[data-status="failed"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-act-dot[data-status="killed"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-main{flex:1;min-width:0;display:grid;gap:2px}
+.dsse-act-top{display:flex;align-items:center;gap:5px;min-width:0}
+.dsse-act-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:500;line-height:1.35;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-act-row[data-settled="true"] .dsse-act-title{color:var(--dsw-alias-label-secondary,#5b6270);font-weight:450}
+.dsse-act-metric{flex:0 0 auto;font-size:10px;color:var(--dsw-alias-label-tertiary,#8b92a1);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
+.dsse-act-metric[data-live="true"]{color:var(--dsw-alias-state-business-primary,#2f4bd8);font-weight:500}
+.dsse-act-metric[data-tone="danger"]{color:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-act-metric[data-tone="warning"]{color:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-aside-btn{display:none;flex:0 0 auto;width:18px;height:18px;padding:0;border:0;border-radius:5px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-secondary,#5b6270);place-items:center;cursor:pointer;transition:color 120ms,background-color 120ms}
+.dsse-act-row[data-kind="subagent"][data-external="false"]:hover .dsse-act-aside-btn,.dsse-act-row[data-kind="subagent"][data-external="false"]:focus-within .dsse-act-aside-btn{display:inline-grid}
+.dsse-act-row[data-kind="subagent"][data-external="false"]:hover .dsse-act-metric{display:none}
+.dsse-act-aside-btn:hover{color:var(--dsw-alias-state-business-primary,#2f4bd8);background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
+.dsse-act-aside-btn svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-act-sub{display:flex;align-items:center;gap:5px;min-width:0;font-size:10.5px;line-height:1.3;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-act-sub-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-act-sub-text[data-mono="true"]{font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10px}
+.dsse-act-pulse{width:5px;height:5px;border-radius:50%;flex:0 0 auto;background:var(--dsw-alias-state-success-primary,#1f7a4d)}
+.dsse-act-pulse[data-stall="true"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-bar{position:relative;height:2px;width:100%;border-radius:999px;background:var(--dsw-alias-bg-layer-3,#eef0f4);overflow:hidden;margin-top:1px}
+.dsse-act-bar-fill{height:100%;border-radius:inherit;background:var(--dsw-alias-state-business-primary,#2f4bd8);transition:width 220ms var(--dsse-ease-out,ease-out)}
+.dsse-act-bar-fill[data-tone="warning"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-card .dsse-act-wrap[data-open="true"]{max-height:310px}
+
+/* 左侧弹出浮层：中性背景 + 发丝边线 + 纯图标头栏 + 原点感知动效 */
+.dsse-act-popover{position:fixed;z-index:80;width:360px;max-width:calc(100vw - 24px);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:11px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 16px 42px rgba(15,17,21,.16),0 2px 8px rgba(15,17,21,.05);display:flex;flex-direction:column;overflow:hidden;transform-origin:right center;animation:dsse-act-pop-in 160ms var(--dsse-ease-out,ease-out) both;font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);color:var(--dsw-alias-label-primary,#0f1115)}
+@keyframes dsse-act-pop-in{from{opacity:0;transform:scale(.96) translateX(6px)}to{opacity:1;transform:scale(1) translateX(0)}}
+.dsse-act-pop-head{display:flex;align-items:center;gap:7px;height:36px;padding:0 8px 0 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-act-pop-dot{width:6px;height:6px;border-radius:999px;flex:0 0 6px;background:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-act-pop-dot[data-status="running"]{background:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-act-pop-dot[data-status="stopping"],.dsse-act-pop-dot[data-status="killed"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-pop-dot[data-status="completed"]{background:var(--dsw-alias-state-success-primary,#1f7a4d)}
+.dsse-act-pop-dot[data-status="failed"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-act-pop-title{flex:1;min-width:0;font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-act-pop-actions{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto}
+.dsse-act-pop-ico{width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer;display:inline-grid;place-items:center;transition:background-color 120ms var(--dsse-ease-smooth,ease),color 120ms}
+.dsse-act-pop-ico:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-act-pop-ico[aria-pressed="true"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12));color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-act-pop-ico svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-act-pop-strip{padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));display:grid;gap:4px;font-size:11px}
+.dsse-act-pop-kv{display:flex;align-items:center;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+.dsse-act-pop-k{color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-act-pop-k[data-tone="warning"]{color:var(--dsw-alias-state-warn-primary,#b87314);font-weight:500}
+.dsse-act-pop-v{color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-act-pop-bar{height:3px;border-radius:999px;background:var(--dsw-alias-bg-layer-3,#eef0f4);overflow:hidden}
+.dsse-act-pop-bar-fill{height:100%;background:var(--dsw-alias-state-business-primary,#2f4bd8);border-radius:inherit;transition:width 220ms var(--dsse-ease-out,ease-out)}
+.dsse-act-pop-bar-fill[data-tone="warning"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-pop-bar-fill[data-tone="danger"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-act-pop-chip{display:inline-flex;align-items:center;padding:2px 6px;border-radius:5px;background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12));color:var(--dsw-alias-state-business-primary,#2f4bd8);font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-act-pop-viewport{position:relative;background:var(--dsw-alias-bg-base,#fff)}
+.dsse-act-pop-stream{max-height:220px;min-height:84px;overflow-y:auto;overscroll-behavior:contain;padding:8px 10px;font-size:11.5px;line-height:1.55;display:grid;gap:6px;scrollbar-width:thin}
+.dsse-act-pop-stream::-webkit-scrollbar{width:5px}
+.dsse-act-pop-stream::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:3px}
+.dsse-act-pop-reasoning{margin:0;padding:2px 0 2px 8px;border-left:2px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));color:var(--dsw-alias-label-tertiary,#8b92a1);font-style:italic;font-size:11px;white-space:pre-wrap;word-break:break-word}
+.dsse-act-pop-prose{margin:0;color:var(--dsw-alias-label-primary,#0f1115);white-space:pre-wrap;word-break:break-word}
+.dsse-act-pop-caret{display:inline-block;width:5px;height:12px;margin-left:2px;vertical-align:-2px;background:var(--dsw-alias-state-business-primary,#2f4bd8);border-radius:1px;animation:dsse-act-blink 900ms steps(2) infinite}
+@keyframes dsse-act-blink{0%,100%{opacity:1}50%{opacity:0}}
+.dsse-act-pop-log{margin:0;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.8px;line-height:1.5;color:var(--dsw-alias-label-primary,#0f1115);white-space:pre-wrap;word-break:break-word}
+.dsse-act-pop-empty{margin:0;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:11.5px}
+.dsse-act-pop-follow{position:absolute;right:10px;bottom:8px;z-index:2;display:inline-grid;width:24px;height:24px;padding:0;place-items:center;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:999px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-state-business-primary,#2f4bd8);cursor:pointer;box-shadow:0 3px 10px rgba(15,17,21,.14)}
+.dsse-act-pop-follow svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.dsse-act-pop-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:4px 8px 4px 10px;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));background:var(--dsw-alias-bg-layer-1,#fff);font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);font-variant-numeric:tabular-nums}
+.dsse-act-kill{height:24px;min-width:24px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:11px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;transition:background-color 140ms,color 140ms}
+.dsse-act-kill:hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 10%,transparent);color:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-act-kill[data-armed="true"]{background:var(--dsw-alias-state-error-primary,#c8322b);color:#fff;padding:0 8px}
+.dsse-act-kill svg{width:11px;height:11px;fill:currentColor}
+html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after,html[data-dsse-reduced-motion="true"] .dsse-act-pop-caret{animation:none!important}
+html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.7}
+@media (prefers-reduced-motion: reduce){
+  .dsse-act-ico[data-live="true"]::after,.dsse-act-pop-caret,.dsse-act-popover{animation:none!important;transition-duration:0.001ms!important}
+  .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.7}
+}
 @media (prefers-reduced-motion: reduce){
   .dsse-monitor,.dsse-monitor *,.dsse-monitor *::before,.dsse-monitor *::after,html[data-dsse-monitor="1"] [data-conversation-content] [data-conversation-scroll],.dsse-layer,.dsse-layer *,.dsse-layer *::before,.dsse-layer *::after,.dsse-suggest,.dsse-suggest *,.dsse-suggest *::before,.dsse-suggest *::after,.dsse-toggle,.dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
   .dsse-spot::before,.dsse-queue[data-pending="true"]::after,.dsse-queue[data-pending="true"] .dsse-count::after,.dsse-pill::after,.dsse-suggest-item::after,.dsse-spark,.dsse-ripple{display:none !important}
@@ -1840,6 +1948,31 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
      * @type {((address: string) => void) | undefined}
      */
     let openResource = undefined
+
+    /**
+     * Where a subagent row asks the host to switch to the child conversation.
+     *
+     * The host's own `dsh-client-ui-subagent` calls
+     * `ctx.uiWorkspace.openSession(address)`; publishing it here keeps this
+     * card on the same code path instead of inventing a second navigation.
+     * Absent on a host without the service, which is why the row falls back to
+     * the sidebar route.
+     *
+     * @type {((address: { parentSessionId: string, childSessionId: string, mode: string }) => void) | undefined}
+     */
+    let openSession = undefined
+
+    /**
+     * Where the kill control asks the host to stop a background job.
+     *
+     * `jobs.kill(jobId, caller)` checks ownership against the calling session,
+     * so this is a capability rather than a raw service handle. When absent,
+     * the card falls back to `POST /activity { op: 'kill' }`, which goes
+     * through the same check on the server.
+     *
+     * @type {((sessionId: string, jobId: string) => any) | undefined}
+     */
+    let killJob = undefined
 
     /**
      * Where a shortcut of kind `web` asks the host to open a tab.
@@ -4299,6 +4432,1009 @@ function openQuickUrl(value) {
      * @param {string} props.sessionId - the conversation to measure.
      * @returns {object} the element, or nothing on a host that cannot measure.
      */
+    // ------------------------------------------------------- 代理与任务 --
+    //
+    // The card and its popover. The data comes from `/activity` (a long poll)
+    // and `/activity-stream` (asked only while a row is hovered or pinned); the
+    // component owns presentation and the two host actions, never a second
+    // source of truth about what is running.
+
+    /** A stopped job's duration, in the panel's compact form. */
+    function activityDuration(ms) {
+      const seconds = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000))
+      if (seconds < 60) return `${seconds}s`
+      const minutes = Math.floor(seconds / 60)
+      return `${minutes}m${String(seconds % 60).padStart(2, '0')}s`
+    }
+
+    function ActivityGlyph(props) {
+      if (props?.kind === 'subagent') {
+        return jsxs('svg', {
+          viewBox: '0 0 24 24',
+          'aria-hidden': 'true',
+          children: [
+            jsx('circle', { cx: '6', cy: '6', r: '2.5' }),
+            jsx('circle', { cx: '18', cy: '6', r: '2.5' }),
+            jsx('circle', { cx: '12', cy: '18', r: '2.5' }),
+            jsx('path', { d: 'M6 8.5v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2' }),
+            jsx('path', { d: 'M12 13.5v2' }),
+          ],
+        })
+      }
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('rect', { x: '3', y: '4', width: '18', height: '16', rx: '2.5' }),
+          jsx('path', { d: 'M7 9l3 3-3 3' }),
+          jsx('path', { d: 'M12 15h5' }),
+        ],
+      })
+    }
+
+    function ActivityAsideGlyph() {
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }),
+          jsx('path', { d: 'M15 4v16' }),
+        ],
+      })
+    }
+
+    function ActivityStopGlyph() {
+      return jsx('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('rect', { x: '6', y: '6', width: '12', height: '12', rx: '2' }) })
+    }
+
+    function ActivityOpenGlyph() {
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('path', { d: 'M14 5h5v5' }),
+          jsx('path', { d: 'M10 14L19 5' }),
+          jsx('path', { d: 'M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5' }),
+        ],
+      })
+    }
+
+    function ActivityPinGlyph() {
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('path', { d: 'M12 17v5' }),
+          jsx('path', { d: 'M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z' }),
+        ],
+      })
+    }
+
+    function ActivityCloseGlyph() {
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('path', { d: 'M18 6L6 18' }),
+          jsx('path', { d: 'M6 6l12 12' }),
+        ],
+      })
+    }
+
+    function ActivityFollowGlyph() {
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('path', { d: 'M12 5v14' }),
+          jsx('path', { d: 'M19 12l-7 7-7-7' }),
+        ],
+      })
+    }
+
+    /**
+     * The one-line summary a row shows under its title.
+     *
+     * @param {object} item - one list item.
+     * @param {number} now - the render clock.
+     * @returns {{ text: string, mono: boolean, pulse: boolean, stall: boolean } | null} the subline.
+     */
+    function activitySubline(item, now) {
+      if (item.kind === 'subagent') {
+        if (item.phase === 'tool' && typeof item.activeTool === 'string' && item.activeTool.length > 0) {
+          return { text: `▸ ${item.activeTool}`, mono: true, pulse: false, stall: false }
+        }
+        return { text: item.summary === undefined || item.summary === '' ? '…' : item.summary, mono: false, pulse: false, stall: false }
+      }
+      const progress = item.progress ?? { mode: 'indeterminate' }
+      if (item.status === 'stopping') return { text: '终止中…', mono: false, pulse: true, stall: true }
+      if (progress.mode === 'determinate') {
+        const fraction = typeof progress.current === 'number' && typeof progress.total === 'number'
+          ? `${progress.current}/${progress.total}`
+          : `${progress.percent}%`
+        const text = typeof progress.label === 'string' && progress.label.length > 0
+          ? `${progress.label} · ${fraction}`
+          : fraction
+        return { text, mono: false, pulse: false, stall: false }
+      }
+      const silentSeconds = Math.floor((Number.isFinite(progress.silentMs) ? progress.silentMs : now - item.lastActivityAt) / 1000)
+      const latest = typeof item.latestLine === 'string' && item.latestLine.length > 0 ? item.latestLine : `${silentSeconds}s`
+      return { text: latest, mono: true, pulse: true, stall: silentSeconds >= 60 }
+    }
+
+    /**
+     * The right-hand reading: a duration, a percentage, or an outcome.
+     *
+     * @param {object} item - one list item.
+     * @param {number} now - the render clock.
+     * @returns {{ text: string, tone: string }} the metric.
+     */
+    function activityMetric(item, now) {
+      const live = item.live === true
+      if (item.kind === 'subagent') {
+        const ended = Number.isFinite(item.finishedAt) ? item.finishedAt : now
+        return { text: activityDuration((live ? now : ended) - item.startedAt), tone: '' }
+      }
+      const progress = item.progress ?? {}
+      if (live === true) {
+        if (item.status === 'stopping') return { text: '终止中', tone: 'warning' }
+        if (progress.mode === 'determinate' && typeof progress.percent === 'number') {
+          const eta = typeof progress.etaMs === 'number' && progress.etaMs > 0 ? ` · ~${activityDuration(progress.etaMs)}` : ''
+          return { text: `${progress.percent}%${eta}`, tone: '' }
+        }
+        const silent = Number.isFinite(progress.silentMs) ? progress.silentMs : now - item.lastActivityAt
+        return { text: activityDuration(now - item.startedAt), tone: silent >= 60000 ? 'warning' : '' }
+      }
+      const ended = Number.isFinite(item.finishedAt) ? item.finishedAt : now
+      return {
+        text: item.detail === undefined || item.detail === '' ? activityDuration(ended - item.startedAt) : item.detail,
+        tone: item.status === 'failed' ? 'danger' : item.status === 'killed' ? 'warning' : '',
+      }
+    }
+
+    /**
+     * Whether this item is still moving.
+     *
+     * @param {object} item - one list item.
+     * @returns {boolean} true for running/stopping.
+     */
+    function activityLive(item) {
+      return item.live === true || item.status === 'running' || item.status === 'stopping'
+    }
+
+    /**
+     * The address and sidebar URI a subagent row opens.
+     *
+     * The host's own subagent client builds exactly these two values; copying
+     * the construction here keeps this card on the host's navigation path.
+     *
+     * @param {object} item - the item.
+     * @param {string} parentSessionId - the conversation the card belongs to.
+     * @returns {{ address: object, uri: string }} both forms.
+     */
+    function activityTarget(item, parentSessionId) {
+      const parent = typeof item.parentSessionId === 'string' && item.parentSessionId.length > 0
+        ? item.parentSessionId
+        : parentSessionId
+      const mode = typeof item.mode === 'string' && (item.mode === 'one-shot' || item.mode === 'continuable')
+        ? item.mode
+        : 'unknown'
+      return {
+        address: { parentSessionId: parent, childSessionId: item.id, mode },
+        uri: `dsh-resource://subagentchat/session/${encodeURIComponent(item.id)}?parent=${encodeURIComponent(parent)}&mode=${encodeURIComponent(mode)}`,
+      }
+    }
+
+    /**
+     * The subagent/job card.
+     *
+     * Three deliberate constraints, all from `docs/35`:
+     *   - off is off at the source: `enabled === false` returns before any
+     *     request is made, so no timer or long poll survives the switch;
+     *   - empty is absent: a session with nothing running draws no card, not an
+     *     empty one;
+     *   - text is text: every streamed fragment and log line is a JSX text
+     *     node, never `innerHTML`.
+     *
+     * @param {object} props - props.
+     * @param {string} props.sessionId - the conversation to describe.
+     * @param {boolean} [props.enabled] - the `showActivityCard` setting.
+     * @returns {any} the card and its popover, or null.
+     */
+    function ActivityCard(props) {
+      const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+      const enabled = props.enabled !== false
+      const [model, setModel] = React.useState({ items: [], revision: null })
+      const [expanded, setExpanded] = React.useState(false)
+      const [hoverId, setHoverId] = React.useState(null)
+      const [pinnedId, setPinnedId] = React.useState(null)
+      const [armedKillId, setArmedKillId] = React.useState(null)
+      const [stream, setStream] = React.useState(undefined)
+      const [follow, setFollow] = React.useState(false)
+      const [pos, setPos] = React.useState({ left: 12, top: 12, width: 360 })
+      const [, setClock] = React.useState(0)
+      const cardRef = React.useRef(null)
+      const popoverRef = React.useRef(null)
+      const anchorRef = React.useRef(null)
+      const streamBoxRef = React.useRef(null)
+      const requestRef = React.useRef(0)
+      const revisionRef = React.useRef(null)
+      const askRef = React.useRef(null)
+      const openTimer = React.useRef(null)
+      const closeTimer = React.useRef(null)
+      const armTimer = React.useRef(null)
+      const userScrolled = React.useRef(false)
+
+      const cancelHoverTimers = () => {
+        if (openTimer.current !== null) { clearTimeout(openTimer.current); openTimer.current = null }
+        if (closeTimer.current !== null) { clearTimeout(closeTimer.current); closeTimer.current = null }
+      }
+      const clearArmedKill = () => {
+        if (armTimer.current !== null) { clearTimeout(armTimer.current); armTimer.current = null }
+        setArmedKillId(null)
+      }
+
+      // The list: a long poll while there is something to watch, and a plain
+      // read every five seconds while the card is empty (the only way to learn
+      // that something started). A background tab does neither.
+      React.useEffect(() => {
+        if (enabled === false || sessionId === '') {
+          setModel({ items: [], revision: null })
+          return undefined
+        }
+        let live = true
+        let timer = null
+        let pending = null
+        const hiddenNow = () => {
+          try {
+            return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+          } catch {
+            return false
+          }
+        }
+        let hidden = hiddenNow()
+        revisionRef.current = null
+        setModel({ items: [], revision: null })
+        setExpanded(false)
+        setHoverId(null)
+        setPinnedId(null)
+        setStream(undefined)
+        setFollow(false)
+        userScrolled.current = false
+        cancelHoverTimers()
+
+        const schedule = (ms) => {
+          if (live === false || hidden === true) return
+          if (timer !== null) { clearTimeout(timer); timer = null }
+          timer = setTimeout(ask, ms)
+        }
+        const ask = async () => {
+          if (live === false || hidden === true) return
+          if (timer !== null) { clearTimeout(timer); timer = null }
+          const ticket = ++requestRef.current
+          const after = revisionRef.current
+          const query = after === null ? '' : `&after=${after}`
+          const controller = new AbortController()
+          pending = controller
+          try {
+            const answer = await call(`/activity?agent=${encodeURIComponent(sessionId)}${query}`, { signal: controller.signal })
+            if (live === false || ticket !== requestRef.current) return
+            const items = Array.isArray(answer?.items) ? answer.items : []
+            if (typeof answer?.revision === 'number' && Number.isFinite(answer.revision)) revisionRef.current = answer.revision
+            setModel({ items, revision: revisionRef.current })
+            schedule(items.length > 0 && typeof revisionRef.current === 'number' ? 0 : 5000)
+          } catch {
+            if (live === true) schedule(4000)
+          } finally {
+            if (pending === controller) pending = null
+          }
+        }
+        askRef.current = ask
+        const onVisibility = () => {
+          hidden = hiddenNow()
+          if (hidden === true) {
+            if (timer !== null) { clearTimeout(timer); timer = null }
+            if (pending !== null) { pending.abort(); pending = null }
+            return
+          }
+          ask()
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', onVisibility)
+        }
+        if (hidden === false) ask()
+        return () => {
+          live = false
+          if (timer !== null) clearTimeout(timer)
+          if (pending !== null) pending.abort()
+          if (askRef.current === ask) askRef.current = null
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('visibilitychange', onVisibility)
+          }
+        }
+      }, [sessionId, enabled])
+
+      // A second-resolution clock only while there is a card to date. Nothing
+      // in the data changes, so a duration would otherwise freeze between list
+      // reads — and a frozen stopwatch reads as a hung job.
+      const visibleCount = model.items.length
+      React.useEffect(() => {
+        if (enabled === false || visibleCount === 0) return undefined
+        const timer = setInterval(() => setClock((value) => value + 1), 1000)
+        return () => clearInterval(timer)
+      }, [enabled, visibleCount])
+
+      React.useEffect(() => () => {
+        cancelHoverTimers()
+        if (armTimer.current !== null) clearTimeout(armTimer.current)
+      }, [])
+
+      const targetId = pinnedId !== null ? pinnedId : hoverId
+      const target = targetId === null ? null : (model.items.find((item) => item.id === targetId) ?? null)
+
+      // A pinned item can be evicted by the server's own FIFO or TTL. Leaving
+      // the id pinned would block every later hover (the hover guard reads
+      // "something is pinned"), so the pin is released with its subject.
+      React.useEffect(() => {
+        if (pinnedId !== null && model.items.some((item) => item.id === pinnedId) === false) {
+          setPinnedId(null)
+          setHoverId(null)
+        }
+        if (hoverId !== null && model.items.some((item) => item.id === hoverId) === false) {
+          setHoverId(null)
+        }
+      }, [model.items, pinnedId, hoverId])
+
+      // Escape and a click outside the card/popover close the preview. The
+      // dialog is pinned by design, so without these two the only way out is
+      // the small close icon — the prototype and docs/35 both ask for the
+      // keyboard/click-away pair. A click on a row is left to the row: it
+      // already means "pin this one" or "open this subagent".
+      React.useEffect(() => {
+        if (target === null) return undefined
+        const close = () => {
+          setPinnedId(null)
+          setHoverId(null)
+          clearArmedKill()
+        }
+        const onKeyDown = (event) => {
+          if (event?.key !== 'Escape') return
+          // The host's own Escape shortcut stops the running turn from a
+          // `window` bubble-phase listener that honours `defaultPrevented`.
+          // This dialog is not `aria-modal`, so the host does not treat it as
+          // a modal: without consuming the key, closing the preview while the
+          // composer has focus would also cancel the turn.
+          if (typeof event.preventDefault === 'function') event.preventDefault()
+          if (typeof event.stopPropagation === 'function') event.stopPropagation()
+          close()
+        }
+        const onPointerDown = (event) => {
+          const node = event?.target
+          const popover = popoverRef.current
+          const card = cardRef.current
+          if (popover !== null && popover !== undefined && typeof popover.contains === 'function' && popover.contains(node) === true) return
+          if (card !== null && card !== undefined && typeof card.contains === 'function' && card.contains(node) === true) return
+          close()
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('keydown', onKeyDown)
+          document.addEventListener('pointerdown', onPointerDown)
+        }
+        return () => {
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('keydown', onKeyDown)
+            document.removeEventListener('pointerdown', onPointerDown)
+          }
+        }
+      }, [target === null ? '' : target.id])
+
+      // The stream route is asked only while there is a target. It returns the
+      // full capped tail; the list route deliberately does not.
+      React.useEffect(() => {
+        if (enabled === false || target === null) {
+          setStream(undefined)
+          return undefined
+        }
+        let live = true
+        let timer = null
+        let pending = null
+        const itemId = target.id
+        const kind = target.kind
+        const hiddenNow = () => {
+          try {
+            return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+          } catch {
+            return false
+          }
+        }
+        let hidden = hiddenNow()
+        userScrolled.current = false
+        setFollow(false)
+        // A re-run for the same row (the list just learned it settled) keeps
+        // the tail already on screen; a different row starts blank.
+        setStream((previous) => (previous !== undefined && previous.id === itemId ? previous : undefined))
+        const schedule = (ms) => {
+          if (live === false || hidden === true) return
+          if (timer !== null) clearTimeout(timer)
+          timer = setTimeout(tick, ms)
+        }
+        const tick = async () => {
+          if (live === false || hidden === true) return
+          if (timer !== null) {
+            clearTimeout(timer)
+            timer = null
+          }
+          const controller = new AbortController()
+          pending = controller
+          try {
+            const answer = await call(
+              `/activity-stream?agent=${encodeURIComponent(sessionId)}&kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(itemId)}`,
+              { signal: controller.signal },
+            )
+            if (live === false) return
+            setStream({ id: itemId, ...answer })
+          } catch {
+            /* a card that cannot read its stream keeps its summary */
+          } finally {
+            if (pending === controller) pending = null
+          }
+          if (live === false || hidden === true) return
+          // A stopped row will not change again. One read is the whole answer,
+          // and a 500ms poll on it would be traffic nobody can use.
+          if (target.live === false) return
+          schedule(500)
+        }
+        const onVisibility = () => {
+          const next = hiddenNow()
+          if (next === true) {
+            hidden = true
+            if (timer !== null) {
+              clearTimeout(timer)
+              timer = null
+            }
+            if (pending !== null) { pending.abort(); pending = null }
+            return
+          }
+          if (hidden === true) {
+            hidden = false
+            tick()
+          }
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', onVisibility)
+        }
+        if (hidden === false) tick()
+        return () => {
+          live = false
+          if (timer !== null) clearTimeout(timer)
+          if (pending !== null) pending.abort()
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('visibilitychange', onVisibility)
+          }
+        }
+      }, [
+        target === null ? '' : target.id,
+        target === null ? '' : target.kind,
+        target === null ? '' : String(target.live),
+        sessionId,
+        enabled,
+      ])
+
+      // Position the fixed popover to the left of the column, clamped to the
+      // viewport. Re-run on every list update because a row's top moves with
+      // the fold and with rows above it arriving.
+      React.useEffect(() => {
+        if (target === null) return
+        const anchor = anchorRef.current
+        const card = cardRef.current
+        let anchorRect
+        let cardRect
+        try {
+          anchorRect = anchor?.getBoundingClientRect?.()
+          cardRect = card?.getBoundingClientRect?.()
+        } catch {
+          return
+        }
+        const leftEdge = Number.isFinite(cardRect?.left) ? cardRect.left : 360
+        const width = Math.max(260, Math.min(360, leftEdge - 24))
+        const left = Math.max(12, leftEdge - width - 10)
+        const viewport = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 800
+        const top = Math.max(12, Math.min(viewport - 340, Number.isFinite(anchorRect?.top) ? anchorRect.top - 10 : 12))
+        setPos((previous) => (
+          previous.left === left && previous.top === top && previous.width === width
+            ? previous
+            : { left, top, width }
+        ))
+      }, [target === null ? '' : target.id, model.items, expanded, pinnedId])
+
+      // Keep the stream pinned to its newest line unless the reader scrolled up.
+      React.useEffect(() => {
+        const box = streamBoxRef.current
+        if (box === null || box === undefined) return
+        if (userScrolled.current === false) box.scrollTop = box.scrollHeight
+      }, [stream])
+
+      if (enabled === false || model.items.length === 0) return null
+
+      const now = Date.now()
+      const active = model.items.filter(activityLive).sort((a, b) => a.startedAt - b.startedAt)
+      const settled = model.items.filter((item) => activityLive(item) === false).sort((a, b) => {
+        const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
+        const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt
+        return bAt - aAt
+      })
+      const total = active.length + settled.length
+      const folded = total > 4 && expanded === false
+
+      const openTarget = (item, aside) => {
+        if (item.external === true) return
+        const { address, uri } = activityTarget(item, sessionId)
+        if (aside === true) {
+          if (typeof openResource !== 'function') return
+          try { openResource(uri, { kind: 'subagentchat', preferNewPane: true }) } catch { /* a sidebar with no adopted conversation */ }
+          return
+        }
+        if (typeof openSession === 'function') {
+          try { openSession(address); return } catch { /* fall through to the sidebar */ }
+        }
+        if (typeof openResource !== 'function') return
+        try { openResource(uri, { kind: 'subagentchat', preferNewPane: true }) } catch { /* nothing else to try */ }
+      }
+
+      const handleRowClick = (item, element) => {
+        if (item.kind === 'subagent') {
+          openTarget(item, false)
+          setPinnedId(null)
+          setHoverId(null)
+          clearArmedKill()
+          return
+        }
+        if (pinnedId === item.id) {
+          setPinnedId(null)
+          setHoverId(null)
+          clearArmedKill()
+          return
+        }
+        cancelHoverTimers()
+        anchorRef.current = element
+        setPinnedId(item.id)
+        setHoverId(item.id)
+        userScrolled.current = false
+        clearArmedKill()
+      }
+
+      const scheduleHoverOpen = (item, element) => {
+        cancelHoverTimers()
+        if (pinnedId !== null && pinnedId !== item.id) return
+        if (hoverId === item.id) {
+          anchorRef.current = element
+          return
+        }
+        openTimer.current = setTimeout(() => {
+          openTimer.current = null
+          anchorRef.current = element
+          userScrolled.current = false
+          setHoverId(item.id)
+        }, 150)
+      }
+      const scheduleHoverClose = () => {
+        cancelHoverTimers()
+        if (pinnedId !== null) return
+        closeTimer.current = setTimeout(() => {
+          closeTimer.current = null
+          setHoverId(null)
+        }, 180)
+      }
+      const doKill = async (item) => {
+        clearArmedKill()
+        if (item.status !== 'running') return
+        setModel((previous) => ({
+          ...previous,
+          items: previous.items.map((entry) => (entry.id === item.id ? { ...entry, status: 'stopping', live: true } : entry)),
+        }))
+        try {
+          if (typeof killJob === 'function') {
+            // The browser-side `jobs` service takes `(sessionId, jobId)` and
+            // returns a promise; an unhandled rejection here would surface as
+            // an uncaught promise rather than as a failed kill.
+            const request = killJob(sessionId, item.id)
+            if (request !== null && typeof request?.catch === 'function') request.catch(() => {})
+          } else {
+            // The route reads its session from the query, not from the body:
+            // the same `agent` requirement every other route has.
+            await call(`/activity?agent=${encodeURIComponent(sessionId)}`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ op: 'kill', agent: sessionId, jobId: item.id }),
+            })
+          }
+        } catch {
+          /* the next read tells the truth; a failed kill leaves the row live */
+        }
+        if (typeof askRef.current === 'function') askRef.current()
+      }
+      const armKill = (item) => {
+        if (armedKillId !== item.id) {
+          clearArmedKill()
+          setArmedKillId(item.id)
+          armTimer.current = setTimeout(() => {
+            armTimer.current = null
+            setArmedKillId(null)
+          }, 2500)
+          return
+        }
+        void doKill(item)
+      }
+
+      const row = (item) => {
+        const live = activityLive(item)
+        const metric = activityMetric(item, now)
+        const subline = live ? activitySubline(item, now) : null
+        const progress = item.progress ?? {}
+        return jsxs('div', {
+          key: item.id,
+          className: 'dsse-act-row',
+          role: 'button',
+          tabIndex: 0,
+          'data-id': item.id,
+          'data-kind': item.kind,
+          'data-settled': live ? 'false' : 'true',
+          'data-external': item.external === true ? 'true' : 'false',
+          'data-pinned': pinnedId === item.id ? 'true' : 'false',
+          onPointerEnter: (event) => {
+            if (event?.pointerType === 'touch') return
+            scheduleHoverOpen(item, event.currentTarget)
+          },
+          onPointerLeave: (event) => {
+            if (event?.pointerType === 'touch') return
+            scheduleHoverClose()
+          },
+          onClick: (event) => handleRowClick(item, event?.currentTarget),
+          onKeyDown: (event) => {
+            if (event?.key !== 'Enter' && event?.key !== ' ' && event?.key !== 'Spacebar') return
+            if (typeof event.preventDefault === 'function') event.preventDefault()
+            handleRowClick(item, event?.currentTarget)
+          },
+          children: [
+            jsxs('span', {
+              className: 'dsse-act-ico',
+              'data-kind': item.kind,
+              'data-live': live ? 'true' : 'false',
+              'data-status': item.status,
+              children: [
+                jsx(ActivityGlyph, { kind: item.kind }),
+                jsx('span', { className: 'dsse-act-dot', 'data-status': item.status }),
+              ],
+            }),
+            jsxs('div', {
+              className: 'dsse-act-main',
+              children: [
+                jsxs('div', {
+                  className: 'dsse-act-top',
+                  children: [
+                    jsx('span', { className: 'dsse-act-title', title: item.title, children: item.title }),
+                    jsx('span', {
+                      className: 'dsse-act-metric',
+                      'data-live': live ? 'true' : 'false',
+                      'data-tone': metric.tone === '' ? undefined : metric.tone,
+                      children: metric.text,
+                    }),
+                    item.kind === 'subagent' && item.external !== true
+                      ? jsx('button', {
+                          type: 'button',
+                          className: 'dsse-act-aside-btn',
+                          title: '在右侧分栏打开',
+                          'aria-label': `在右侧分栏打开 ${item.title}`,
+                          onClick: (event) => {
+                            if (typeof event?.stopPropagation === 'function') event.stopPropagation()
+                            openTarget(item, true)
+                          },
+                          children: jsx(ActivityAsideGlyph, {}),
+                        })
+                      : null,
+                  ],
+                }),
+                subline === null
+                  ? null
+                  : jsxs('div', {
+                      className: 'dsse-act-sub',
+                      children: [
+                        subline.pulse === true
+                          ? jsx('span', { className: 'dsse-act-pulse', 'data-stall': subline.stall ? 'true' : 'false' })
+                          : null,
+                        jsx('span', {
+                          className: 'dsse-act-sub-text',
+                          'data-mono': subline.mono ? 'true' : 'false',
+                          children: subline.text,
+                        }),
+                      ],
+                    }),
+                item.kind === 'job' && live && progress.mode === 'determinate'
+                  ? jsx('div', {
+                      className: 'dsse-act-bar',
+                      children: jsx('div', {
+                        className: 'dsse-act-bar-fill',
+                        'data-tone': item.status === 'stopping' ? 'warning' : undefined,
+                        style: { width: `${Math.max(2, Math.min(100, Number.isFinite(progress.percent) ? progress.percent : 0))}%` },
+                      }),
+                    })
+                  : null,
+              ],
+            }),
+          ],
+        })
+      }
+
+      const rows = []
+      for (const item of active) rows.push(row(item))
+      if (active.length > 0 && settled.length > 0) {
+        rows.push(jsx('div', { key: 'divider', className: 'dsse-act-divider' }))
+      }
+      for (const item of settled) rows.push(row(item))
+
+      const card = jsxs('section', {
+        ref: cardRef,
+        className: 'dsse-card dsse-spot dsse-act-card',
+        'aria-label': '代理与任务',
+        children: [
+          jsxs('header', {
+            className: 'dsse-card-head',
+            children: [
+              jsx('h3', { className: 'dsse-card-title', children: '代理与任务' }),
+              jsx('span', {
+                className: 'dsse-card-meta',
+                children: active.length > 0 ? `${active.length} 运行` : `${settled.length} 条`,
+              }),
+              total > 4
+                ? jsxs('button', {
+                    type: 'button',
+                    className: 'dsse-head-toggle',
+                    'aria-expanded': expanded ? 'true' : 'false',
+                    title: expanded ? '收起停用项' : `展开全部 ${total} 项`,
+                    onClick: () => setExpanded((value) => value === false),
+                    children: [
+                      jsx('span', { children: expanded ? '收起' : `+${total - 4}` }),
+                      jsx(Icon, { name: 'chevron', up: expanded }),
+                    ],
+                  })
+                : null,
+            ],
+          }),
+          jsx('div', {
+            className: 'dsse-card-body',
+            'data-flush': 'true',
+            children: jsx('div', {
+              className: 'dsse-act-wrap',
+              'data-open': folded ? 'false' : 'true',
+              'data-has-more': folded ? 'true' : 'false',
+              children: jsx('div', { className: 'dsse-act-list', children: rows }),
+            }),
+          }),
+        ],
+      })
+
+      if (target === null) return card
+
+      // The stream payload's own item is only trusted when it names the same
+      // row: a late answer for a row the reader has already left must not turn
+      // a job's popover into a subagent's (or the other way round).
+      const view = stream !== undefined && stream.id === target.id && stream.item?.id === target.id ? stream.item : target
+      const viewStream = stream !== undefined && stream.id === target.id ? stream.stream : undefined
+      const live = activityLive(view)
+      const isPinned = pinnedId === view.id
+      const popProgress = view.kind === 'job'
+        ? (viewStream?.progress ?? view.progress ?? { mode: 'indeterminate' })
+        : null
+      const duration = activityDuration((live ? now : (Number.isFinite(view.finishedAt) ? view.finishedAt : now)) - view.startedAt)
+      const footMeta = view.kind === 'job' && live === false && typeof view.detail === 'string' && view.detail.length > 0
+        ? `${duration} · ${view.detail}`
+        : duration
+
+      const strip = []
+      if (view.kind === 'subagent') {
+        if (live === true && view.phase === 'tool' && typeof view.activeTool === 'string' && view.activeTool.length > 0) {
+          strip.push(jsx('div', { key: 'tool', className: 'dsse-act-pop-chip', children: `▸ ${view.activeTool}` }))
+        }
+      } else if (popProgress !== null) {
+        if (popProgress.mode === 'determinate' && typeof popProgress.percent === 'number') {
+          const fraction = typeof popProgress.current === 'number' && typeof popProgress.total === 'number'
+            ? `${popProgress.current}/${popProgress.total} · ${popProgress.percent}%`
+            : `${popProgress.percent}%`
+          strip.push(jsxs('div', {
+            key: 'kv',
+            className: 'dsse-act-pop-kv',
+            children: [
+              jsx('span', { className: 'dsse-act-pop-k', children: fraction }),
+              jsx('span', {
+                className: 'dsse-act-pop-v',
+                children: live === true && typeof popProgress.etaMs === 'number' && popProgress.etaMs > 0
+                  ? `~${activityDuration(popProgress.etaMs)}`
+                  : (popProgress.label ?? ''),
+              }),
+            ],
+          }))
+          strip.push(jsx('div', {
+            key: 'bar',
+            className: 'dsse-act-pop-bar',
+            children: jsx('div', {
+              className: 'dsse-act-pop-bar-fill',
+              'data-tone': view.status === 'stopping' ? 'warning' : view.status === 'failed' ? 'danger' : undefined,
+              style: { width: `${Math.max(0, Math.min(100, popProgress.percent))}%` },
+            }),
+          }))
+        } else if (live === true) {
+          const silentSeconds = Math.floor((Number.isFinite(popProgress.silentMs) ? popProgress.silentMs : now - view.lastActivityAt) / 1000)
+          strip.push(jsxs('div', {
+            key: 'kv',
+            className: 'dsse-act-pop-kv',
+            children: [
+              jsx('span', {
+                className: 'dsse-act-pop-k',
+                'data-tone': silentSeconds >= 60 ? 'warning' : undefined,
+                children: silentSeconds >= 60 ? `静默 ${silentSeconds}s` : `${silentSeconds}s 前输出`,
+              }),
+              jsx('span', {
+                className: 'dsse-act-pop-v',
+                children: typeof popProgress.historyMedianMs === 'number' ? `上次 ~${activityDuration(popProgress.historyMedianMs)}` : '',
+              }),
+            ],
+          }))
+        }
+      }
+
+      const streamChildren = []
+      if (view.kind === 'subagent') {
+        if (view.streamAvailable !== true) {
+          streamChildren.push(jsx('p', { key: 'empty', className: 'dsse-act-pop-empty', children: '无本地实时流' }))
+        } else {
+          const reasoning = viewStream?.reasoning ?? ''
+          const text = viewStream?.text ?? ''
+          if (reasoning.length > 0) {
+            streamChildren.push(jsx('p', { key: 'reasoning', className: 'dsse-act-pop-reasoning', children: reasoning }))
+          }
+          streamChildren.push(jsxs('p', {
+            key: 'prose',
+            className: 'dsse-act-pop-prose',
+            children: [
+              text.length > 0 ? text : '…',
+              live === true && view.phase === 'writing'
+                ? jsx('span', { className: 'dsse-act-pop-caret', 'aria-hidden': 'true' })
+                : null,
+            ],
+          }))
+        }
+      } else {
+        const lines = Array.isArray(viewStream?.lines) ? viewStream.lines : []
+        streamChildren.push(jsx('pre', {
+          key: 'log',
+          className: 'dsse-act-pop-log',
+          children: lines.length > 0 ? lines.join('\n') : '…',
+        }))
+      }
+
+      const popover = jsxs('div', {
+        ref: popoverRef,
+        className: 'dsse-act-popover',
+        role: 'dialog',
+        'aria-label': '代理与任务详情',
+        style: { left: `${pos.left}px`, top: `${pos.top}px`, width: `${pos.width}px` },
+        onPointerEnter: () => cancelHoverTimers(),
+        onPointerLeave: () => scheduleHoverClose(),
+        children: [
+          jsxs('header', {
+            className: 'dsse-act-pop-head',
+            children: [
+              jsx('span', { className: 'dsse-act-pop-dot', 'data-status': view.status }),
+              jsx('div', { className: 'dsse-act-pop-title', title: view.title, children: view.title }),
+              jsxs('div', {
+                className: 'dsse-act-pop-actions',
+                children: [
+                  view.kind === 'subagent' && view.external !== true
+                    ? jsx('button', {
+                        type: 'button',
+                        className: 'dsse-act-pop-ico',
+                        title: '打开子代理会话',
+                        'aria-label': '打开子代理会话',
+                        onClick: () => openTarget(view, false),
+                        children: jsx(ActivityOpenGlyph, {}),
+                      })
+                    : null,
+                  jsx('button', {
+                    type: 'button',
+                    className: 'dsse-act-pop-ico',
+                    'aria-pressed': isPinned ? 'true' : 'false',
+                    title: isPinned ? '取消钉住' : '钉住',
+                    'aria-label': isPinned ? '取消钉住' : '钉住',
+                    onClick: () => {
+                      if (isPinned === true) {
+                        setPinnedId(null)
+                        setHoverId(null)
+                        clearArmedKill()
+                      } else {
+                        cancelHoverTimers()
+                        anchorRef.current = cardRef.current?.querySelector?.(`[data-id="${view.id}"]`) ?? anchorRef.current
+                        setPinnedId(view.id)
+                        setHoverId(view.id)
+                        userScrolled.current = false
+                      }
+                    },
+                    children: jsx(ActivityPinGlyph, {}),
+                  }),
+                  jsx('button', {
+                    type: 'button',
+                    className: 'dsse-act-pop-ico',
+                    title: '关闭',
+                    'aria-label': '关闭',
+                    onClick: () => {
+                      setPinnedId(null)
+                      setHoverId(null)
+                      clearArmedKill()
+                    },
+                    children: jsx(ActivityCloseGlyph, {}),
+                  }),
+                ],
+              }),
+            ],
+          }),
+          strip.length === 0 ? null : jsx('div', { className: 'dsse-act-pop-strip', children: strip }),
+          jsxs('div', {
+            className: 'dsse-act-pop-viewport',
+            children: [
+              jsx('div', {
+                ref: streamBoxRef,
+                className: 'dsse-act-pop-stream',
+                onScroll: (event) => {
+                  const box = event?.currentTarget
+                  if (box === null || box === undefined) return
+                  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 18
+                  userScrolled.current = atBottom === false
+                  setFollow(atBottom === false)
+                },
+                children: streamChildren,
+              }),
+              follow === false
+                ? null
+                : jsx('button', {
+                    type: 'button',
+                    className: 'dsse-act-pop-follow',
+                    title: '回到底部',
+                    'aria-label': '回到底部',
+                    onClick: () => {
+                      userScrolled.current = false
+                      setFollow(false)
+                      const box = streamBoxRef.current
+                      if (box !== null && box !== undefined) box.scrollTop = box.scrollHeight
+                    },
+                    children: jsx(ActivityFollowGlyph, {}),
+                  }),
+            ],
+          }),
+          jsxs('footer', {
+            className: 'dsse-act-pop-foot',
+            children: [
+              jsx('span', { children: footMeta }),
+              view.kind === 'job' && view.status === 'running'
+                ? jsxs('button', {
+                    type: 'button',
+                    className: 'dsse-act-kill',
+                    'data-armed': armedKillId === view.id ? 'true' : 'false',
+                    title: armedKillId === view.id ? '再次点击确认终止' : '终止任务',
+                    'aria-label': armedKillId === view.id ? '再次点击确认终止' : '终止任务',
+                    onClick: () => armKill(view),
+                    children: [
+                      jsx(ActivityStopGlyph, {}),
+                      armedKillId === view.id ? jsx('span', { children: '确认' }) : null,
+                    ],
+                  })
+                : null,
+            ],
+          }),
+        ],
+      })
+
+      return jsxs(React.Fragment, { children: [card, popover] })
+    }
+
     function SpeedBadge(props) {
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
       // The number on screen and the last moment it was real live in refs, not
@@ -6433,6 +7569,7 @@ function openQuickUrl(value) {
           panelSuggestions: true,
           suggestionCount: 3,
           showSpeedBadge: true,
+          showActivityCard: true,
           suggestSurface: 'both',
           reducedMotion: false,
           agentShortcuts: true,
@@ -6585,6 +7722,13 @@ function openQuickUrl(value) {
                           checked: config?.showSpeedBadge !== false,
                           disabled: config === undefined,
                           onChange: (checked) => { void settingsSave({ showSpeedBadge: checked }, 'speed', '已保存') },
+                        })),
+                        settingRow('activity', '代理与任务卡片', jsx(SettingsSwitch, {
+                          name: 'showActivityCard',
+                          label: '代理与任务卡片',
+                          checked: config?.showActivityCard !== false,
+                          disabled: config === undefined,
+                          onChange: (checked) => { void settingsSave({ showActivityCard: checked }, 'activity', '已保存') },
                         })),
                         settingRow('motion', '精简动效', jsx(SettingsSwitch, {
                           name: 'reducedMotion',
@@ -6809,6 +7953,16 @@ function openQuickUrl(value) {
       // saved shortcut has something to offer, and the card is the only place it
       // can be offered.
       const hasAnyCard = showTurn || showActivity || showFiles || pendingCandidates > 0 || topCard === "quick"
+      // The activity card is not part of `hasAnyCard`: it is self-hiding, and
+      // the rail must still mount it in a session whose *other* cards are all
+      // empty. A background job started before the first reply finishes is
+      // exactly the moment this card is most useful, and the other cards have
+      // nothing to say then.
+      const activityCard = jsx(ActivityCard, {
+        key: 'activity',
+        sessionId: liveSessionId() || bridge.sessionId,
+        enabled: config !== undefined && config?.showActivityCard !== false,
+      })
 
       // Nothing to show and nothing wrong: draw a single line saying so while the
       // answer is still on its way, and nothing at all once it has arrived and the
@@ -6824,13 +7978,19 @@ function openQuickUrl(value) {
       const stillLoading = data === undefined
       if (hasAnyCard === false && error === '') {
         return stillLoading === false
-          ? settings
+          ? jsxs('div', {
+              className: 'dsse-rail',
+              'data-dsse-rail': '1',
+              ...railBox,
+              children: [activityCard, settings],
+            })
           : jsxs('div', {
               className: 'dsse-rail',
               'data-dsse-rail': '1',
               ...railBox,
               children: [
                 jsx('p', { className: 'dsse-loading', role: 'status', children: '正在加载…' }),
+                activityCard,
                 quickDialog,
                 settings,
               ],
@@ -7055,6 +8215,10 @@ function openQuickUrl(value) {
             ],
           }),
           }),
+          // The activity card leads the list, directly under the sticky top
+          // card: it is the one card about *right now*, and a running thing
+          // should not be below two cards about what already happened.
+          activityCard,
           showActivity === false
             ? null
             : (() => {
@@ -9195,6 +10359,8 @@ function openQuickUrl(value) {
           bridge.open = false
           bridge.listeners.clear()
           openResource = undefined
+          openSession = undefined
+          killJob = undefined
           // The offer is per session and per turn, and the plugin is leaving: an
           // in-flight request is aborted rather than left to land in a store
           // nobody subscribes to any more.
@@ -9231,7 +10397,7 @@ function openQuickUrl(value) {
       ctx.inject(["sidebarRight"], (child) => {
         const sidebar = child.sidebarRight
         if (sidebar === undefined || typeof sidebar.openResource !== "function") return
-        const mine = (address) => sidebar.openResource(address)
+        const mine = (address, options) => sidebar.openResource(address, options)
         openResource = mine
         child.effect(
           () => () => {
@@ -9260,6 +10426,41 @@ function openQuickUrl(value) {
             if (openBrowserTab === mine) openBrowserTab = undefined
           },
           "skill-evolve: browser tab",
+        )
+      })
+
+      // The subagent conversation switch. Optional for the same reason as the
+      // sidebar: a host without the workspace service still draws the card,
+      // and a row click falls back to the sidebar URI.
+      ctx.inject(["uiWorkspace"], (child) => {
+        const workspace = child.uiWorkspace
+        if (workspace === undefined || workspace === null || typeof workspace.openSession !== "function") return
+        const mine = (address) => workspace.openSession(address)
+        openSession = mine
+        child.effect(
+          () => () => {
+            // Only the injection that installed this one may remove it; see the
+            // preview injection above.
+            if (openSession === mine) openSession = undefined
+          },
+          "skill-evolve: activity open session",
+        )
+      })
+
+      // Stopping a background job from the card. The same ownership check runs
+      // on the server fallback, so this is an optimisation, not a second policy.
+      ctx.inject(["jobs"], (child) => {
+        const jobs = child.jobs
+        if (jobs === undefined || jobs === null || typeof jobs.kill !== "function") return
+        // Browser-side signature: `kill(sessionId, id)`. The server-side
+        // registry takes `(id, caller)`; these are two different services.
+        const mine = (sessionId, jobId) => jobs.kill(sessionId, jobId)
+        killJob = mine
+        child.effect(
+          () => () => {
+            if (killJob === mine) killJob = undefined
+          },
+          "skill-evolve: activity kill",
         )
       })
     }

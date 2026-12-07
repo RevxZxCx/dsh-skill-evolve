@@ -37,6 +37,7 @@ import { createReportTool } from './report-tool.js'
 import { createShortcutTool, shortcutHint, MAX_SAVES_PER_TURN, MAX_USER_SAVES_PER_TURN } from './quick-actions-tool.js'
 import { createQuickActions, SAFE_SESSION } from './quick-actions.js'
 import { createPanelPrefs, isTopCard, isSuggestSurface } from './panel-prefs.js'
+import { createActivityTracker } from './activity.js'
 import { TranscriptStore, wantsShortcut } from './transcript.js'
 import { Revisions } from './revision.js'
 import { Summariser } from './summarise.js'
@@ -207,6 +208,9 @@ export function apply(ctx, config, options) {
     if (overrides.showSpeedBadge === undefined && typeof saved.showSpeedBadge === 'boolean' && saved.showSpeedBadge !== (config?.showSpeedBadge !== false)) {
       overrides.showSpeedBadge = saved.showSpeedBadge
     }
+    if (overrides.showActivityCard === undefined && typeof saved.showActivityCard === 'boolean' && saved.showActivityCard !== (config?.showActivityCard !== false)) {
+      overrides.showActivityCard = saved.showActivityCard
+    }
     if (overrides.suggestSurface === undefined && isSuggestSurface(saved.suggestSurface) === true) {
       const hostSurface = isSuggestSurface(config?.suggestSurface) === true ? config.suggestSurface : 'both'
       if (saved.suggestSurface !== hostSurface) overrides.suggestSurface = saved.suggestSurface
@@ -308,6 +312,23 @@ export function apply(ctx, config, options) {
    * a speed describes a moment, and a moment from a previous process is not a
    * speed, it is a number with no meaning.
    */
+  /**
+   * Subagents and background jobs, for the card beside the conversation.
+   *
+   * In memory only, and deliberately outside every existing collection path:
+   * the tracker is fed the same host events the panel already receives, and its
+   * one additional reader (`/activity`) is asked only while the card is on
+   * screen. A restart has no running child to describe, which is why nothing is
+   * written down.
+   */
+  const activity = createActivityTracker({
+    log,
+    // The host's run info carries identity but not a human title. This lookup
+    // is optional (the tracker falls back to the provider/id), and reading it
+    // lazily means a host without a session registry still gets a card.
+    getSession: (id) => service('sessions')?.get?.(id)
+  })
+
   const speeds = new SpeedMeter()
 
   /**
@@ -514,6 +535,9 @@ export function apply(ctx, config, options) {
     const agentId = payload?.agent?.session?.id
     if (typeof agentId !== 'string' || agentId.length === 0) return
     const frame = payload?.frame
+    // One map lookup for every frame in the process. Only a child session this
+    // tracker started has an entry, so the main conversation pays nothing.
+    activity.onAssistantStream(agentId, frame)
     // A new attempt starts every time the provider is asked again: the first
     // step of a turn, a retry after a failure, the second step after a tool
     // result. Whatever the previous attempt streamed is not part of this one's
@@ -550,6 +574,28 @@ export function apply(ctx, config, options) {
       const piece = `${typeof chunk.name === 'string' ? chunk.name : ''}${typeof chunk.argumentsDelta === 'string' ? chunk.argumentsDelta : ''}`
       if (piece.length > 0) speeds.push(agentId, piece, 'tool', time)
     }
+  }))
+
+  // ------------------------------------------------------------- activity --
+  //
+  // The card's two sources are independent: subagents arrive as lifecycle
+  // events, jobs as a registry subscription. Both are folded into one in-memory
+  // list by `activity.js`; this file only forwards.
+  //
+  // The stream handler above already forwards every assistant frame, because a
+  // child's prose is delivered on the same bus as the parent's. `session/event`
+  // is for the durable half — a tool call or a turn boundary — and the tracker
+  // drops it in one lookup when the session is not a child.
+  ctx.on('session/event', safe('activity', (session, event) => {
+    activity.onSessionEvent(session?.id, event)
+  }))
+
+  ctx.on('subagent/start', safe('activity-subagent-start', (info) => {
+    activity.onSubagentStart(info)
+  }))
+
+  ctx.on('subagent/end', safe('activity-subagent-end', (info) => {
+    activity.onSubagentEnd(info)
   }))
 
   ctx.on('session/event', safe('speed', (session, event) => {
@@ -821,6 +867,10 @@ export function apply(ctx, config, options) {
     // about the map, not about the number — a host that runs for a week and
     // opens a thousand sessions should not hold a thousand empty windows.
     speeds.forget(agentId)
+    // The activity list is keyed by the same id, holds child buffers and timers,
+    // and has waiters that would otherwise sit out their whole deadline for a
+    // session that no longer exists.
+    activity.forget(agentId)
     // The lookup guard is keyed by the same id: a session that is reopened later
     // in this process must be allowed to read its file again.
     hydratedSpeed.delete(agentId)
@@ -1252,6 +1302,7 @@ export function apply(ctx, config, options) {
           void panelPrefs.set('topCard', next.topCard)
         }
         if (typeof next?.showSpeedBadge === 'boolean') void panelPrefs.set('showSpeedBadge', next.showSpeedBadge)
+        if (typeof next?.showActivityCard === 'boolean') void panelPrefs.set('showActivityCard', next.showActivityCard)
         if (isSuggestSurface(next?.suggestSurface) === true) void panelPrefs.set('suggestSurface', next.suggestSurface)
         if (typeof next?.reducedMotion === 'boolean') void panelPrefs.set('reducedMotion', next.reducedMotion)
         const isQuick = liveConfig().topCard === 'quick'
@@ -1278,6 +1329,36 @@ export function apply(ctx, config, options) {
       summariser,
       suggestor,
       sessionState,
+
+      /**
+       * The subagent/job list.
+       *
+       * The tracker itself, not a wrapper: the two activity routes need both
+       * its reads (`list`, `readStream`) and its wait (`waitAfter`), and the
+       * tracker exposes no writer that a route could reach — writes happen only
+       * from the host event handlers above.
+       */
+      activity,
+
+      /**
+       * Stop one background job on the panel's behalf.
+       *
+       * `kill(jobId, caller)` checks ownership against the session that asks,
+       * so the route cannot stop another conversation's job. The service is
+       * looked up per call because a host may activate it after this plugin;
+       * `undefined` is the answer when there is nothing to ask, which the route
+       * reports as "this host has no job service" rather than as success.
+       */
+      killJob(agentId, jobId) {
+        const jobs = service('jobs')
+        if (jobs === undefined || jobs === null || typeof jobs.kill !== 'function') return undefined
+        try {
+          return jobs.kill(jobId, agentId)
+        } catch (error) {
+          log('panel: could not stop job:', error?.message ?? error)
+          return undefined
+        }
+      },
 
       /**
        * The live speed reading for one session.
@@ -1605,5 +1686,26 @@ export function apply(ctx, config, options) {
       'ui-evolve: panel api'
     )
   })
+
+  // Background jobs are an optional service: a host without `jobs` still runs
+  // subagents, and a card that lost one of its two kinds must still load. The
+  // subscription lives on the child context so it is released with the service.
+  ctx.inject(['jobs'], (jobCtx) => {
+    const jobs = jobCtx.jobs
+    if (jobs === undefined || jobs === null || typeof jobs.events?.subscribe !== 'function') return
+    const detach = activity.attachJobs(jobs)
+    jobCtx.effect(
+      () => () => { detach() },
+      'ui-evolve: activity jobs'
+    )
+  })
+
+  // One teardown for every timer and waiter the tracker owns. The plugin's
+  // dispose must not leave a long poll holding a response the route no longer
+  // serves.
+  ctx.effect(
+    () => () => { activity.dispose() },
+    'ui-evolve: activity tracker'
+  )
 
 }

@@ -47,7 +47,7 @@ function sandbox() {
 check('the file has a version', Number.isInteger(PANEL_PREFS_VERSION) && PANEL_PREFS_VERSION >= 1, String(PANEL_PREFS_VERSION))
 check(
   'and holds exactly the keys the panel owns alone',
-  JSON.stringify(PREFERRED_KEYS) === '["topCard","showSpeedBadge","suggestSurface","reducedMotion"]',
+  JSON.stringify(PREFERRED_KEYS) === '["topCard","showSpeedBadge","showActivityCard","suggestSurface","reducedMotion"]',
   JSON.stringify(PREFERRED_KEYS),
 )
 // The set has to match what the panel would draw. A card added to the stylesheet
@@ -78,6 +78,7 @@ check('the known surfaces are the three the panel draws', JSON.stringify(SUGGEST
   const first = createPanelPrefs({ root })
   for (const [key, value] of [
     ['showSpeedBadge', false],
+    ['showActivityCard', false],
     ['suggestSurface', 'ghost'],
     ['reducedMotion', true],
   ]) {
@@ -85,12 +86,14 @@ check('the known surfaces are the three the panel draws', JSON.stringify(SUGGEST
     check(`${key} can be saved`, saved.ok === true, JSON.stringify(saved))
   }
   const onDisk = JSON.parse(readFileSync(join(root, 'panel-prefs.json'), 'utf8'))
-  check('all three reached the disk beside the card', onDisk.prefs?.showSpeedBadge === false && onDisk.prefs?.suggestSurface === 'ghost' && onDisk.prefs?.reducedMotion === true, JSON.stringify(onDisk))
+  check('all four reached the disk beside the card', onDisk.prefs?.showSpeedBadge === false && onDisk.prefs?.showActivityCard === false && onDisk.prefs?.suggestSurface === 'ghost' && onDisk.prefs?.reducedMotion === true, JSON.stringify(onDisk))
   const second = createPanelPrefs({ root })
   const read = await second.read()
-  check('a new instance reads all three back', read.showSpeedBadge === false && read.suggestSurface === 'ghost' && read.reducedMotion === true, JSON.stringify(read))
+  check('a new instance reads all four back', read.showSpeedBadge === false && read.showActivityCard === false && read.suggestSurface === 'ghost' && read.reducedMotion === true, JSON.stringify(read))
   const wrongType = await second.set('showSpeedBadge', 'no')
   check('a non-boolean switch is refused', wrongType.ok === false, JSON.stringify(wrongType))
+  const wrongActivity = await second.set('showActivityCard', 'no')
+  check('a non-boolean activity switch is refused', wrongActivity.ok === false, JSON.stringify(wrongActivity))
   const wrongSurface = await second.set('suggestSurface', 'popover')
   check('an unknown surface is refused', wrongSurface.ok === false, JSON.stringify(wrongSurface))
   check('the validators agree with the refusals', isValidPref('suggestSurface', 'chips') === true && isValidPref('suggestSurface', 'popover') === false && isValidPref('reducedMotion', 1) === false)

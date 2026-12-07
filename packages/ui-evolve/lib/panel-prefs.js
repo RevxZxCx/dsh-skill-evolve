@@ -46,7 +46,7 @@ import { stateDir } from '@revxz/dsh-evolve-core'
 export const PANEL_PREFS_VERSION = 1
 
 /** The only keys this file may hold. A file with others is filtered on read. */
-export const PREFERRED_KEYS = Object.freeze(['topCard', 'showSpeedBadge', 'suggestSurface', 'reducedMotion'])
+export const PREFERRED_KEYS = Object.freeze(['topCard', 'showSpeedBadge', 'showActivityCard', 'suggestSurface', 'reducedMotion'])
 
 /** The values `topCard` may take, mirroring `config.js`. */
 export const TOP_CARDS = Object.freeze(['recap', 'quick'])
@@ -89,7 +89,7 @@ export function isSuggestSurface(value) {
 export function isValidPref(key, value) {
   if (key === 'topCard') return isTopCard(value)
   if (key === 'suggestSurface') return isSuggestSurface(value)
-  if (key === 'showSpeedBadge' || key === 'reducedMotion') return typeof value === 'boolean'
+  if (key === 'showSpeedBadge' || key === 'showActivityCard' || key === 'reducedMotion') return typeof value === 'boolean'
   return false
 }
 

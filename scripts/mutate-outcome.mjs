@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { writeWithRetry } from './write-with-retry.mjs'
+import { clearProgress, progressPrefix, reportProgress } from './mutation-progress.mjs'
 
 // Both files live in their package. The bare `lib/...` form here addressed a
 // layout this repository had before the packages were split, so the script
@@ -184,12 +185,16 @@ let killed = 0
 let survived = 0
 let notApplied = 0
 
+let progressIndex = 0
 try {
   for (const mutation of MUTATIONS) {
+    progressIndex += 1
+    reportProgress(progressIndex, MUTATIONS.length)
+    const tag = progressPrefix(progressIndex, MUTATIONS.length)
     const original = originals.get(mutation.file)
     if (!original.includes(mutation.from)) {
       notApplied += 1
-      console.error(`NOT APPLIED  ${mutation.name} — anchor not found in ${mutation.file}`)
+      console.error(`${tag}NOT APPLIED  ${mutation.name} — anchor not found in ${mutation.file}`)
       continue
     }
     // Anchor uniqueness matters: replacing the first of several occurrences
@@ -201,7 +206,7 @@ try {
     const mutated = original.replace(mutation.from, mutation.to)
     if (mutated === original) {
       notApplied += 1
-      console.error(`NOT APPLIED  ${mutation.name} — the replacement changed nothing`)
+      console.error(`${tag}NOT APPLIED  ${mutation.name} — the replacement changed nothing`)
       continue
     }
     writeWithRetry(mutation.file, mutated)
@@ -209,11 +214,11 @@ try {
     writeWithRetry(mutation.file, original)
     if (result.ok) {
       survived += 1
-      console.error(`SURVIVED     ${mutation.name}`)
+      console.error(`${tag}SURVIVED     ${mutation.name}`)
     } else {
       killed += 1
       const first = result.text.split('\n').find((line) => line.includes('FAIL')) ?? '(no FAIL line)'
-      console.log(`KILLED       ${mutation.name}\n               ${first.trim()}`)
+      console.log(`${tag}KILLED       ${mutation.name}\n               ${first.trim()}`)
     }
   }
 } finally {
@@ -221,5 +226,6 @@ try {
   console.log('restored: both files written back from memory')
 }
 
+clearProgress()
 console.log(`\n${killed} killed, ${survived} survived, ${notApplied} not applied`)
 if (survived > 0 || notApplied > 0) process.exitCode = 1

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { writeWithRetry } from './write-with-retry.mjs'
+import { clearProgress, progressPrefix, reportProgress } from './mutation-progress.mjs'
 
 // The reviewer's [P1]: `lib/client.js` holds a generated copy of the geometry, and
 // the drift test is the only thing standing between a hand-edited bundle and a
@@ -79,10 +80,13 @@ const mutations = [
 ]
 
 const results = []
+let progressIndex = 0
 for (const mutation of mutations) {
+  progressIndex += 1
+  reportProgress(progressIndex, mutations.length)
   const count = original.split(mutation.from).length - 1
   if (count === 0) {
-    results.push({ label: mutation.label, outcome: 'ANCHOR MISSING' })
+    results.push({ index: progressIndex, label: mutation.label, outcome: 'ANCHOR MISSING' })
     continue
   }
   // Replace every occurrence: the generated block is the only place these appear,
@@ -106,6 +110,7 @@ for (const mutation of mutations) {
     const killed = a.killed || b.killed
     const counted = Math.max(a.count, b.count)
     results.push({
+      index: progressIndex,
       label: mutation.label,
       equivalent: mutation.equivalent,
       occurrence: count,
@@ -121,8 +126,9 @@ for (const mutation of mutations) {
   }
 }
 
+clearProgress()
 for (const result of results) {
-  console.log(`${result.outcome.padEnd(15)} ${result.label}${result.occurrence ? ` (×${result.occurrence})` : ''}`)
+  console.log(`${progressPrefix(result.index ?? 0, results.length)}${result.outcome.padEnd(15)} ${result.label}${result.occurrence ? ` (×${result.occurrence})` : ''}`)
   if (result.detail !== undefined) console.log(`                ${result.detail}`)
 }
 
