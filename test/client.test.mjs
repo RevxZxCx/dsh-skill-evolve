@@ -11377,7 +11377,32 @@ const treeNodes = (root, out = []) => {
     title: 'curl -O broken.tar.gz',
     progress: { ...downloader.progress, percent: 30, rateText: '3.1M/s', oscState: 2 },
   }
-  routes['/api/ui-evolve/activity'] = { ok: true, data: { revision: 1, items: [downloader, errored] } }
+  const indeterminate = {
+    ...downloader,
+    id: 'job-ind',
+    title: 'npm run gate:fast',
+    progress: { mode: 'indeterminate', silentMs: 0 },
+  }
+  const settledJob = {
+    ...downloader,
+    id: 'job-done',
+    title: 'curl -O done.tar.gz',
+    status: 'completed',
+    live: false,
+    finishedAt: 1,
+    progress: { ...downloader.progress, percent: 100 },
+  }
+  const child = {
+    id: 'child-1',
+    kind: 'subagent',
+    title: 'worker one',
+    status: 'running',
+    live: true,
+    startedAt: 0,
+    finishedAt: null,
+    lastActivityAt: 0,
+  }
+  routes['/api/ui-evolve/activity'] = { ok: true, data: { revision: 1, items: [downloader, errored, indeterminate, settledJob, child] } }
   routes['/api/ui-evolve/activity-stream'] = { ok: true, data: { item: downloader, stream: { lines: ['45  1024M'], progress: downloader.progress } } }
   const instance = boot({ routes })
   instance.module.apply(instance.ctx)
@@ -11385,10 +11410,16 @@ const treeNodes = (root, out = []) => {
   await settle()
   let tree = await instance.renderer.deepRender(instance.seat('cards'))
   const rows = byClass(tree, 'dsse-act-row')
-  const row = rows[0]
+  const rowById = (id) => rows.find((entry) => entry?.props?.['data-id'] === id)
+  const row = rowById('job-dl')
   check('the rate replaces the redundant percent', textOf(row).includes('12.5M/s') && textOf(row).includes('45%') === false, textOf(row))
-  check('the warning OSC state tones the bar', byClass(row, 'dsse-act-bar-fill')[0]?.props?.['data-tone'] === 'warning', JSON.stringify(byClass(row, 'dsse-act-bar-fill')[0]?.props?.['data-tone']))
-  check('the error OSC state tones the other bar', byClass(rows[1], 'dsse-act-bar-fill')[0]?.props?.['data-tone'] === 'danger', JSON.stringify(byClass(rows[1], 'dsse-act-bar-fill')[0]?.props?.['data-tone']))
+  check('a determinate job marks its row for the background wash', row?.props?.['data-determinate'] === 'true', JSON.stringify(row?.props?.['data-determinate']))
+  check('and fills the row instead of drawing the old 2px bar', byClass(row, 'dsse-act-bg-fill').length === 1 && byClass(row, 'dsse-act-bar').length === 0, JSON.stringify({ fill: byClass(row, 'dsse-act-bg-fill').length, bar: byClass(row, 'dsse-act-bar').length }))
+  check('the warning OSC state tones the row wash', byClass(row, 'dsse-act-bg-fill')[0]?.props?.['data-tone'] === 'warning', JSON.stringify(byClass(row, 'dsse-act-bg-fill')[0]?.props?.['data-tone']))
+  check('the error OSC state tones the other row wash', byClass(rowById('job-err'), 'dsse-act-bg-fill')[0]?.props?.['data-tone'] === 'danger', JSON.stringify(byClass(rowById('job-err'), 'dsse-act-bg-fill')[0]?.props?.['data-tone']))
+  check('an indeterminate job has no wash to draw', rowById('job-ind')?.props?.['data-determinate'] === 'false' && byClass(rowById('job-ind'), 'dsse-act-bg').length === 0)
+  check('stopped history has no wash to draw', rowById('job-done')?.props?.['data-determinate'] === 'false' && byClass(rowById('job-done'), 'dsse-act-bg').length === 0)
+  check('a subagent has no wash to draw', rowById('child-1')?.props?.['data-determinate'] === 'false' && byClass(rowById('child-1'), 'dsse-act-bg').length === 0)
   const anchor = { getBoundingClientRect: () => ({ left: 600, top: 100, right: 880, bottom: 130, width: 280, height: 30 }) }
   row?.props?.onPointerEnter?.({ pointerType: 'mouse', currentTarget: anchor })
   instance.timers.find((entry) => entry.ms === 150 && entry.cleared === false)?.fn?.()
@@ -11398,6 +11429,7 @@ const treeNodes = (root, out = []) => {
   const popover = firstByClass(tree, 'dsse-act-popover')
   check('the popover shows the fraction and the rate', textOf(popover).includes('460/1024') && textOf(popover).includes('12.5M/s'), textOf(popover).slice(0, 200))
   check('and drops the percent from the strip', textOf(popover).includes('45%') === false, textOf(popover).slice(0, 200))
+  check('the popover keeps its own thin progress bar', byClass(popover, 'dsse-act-pop-bar-fill').length === 1, String(byClass(popover, 'dsse-act-pop-bar-fill').length))
 }
 
 {

@@ -1,7 +1,7 @@
 ---
 id: task-20261208-activity-host-alignment
 title: 修复 ui-evolve 活动卡普通前台命令误留存与冷回填过宽问题（对齐宿主 JobListAction 规则 B）
-status: in_progress
+status: done
 stage: Step 10/10（代码、测试、变异、独立审查、真机验收与台账归档全部闭环）
 owner: impl-agent
 updated: 2026-12-08

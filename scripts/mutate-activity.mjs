@@ -189,7 +189,7 @@ const mutations = [
     from: '    for (const record of settled.slice(MAX_SETTLED_FIFO)) {',
     to: '    for (const record of settled.slice(MAX_SETTLED_FIFO + 1)) {',
     suites: ['test/activity.test.mjs'],
-    why: 'six stopped rows is the product decision, and seven is a card that grows',
+    why: 'ten stopped rows is the product decision, and eleven is a card that grows',
   },
   {
     label: 'the FIFO keeps the oldest settled items instead of the newest',
@@ -205,7 +205,7 @@ const mutations = [
       return aAt - bAt
     })`,
     suites: ['test/activity.test.mjs'],
-    why: 'the newest six stay and the oldest six go; reversing the sort keeps the wrong six',
+    why: 'the newest ten stay and the oldest ten go; reversing the sort keeps the wrong ten',
   },
   {
     label: 'settled records are never evicted at all',

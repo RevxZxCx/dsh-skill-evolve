@@ -1,0 +1,906 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-fill="mid" data-edge="on" data-motion="normal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>41 · ui-evolve 行背景进度填充 & FIFO=10 原型</title>
+<style>
+:root{
+  --dsw-alias-bg-base:#ffffff;
+  --dsw-alias-bg-layer-1:#ffffff;
+  --dsw-alias-bg-layer-2:#f6f7f9;
+  --dsw-alias-bg-layer-3:#eef0f4;
+  --dsw-alias-border-l1:rgba(15,17,21,.07);
+  --dsw-alias-border-l2:rgba(15,17,21,.11);
+  --dsw-alias-border-l3:rgba(15,17,21,.18);
+  --dsw-alias-label-primary:#0f1115;
+  --dsw-alias-label-secondary:#5b6270;
+  --dsw-alias-label-tertiary:#8b92a1;
+  --dsw-alias-state-business-primary:#2f4bd8;
+  --dsw-alias-state-business-tertiary:rgba(77,107,254,.12);
+  --dsw-alias-state-success-primary:#1f7a4d;
+  --dsw-alias-state-warn-primary:#b87314;
+  --dsw-alias-state-error-primary:#c8322b;
+  --dsse-ease-out:cubic-bezier(0.22, 1, 0.36, 1);
+  --dsse-ease-spring:cubic-bezier(0.34, 1.52, 0.64, 1);
+  --dsse-ease-smooth:cubic-bezier(0.4, 0, 0.2, 1);
+  --dsse-font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --dsse-font-mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  /* 背景进度条浓淡档位（默认 soft：轻柔不抢文字） */
+  --fill-track:rgba(47,75,216,.035);
+  --fill-start:rgba(47,75,216,.075);
+  --fill-end:rgba(47,75,216,.135);
+  --fill-edge:rgba(47,75,216,.38);
+  --fill-warn-start:rgba(184,115,20,.08);
+  --fill-warn-end:rgba(184,115,20,.16);
+  --fill-warn-edge:rgba(184,115,20,.44);
+  --fill-danger-start:rgba(200,50,43,.08);
+  --fill-danger-end:rgba(200,50,43,.16);
+  --fill-danger-edge:rgba(200,50,43,.45);
+}
+html[data-fill="mid"]{
+  --fill-track:rgba(47,75,216,.045);
+  --fill-start:rgba(47,75,216,.11);
+  --fill-end:rgba(47,75,216,.19);
+  --fill-edge:rgba(47,75,216,.50);
+  --fill-warn-start:rgba(184,115,20,.12);
+  --fill-warn-end:rgba(184,115,20,.21);
+  --fill-warn-edge:rgba(184,115,20,.54);
+  --fill-danger-start:rgba(200,50,43,.12);
+  --fill-danger-end:rgba(200,50,43,.21);
+  --fill-danger-edge:rgba(200,50,43,.54);
+}
+html[data-fill="rich"]{
+  --fill-track:rgba(47,75,216,.055);
+  --fill-start:rgba(47,75,216,.15);
+  --fill-end:rgba(47,75,216,.25);
+  --fill-edge:rgba(47,75,216,.62);
+  --fill-warn-start:rgba(184,115,20,.16);
+  --fill-warn-end:rgba(184,115,20,.27);
+  --fill-warn-edge:rgba(184,115,20,.65);
+  --fill-danger-start:rgba(200,50,43,.16);
+  --fill-danger-end:rgba(200,50,43,.27);
+  --fill-danger-edge:rgba(200,50,43,.65);
+}
+html[data-theme="dark"]{
+  --dsw-alias-bg-base:#16181d;
+  --dsw-alias-bg-layer-1:#1e2128;
+  --dsw-alias-bg-layer-2:#262a33;
+  --dsw-alias-bg-layer-3:#2f343f;
+  --dsw-alias-border-l1:rgba(255,255,255,.07);
+  --dsw-alias-border-l2:rgba(255,255,255,.12);
+  --dsw-alias-border-l3:rgba(255,255,255,.20);
+  --dsw-alias-label-primary:#e8eaee;
+  --dsw-alias-label-secondary:#a3aab8;
+  --dsw-alias-label-tertiary:#767e8c;
+  --dsw-alias-state-business-primary:#8aa0ff;
+  --dsw-alias-state-business-tertiary:rgba(138,160,255,.16);
+  --dsw-alias-state-success-primary:#45c486;
+  --dsw-alias-state-warn-primary:#e5a93c;
+  --dsw-alias-state-error-primary:#f0786f;
+  --fill-track:rgba(138,160,255,.045);
+  --fill-start:rgba(138,160,255,.10);
+  --fill-end:rgba(138,160,255,.17);
+  --fill-edge:rgba(138,160,255,.45);
+  --fill-warn-start:rgba(229,169,60,.11);
+  --fill-warn-end:rgba(229,169,60,.20);
+  --fill-warn-edge:rgba(229,169,60,.50);
+  --fill-danger-start:rgba(240,120,111,.11);
+  --fill-danger-end:rgba(240,120,111,.20);
+  --fill-danger-edge:rgba(240,120,111,.50);
+}
+html[data-theme="dark"][data-fill="mid"]{
+  --fill-track:rgba(138,160,255,.055);
+  --fill-start:rgba(138,160,255,.14);
+  --fill-end:rgba(138,160,255,.23);
+  --fill-edge:rgba(138,160,255,.55);
+}
+html[data-theme="dark"][data-fill="rich"]{
+  --fill-track:rgba(138,160,255,.07);
+  --fill-start:rgba(138,160,255,.19);
+  --fill-end:rgba(138,160,255,.30);
+  --fill-edge:rgba(138,160,255,.68);
+}
+
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--dsw-alias-bg-base);
+  color:var(--dsw-alias-label-primary);
+  font-family:var(--dsse-font-family);
+  font-size:13px;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+
+.shell{max-width:1280px;margin:0 auto;padding:12px 20px 44px}
+.toolbar{
+  position:sticky;top:0;z-index:30;
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;
+  padding:8px 0 10px;margin-bottom:14px;
+  background:color-mix(in srgb,var(--dsw-alias-bg-base) 92%,transparent);
+  backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--dsw-alias-border-l1);
+}
+.toolbar-title{margin:0 4px 0 0;font-size:13px;font-weight:600;letter-spacing:-.01em}
+.ctrl-group{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1)}
+.ctrl-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:3px 8px;border-radius:6px;font:inherit;font-size:11.5px;cursor:pointer;transition:background-color 140ms,color 140ms}
+.ctrl-btn:hover{color:var(--dsw-alias-label-primary)}
+.ctrl-btn[aria-pressed="true"]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 2px rgba(15,17,21,.08)}
+.action-pill{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);padding:3px 9px;border-radius:8px;font:inherit;font-size:11.5px;cursor:pointer;transition:background-color 140ms,border-color 140ms}
+.action-pill:hover{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l3)}
+.action-pill[data-live="true"]{border-color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary)}
+.slider-wrap{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);font-size:11.5px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.slider-wrap input[type="range"]{width:96px;accent-color:var(--dsw-alias-state-business-primary);cursor:pointer}
+
+.workspace{display:flex;gap:18px;align-items:flex-start}
+.chat-pane{flex:1;min-width:0;min-height:660px;border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-layer-1);display:flex;flex-direction:column;overflow:hidden}
+.chat-head{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:13px;font-weight:600}
+.chat-head-sub{font-weight:400;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
+.chat-body{flex:1;padding:16px 20px;display:grid;gap:12px;align-content:start}
+.msg-user{justify-self:end;max-width:74%;padding:8px 12px;border-radius:12px;background:var(--dsw-alias-bg-layer-2);font-size:13px}
+.msg-ai{max-width:92%;font-size:12.8px;color:var(--dsw-alias-label-secondary);line-height:1.6}
+.msg-ai p{margin:0 0 6px;color:var(--dsw-alias-label-primary)}
+.msg-ai ul{margin:0;padding-left:18px;display:grid;gap:3px}
+.note-card{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);font-size:12px;display:grid;gap:6px}
+.note-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary);font-weight:500}
+
+/* ==========================================================================
+   右侧监控列 + 真实 ui-evolve Card 样式（与 client.js 对齐）
+   ========================================================================== */
+.dsse-monitor{
+  position:relative;width:300px;flex:0 0 300px;max-height:760px;
+  display:flex;flex-direction:column;
+  background:var(--dsw-alias-bg-base);
+  border:1px solid var(--dsw-alias-border-l1);
+  border-radius:12px;
+  transition:width 220ms var(--dsse-ease-out),flex-basis 220ms var(--dsse-ease-out);
+}
+.dsse-monitor[data-w="220"]{width:220px;flex-basis:220px}
+.dsse-monitor[data-w="300"]{width:300px;flex-basis:300px}
+.dsse-monitor[data-w="460"]{width:460px;flex-basis:460px}
+.dsse-monitor-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 12px;display:grid;gap:8px;align-content:start}
+
+.dsse-card{
+  position:relative;
+  border:1px solid var(--dsw-alias-border-l1);
+  border-radius:10px;
+  background:var(--dsw-alias-bg-layer-1);
+  overflow:hidden;
+}
+.dsse-card-head{
+  display:flex;align-items:center;gap:6px;
+  min-height:30px;padding:4px 8px 4px 10px;
+  border-bottom:1px solid var(--dsw-alias-border-l1);
+}
+.dsse-card-title{margin:0;flex:1;min-width:0;font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsse-card-meta{font-size:10.5px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.dsse-head-toggle{
+  border:0;background:transparent;color:var(--dsw-alias-label-secondary);
+  padding:2px 6px;border-radius:6px;font:inherit;font-size:10.5px;font-weight:500;
+  cursor:pointer;display:inline-flex;align-items:center;gap:3px;
+  transition:background-color 120ms,color 120ms;
+}
+.dsse-head-toggle:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsse-head-toggle svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform 180ms var(--dsse-ease-out)}
+.dsse-head-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
+
+/* ==========================================================================
+   ActivityCard — 新增 .dsse-act-bg 整行背景进度填充
+   ========================================================================== */
+.dsse-act-card{overflow:visible}
+.dsse-act-card .dsse-card-body{overflow:hidden}
+.dsse-act-wrap{
+  position:relative;padding:5px 6px;box-sizing:border-box;
+  max-height:310px;overflow-y:auto;overscroll-behavior:contain;
+  transition:max-height 240ms var(--dsse-ease-out);scrollbar-width:thin;
+}
+.dsse-act-wrap[data-open="false"]{max-height:192px;overflow:hidden}
+.dsse-act-wrap[data-open="false"][data-has-more="true"]::after{
+  content:"";position:absolute;left:0;right:0;bottom:0;height:28px;pointer-events:none;z-index:2;
+  background:linear-gradient(to bottom,transparent 0%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 62%,transparent) 52%,var(--dsw-alias-bg-layer-1) 96%);
+}
+.dsse-act-list{display:grid;gap:2px}
+.dsse-act-divider{height:1px;margin:3px 4px;background:var(--dsw-alias-border-l1)}
+
+.dsse-act-row{
+  position:relative;overflow:hidden;
+  display:flex;align-items:flex-start;gap:6px;min-width:0;
+  padding:5px 6px 5px 8px;border:0;
+  background:transparent;border-radius:7px;
+  cursor:pointer;text-align:left;font:inherit;color:inherit;
+  transition:background-color 140ms var(--dsse-ease-smooth),box-shadow 140ms var(--dsse-ease-smooth);
+}
+.dsse-act-row[data-determinate="true"]{background:var(--fill-track)}
+.dsse-act-row[data-settled="true"]{align-items:center;min-height:26px;padding:4px 6px 4px 8px}
+
+/* 左侧语义聚焦竖线 */
+.dsse-act-row::before{
+  content:"";position:absolute;left:1px;top:5px;bottom:5px;width:2.5px;border-radius:99px;z-index:2;
+  background:var(--dsw-alias-state-business-primary);
+  transform:scaleY(0);opacity:0;
+  transition:transform 180ms var(--dsse-ease-spring),opacity 140ms;
+}
+.dsse-act-row:hover{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 72%,transparent)}
+.dsse-act-row[data-determinate="true"]:hover{background:color-mix(in srgb,var(--fill-track) 50%,var(--dsw-alias-bg-layer-2))}
+.dsse-act-row:hover::before,.dsse-act-row[data-pinned="true"]::before{transform:scaleY(1);opacity:1}
+.dsse-act-row[data-pinned="true"]{
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-business-primary) 34%,transparent);
+}
+.dsse-act-row[data-pinned="true"][data-determinate="false"]{
+  background:var(--dsw-alias-state-business-tertiary);
+}
+
+/* 核心：整行背景进度填充层 */
+.dsse-act-bg{
+  position:absolute;inset:0;border-radius:inherit;overflow:hidden;
+  pointer-events:none;z-index:0;
+}
+.dsse-act-bg-fill{
+  position:relative;height:100%;width:0%;
+  background:linear-gradient(90deg,var(--fill-start) 0%,var(--fill-end) 100%);
+  transition:width 240ms var(--dsse-ease-out),background 180ms var(--dsse-ease-smooth);
+}
+.dsse-act-bg-fill::after{
+  content:"";position:absolute;top:0;right:0;bottom:0;width:1.5px;
+  background:var(--fill-edge);
+  opacity:1;transition:opacity 160ms;
+}
+html[data-edge="off"] .dsse-act-bg-fill::after{opacity:0}
+.dsse-act-bg-fill[data-tone="warning"]{
+  background:linear-gradient(90deg,var(--fill-warn-start) 0%,var(--fill-warn-end) 100%);
+}
+.dsse-act-bg-fill[data-tone="warning"]::after{background:var(--fill-warn-edge)}
+.dsse-act-bg-fill[data-tone="danger"]{
+  background:linear-gradient(90deg,var(--fill-danger-start) 0%,var(--fill-danger-end) 100%);
+}
+.dsse-act-bg-fill[data-tone="danger"]::after{background:var(--fill-danger-edge)}
+
+/* 确保图标与文字严格在背景进度层之上 */
+.dsse-act-ico,.dsse-act-main{position:relative;z-index:1}
+
+.dsse-act-ico{
+  width:18px;height:18px;flex:0 0 18px;margin-top:1px;
+  display:grid;place-items:center;
+  color:var(--dsw-alias-label-tertiary);
+  transition:color 160ms;
+}
+.dsse-act-row[data-settled="true"] .dsse-act-ico{margin-top:0}
+.dsse-act-ico svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-act-ico[data-live="true"]{color:var(--dsw-alias-state-business-primary)}
+.dsse-act-ico[data-status="stopping"]{color:var(--dsw-alias-state-warn-primary)}
+.dsse-act-ico[data-tone="danger"]{color:var(--dsw-alias-state-error-primary)}
+.dsse-act-ico[data-kind="subagent"][data-live="true"]::after{
+  content:"";position:absolute;inset:-2px;border-radius:999px;
+  border:1.5px solid transparent;
+  border-top-color:var(--dsw-alias-state-business-primary);
+  border-right-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 38%,transparent);
+  animation:dsse-act-orbit 1.4s linear infinite;pointer-events:none;
+}
+.dsse-act-ico[data-kind="job"][data-live="true"]::after{
+  content:"";position:absolute;inset:-1px;border-radius:999px;
+  border:1.5px solid var(--dsw-alias-state-business-primary);opacity:.55;
+  animation:dsse-act-ring 1.8s var(--dsse-ease-out) infinite;pointer-events:none;
+}
+.dsse-act-ico[data-kind="job"][data-status="stopping"]::after{border-color:var(--dsw-alias-state-warn-primary)}
+@keyframes dsse-act-orbit{to{transform:rotate(360deg)}}
+@keyframes dsse-act-ring{0%{transform:scale(.92);opacity:.65}75%,100%{transform:scale(1.42);opacity:0}}
+
+.dsse-act-dot{
+  position:absolute;right:-1.5px;bottom:-1.5px;width:6px;height:6px;border-radius:999px;
+  border:1.5px solid var(--dsw-alias-bg-layer-1);background:var(--dsw-alias-label-tertiary);
+}
+.dsse-act-ico[data-live="true"] .dsse-act-dot{display:none}
+.dsse-act-dot[data-status="completed"]{background:var(--dsw-alias-state-success-primary)}
+.dsse-act-dot[data-status="failed"]{background:var(--dsw-alias-state-error-primary)}
+.dsse-act-dot[data-status="killed"]{background:var(--dsw-alias-state-warn-primary)}
+
+.dsse-act-main{flex:1;min-width:0;display:grid;gap:1.5px}
+.dsse-act-top{display:flex;align-items:center;gap:5px;min-width:0}
+.dsse-act-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:500;line-height:1.35;color:var(--dsw-alias-label-primary)}
+.dsse-act-row[data-settled="true"] .dsse-act-title{color:var(--dsw-alias-label-secondary);font-weight:450}
+.dsse-act-metric{flex:0 0 auto;font-size:10px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
+.dsse-act-metric[data-live="true"]{color:var(--dsw-alias-state-business-primary);font-weight:500}
+.dsse-act-metric[data-tone="danger"]{color:var(--dsw-alias-state-error-primary)}
+.dsse-act-metric[data-tone="warning"]{color:var(--dsw-alias-state-warn-primary)}
+
+.dsse-act-aside-btn{
+  display:none;flex:0 0 auto;width:18px;height:18px;padding:0;border:0;border-radius:5px;
+  background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);
+  place-items:center;cursor:pointer;
+}
+.dsse-act-row[data-kind="subagent"]:hover .dsse-act-aside-btn{display:inline-grid}
+.dsse-act-row[data-kind="subagent"]:hover .dsse-act-metric{display:none}
+.dsse-act-aside-btn:hover{color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-state-business-tertiary)}
+.dsse-act-aside-btn svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+.dsse-act-sub{display:flex;align-items:center;gap:5px;min-width:0;font-size:10.5px;line-height:1.3;color:var(--dsw-alias-label-secondary)}
+.dsse-act-row[data-determinate="false"] .dsse-act-sub{color:var(--dsw-alias-label-tertiary)}
+.dsse-act-sub-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-act-sub-text[data-mono="true"]{font-family:var(--dsse-font-mono);font-size:10px}
+.dsse-act-pulse{width:5px;height:5px;border-radius:50%;flex:0 0 auto;background:var(--dsw-alias-state-success-primary)}
+.dsse-act-pulse[data-stall="true"]{background:var(--dsw-alias-state-warn-primary)}
+
+/* 左侧弹出浮层 */
+.dsse-act-popover{
+  position:fixed;z-index:80;width:336px;max-width:calc(100vw - 24px);
+  border:1px solid var(--dsw-alias-border-l2);border-radius:11px;
+  background:var(--dsw-alias-bg-layer-1);
+  box-shadow:0 16px 42px rgba(15,17,21,.16),0 2px 8px rgba(15,17,21,.05);
+  display:flex;flex-direction:column;overflow:hidden;
+  transform-origin:right center;animation:dsse-act-pop-in 160ms var(--dsse-ease-out) both;
+}
+.dsse-act-popover[hidden]{display:none}
+@keyframes dsse-act-pop-in{from{opacity:0;transform:scale(.96) translateX(6px)}to{opacity:1;transform:scale(1) translateX(0)}}
+.dsse-act-pop-head{display:flex;align-items:center;gap:7px;height:36px;padding:0 8px 0 10px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsse-act-pop-dot{width:6px;height:6px;border-radius:999px;flex:0 0 6px;background:var(--dsw-alias-label-tertiary)}
+.dsse-act-pop-dot[data-status="running"]{background:var(--dsw-alias-state-business-primary)}
+.dsse-act-pop-dot[data-status="stopping"],.dsse-act-pop-dot[data-status="killed"]{background:var(--dsw-alias-state-warn-primary)}
+.dsse-act-pop-dot[data-status="completed"]{background:var(--dsw-alias-state-success-primary)}
+.dsse-act-pop-dot[data-status="failed"]{background:var(--dsw-alias-state-error-primary)}
+.dsse-act-pop-title{flex:1;min-width:0;font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-act-pop-actions{display:inline-flex;align-items:center;gap:2px}
+.dsse-act-pop-ico{width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;display:inline-grid;place-items:center}
+.dsse-act-pop-ico:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsse-act-pop-ico[aria-pressed="true"]{background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary)}
+.dsse-act-pop-ico svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-act-pop-strip{padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);display:grid;gap:4px;font-size:11px}
+.dsse-act-pop-kv{display:flex;align-items:center;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+.dsse-act-pop-k{color:var(--dsw-alias-label-secondary)}
+.dsse-act-pop-v{color:var(--dsw-alias-label-tertiary)}
+.dsse-act-pop-bar{height:3px;border-radius:999px;background:var(--dsw-alias-bg-layer-3);overflow:hidden}
+.dsse-act-pop-bar-fill{height:100%;background:var(--dsw-alias-state-business-primary);border-radius:inherit;transition:width 220ms var(--dsse-ease-out)}
+.dsse-act-pop-bar-fill[data-tone="warning"]{background:var(--dsw-alias-state-warn-primary)}
+.dsse-act-pop-bar-fill[data-tone="danger"]{background:var(--dsw-alias-state-error-primary)}
+.dsse-act-pop-stream{max-height:190px;min-height:76px;overflow-y:auto;padding:8px 10px;background:var(--dsw-alias-bg-base);font-family:var(--dsse-font-mono);font-size:10.8px;line-height:1.5;color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word}
+.dsse-act-pop-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:4px 8px 4px 10px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);font-size:10.5px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.dsse-act-kill{height:24px;min-width:24px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.dsse-act-kill:hover{background:rgba(200,50,43,.10);color:var(--dsw-alias-state-error-primary)}
+.dsse-act-kill[data-armed="true"]{background:var(--dsw-alias-state-error-primary);color:#fff;padding:0 8px}
+.dsse-act-kill svg{width:11px;height:11px;fill:currentColor}
+
+/* 静态占位卡片 */
+.mock-card-body{padding:8px 10px;display:flex;flex-wrap:wrap;gap:5px}
+.mock-chip{padding:2px 8px;border-radius:999px;font-size:11px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1)}
+
+html[data-motion="reduced"] .dsse-act-ico[data-live="true"]::after,
+html[data-motion="reduced"] .dsse-act-bg-fill,
+html[data-motion="reduced"] .dsse-act-popover{animation:none!important;transition:none!important}
+html[data-motion="reduced"] .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary);opacity:.7}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="toolbar">
+    <h1 class="toolbar-title">41 · 行背景进度填充 &amp; FIFO=10 原型</h1>
+    <div class="ctrl-group" role="group" aria-label="主题">
+      <button type="button" class="ctrl-btn" data-theme-btn="light" aria-pressed="true">浅色</button>
+      <button type="button" class="ctrl-btn" data-theme-btn="dark" aria-pressed="false">深色</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="列宽">
+      <button type="button" class="ctrl-btn" data-width-btn="220" aria-pressed="false">220</button>
+      <button type="button" class="ctrl-btn" data-width-btn="300" aria-pressed="true">300</button>
+      <button type="button" class="ctrl-btn" data-width-btn="460" aria-pressed="false">460</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="蓝色填充浓度">
+      <button type="button" class="ctrl-btn" data-fill-btn="soft" aria-pressed="false">轻柔</button>
+      <button type="button" class="ctrl-btn" data-fill-btn="mid" aria-pressed="true">适中</button>
+      <button type="button" class="ctrl-btn" data-fill-btn="rich" aria-pressed="false">浓郁</button>
+    </div>
+    <button type="button" class="action-pill" id="edgeToggle" aria-pressed="true">前沿亮线：开</button>
+    <div class="ctrl-group" role="group" aria-label="色态预览">
+      <button type="button" class="ctrl-btn" data-tone-btn="normal" aria-pressed="true">正常蓝</button>
+      <button type="button" class="ctrl-btn" data-tone-btn="warning" aria-pressed="false">警告黄</button>
+      <button type="button" class="ctrl-btn" data-tone-btn="danger" aria-pressed="false">错误红</button>
+    </div>
+    <button type="button" class="action-pill" id="playBtn" data-live="true">暂停推演</button>
+    <button type="button" class="action-pill" id="resetBtn">重置 0%</button>
+    <label class="slider-wrap">
+      <span>进度</span>
+      <input type="range" id="pctSlider" min="0" max="100" value="58">
+      <span id="pctLabel">58%</span>
+    </label>
+    <button type="button" class="action-pill" id="motionBtn" aria-pressed="false">减弱动效</button>
+  </div>
+
+  <div class="workspace">
+    <main class="chat-pane">
+      <div class="chat-head">
+        <span>主对话视口（对比观察右侧监控卡）</span>
+        <span class="chat-head-sub">Hover / 点击任意后台任务行可看左侧浮层 &amp; 二次确认终止</span>
+      </div>
+      <div class="chat-body">
+        <div class="msg-user">将任务进度改成整行蓝色背景从左向右铺满，顺手把 FIFO 调成 10 条。</div>
+        <div class="msg-ai">
+          <p>请重点核对以下 5 处视觉与交互效果（顶部栏可实时切浅/深主题、三档宽度和背景浓淡）：</p>
+          <ul>
+            <li><strong>整行蓝色背景铺满进度</strong>：移除了原先底部 <code>2px</code> 细线，改为 <code>.dsse-act-bg-fill</code> 从左向右铺满整条命令卡片背景，采用项目品牌主色 <code>--dsw-alias-state-business-primary</code>（浅色 <code>#2f4bd8</code> / 深色 <code>#8aa0ff</code>）半透明渐变，叠加轻微未完成底色轨道以区分已填与未填边界。</li>
+            <li><strong>右侧与副行零冗余 <code>%</code></strong>：主行右侧直接显示吞吐速率与 ETA（如 <code>14.2MB/s · ~18s</code>），副行显示字节比或分数阶段（如 <code>数据下载 · 592M/1024M</code>）。</li>
+            <li><strong>状态统一与克制留白</strong>：L3 无分母任务（<code>rg --files</code>）和活跃子代理保持透明背景、绝不画假填充；停止态任务铺满逻辑结束即收起为干净单行历史。</li>
+            <li><strong>三色态无缝沿用</strong>：顶部「警告黄 / 错误红」可切换第 2 行，演示 OSC 9;4 <code>state=4/2</code> 与 <code>stopping</code> 时的背景色态切换；Hover 与钉住边框可与背景进度条叠加共存。</li>
+            <li><strong>停止态 FIFO = 10</strong>：演示列表底部展示满 10 条停止态历史记录，配合原有的 <code>&gt; 4</code> 折叠（头部 <code>+10</code>）与 <code>310px</code> 内部滚动，不撑长监控列。</li>
+          </ul>
+          <div class="note-card">
+            <div class="note-row"><strong>当前原型预览参数</strong><span class="badge" id="summaryBadge">浅色 · 300px · 适中浓度 · FIFO 10</span></div>
+            <div>如果你觉得「轻柔 / 适中 / 浓郁」哪一档最顺眼，或者要不要保留右侧 1.5px 前沿亮线，确认后我就按你选定的档位写入正式方案交由开发实施。</div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <aside class="dsse-monitor" id="monitor" data-w="300">
+      <div class="dsse-monitor-body">
+        <section class="dsse-card dsse-act-card" aria-label="代理与任务">
+          <header class="dsse-card-head">
+            <h3 class="dsse-card-title">代理与任务</h3>
+            <span class="dsse-card-meta" id="cardMeta">4 运行</span>
+            <button type="button" class="dsse-head-toggle" id="expandToggle" aria-expanded="false" title="展开全部 14 项">
+              <span id="expandText">+10</span>
+              <svg viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>
+            </button>
+          </header>
+          <div class="dsse-card-body">
+            <div class="dsse-act-wrap" id="actWrap" data-open="false" data-has-more="true">
+              <div class="dsse-act-list" id="actList"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="dsse-card" aria-label="技能与 MCP（位置参照）">
+          <header class="dsse-card-head">
+            <h3 class="dsse-card-title">技能与 MCP</h3>
+            <span class="dsse-card-meta">3</span>
+          </header>
+          <div class="mock-card-body">
+            <span class="mock-chip">ui-evolve</span>
+            <span class="mock-chip">bounded-diff</span>
+            <span class="mock-chip">perf-budget</span>
+          </div>
+        </section>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="dsse-act-popover" id="popover" hidden>
+  <div class="dsse-act-pop-head">
+    <span class="dsse-act-pop-dot" id="popDot" data-status="running"></span>
+    <span class="dsse-act-pop-title" id="popTitle"></span>
+    <div class="dsse-act-pop-actions">
+      <button type="button" class="dsse-act-pop-ico" id="popPinBtn" title="钉住预览" aria-pressed="false">
+        <svg viewBox="0 0 16 16"><path d="M9.5 2.5 13.5 6.5l-3 3 .5 3-3-3-3.5 3.5-.5-.5L7.5 9l-3-3 3 .5 2-4Z"/></svg>
+      </button>
+      <button type="button" class="dsse-act-pop-ico" id="popCloseBtn" title="关闭">
+        <svg viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="dsse-act-pop-strip" id="popStrip"></div>
+  <div class="dsse-act-pop-stream" id="popStream"></div>
+  <div class="dsse-act-pop-foot">
+    <span id="popFootMeta"></span>
+    <button type="button" class="dsse-act-kill" id="popKillBtn" data-armed="false" hidden>
+      <svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="1.5"/></svg>
+      <span id="popKillLabel"></span>
+    </button>
+  </div>
+</div>
+
+<script>
+const root = document.documentElement
+const monitor = document.getElementById('monitor')
+const actList = document.getElementById('actList')
+const actWrap = document.getElementById('actWrap')
+const cardMeta = document.getElementById('cardMeta')
+const expandToggle = document.getElementById('expandToggle')
+const expandText = document.getElementById('expandText')
+const pctSlider = document.getElementById('pctSlider')
+const pctLabel = document.getElementById('pctLabel')
+const playBtn = document.getElementById('playBtn')
+const resetBtn = document.getElementById('resetBtn')
+const edgeToggle = document.getElementById('edgeToggle')
+const motionBtn = document.getElementById('motionBtn')
+const summaryBadge = document.getElementById('summaryBadge')
+
+const popover = document.getElementById('popover')
+const popDot = document.getElementById('popDot')
+const popTitle = document.getElementById('popTitle')
+const popPinBtn = document.getElementById('popPinBtn')
+const popCloseBtn = document.getElementById('popCloseBtn')
+const popStrip = document.getElementById('popStrip')
+const popStream = document.getElementById('popStream')
+const popFootMeta = document.getElementById('popFootMeta')
+const popKillBtn = document.getElementById('popKillBtn')
+const popKillLabel = document.getElementById('popKillLabel')
+
+let expanded = false
+let playing = true
+let pct = 58
+let oscTone = 'normal'
+let hoverId = null
+let pinnedId = null
+let armedKillId = null
+let armTimer = null
+let closeTimer = null
+let anchorEl = null
+
+const liveItems = [
+  {
+    id: 'sub-1',
+    kind: 'subagent',
+    title: 'Codebase Researcher',
+    status: 'running',
+    live: true,
+    metric: '18s',
+    subline: '▸ read_file(packages/ui-evolve/lib/client.js)',
+    log: '正在核对 ActivityCard 样式令牌与三档列宽边界...\n已读取 client.js#L1740-L1840'
+  },
+  {
+    id: 'job-dl',
+    kind: 'job',
+    title: 'curl -O models/qwen2.5-coder.gguf',
+    status: 'running',
+    live: true,
+    determinate: true,
+    toneKey: 'dynamic',
+    getPercent: () => pct,
+    getSubline: (p) => `模型下载 · ${Math.round(1024 * p / 100)}M/1024M`,
+    getMetric: (p) => p >= 100 ? '已完成' : `14.2MB/s · ~${Math.max(1, Math.round((100 - p) * 0.42))}s`,
+    log: '  % Total    % Received  Average Speed  Time Left  Current\n 58  1024M   58   594M   14.2M        0:00:18    14.2M'
+  },
+  {
+    id: 'job-gate',
+    kind: 'job',
+    title: 'npm run gate:mutate -- --changed',
+    status: 'running',
+    live: true,
+    determinate: true,
+    toneKey: 'brand',
+    getPercent: () => Math.min(100, Math.round(pct * 0.76 + 12)),
+    getSubline: (p) => `mutate-activity · ${Math.max(1, Math.round(p * 0.52))}/52`,
+    getMetric: (p) => p >= 100 ? '已完成' : `~${Math.max(1, Math.round((100 - p) * 0.65))}s`,
+    log: '[28/52] KILLED a settled background job stays on the card\n[29/52] KILLED an aborted hydration marks the session as read\n[30/52] RUNNING test/activity.test.mjs ...'
+  },
+  {
+    id: 'job-l3',
+    kind: 'job',
+    title: 'rg --files packages/',
+    status: 'running',
+    live: true,
+    determinate: false,
+    subline: 'scanning packages/ui-evolve/lib/client.js',
+    metric: '4s',
+    log: 'scanning packages/core/lib/store.js\nscanning packages/ui-evolve/lib/activity.js\nscanning packages/ui-evolve/lib/client.js'
+  }
+]
+
+const settledItems = Array.from({ length: 10 }, (_, idx) => {
+  const isSub = idx % 3 === 0
+  const status = idx === 4 ? 'killed' : idx === 7 ? 'failed' : 'completed'
+  return {
+    id: `settled-${idx + 1}`,
+    kind: isSub ? 'subagent' : 'job',
+    title: isSub
+      ? ['UI Token Reviewer', 'API Contract Auditor', 'Docs Index Checker', 'Handover Builder'][Math.floor(idx / 3)]
+      : ['git clone --progress repo', 'npm run gate:fast', 'ffmpeg -i demo.mp4 out.webm', 'yt-dlp https://example.com/v', 'rclone sync dist s3:ui', 'node scripts/perf-budget.mjs'][idx % 6],
+    status,
+    live: false,
+    determinate: false,
+    metric: isSub ? `${8 + idx * 3}s` : (status === 'killed' ? 'stopped' : status === 'failed' ? 'exit code: 1' : 'exit code: 0'),
+    log: `[历史记录 #${idx + 1}/10] 状态: ${status}`
+  }
+})
+
+function iconSvg(kind) {
+  if (kind === 'subagent') {
+    return '<svg viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.2a5 5 0 0 1 10 0"/></svg>'
+  }
+  return '<svg viewBox="0 0 16 16"><path d="M3.5 4.5 7 8l-3.5 3.5"/><path d="M8 11.5h4.5"/></svg>'
+}
+
+function toneFor(item) {
+  if (!item.live) return ''
+  if (item.toneKey === 'dynamic' && oscTone !== 'normal') return oscTone
+  return ''
+}
+
+function buildRow(item) {
+  const btn = document.createElement('div')
+  btn.className = 'dsse-act-row'
+  btn.setAttribute('role', 'button')
+  btn.tabIndex = 0
+  btn.dataset.id = item.id
+  btn.dataset.kind = item.kind
+  btn.dataset.settled = item.live ? 'false' : 'true'
+  btn.dataset.determinate = item.live && item.determinate ? 'true' : 'false'
+  btn.dataset.pinned = pinnedId === item.id ? 'true' : 'false'
+
+  const percent = item.determinate && item.getPercent ? item.getPercent() : 0
+  const tone = toneFor(item)
+
+  if (item.live && item.determinate) {
+    const bg = document.createElement('div')
+    bg.className = 'dsse-act-bg'
+    const fill = document.createElement('div')
+    fill.className = 'dsse-act-bg-fill'
+    if (tone) fill.dataset.tone = tone
+    fill.style.width = `${Math.max(2, Math.min(100, percent))}%`
+    bg.appendChild(fill)
+    btn.appendChild(bg)
+  }
+
+  const ico = document.createElement('span')
+  ico.className = 'dsse-act-ico'
+  ico.dataset.kind = item.kind
+  ico.dataset.live = item.live ? 'true' : 'false'
+  ico.dataset.status = item.status
+  if (tone) ico.dataset.tone = tone
+  ico.innerHTML = `${iconSvg(item.kind)}<span class="dsse-act-dot" data-status="${item.status}"></span>`
+  btn.appendChild(ico)
+
+  const main = document.createElement('div')
+  main.className = 'dsse-act-main'
+
+  const top = document.createElement('div')
+  top.className = 'dsse-act-top'
+
+  const title = document.createElement('span')
+  title.className = 'dsse-act-title'
+  title.title = item.title
+  title.textContent = item.title
+  top.appendChild(title)
+
+  const metric = document.createElement('span')
+  metric.className = 'dsse-act-metric'
+  metric.dataset.live = item.live ? 'true' : 'false'
+  if (tone) metric.dataset.tone = tone
+  else if (item.status === 'failed') metric.dataset.tone = 'danger'
+  else if (item.status === 'killed') metric.dataset.tone = 'warning'
+  metric.textContent = item.getMetric ? item.getMetric(percent) : item.metric
+  top.appendChild(metric)
+
+  if (item.kind === 'subagent') {
+    const aside = document.createElement('button')
+    aside.type = 'button'
+    aside.className = 'dsse-act-aside-btn'
+    aside.title = '在右侧分栏打开'
+    aside.innerHTML = '<svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M9.5 2.5v11"/></svg>'
+    aside.addEventListener('click', (e) => e.stopPropagation())
+    top.appendChild(aside)
+  }
+
+  main.appendChild(top)
+
+  if (item.live) {
+    const sub = document.createElement('div')
+    sub.className = 'dsse-act-sub'
+    if (!item.determinate && item.kind === 'job') {
+      const pulse = document.createElement('span')
+      pulse.className = 'dsse-act-pulse'
+      sub.appendChild(pulse)
+    }
+    const subText = document.createElement('span')
+    subText.className = 'dsse-act-sub-text'
+    subText.dataset.mono = item.kind === 'job' && !item.determinate ? 'true' : 'false'
+    subText.textContent = item.getSubline ? item.getSubline(percent) : item.subline
+    sub.appendChild(subText)
+    main.appendChild(sub)
+  }
+
+  btn.appendChild(main)
+
+  btn.addEventListener('pointerenter', () => {
+    clearTimeout(closeTimer)
+    if (pinnedId && pinnedId !== item.id) return
+    anchorEl = btn
+    hoverId = item.id
+    renderPopover()
+  })
+  btn.addEventListener('pointerleave', () => {
+    if (pinnedId) return
+    closeTimer = setTimeout(() => {
+      hoverId = null
+      renderPopover()
+    }, 180)
+  })
+  btn.addEventListener('click', () => {
+    if (item.kind === 'subagent') return
+    pinnedId = pinnedId === item.id ? null : item.id
+    anchorEl = btn
+    armedKillId = null
+    render()
+  })
+  return btn
+}
+
+function renderPopover() {
+  const targetId = pinnedId || hoverId
+  if (!targetId) {
+    popover.hidden = true
+    return
+  }
+  const all = [...liveItems, ...settledItems]
+  const item = all.find((x) => x.id === targetId)
+  if (!item) {
+    popover.hidden = true
+    return
+  }
+  popover.hidden = false
+  popDot.dataset.status = item.status
+  popTitle.textContent = item.title
+  popPinBtn.setAttribute('aria-pressed', pinnedId === item.id ? 'true' : 'false')
+
+  const percent = item.determinate && item.getPercent ? item.getPercent() : 0
+  const tone = toneFor(item)
+  popStrip.innerHTML = ''
+  if (item.live && item.determinate) {
+    const kv = document.createElement('div')
+    kv.className = 'dsse-act-pop-kv'
+    const k = document.createElement('span')
+    k.className = 'dsse-act-pop-k'
+    k.textContent = item.getSubline(percent)
+    const v = document.createElement('span')
+    v.className = 'dsse-act-pop-v'
+    v.textContent = item.getMetric(percent)
+    kv.append(k, v)
+    const bar = document.createElement('div')
+    bar.className = 'dsse-act-pop-bar'
+    const fill = document.createElement('div')
+    fill.className = 'dsse-act-pop-bar-fill'
+    if (tone) fill.dataset.tone = tone
+    fill.style.width = `${percent}%`
+    bar.appendChild(fill)
+    popStrip.append(kv, bar)
+    popStrip.hidden = false
+  } else {
+    popStrip.hidden = true
+  }
+
+  popStream.textContent = item.log
+  popFootMeta.textContent = item.live ? '运行中' : item.metric
+
+  if (item.kind === 'job' && item.live) {
+    popKillBtn.hidden = false
+    const armed = armedKillId === item.id
+    popKillBtn.dataset.armed = armed ? 'true' : 'false'
+    popKillLabel.textContent = armed ? '确认' : ''
+  } else {
+    popKillBtn.hidden = true
+  }
+
+  const cardRect = document.querySelector('.dsse-act-card').getBoundingClientRect()
+  const rowRect = anchorEl ? anchorEl.getBoundingClientRect() : cardRect
+  const width = Math.max(260, Math.min(336, cardRect.left - 24))
+  popover.style.width = `${width}px`
+  popover.style.left = `${Math.max(12, cardRect.left - width - 10)}px`
+  popover.style.top = `${Math.max(12, Math.min(window.innerHeight - 300, rowRect.top - 8))}px`
+}
+
+function render() {
+  actList.innerHTML = ''
+  for (const item of liveItems) actList.appendChild(buildRow(item))
+  const divider = document.createElement('div')
+  divider.className = 'dsse-act-divider'
+  actList.appendChild(divider)
+  for (const item of settledItems) actList.appendChild(buildRow(item))
+
+  const total = liveItems.length + settledItems.length
+  const folded = total > 4 && !expanded
+  actWrap.dataset.open = folded ? 'false' : 'true'
+  actWrap.dataset.hasMore = folded ? 'true' : 'false'
+  expandToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false')
+  expandText.textContent = expanded ? '收起' : `+${total - 4}`
+  cardMeta.textContent = `${liveItems.length} 运行 · FIFO ${settledItems.length}/10`
+  pctSlider.value = String(pct)
+  pctLabel.textContent = `${pct}%`
+  renderPopover()
+}
+
+function updateSummaryBadge() {
+  const tMap = { light: '浅色', dark: '深色' }
+  const fMap = { soft: '轻柔浓度', mid: '适中浓度', rich: '浓郁浓度' }
+  summaryBadge.textContent = `${tMap[root.dataset.theme]} · ${monitor.dataset.w}px · ${fMap[root.dataset.fill]} · FIFO 10`
+}
+
+document.querySelectorAll('[data-theme-btn]').forEach((b) => {
+  b.addEventListener('click', () => {
+    root.dataset.theme = b.dataset.themeBtn
+    document.querySelectorAll('[data-theme-btn]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+    updateSummaryBadge()
+  })
+})
+document.querySelectorAll('[data-width-btn]').forEach((b) => {
+  b.addEventListener('click', () => {
+    monitor.dataset.w = b.dataset.widthBtn
+    document.querySelectorAll('[data-width-btn]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+    updateSummaryBadge()
+    setTimeout(renderPopover, 230)
+  })
+})
+document.querySelectorAll('[data-fill-btn]').forEach((b) => {
+  b.addEventListener('click', () => {
+    root.dataset.fill = b.dataset.fillBtn
+    document.querySelectorAll('[data-fill-btn]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+    updateSummaryBadge()
+  })
+})
+document.querySelectorAll('[data-tone-btn]').forEach((b) => {
+  b.addEventListener('click', () => {
+    oscTone = b.dataset.toneBtn
+    document.querySelectorAll('[data-tone-btn]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+    render()
+  })
+})
+edgeToggle.addEventListener('click', () => {
+  const on = root.dataset.edge !== 'off'
+  root.dataset.edge = on ? 'off' : 'on'
+  edgeToggle.setAttribute('aria-pressed', String(!on))
+  edgeToggle.textContent = `前沿亮线：${on ? '关' : '开'}`
+})
+expandToggle.addEventListener('click', () => {
+  expanded = !expanded
+  render()
+})
+pctSlider.addEventListener('input', () => {
+  playing = false
+  playBtn.dataset.live = 'false'
+  playBtn.textContent = '继续推演'
+  pct = Number(pctSlider.value)
+  render()
+})
+playBtn.addEventListener('click', () => {
+  playing = !playing
+  playBtn.dataset.live = String(playing)
+  playBtn.textContent = playing ? '暂停推演' : '继续推演'
+})
+resetBtn.addEventListener('click', () => {
+  pct = 0
+  render()
+})
+motionBtn.addEventListener('click', () => {
+  const reduced = root.dataset.motion === 'reduced'
+  root.dataset.motion = reduced ? 'normal' : 'reduced'
+  motionBtn.setAttribute('aria-pressed', String(!reduced))
+})
+popover.addEventListener('pointerenter', () => clearTimeout(closeTimer))
+popover.addEventListener('pointerleave', () => {
+  if (pinnedId) return
+  closeTimer = setTimeout(() => { hoverId = null; renderPopover() }, 180)
+})
+popPinBtn.addEventListener('click', () => {
+  const id = pinnedId || hoverId
+  pinnedId = pinnedId === id ? null : id
+  render()
+})
+popCloseBtn.addEventListener('click', () => {
+  pinnedId = null
+  hoverId = null
+  render()
+})
+popKillBtn.addEventListener('click', () => {
+  const id = pinnedId || hoverId
+  if (!id) return
+  if (armedKillId !== id) {
+    armedKillId = id
+    clearTimeout(armTimer)
+    armTimer = setTimeout(() => { armedKillId = null; renderPopover() }, 2500)
+    renderPopover()
+    return
+  }
+  armedKillId = null
+  const job = liveItems.find((x) => x.id === id)
+  if (job) job.status = 'stopping'
+  render()
+})
+
+setInterval(() => {
+  if (!playing) return
+  pct = pct >= 100 ? 6 : pct + 2
+  render()
+}, 650)
+
+render()
+</script>
+</body>
+</html>

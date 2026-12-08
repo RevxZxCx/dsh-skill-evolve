@@ -165,7 +165,7 @@ function job(overrides) {
   let now = 0
   const tracker = createActivityTracker({ now: () => now })
   tracker.onSubagentStart({ id: 'active', parentSessionId: 'session-a', local: true })
-  for (let index = 0; index < 8; index += 1) {
+  for (let index = 0; index < MAX_SETTLED_FIFO + 2; index += 1) {
     now = 100 + index
     tracker.onSubagentStart({ id: `done-${index}`, parentSessionId: 'session-a', local: true })
     now = 200 + index
@@ -176,14 +176,14 @@ function job(overrides) {
   const settled = items.filter((item) => item.live === false)
   check('stopped items are capped at the FIFO size', settled.length === MAX_SETTLED_FIFO, String(settled.length))
   check('the running item is never evicted', items.some((item) => item.id === 'active'), JSON.stringify(items.map((item) => item.id)))
-  check('the oldest stopped items went first', items.some((item) => item.id === 'done-0') === false && items.some((item) => item.id === 'done-7') === true, JSON.stringify(items.map((item) => item.id)))
+  check('the oldest stopped items went first', items.some((item) => item.id === 'done-0') === false && items.some((item) => item.id === 'done-1') === false && items.some((item) => item.id === 'done-11') === true, JSON.stringify(items.map((item) => item.id)))
   check('the running item is first', items[0].id === 'active', items[0]?.id)
-  check('stopped items are newest first', items[1].id === 'done-7' && items[items.length - 1].id === 'done-2', JSON.stringify(items.map((item) => item.id)))
+  check('stopped items are newest first', items[1].id === 'done-11' && items[items.length - 1].id === 'done-2', JSON.stringify(items.map((item) => item.id)))
 }
 
 {
-  // The TTL is gone: a stopped row stays until the seventh stops. A person
-  // returning after twenty minutes should still see the last six, and the
+  // The TTL is gone: a stopped row stays until the eleventh stops. A person
+  // returning after twenty minutes should still see the last ten, and the
   // card's own fold control keeps the list bounded on screen.
   let now = 0
   const tracker = createActivityTracker({ now: () => now })
@@ -192,7 +192,7 @@ function job(overrides) {
   tracker.onSubagentEnd({ id: 'old', parentSessionId: 'session-a', stopReason: 'completed' })
   now = 10 + SETTLED_TTL_MS + 1
   check('a stopped item survives long past the old TTL', tracker.list('session-a', now).items.length === 1, JSON.stringify(tracker.list('session-a', now).items))
-  for (let index = 0; index < 7; index += 1) {
+  for (let index = 0; index < MAX_SETTLED_FIFO; index += 1) {
     now += 1000
     tracker.onSubagentStart({ id: `filler-${index}`, parentSessionId: 'session-a', local: true })
     now += 1000
@@ -614,7 +614,7 @@ function job(overrides) {
   check('and the reopened session reads again', calls === 2, String(calls))
 }
 
-check('the published limits are the product limits', MAX_SETTLED_FIFO === 6 && SETTLED_TTL_MS === 600000 && FOREGROUND_DEBOUNCE_MS === 1500 && MAX_WAIT_MS === 25000)
+check('the published limits are the product limits', MAX_SETTLED_FIFO === 10 && SETTLED_TTL_MS === 600000 && FOREGROUND_DEBOUNCE_MS === 1500 && MAX_WAIT_MS === 25000)
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed > 0) {

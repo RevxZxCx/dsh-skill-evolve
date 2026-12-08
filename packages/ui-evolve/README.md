@@ -112,13 +112,13 @@ this conversation. It is fed from host events only — `subagent/start`,
 `subagent/end`, the child's own `agent/assistant-stream` frames and the
 `jobs.events` registry — into the purely in-memory tracker in
 `lib/activity.js`. On a session's first `GET /activity`, it lazily backfills up
-to six recent stopped `subagent/catalog` and `job/settled` entries from the
+to ten recent stopped `subagent/catalog` and `job/settled` entries from the
 host's read-only `sessionPersistence` service so a restarted or reopened
 conversation keeps its history. Nothing is written to disk, and nothing is
 added to the `/panel` payload or its revision counter.
 
 - **Running never hides, stopped is short.** Running and stopping rows stay at
-  the top in start order; at most six stopped rows are kept, newest first, with
+  the top in start order; at most ten stopped rows are kept, newest first, with
   no time-based expiry. The card mirrors the host's own `JobListAction`: an
   ordinary `bash`/`pwsh` call appears after a 1.5s foreground debounce and is
   removed the moment the host's `removed` event arrives — it never becomes
@@ -137,14 +137,19 @@ added to the `/panel` payload or its revision counter.
   asked while the pointer is over a row or the reader pinned it (once for
   stopped rows, 500ms polling for live rows, aborted on hide/close).
 - **Progress is layered, never invented.** L1 is the host's `progress` line and
-  OSC 9;4 (with states 2/4 colouring the bar danger/warning); L2 parses
+  OSC 9;4 (with states 2/4 colouring the row wash danger/warning); L2 parses
   per-channel streams (`stdout`/`stderr`/`log` with `gapBefore` resets and
   in-place `\r` transient frames kept out of the 60-line log) across six CLI
   families with anti-noise, statistics-blacklist, monotonic-confirmation and
-  multi-layer jitter guards; L3 is an honest indeterminate pulse. When a
-  determinate bar is shown, the card drops the redundant `%` and puts the
-  throughput rate and ETA beside the row. An ETA requires a determinate reading,
-  five seconds of runtime, two real rises and a rise in the last 15s.
+  multi-layer jitter guards; L3 is an honest indeterminate pulse. A determinate
+  job paints that fraction as a brand-blue wash behind the whole row
+  (`.dsse-act-bg-fill`, 11%→19% `color-mix` over the row, 1.5px leading edge)
+  rather than a 2px underline; a subagent, a stopped row and an L3 job keep a
+  transparent row, because a fill that cannot mean a fraction is a lie. The
+  hover/pinned preview keeps its own 3px bar. When the wash is shown, the card
+  drops the redundant `%` and puts the throughput rate and ETA beside the row.
+  An ETA requires a determinate reading, five seconds of runtime, two real rises
+  and a rise in the last 15s.
 - **Interaction.** Clicking a subagent opens its session through
   `uiWorkspace.openSession` (the small side icon uses
   `sidebarRight.openResource`); clicking a job pins its preview. A running job

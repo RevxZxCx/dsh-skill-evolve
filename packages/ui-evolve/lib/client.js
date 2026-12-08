@@ -1747,14 +1747,18 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-act-wrap::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:3px}
 .dsse-act-list{display:grid;gap:2px}
 .dsse-act-divider{height:1px;margin:3px 4px;background:var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
-.dsse-act-row{position:relative;display:flex;align-items:flex-start;gap:6px;min-width:0;padding:4px 6px 4px 8px;border:0;background:transparent;border-radius:7px;cursor:pointer;text-align:left;font:inherit;color:inherit;transition:background-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-act-row{position:relative;overflow:hidden;display:flex;align-items:flex-start;gap:6px;min-width:0;padding:4px 6px 4px 8px;border:0;background:transparent;border-radius:7px;cursor:pointer;text-align:left;font:inherit;color:inherit;transition:background-color 140ms var(--dsse-ease-smooth,ease),box-shadow 140ms var(--dsse-ease-smooth,ease)}
+.dsse-act-row[data-determinate="true"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 5%,transparent)}
 .dsse-act-row[data-settled="true"]{align-items:center;min-height:26px}
-.dsse-act-row::before{content:"";position:absolute;left:1px;top:5px;bottom:5px;width:2.5px;border-radius:99px;background:var(--dsw-alias-state-business-primary,#2f4bd8);transform:scaleY(0);opacity:0;transition:transform 180ms var(--dsse-ease-spring,ease),opacity 140ms}
+.dsse-act-row::before{content:"";position:absolute;left:1px;top:5px;bottom:5px;width:2.5px;border-radius:99px;z-index:2;background:var(--dsw-alias-state-business-primary,#2f4bd8);transform:scaleY(0);opacity:0;transition:transform 180ms var(--dsse-ease-spring,ease),opacity 140ms}
 .dsse-act-row:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-act-row[data-determinate="true"]:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 6%,var(--dsw-alias-bg-layer-2,#f6f7f9))}
 .dsse-act-row:hover::before{transform:scaleY(1);opacity:1}
-.dsse-act-row[data-pinned="true"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
+.dsse-act-row[data-pinned="true"]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 34%,transparent)}
+.dsse-act-row[data-pinned="true"][data-determinate="false"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
 .dsse-act-row[data-pinned="true"]::before{transform:scaleY(1);opacity:1}
 .dsse-act-row:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
+.dsse-act-ico,.dsse-act-main{position:relative;z-index:1}
 .dsse-act-ico{position:relative;width:18px;height:18px;flex:0 0 18px;margin-top:1px;display:grid;place-items:center;color:var(--dsw-alias-label-tertiary,#8b92a1);transition:color 160ms}
 .dsse-act-row[data-settled="true"] .dsse-act-ico{margin-top:0}
 .dsse-act-ico svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -1787,10 +1791,14 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-act-sub-text[data-mono="true"]{font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10px}
 .dsse-act-pulse{width:5px;height:5px;border-radius:50%;flex:0 0 auto;background:var(--dsw-alias-state-success-primary,#1f7a4d)}
 .dsse-act-pulse[data-stall="true"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
-.dsse-act-bar{position:relative;height:2px;width:100%;border-radius:999px;background:var(--dsw-alias-bg-layer-3,#eef0f4);overflow:hidden;margin-top:1px}
-.dsse-act-bar-fill{height:100%;border-radius:inherit;background:var(--dsw-alias-state-business-primary,#2f4bd8);transition:width 220ms var(--dsse-ease-out,ease-out)}
-.dsse-act-bar-fill[data-tone="warning"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
-.dsse-act-bar-fill[data-tone="danger"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-act-row[data-determinate="true"] .dsse-act-sub{color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-act-bg{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:0}
+.dsse-act-bg-fill{position:relative;height:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 11%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 19%,transparent) 100%);transition:width 240ms var(--dsse-ease-out,ease-out),background 180ms var(--dsse-ease-smooth,ease)}
+.dsse-act-bg-fill::after{content:"";position:absolute;top:0;right:0;bottom:0;width:1.5px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 50%,transparent)}
+.dsse-act-bg-fill[data-tone="warning"]{background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b87314) 12%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b87314) 21%,transparent) 100%)}
+.dsse-act-bg-fill[data-tone="warning"]::after{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b87314) 54%,transparent)}
+.dsse-act-bg-fill[data-tone="danger"]{background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 12%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 21%,transparent) 100%)}
+.dsse-act-bg-fill[data-tone="danger"]::after{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 54%,transparent)}
 .dsse-act-card .dsse-act-wrap[data-open="true"]{max-height:310px}
 
 /* 左侧弹出浮层：中性背景 + 发丝边线 + 纯图标头栏 + 原点感知动效 */
@@ -1836,9 +1844,11 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-act-kill[data-armed="true"]{background:var(--dsw-alias-state-error-primary,#c8322b);color:#fff;padding:0 8px}
 .dsse-act-kill svg{width:11px;height:11px;fill:currentColor}
 html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after,html[data-dsse-reduced-motion="true"] .dsse-act-pop-caret{animation:none!important}
+html[data-dsse-reduced-motion="true"] .dsse-act-bg-fill{transition:none!important}
 html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.7}
 @media (prefers-reduced-motion: reduce){
   .dsse-act-ico[data-live="true"]::after,.dsse-act-pop-caret,.dsse-act-popover{animation:none!important;transition-duration:0.001ms!important}
+  .dsse-act-bg-fill{transition:none!important}
   .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.7}
 }
 @media (prefers-reduced-motion: reduce){
@@ -5108,6 +5118,10 @@ function openQuickUrl(value) {
         const metric = activityMetric(item, now)
         const subline = live ? activitySubline(item, now) : null
         const progress = item.progress ?? {}
+        // A determinate job draws its progress as a wash behind the whole row.
+        // Anything else (indeterminate jobs, subagents, stopped history) keeps a
+        // transparent row, because a fill that cannot mean a fraction is a lie.
+        const determinate = item.kind === 'job' && live === true && progress.mode === 'determinate'
         return jsxs('div', {
           key: item.id,
           className: 'dsse-act-row',
@@ -5116,6 +5130,7 @@ function openQuickUrl(value) {
           'data-id': item.id,
           'data-kind': item.kind,
           'data-settled': live ? 'false' : 'true',
+          'data-determinate': determinate ? 'true' : 'false',
           'data-external': item.external === true ? 'true' : 'false',
           'data-pinned': pinnedId === item.id ? 'true' : 'false',
           onPointerEnter: (event) => {
@@ -5133,6 +5148,17 @@ function openQuickUrl(value) {
             handleRowClick(item, event?.currentTarget)
           },
           children: [
+            determinate
+              ? jsx('div', {
+                  className: 'dsse-act-bg',
+                  'aria-hidden': 'true',
+                  children: jsx('div', {
+                    className: 'dsse-act-bg-fill',
+                    'data-tone': activityBarTone(item, progress),
+                    style: { width: `${Math.max(2, Math.min(100, Number.isFinite(progress.percent) ? progress.percent : 0))}%` },
+                  }),
+                })
+              : null,
             jsxs('span', {
               className: 'dsse-act-ico',
               'data-kind': item.kind,
@@ -5186,16 +5212,6 @@ function openQuickUrl(value) {
                         }),
                       ],
                     }),
-                item.kind === 'job' && live && progress.mode === 'determinate'
-                  ? jsx('div', {
-                      className: 'dsse-act-bar',
-                      children: jsx('div', {
-                        className: 'dsse-act-bar-fill',
-                        'data-tone': activityBarTone(item, progress),
-                        style: { width: `${Math.max(2, Math.min(100, Number.isFinite(progress.percent) ? progress.percent : 0))}%` },
-                      }),
-                    })
-                  : null,
               ],
             }),
           ],

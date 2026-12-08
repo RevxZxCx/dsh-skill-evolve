@@ -18,7 +18,7 @@
  *      is coalesced to one wake per 300ms — a token is not a card update.
  *
  * The FIFO rule is the product decision: a running thing is never evicted, and
- * six stopped things are enough memory for "what just finished". A foreground
+ * ten stopped things are enough memory for "what just finished". A foreground
  * `bash` command registers and unregisters in the same second, so a deleted
  * record inside 1.5s is treated as the foreground noise it is, not as history.
  *
@@ -28,7 +28,7 @@
 import { CommandDurationHistory, commandSignature, createProgressParser } from './job-progress.js'
 
 /** How many stopped items are kept per session. */
-const MAX_SETTLED_FIFO = 6
+const MAX_SETTLED_FIFO = 10
 /**
  * The 10-minute TTL this module used to have, kept only so the exported
  * constant stays meaningful to existing importers and tests. The eviction
@@ -949,7 +949,7 @@ export class ActivityTracker {
     // card. The reveal timer may not have run yet (the event loop was busy, or
     // a test drove the clock past the boundary); releasing the record would
     // otherwise leave a `visible: false` row that no card can see but that
-    // still occupies one of the six FIFO slots.
+    // still occupies one of the ten FIFO slots.
     record.visible = true
     this.readJobOutput(record)
     record.status = typeof job.status === 'string' ? job.status : 'completed'
@@ -1022,10 +1022,10 @@ export class ActivityTracker {
    * Drop stopped records beyond the FIFO.
    *
    * Running and stopping records are never candidates. The sort is by
-   * `finishedAt`, newest first, and everything after the sixth slot goes.
-   * There is no TTL: a stopped row stays until the seventh stops, because
+   * `finishedAt`, newest first, and everything after the tenth slot goes.
+   * There is no TTL: a stopped row stays until the eleventh stops, because
    * "what finished recently" is exactly what the card is for and a person
-   * returning after twenty minutes should still see the last six.
+   * returning after twenty minutes should still see the last ten.
    *
    * @param {object} bucket - one session's bucket.
    * @param {number} [now] - the time to prune for (kept for call-site compatibility).
