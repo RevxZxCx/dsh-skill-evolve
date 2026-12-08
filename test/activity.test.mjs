@@ -240,10 +240,151 @@ function job(overrides) {
   check('a job that outlived the debounce becomes visible at settlement', items.length === 1 && items[0].status === 'completed', JSON.stringify(items))
   check('and its record is no longer hidden', tracker.buckets.get('session-a')?.items.get('slow-foreground')?.visible === true, JSON.stringify(tracker.buckets.get('session-a')?.items.get('slow-foreground')))
   // The host's `removed` event follows `settled` immediately for a completed
-  // foreground command. A settled background record must survive it: removing
-  // it there made every >1.5s command vanish the moment it finished.
+  // foreground command. Mirroring the host means the row goes with it — a
+  // real background job never receives this event.
   jobs.emit({ type: 'removed', job: job({ id: 'slow-foreground', kind: 'bash', label: 'node slow.js', status: 'completed', finishedAt: 1600 }) })
-  check('a settled job survives the host removed event', tracker.list('session-a', now).items.length === 1, JSON.stringify(tracker.list('session-a', now).items))
+  check('a removed foreground command leaves the card', tracker.list('session-a', now).items.length === 0, JSON.stringify(tracker.list('session-a', now).items))
+}
+
+{
+  // An explicit `run_in_background: true` call is bound to its job through
+  // `tool/call` + `job/registered`, and skips the foreground debounce: it is
+  // visible at 0ms and stays even if it finishes in 300ms.
+  let now = 0
+  const tracker = createActivityTracker({ now: () => now })
+  const jobs = fakeJobs()
+  tracker.attachJobs(jobs)
+  tracker.onSessionEvent('session-a', {
+    type: 'tool/call',
+    data: { callId: 'call-bg', name: 'bash', arguments: { run_in_background: true } },
+  })
+  tracker.onSessionEvent('session-a', {
+    type: 'job/registered',
+    data: { jobId: 'job-bg', toolCall: { callId: 'call-bg' } },
+  })
+  jobs.emit({ type: 'registered', job: job({ id: 'job-bg', kind: 'bash', label: 'node bg.js', startedAt: 0 }) })
+  check('explicit background is visible at 0ms', tracker.list('session-a', now).items.length === 1 && tracker.list('session-a', now).items[0].live === true, JSON.stringify(tracker.list('session-a', now).items))
+  check('and is not debounced', tracker.buckets.get('session-a')?.items.get('job-bg')?.debounced === false, String(tracker.buckets.get('session-a')?.items.get('job-bg')?.debounced))
+  now = 300
+  jobs.emit({ type: 'settled', job: job({ id: 'job-bg', kind: 'bash', label: 'node bg.js', status: 'completed', finishedAt: 300 }), awaited: false })
+  check('and a short explicit background job stays after settlement', tracker.list('session-a', now).items.length === 1 && tracker.list('session-a', now).items[0].status === 'completed', JSON.stringify(tracker.list('session-a', now).items))
+}
+
+{
+  // A foreground command promoted by timeout is a `promoted` job: visible at
+  // once and kept at settlement, because the host sends no `removed`.
+  let now = 0
+  const tracker = createActivityTracker({ now: () => now })
+  const jobs = fakeJobs()
+  tracker.attachJobs(jobs)
+  jobs.emit({ type: 'registered', job: job({ id: 'promoted', kind: 'promoted', label: 'long build', startedAt: 0 }) })
+  check('a promoted job is visible at once', tracker.list('session-a', now).items.length === 1, JSON.stringify(tracker.list('session-a', now).items))
+  now = 5000
+  jobs.emit({ type: 'settled', job: job({ id: 'promoted', kind: 'promoted', label: 'long build', status: 'completed', finishedAt: 5000 }), awaited: false })
+  check('and stays after settlement', tracker.list('session-a', now).items.length === 1, JSON.stringify(tracker.list('session-a', now).items))
+}
+
+{
+  // The 1.5s reveal is driven by an injectable scheduler: the running row is
+  // hidden at 0ms and becomes visible only when the timer fires.
+  let now = 0
+  const scheduled = []
+  const tracker = createActivityTracker({
+    now: () => now,
+    later: (fn, ms) => {
+      const handle = { fn, ms, unref() {} }
+      scheduled.push(handle)
+      return handle
+    },
+  })
+  const jobs = fakeJobs()
+  tracker.attachJobs(jobs)
+  jobs.emit({ type: 'registered', job: job({ id: 'foreground-5s', kind: 'bash', label: 'sleep 5', startedAt: 0 }) })
+  check('a foreground shell command is hidden before 1.5s', tracker.list('session-a', now).items.length === 0, JSON.stringify(tracker.list('session-a', now).items))
+  now = 1500
+  const reveal = scheduled.find((entry) => entry.ms === 1500)
+  check('the reveal timer is armed for 1.5s', reveal !== undefined, JSON.stringify(scheduled.map((entry) => entry.ms)))
+  reveal?.fn()
+  check('and the running command appears at the debounce boundary', tracker.list('session-a', now).items.length === 1 && tracker.list('session-a', now).items[0].live === true, JSON.stringify(tracker.list('session-a', now).items))
+}
+
+{
+  // A promoted job collected through `job_output(wait)` reports awaited=true
+  // but receives no `removed`; the deferred wake must still arrive.
+  let now = 0
+  const scheduled = []
+  const tracker = createActivityTracker({
+    now: () => now,
+    later: (fn, ms) => {
+      const handle = { fn, ms, unref() {} }
+      scheduled.push(handle)
+      return handle
+    },
+  })
+  const jobs = fakeJobs()
+  tracker.attachJobs(jobs)
+  // A timed-out foreground bash keeps its `bash` kind (the promotion is a
+  // stop detail, not a new kind), so it is still debounced and this is the
+  // exact shape that reports awaited without a `removed`.
+  jobs.emit({ type: 'registered', job: job({ id: 'promoted-wait', kind: 'bash', label: 'long build', startedAt: 0 }) })
+  const before = tracker.revisionOf('session-a')
+  now = 5000
+  jobs.emit({ type: 'settled', job: job({ id: 'promoted-wait', kind: 'bash', label: 'long build', status: 'completed', finishedAt: 5000 }), awaited: true })
+  scheduled.find((entry) => entry.ms === 0)?.fn()
+  check('a promoted awaited settlement still wakes the long poll', tracker.revisionOf('session-a') > before, `${before} → ${tracker.revisionOf('session-a')}`)
+}
+
+{
+  // A foreground shell command that ran 20s is still not a background job in
+  // persistence: only the durable markers count, not the duration.
+  let now = 0
+  const tracker = createActivityTracker({
+    now: () => now,
+    readSessionEvents: async () => [
+      { type: 'job/settled', data: { jobId: 'job-foreground', kind: 'bash', label: 'npm test', startedAt: 0, finishedAt: 20000, status: 'completed' } },
+    ],
+  })
+  await tracker.hydrate('session-a')
+  check('a long foreground shell command is not backfilled', tracker.list('session-a', now).items.length === 0, JSON.stringify(tracker.list('session-a', now).items))
+}
+
+{
+  // An explicit `run_in_background: true` call is a marker even when the job
+  // finished in 500ms, and `started background job <id>` is the other wording.
+  let now = 0
+  const tracker = createActivityTracker({
+    now: () => now,
+    readSessionEvents: async () => [
+      { type: 'tool/call', data: { callId: 'call-bg', name: 'bash', arguments: { run_in_background: true } } },
+      { type: 'job/settled', data: { jobId: 'job-explicit', kind: 'bash', label: 'node bg.js', startedAt: 0, finishedAt: 500, status: 'completed', toolCall: { callId: 'call-bg' } } },
+      { type: 'tool/result', data: { message: { content: [{ text: 'started background job job-started' }] } } },
+      { type: 'job/settled', data: { jobId: 'job-started', kind: 'bash', label: 'node started.js', startedAt: 0, finishedAt: 800, status: 'completed' } },
+    ],
+  })
+  await tracker.hydrate('session-a')
+  const ids = tracker.list('session-a', now).items.map((item) => item.id)
+  check('an explicit background call is backfilled even under 1.5s', ids.includes('job-explicit'), JSON.stringify(ids))
+  check('and so is a started-background-job result', ids.includes('job-started'), JSON.stringify(ids))
+}
+
+{
+  // The marker maps are bounded per session and released by `forget`.
+  let now = 0
+  const tracker = createActivityTracker({ now: () => now })
+  tracker.onSessionEvent('session-a', { type: 'tool/call', data: { callId: 'c1', name: 'bash', arguments: '{"run_in_background":true}' } })
+  tracker.onSessionEvent('session-a', { type: 'job/registered', data: { jobId: 'j1', toolCall: { callId: 'c1' } } })
+  check('the call marker is consumed by the job bind', tracker.backgroundCallIds.get('session-a')?.size === 0, JSON.stringify([...tracker.backgroundCallIds.keys()]))
+  check('and the job marker is held for registration', tracker.backgroundJobIds.get('session-a')?.has('j1') === true, JSON.stringify([...tracker.backgroundJobIds.keys()]))
+  tracker.forget('session-a')
+  check('forget releases both marker maps', tracker.backgroundCallIds.has('session-a') === false && tracker.backgroundJobIds.has('session-a') === false)
+}
+
+{
+  // A host that never emits `job/registered` must not grow the call set.
+  let now = 0
+  const tracker = createActivityTracker({ now: () => now })
+  for (let index = 0; index < 205; index += 1) tracker.trackBackgroundCall('session-a', `call-${index}`)
+  check('the call marker set is bounded', tracker.backgroundCallIds.get('session-a')?.size === 200, String(tracker.backgroundCallIds.get('session-a')?.size))
 }
 
 {
@@ -339,6 +480,7 @@ function job(overrides) {
     now: () => now,
     readSessionEvents: async () => [
       { type: 'subagent/catalog', data: { version: 3, childId: 'child-old', childCreatedAt: 100, mode: 'continuable', label: '调研子代理', name: 'research' } },
+      { type: 'tool/result', data: { message: { content: [{ text: 'moved to background job job-old' }] } } },
       { type: 'job/settled', data: { jobId: 'job-old', kind: 'bash', label: 'npm run gate:fast', startedAt: 0, finishedAt: 20000, status: 'completed' } },
       { type: 'job/settled', data: { jobId: 'job-quick', kind: 'bash', label: 'echo hi', startedAt: 0, finishedAt: 400, status: 'completed' } },
       { type: 'turn/end', data: {} },

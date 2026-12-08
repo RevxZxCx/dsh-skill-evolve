@@ -49,6 +49,8 @@ const MAX_WAIT_MS = 25_000
 const SUBAGENT_BUMP_THROTTLE_MS = 300
 /** The bucket key for jobs with no owner. Session ids never look like this. */
 const UNOWNED_KEY = '\u0000unowned'
+/** How many call/job markers one session may hold before the oldest is dropped. */
+const MAX_TRACKED_BACKGROUND_IDS = 200
 
 const LIVE_STATUSES = new Set(['running', 'stopping'])
 
@@ -146,6 +148,64 @@ function textOfBlocks(blocks) {
 }
 
 /**
+ * Whether a tool call's arguments explicitly asked for a background job.
+ *
+ * The host accepts `run_in_background: true` in the `bash`/`pwsh` call
+ * arguments. Arguments arrive as an object here and as a JSON string from the
+ * durable log, so both shapes are read; a malformed string falls back to a
+ * field-style match rather than guessing.
+ *
+ * @param {any} args - the call arguments.
+ * @returns {boolean} true for an explicit background request.
+ */
+function isExplicitBackgroundArgs(args) {
+  if (args === null || args === undefined) return false
+  if (typeof args === 'object') return args.run_in_background === true
+  if (typeof args !== 'string') return false
+  try {
+    const parsed = JSON.parse(args)
+    return parsed !== null && typeof parsed === 'object' && parsed.run_in_background === true
+  } catch {
+    return /"run_in_background"\s*:\s*true\b/.test(args)
+  }
+}
+
+/**
+ * Collect the durable markers that separate a real background job from an
+ * ordinary foreground command.
+ *
+ * `tool/call` gives the explicit `run_in_background: true` call ids;
+ * `tool/result` says `started background job <id>` (explicit) or
+ * `moved to background job <id>` (promoted after timeout). A `job/settled`
+ * entry that carries neither is a foreground command whose record the host
+ * removed immediately, and it must not be backfilled.
+ *
+ * @param {readonly object[]} events - the session's persisted events.
+ * @returns {{ bgCallIds: Set<string>, bgJobIds: Set<string> }} the markers.
+ */
+function collectBackgroundMarkers(events) {
+  const bgCallIds = new Set()
+  const bgJobIds = new Set()
+  for (const event of events) {
+    if (event?.type === 'tool/call') {
+      const data = event.data
+      if ((data?.name === 'bash' || data?.name === 'pwsh') && typeof data.callId === 'string' && isExplicitBackgroundArgs(data.arguments) === true) {
+        bgCallIds.add(data.callId)
+      }
+      continue
+    }
+    if (event?.type !== 'tool/result') continue
+    const content = event?.data?.message?.content
+    const text = typeof content === 'string' ? content : textOfBlocks(content)
+    if (text.length === 0) continue
+    for (const match of text.matchAll(/(?:started|moved to) background job ([A-Za-z0-9_-]+)/g)) {
+      bgJobIds.add(match[1])
+    }
+  }
+  return { bgCallIds, bgJobIds }
+}
+
+/**
  * A single timer that never keeps the process alive.
  *
  * @param {() => void} callback - what to run.
@@ -196,9 +256,16 @@ export class ActivityTracker {
    */
   constructor(options = {}) {
     this.now = typeof options.now === 'function' ? options.now : () => Date.now()
+    // The scheduler is injectable so a suite can drive the 1.5s reveal without
+    // sleeping through it.
+    this.later = typeof options.later === 'function' ? options.later : later
     this.log = typeof options.log === 'function' ? options.log : () => {}
     this.getSession = typeof options.getSession === 'function' ? options.getSession : undefined
     this.readSessionEvents = typeof options.readSessionEvents === 'function' ? options.readSessionEvents : undefined
+    /** Parent session → callIds whose tool args said `run_in_background: true`. */
+    this.backgroundCallIds = new Map()
+    /** Parent session → jobIds matched from those calls (or a promoted job). */
+    this.backgroundJobIds = new Map()
     /** Sessions whose persisted history has been folded in (or refused once). */
     this.hydratedSessions = new Set()
     /** In-flight hydrations, keyed by session (single-flight dedup). */
@@ -242,6 +309,68 @@ export class ActivityTracker {
   }
 
   /**
+   * Remember one explicit-background call id for a session.
+   *
+   * Bounded per session: a host that never emits the matching
+   * `job/registered` (an aborted call, a crash) must not grow the map for the
+   * life of the process.
+   *
+   * @param {string} sessionId - the parent session.
+   * @param {string} callId - the tool call id.
+   * @returns {void}
+   */
+  trackBackgroundCall(sessionId, callId) {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return
+    if (typeof callId !== 'string' || callId.length === 0) return
+    let set = this.backgroundCallIds.get(sessionId)
+    if (set === undefined) {
+      set = new Set()
+      this.backgroundCallIds.set(sessionId, set)
+    }
+    if (set.size >= MAX_TRACKED_BACKGROUND_IDS) set.delete(set.values().next().value)
+    set.add(callId)
+  }
+
+  /**
+   * Bind an explicit-background call to its job id.
+   *
+   * @param {string} sessionId - the parent session.
+   * @param {string} callId - the tool call id.
+   * @param {string} jobId - the registered job id.
+   * @returns {void}
+   */
+  bindBackgroundJob(sessionId, callId, jobId) {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return
+    if (typeof jobId !== 'string' || jobId.length === 0) return
+    const calls = this.backgroundCallIds.get(sessionId)
+    if (calls === undefined || calls.has(callId) === false) return
+    calls.delete(callId)
+    let jobs = this.backgroundJobIds.get(sessionId)
+    if (jobs === undefined) {
+      jobs = new Set()
+      this.backgroundJobIds.set(sessionId, jobs)
+    }
+    if (jobs.size >= MAX_TRACKED_BACKGROUND_IDS) jobs.delete(jobs.values().next().value)
+    jobs.add(jobId)
+  }
+
+  /**
+   * Consume one explicit-background job id at registration.
+   *
+   * @param {string} sessionId - the parent session.
+   * @param {string} jobId - the job id.
+   * @returns {boolean} true when this job was explicitly requested as a background job.
+   */
+  takeBackgroundJob(sessionId, jobId) {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return false
+    const jobs = this.backgroundJobIds.get(sessionId)
+    if (jobs === undefined || jobs.has(jobId) === false) return false
+    jobs.delete(jobId)
+    if (jobs.size === 0) this.backgroundJobIds.delete(sessionId)
+    return true
+  }
+
+  /**
    * Wake the long polls waiting on one session.
    *
    * An unowned job is visible from every session, so its change wakes every
@@ -281,6 +410,11 @@ export class ActivityTracker {
       clearTimeout(record.bumpTimer)
       this.timers.delete(record.bumpTimer)
       record.bumpTimer = null
+    }
+    if (record.settleBumpTimer !== null && record.settleBumpTimer !== undefined) {
+      clearTimeout(record.settleBumpTimer)
+      this.timers.delete(record.settleBumpTimer)
+      record.settleBumpTimer = null
     }
     if (typeof record.id === 'string') {
       this.childToParent.delete(record.id)
@@ -376,6 +510,7 @@ export class ActivityTracker {
       outputTimer: null,
       revealTimer: null,
       bumpTimer: null,
+      settleBumpTimer: null,
       lastBumpAt: 0,
       visible: true
     }
@@ -499,6 +634,19 @@ export class ActivityTracker {
    * @returns {void}
    */
   onSessionEvent(agentId, event) {
+    // Parent-session sniff first: the host's foreground/background decision is
+    // made in the tool call and its `job/registered`, both of which are durable
+    // session events. Two string comparisons keep the common case free.
+    if (event?.type === 'tool/call') {
+      const data = event.data
+      if ((data?.name === 'bash' || data?.name === 'pwsh') && typeof data.callId === 'string' && isExplicitBackgroundArgs(data.arguments) === true) {
+        this.trackBackgroundCall(agentId, data.callId)
+      }
+    } else if (event?.type === 'job/registered') {
+      const callId = event?.data?.toolCall?.callId
+      const jobId = event?.data?.jobId
+      if (typeof callId === 'string' && typeof jobId === 'string') this.bindBackgroundJob(agentId, callId, jobId)
+    }
     // Same rule as the stream handler: every event in the process reaches this
     // function, and only a tracked child has a routing entry.
     if (this.childToParent.has(agentId) === false) return
@@ -543,7 +691,7 @@ export class ActivityTracker {
       return
     }
     if (record.bumpTimer !== null) return
-    const timer = later(() => {
+    const timer = this.later(() => {
       this.timers.delete(timer)
       record.bumpTimer = null
       record.lastBumpAt = this.now()
@@ -644,7 +792,7 @@ export class ActivityTracker {
       return
     }
     if (event.type === 'settled') {
-      this.settleJob(record, bucket, job, now)
+      this.settleJob(record, bucket, job, now, event.awaited === true)
       return
     }
     if (event.type === 'removed') {
@@ -663,7 +811,12 @@ export class ActivityTracker {
     const owner = typeof job.owner === 'string' && job.owner.length > 0 ? job.owner : UNOWNED_KEY
     const bucket = this.bucketOf(owner, true)
     const startedAt = Number.isFinite(job.startedAt) ? job.startedAt : now
-    const debounced = job.kind === 'bash' || job.kind === 'pwsh'
+    // A call that asked for `run_in_background: true` is a real background job
+    // from the first millisecond, even if it finishes in 300ms. Ordinary
+    // `bash`/`pwsh` calls keep the 1.5s foreground debounce.
+    const explicitBackground = this.takeBackgroundJob(owner, job.id)
+    const isShell = job.kind === 'bash' || job.kind === 'pwsh'
+    const debounced = isShell === true && explicitBackground === false
     const hiddenUntil = debounced ? startedAt + FOREGROUND_DEBOUNCE_MS : startedAt
     const visible = debounced === false || now >= hiddenUntil
     const record = {
@@ -684,6 +837,7 @@ export class ActivityTracker {
       outputTimer: null,
       revealTimer: null,
       bumpTimer: null,
+      settleBumpTimer: null,
       lastBumpAt: 0,
       signature: commandSignature(job.label ?? ''),
       parser: createProgressParser({ startedAt, now: this.now, history: this.history, signature: commandSignature(job.label ?? '') })
@@ -694,7 +848,7 @@ export class ActivityTracker {
       this.bump(owner)
     } else {
       const delay = Math.max(0, hiddenUntil - now)
-      const timer = later(() => {
+      const timer = this.later(() => {
         this.timers.delete(timer)
         record.revealTimer = null
         record.visible = true
@@ -731,7 +885,7 @@ export class ActivityTracker {
    */
   scheduleOutput(record) {
     if (record.outputTimer !== null) return
-    const timer = later(() => {
+    const timer = this.later(() => {
       this.timers.delete(timer)
       record.outputTimer = null
       this.readJobOutput(record)
@@ -782,9 +936,10 @@ export class ActivityTracker {
    * @param {object} bucket - the owning bucket.
    * @param {object} job - the terminal `JobView`.
    * @param {number} now - settlement time.
+   * @param {boolean} [awaited] - whether the host's own `waitOnJob` collected it.
    * @returns {void}
    */
-  settleJob(record, bucket, job, now) {
+  settleJob(record, bucket, job, now, awaited = false) {
     if (record.debounced === true && now - record.startedAt < FOREGROUND_DEBOUNCE_MS) {
       this.releaseRecord(record)
       bucket.items.delete(record.id)
@@ -806,18 +961,36 @@ export class ActivityTracker {
     }
     this.releaseRecord(record)
     this.evictSettled(bucket, now)
-    if (record.visible === true) this.bump(record.parentSessionId)
+    // A foreground command collected by the host's own `waitOnJob` is removed
+    // in the same tick: bumping here would paint "completed" for one
+    // microtask and then remove it. `removeJob` sends the single wake.
+    const removeImmediately = awaited === true && record.debounced === true
+    if (record.visible !== true) return
+    if (removeImmediately === false) {
+      this.bump(record.parentSessionId)
+      return
+    }
+    // A foreground command the host's `waitOnJob` collected is removed in the
+    // same tick; waking now would paint "completed" for a microtask. A
+    // *promoted* job also reports `awaited` when `job_output(wait)` collected
+    // it, but receives no `removed` — so the wake is deferred by one tick and
+    // `removeJob` cancels it if the removal really arrives.
+    const timer = this.later(() => {
+      this.timers.delete(timer)
+      record.settleBumpTimer = null
+      this.bump(record.parentSessionId)
+    }, 0)
+    record.settleBumpTimer = timer
+    this.timers.add(timer)
   }
 
   /**
    * A job was removed from the host's visible set.
    *
    * `dsh-tool-bash` / `dsh-tool-pwsh` settle a completed foreground command
-   * and immediately `remove()` it. A record that already settled *and* passed
-   * the debounce is a background task the card should keep: removing it there
-   * made every >1.5s command vanish the moment it finished. Only the
-   * foreground case (debounced, never revealed) and the unsettled case are
-   * deletions; the settled background case stays for FIFO eviction.
+   * and immediately `remove()` it; a real background job never receives this
+   * event. Mirroring the host means the row goes whenever `removed` arrives,
+   * settled or not — the FIFO only governs jobs the host left in its list.
    *
    * @param {object} record - the record.
    * @param {object} bucket - the owning bucket.
@@ -827,15 +1000,21 @@ export class ActivityTracker {
   removeJob(record, bucket, now) {
     const foreground = record.debounced === true && now - record.startedAt < FOREGROUND_DEBOUNCE_MS
     const visible = record.visible === true
-    const settled = LIVE_STATUSES.has(record.status) === false
-    this.releaseRecord(record)
-    if (settled === true && visible === true) {
-      // The card keeps it; FIFO is the only thing that removes it now.
-      return
+    // The host emits `removed` exactly for the records it no longer wants in
+    // the list: an ordinary foreground command that settled, or a settled job
+    // a caller collected through its own `wait`. Mirror that intent — a real
+    // background job never gets this event, so it stays for the FIFO.
+    this.takeBackgroundJob(record.parentSessionId, record.id)
+    if (record.settleBumpTimer !== null && record.settleBumpTimer !== undefined) {
+      clearTimeout(record.settleBumpTimer)
+      this.timers.delete(record.settleBumpTimer)
+      record.settleBumpTimer = null
     }
+    this.releaseRecord(record)
     bucket.items.delete(record.id)
-    // The host removes a foreground command as soon as it settles. There is no
-    // stopped row to show, so there is nothing to announce either.
+    // A short foreground command was never shown; there is nothing to
+    // announce. Anything that was on screen gets one wake, and the row is
+    // already gone by the time it is answered.
     if (foreground === false && visible === true) this.bump(record.parentSessionId)
   }
 
@@ -1070,7 +1249,7 @@ export class ActivityTracker {
       }
       bucket.waiters.add(finish)
       if (signal?.addEventListener !== undefined) signal.addEventListener('abort', finish, { once: true })
-      timer = later(finish, limit)
+      timer = this.later(finish, limit)
       this.timers.add(timer)
     })
   }
@@ -1188,6 +1367,11 @@ export class ActivityTracker {
       this.hydratedSessions.add(sessionId)
       return
     }
+    // The persisted log records every `bash`/`pwsh` call, foreground ones
+    // included. The durable markers say which of them were real background
+    // jobs: an explicit `run_in_background: true` call, or a tool result that
+    // says `started`/`moved to background job <id>`.
+    const markers = collectBackgroundMarkers(events)
     const bucket = this.bucketOf(sessionId, true)
     let added = 0
     for (const event of events) {
@@ -1197,7 +1381,7 @@ export class ActivityTracker {
       if (data === null || typeof data !== 'object') continue
       if (type === 'subagent/catalog') {
         if (this.hydrateCatalog(bucket, data) === true) added += 1
-      } else if (this.hydrateSettledJob(bucket, data) === true) {
+      } else if (this.hydrateSettledJob(bucket, data, markers) === true) {
         added += 1
       }
     }
@@ -1243,6 +1427,7 @@ export class ActivityTracker {
       outputTimer: null,
       revealTimer: null,
       bumpTimer: null,
+      settleBumpTimer: null,
       lastBumpAt: 0,
       visible: true
     }
@@ -1253,21 +1438,34 @@ export class ActivityTracker {
   /**
    * Fold one `job/settled` entry into a bucket.
    *
-   * A foreground-shaped shell job (`< 1.5s`) is skipped: it was an ordinary
-   * tool call, and the live list already applies the same rule.
+   * A shell job is restored only when the persisted log carries a background
+   * marker (an explicit `run_in_background: true` call or a background-job
+   * result). A foreground shell command is never history, however long it ran;
+   * non-shell kinds (`workflow`, `pty-send`) need no marker.
    *
    * @param {object} bucket - the session's bucket.
    * @param {object} data - the settled job record.
+   * @param {{ bgCallIds: Set<string>, bgJobIds: Set<string> }} [markers] - durable background markers.
    * @returns {boolean} whether a record was added.
    */
-  hydrateSettledJob(bucket, data) {
+  hydrateSettledJob(bucket, data, markers) {
     const id = typeof data.jobId === 'string' ? data.jobId : ''
     if (id.length === 0) return false
     if (bucket.items.has(id) === true) return false
     const kind = typeof data.kind === 'string' ? data.kind : 'job'
     const startedAt = Number.isFinite(data.startedAt) ? data.startedAt : 0
     const finishedAt = Number.isFinite(data.finishedAt) ? data.finishedAt : startedAt
-    if ((kind === 'bash' || kind === 'pwsh') && finishedAt - startedAt < FOREGROUND_DEBOUNCE_MS) return false
+    const isShell = kind === 'bash' || kind === 'pwsh'
+    const callId = typeof data.toolCall?.callId === 'string' ? data.toolCall.callId : ''
+    const hasBackgroundMark = markers !== undefined && (
+      markers.bgJobIds.has(id) === true ||
+      (callId.length > 0 && markers.bgCallIds.has(callId) === true)
+    )
+    // A plain shell call — even one that ran for twenty seconds — is not a
+    // background job. The duration is not evidence: the host removes such a
+    // record immediately after settlement, and only the durable markers say
+    // whether it ever became one (explicit flag or promoted by timeout).
+    if (isShell === true && hasBackgroundMark === false) return false
     const parser = createProgressParser({ startedAt, now: this.now })
     parser.lastActivityAt = finishedAt
     const record = {
@@ -1288,6 +1486,7 @@ export class ActivityTracker {
       outputTimer: null,
       revealTimer: null,
       bumpTimer: null,
+      settleBumpTimer: null,
       lastBumpAt: 0,
       signature: commandSignature(String(data.label ?? '')),
       parser
@@ -1308,6 +1507,8 @@ export class ActivityTracker {
     // session may be reopened, and the reopened one must be allowed to fold
     // its history in again.
     this.hydratedSessions.delete(sessionId)
+    this.backgroundCallIds.delete(sessionId)
+    this.backgroundJobIds.delete(sessionId)
     if (this.hydrating.has(sessionId) === true) {
       this.abandonedHydrations.add(sessionId)
       const controller = this.hydrationControllers.get(sessionId)
@@ -1351,6 +1552,8 @@ export class ActivityTracker {
     this.hydrating.clear()
     this.hydratedSessions.clear()
     this.abandonedHydrations.clear()
+    this.backgroundCallIds.clear()
+    this.backgroundJobIds.clear()
     for (const bucket of this.buckets.values()) {
       for (const record of bucket.items.values()) this.releaseRecord(record)
       for (const wake of [...bucket.waiters]) wake()

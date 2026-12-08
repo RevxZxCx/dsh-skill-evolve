@@ -119,10 +119,18 @@ added to the `/panel` payload or its revision counter.
 
 - **Running never hides, stopped is short.** Running and stopping rows stay at
   the top in start order; at most six stopped rows are kept, newest first, with
-  no time-based expiry — a person returning after twenty minutes still sees the
-  last six. A `bash`/`pwsh` job that settles inside 1.5s was a foreground tool
-  call and is discarded without a row. A settled background row survives the
-  host's immediate `removed` event; only the FIFO removes it.
+  no time-based expiry. The card mirrors the host's own `JobListAction`: an
+  ordinary `bash`/`pwsh` call appears after a 1.5s foreground debounce and is
+  removed the moment the host's `removed` event arrives — it never becomes
+  history. Only a real background job (`run_in_background: true`, a `promoted`
+  timeout job, `workflow`, `pty-send`) or a subagent stays in the FIFO. The
+  explicit flag also skips the debounce, so a background command is visible
+  from its first millisecond. Cold backfill follows the same rule: a
+  `job/settled` row comes back only when the persisted log carries a
+  `run_in_background: true` call or a `started`/`moved to background job`
+  result. A foreground shell command is never backfilled, however long it ran.
+  The marker requirement applies to shell rows only: `workflow` and `pty-send`
+  are background kinds by definition and are restored without one.
 - **The list is a summary.** `/activity` returns a title, a phase/status, a
   timestamp and a progress snapshot per row. `/activity-stream` returns the
   capped stream (8 KB prose, 2 KB reasoning, 60 cleaned log lines) and is only

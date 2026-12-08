@@ -330,12 +330,15 @@ const mutations = [
     why: 'a workflow that reports a phase label must not hide the number its own stdout/OSC carries',
   },
   {
-    label: 'a settled background job is removed with the foreground one',
+    label: 'a removed foreground job is left on the card',
     file: activity,
-    from: '    if (settled === true && visible === true) {',
-    to: '    if (false) {',
+    from: `    this.releaseRecord(record)
+    bucket.items.delete(record.id)
+    // A short foreground command was never shown`,
+    to: `    this.releaseRecord(record)
+    // A short foreground command was never shown`,
     suites: ['test/activity.test.mjs'],
-    why: 'the host removes a completed foreground command immediately; a settled background row must stay',
+    why: 'the host removes a completed foreground command immediately; the card must mirror it',
   },
   {
     label: 'an aborted hydration marks the session as read',
@@ -469,6 +472,52 @@ const mutations = [
     to: `      throw abortError()`,
     suites: ['test/activity.test.mjs'],
     why: 'a reopened session would skip its first hydration after an in-flight forget',
+  },
+  {
+    label: 'an explicit background shell job is debounced like a foreground one',
+    file: activity,
+    from: '    const debounced = isShell === true && explicitBackground === false',
+    to: '    const debounced = isShell === true',
+    suites: ['test/activity.test.mjs'],
+    why: 'run_in_background is meant to be visible from the first millisecond',
+  },
+  {
+    label: 'a foreground shell job is backfilled without a background marker',
+    file: activity,
+    from: '    if (isShell === true && hasBackgroundMark === false) return false',
+    to: '    if (false) return false',
+    suites: ['test/activity.test.mjs'],
+    why: 'the host persists every shell call; duration is not evidence and a 20s foreground command is not a background job',
+  },
+  {
+    label: 'an explicit background call is never bound to its job',
+    file: activity,
+    from: '    if (calls === undefined || calls.has(callId) === false) return',
+    to: '    if (true) return',
+    suites: ['test/activity.test.mjs'],
+    why: 'without the binding the job cannot skip the foreground debounce',
+  },
+  {
+    label: 'a foreground command never reveals after the debounce',
+    file: activity,
+    from: '      const delay = Math.max(0, hiddenUntil - now)',
+    to: '      const delay = 0',
+    suites: ['test/activity.test.mjs'],
+    why: 'a command running longer than 1.5s must appear while it is still running',
+  },
+  {
+    label: 'an awaited promoted settlement never wakes the list',
+    file: activity,
+    from: `    const timer = this.later(() => {
+      this.timers.delete(timer)
+      record.settleBumpTimer = null
+      this.bump(record.parentSessionId)
+    }, 0)
+    record.settleBumpTimer = timer
+    this.timers.add(timer)`,
+    to: '    void 0',
+    suites: ['test/activity.test.mjs'],
+    why: 'a promoted job collected by job_output(wait) receives no removed event; without the deferred wake it stays running for the long-poll deadline',
   },
 ]
 

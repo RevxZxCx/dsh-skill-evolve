@@ -202,7 +202,8 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 **进度语义（docs/39 增量）**
 
 - 有确定进度条时，主行右侧与浮层不再重复 `%`：主行右侧显示 `rateText · ~ETA`，副行优先 `label · current/total`（无 `label` 时 `current/total`）→ `label · transferredText`（无 `label` 时 `transferredText`）→ `label` → 最新清洗行；浮层左 `current/total`/字节比/阶段，右 `rate · ~eta`。
-- 停止态只按 FIFO≤6 保留，**没有 10 分钟 TTL**；宿主对已完成前台命令立即发 `removed`，但已显身的后台终态行必须保留到 FIFO 淘汰。冷启动/切回历史会话由 `subagent/catalog` 与 `job/settled` 惰性回填最近 ≤6 条。
+- 停止态只按 FIFO≤6 保留，**没有 10 分钟 TTL**；规则必须镜像宿主 `JobListAction`：普通前台 `bash`/`pwsh` 满 `1.5s` 才临时显示，宿主 `removed` 一到立刻移出、不留历史；只有真后台任务（显式 `run_in_background: true`、超时 `promoted`、`workflow`、`pty-send`）与子代理常驻 FIFO。显式后台从注册第 0ms 起显示并跳过防抖。
+- 冷回填只恢复真后台：`job/settled` 仅在持久化日志存在 `run_in_background: true` 的 `tool/call` 或 `started`/`moved to background job` 的 `tool/result` 标记时回填；普通前台 shell 命令无论跑多久都不回填。子代理由 `subagent/catalog` 回填。
 - 进度条色态：`stopping`/OSC 4 为 `warning`，`failed`/OSC 2 为 `danger`；主条与浮层条使用同一 `activityBarTone`。
 - 解析按 `channel` 隔离，`gapBefore` 重置对应通道；`\r` 原地刷新只作为瞬态帧，不进入 60 行永久日志；F1–F6 覆盖 `tqdm`/`curl`/`wget`/`ffmpeg`/构建器与裸百分比，F6 对统计词与抖动有门控。
 
