@@ -2512,6 +2512,25 @@ check(
     `${colLeft}+${colWidth} vs column ends ${rect.right}`
   )
   check('the column reserves exactly its own width', instance.hostStyle.get('--dsse-monitor-reserve') === `${expected.width}px`, String(instance.hostStyle.get('--dsse-monitor-reserve')))
+  // The width signal the stylesheet keys on. 300px is not narrow, so the
+  // secondary text stays.
+  check('a standard column is not marked narrow', column?.props?.['data-narrow'] === 'false', String(column?.props?.['data-narrow']))
+}
+
+{
+  // The narrowest tier is the only one that drops the breakdown and the file
+  // directory. The attribute has to be computed from the live width, not from the
+  // tier index: a column dragged to 240px is narrow even though it was not
+  // snapped to 220.
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/config'] = { ok: true, data: { panelSummary: true, monitorColumn: true, monitorWidth: 240, topCard: 'recap' } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const column = firstByClass(tree, 'dsse-monitor')
+  check('a dragged-narrow column is marked narrow', column?.props?.['data-narrow'] === 'true', JSON.stringify(column?.props?.['data-narrow']))
+  check('and it still draws its cards', byClass(tree, 'dsse-rail').length >= 1, textOf(tree).slice(0, 120))
 }
 
 {
@@ -10116,6 +10135,401 @@ const treeNodes = (root, out = []) => {
   return out
 }
 
+/**
+ * The Git card, from the wire to the pixels.
+ *
+ * Two claims here are invisible in any screenshot, and they are the reason the
+ * card exists as an on-demand route rather than a field on `/panel`:
+ *
+ * 1. with another card on top the route is never called, so "not looking" costs
+ *    zero processes rather than a cheaper poll;
+ * 2. with this card on top the read happens on mount and then on a fifteen
+ *    second fallback, not on the panel's own beat.
+ *
+ * Everything else in this block is the three-line overview: the fields the server
+ * sends have to reach the row they name, the expanded list has to be the one the
+ * header's arrow opens, and the footer has to put text in the composer without
+ * ever sending it.
+ */
+const gitOverviewPayload = {
+  available: true,
+  isRepo: true,
+  cwd: 'f:\\work\\demo',
+  repoRoot: 'f:\\work\\demo',
+  repoName: 'demo',
+  worktree: false,
+  repoState: 'clean',
+  branch: 'master',
+  oid: 'e540727',
+  detached: false,
+  unborn: false,
+  upstream: 'origin/master',
+  ahead: 2,
+  behind: 0,
+  counts: { dirty: 4, staged: 1, unstaged: 2, untracked: 1, conflicted: 0 },
+  additions: 128,
+  deletions: 34,
+  totalFiles: 45,
+  truncated: true,
+  files: [
+    { path: 'packages/ui-evolve/lib/client.js', status: 'M', staged: false, additions: 86, deletions: 24, binary: false, address: 'dsh-resource://file/session/session-a/packages/ui-evolve/lib/client.js' },
+    { path: 'test/gone.mjs', status: 'D', staged: true, additions: 0, deletions: 4, binary: false, address: '' },
+  ],
+  commits: [
+    { sha: 'e540727', timeSec: 1765170000, subject: 'feat(ui-evolve): 活动卡整行背景进度条' },
+  ],
+  fetchedAt: 1,
+}
+
+{
+  const gitCalls = []
+  const routes = {
+    ...topRoutes('git', quickPayload),
+    '/api/ui-evolve/git': (init, target) => {
+      gitCalls.push(String(target))
+      return { ok: true, data: gitOverviewPayload }
+    },
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+
+  const seg = firstByClass(tree, 'dsse-top-seg')
+  const segButtons = treeNodes(seg ?? {}).filter((node) => node.type === 'button')
+  check('the switcher now offers three cards', segButtons.length === 3, JSON.stringify(segButtons.map((node) => node.props?.['data-top'])))
+  check(
+    'and names them in the order the column draws them',
+    segButtons.map((node) => node.props?.['data-top']).join(',') === 'recap,quick,git',
+    JSON.stringify(segButtons.map((node) => node.props?.['data-top'])),
+  )
+  check('the git card owns the thumb slot', seg?.props?.['data-index'] === '2', String(seg?.props?.['data-index']))
+  check('and the git button reads as pressed', segButtons[2]?.props?.['aria-pressed'] === 'true', JSON.stringify(segButtons[2]?.props))
+  check('the segment control is the compact one, not the dialog one', byClass(tree, 'dsse-seg').length === 0, 'dsse-seg was used inside the top card')
+
+  check('the card asked the git route once, for this session', gitCalls.length === 1 && gitCalls[0].includes('agent=session-a'), JSON.stringify(gitCalls))
+  check('and did not force a refresh for a first read', String(gitCalls[0] ?? '').includes('refresh=1') === false, String(gitCalls[0]))
+
+  const shown = textOf(tree)
+  check('the repository name is on the first line', shown.includes('demo'), shown.slice(0, 240))
+  check('the branch is on the second line', shown.includes('master'), shown.slice(0, 240))
+  check('a local checkout is labelled as one', shown.includes('本地') && shown.includes('Worktree') === false, shown.slice(0, 240))
+  check('the change summary counts unique paths', shown.includes('4 处变更'), shown.slice(0, 240))
+  check('and shows both line totals', shown.includes('+128') && shown.includes('-34'), shown.slice(0, 240))
+  check('and breaks the count down while there is room', shown.includes('暂存 1') && shown.includes('新增 1'), shown.slice(0, 240))
+
+  // The arrow has something to reveal, so it is visible and it sweeps.
+  const expand = firstByClass(tree, 'dsse-git-expand')
+  check('the header arrow can open the list', expand?.props?.['data-foldable'] === 'true', JSON.stringify(expand?.props))
+  check('and it hints at the folded list', expand?.props?.['data-sweep'] === 'true', JSON.stringify(expand?.props))
+  check('the list starts folded', byClass(tree, 'dsse-git-detail').length === 0, 'the detail pane was drawn folded')
+
+  expand?.props?.onClick()
+  await settle()
+  const opened = await instance.renderer.deepRender(instance.seat('cards'))
+  check('clicking the arrow opens the list', byClass(opened, 'dsse-git-detail').length === 1, 'no detail pane after the click')
+  check('the opened arrow says so', firstByClass(opened, 'dsse-git-expand')?.props?.['aria-expanded'] === 'true', JSON.stringify(firstByClass(opened, 'dsse-git-expand')?.props))
+  check('and stops sweeping a list that is on screen', firstByClass(opened, 'dsse-git-expand')?.props?.['data-sweep'] === 'false', JSON.stringify(firstByClass(opened, 'dsse-git-expand')?.props))
+  const fileRows = byClass(opened, 'dsse-git-file')
+  check('every changed file has a row', fileRows.length === 2, String(fileRows.length))
+  check('a file shows its status letter', textOf(fileRows[0]).includes('M'), textOf(fileRows[0]).slice(0, 60))
+  check('a file shows its own line counts', textOf(fileRows[0]).includes('+86') && textOf(fileRows[0]).includes('-24'), textOf(fileRows[0]).slice(0, 60))
+  check('the commit list is drawn too', byClass(opened, 'dsse-git-commit').length === 1, String(byClass(opened, 'dsse-git-commit').length))
+  check('a truncated file list says how many are left', textOf(opened).includes('其余 43'), textOf(opened).slice(-200))
+  check('and reports the real total in the section head', textOf(opened).includes('变更文件 (45)'), textOf(opened).slice(-200))
+
+  // Clicking a row is a preview, and it goes through the Host's own sidebar — the
+  // same channel the output card uses. A deleted file has nothing to open, so its
+  // row keeps the label and loses the affordance.
+  const before = instance.openedResources.length
+  fileRows[0]?.props?.onClick?.()
+  check('clicking a changed file opens it in the right sidebar', instance.openedResources.length === before + 1 && String(instance.openedResources.at(-1)).includes('packages/ui-evolve/lib/client.js'), JSON.stringify(instance.openedResources))
+  check('a deleted file offers no preview', fileRows[1]?.props?.['data-openable'] === 'false', JSON.stringify(fileRows[1]?.props))
+  fileRows[1]?.props?.onClick?.()
+  check('and clicking it opens nothing', instance.openedResources.length === before + 1, JSON.stringify(instance.openedResources))
+  // A row that cannot open must not read as a button: no role, no tab stop, no
+  // click handler. A focus ring around a control that does nothing is worse than
+  // a plain label, and `docs/35` §Ⅲ.4 names it as forbidden.
+  check('and it is not a focusable button', fileRows[1]?.props?.role === undefined && fileRows[1]?.props?.tabIndex === undefined && fileRows[1]?.props?.onClick === undefined, JSON.stringify(fileRows[1]?.props))
+  check('while a previewable row is one', fileRows[0]?.props?.role === 'button' && fileRows[0]?.props?.tabIndex === 0, JSON.stringify(fileRows[0]?.props))
+
+  // The footer writes instructions; it never runs them.
+  const recorder = recordingActions()
+  const actions = {
+    setDraft: (text) => recorder.calls.push(['setDraft', text]),
+    persistDraft: () => recorder.calls.push(['persistDraft']),
+    submit: () => recorder.calls.push(['submit']),
+  }
+  await settledSeat(instance, 'ghost', { sessionId: 'session-a', turn: 1, useInput: inputHook(), inputActions: actions })
+  const withComposer = await instance.renderer.deepRender(instance.seat('cards'))
+  const footButtons = byClass(withComposer, 'dsse-git-act')
+  check('a dirty tree offers two collaboration buttons', footButtons.length === 2, String(footButtons.length))
+  footButtons[0]?.props?.onClick({ currentTarget: { dataset: {} } })
+  const drafted = recorder.calls.filter((row) => row[0] === 'setDraft')
+  check('审查变更 seeds the composer', drafted.length === 1 && String(drafted[0][1]).includes('master'), JSON.stringify(recorder.calls))
+  check('and names the change count it saw', String(drafted[0]?.[1] ?? '').includes('4 处'), String(drafted[0]?.[1]))
+  check('and never sends it', recorder.calls.every((row) => row[0] !== 'submit'), JSON.stringify(recorder.calls))
+
+  // The fifteen-second fallback, and the only way to see the interval: drive the
+  // timers the card armed and count the reads. The assertion is "one more read",
+  // not "a timer of exactly this many milliseconds" — the panel and this card
+  // share the millisecond value, so a numeric check could not tell them apart.
+  const beforeTick = gitCalls.length
+  for (const entry of instance.timers.filter((timer) => timer.ms === 15000 && timer.cleared === false)) entry.fn()
+  await settle()
+  check('the fallback poll asks again when its timer fires', gitCalls.length === beforeTick + 1, `${beforeTick} → ${gitCalls.length}`)
+}
+
+{
+  // A 200 that says "not available" is the server's cooldown or timeout answer,
+  // and `call()` resolves it — so the catch that keeps the last snapshot never
+  // sees it. Without a guard on the success path, one slow probe blanks the card
+  // for the whole fifteen-second cooldown.
+  let reads = 0
+  const instance = boot({
+    routes: {
+      ...topRoutes('git', quickPayload),
+      '/api/ui-evolve/git': () => {
+        reads += 1
+        if (reads === 1) return { ok: true, data: gitOverviewPayload }
+        return { ok: true, data: { available: false, reason: 'git did not answer in time' } }
+      },
+    },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const first = await instance.renderer.deepRender(instance.seat('cards'))
+  check('the first read draws the overview', textOf(first).includes('demo'), textOf(first).slice(0, 240))
+  firstByClass(first, 'dsse-git-refresh')?.props?.onClick()
+  await settle()
+  const after = await instance.renderer.deepRender(instance.seat('cards'))
+  await settle()
+  const shown = textOf(await instance.renderer.deepRender(instance.seat('cards')))
+  check('a cooldown answer keeps the last good snapshot', shown.includes('demo') && shown.includes('master'), shown.slice(0, 240))
+  check('and says why it is stale', shown.includes('git did not answer in time'), shown.slice(0, 240))
+  check('and does not fall back to the unavailable empty state', shown.includes('无法读取工作区') === false, shown.slice(0, 240))
+  // The click itself has to acknowledge: the answer usually comes from a warm
+  // cache, so the spin is the only feedback there is. The harness leaves the
+  // 520ms timer unrun, which is exactly the moment the spin should be on.
+  check('and the refresh button spins while the read is out', firstByClass(after, 'dsse-git-refresh')?.props?.['data-spinning'] === 'true', JSON.stringify(firstByClass(after, 'dsse-git-refresh')?.props))
+}
+
+{
+  // Server frames and the panel's own refresh both mean "something moved"; the
+  // Git card is not in the panel payload, so without the wiring it would wait for
+  // its fifteen-second fallback after every agent turn.
+  const calls = []
+  const instance = boot({
+    routes: {
+      ...topRoutes('git', quickPayload),
+      '/api/ui-evolve/git': (init, target) => {
+        calls.push(String(target))
+        return { ok: true, data: gitOverviewPayload }
+      },
+    },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const stream = instance.streamFor('session-a')
+  const beforeFrame = calls.length
+  stream?.emit({ agent: 'session-a', revision: 2 })
+  // The frame sets state; the harness only re-renders when asked, and the card's
+  // effect is what turns the new counter into a read.
+  await instance.renderer.deepRender(instance.seat('cards'))
+  await settle()
+  check('a server frame nudges the git card', calls.length === beforeFrame + 1, `${beforeFrame} → ${calls.length}`)
+  check('and that read is not a forced refresh', String(calls.at(-1) ?? '').includes('refresh=1') === false, String(calls.at(-1)))
+  const beforeButton = calls.length
+  firstByClass(tree, 'dsse-refresh')?.props?.onClick()
+  await instance.renderer.deepRender(instance.seat('cards'))
+  await settle()
+  check('the panel refresh button refreshes the git card too', calls.length === beforeButton + 1, `${beforeButton} → ${calls.length}`)
+  check('and a manual refresh is forced', String(calls.at(-1) ?? '').includes('refresh=1'), String(calls.at(-1)))
+}
+
+{
+  // A repository whose root is a drive root has no basename (`basename('F:/')`
+  // is an empty string). The first line would then be an icon and a badge with
+  // nothing between them, so the directory stands in.
+  const instance = boot({
+    routes: {
+      ...topRoutes('git', quickPayload),
+      '/api/ui-evolve/git': { ok: true, data: { ...gitOverviewPayload, repoName: '', cwd: 'F:\\' } },
+    },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('a repository with no basename falls back to its directory', textOf(tree).includes('F:\\'), textOf(tree).slice(0, 240))
+}
+
+{
+  // A first read that fails has no snapshot to keep, so the only branch it can
+  // reach is the "nothing yet" one. Without the note there, the card would say
+  // "reading" for ever while it retried every fifteen seconds.
+  const instance = boot({
+    routes: {
+      ...topRoutes('git', quickPayload),
+      '/api/ui-evolve/git': { ok: false, error: 'route unavailable' },
+    },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  await settle()
+  const shown = textOf(await instance.renderer.deepRender(instance.seat('cards')))
+  check('a first failed read says so instead of reading for ever', shown.includes('状态暂时读不到'), shown.slice(0, 240))
+}
+
+{
+  // A clean tree says so, offers nothing to expand and nothing to draft: the
+  // card's whole point is that a quiet workspace costs one line and no buttons.
+  const clean = {
+    ...gitOverviewPayload,
+    counts: { dirty: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+    additions: 0,
+    deletions: 0,
+    ahead: 0,
+    files: [],
+    commits: [{ sha: 'e540727', timeSec: 1765170000, subject: 'feat(ui-evolve): last change' }],
+    totalFiles: 0,
+    truncated: false,
+  }
+  const instance = boot({
+    routes: {
+      ...topRoutes('git', quickPayload),
+      '/api/ui-evolve/git': { ok: true, data: clean },
+    },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('a clean tree says it is clean', textOf(tree).includes('工作区干净'), textOf(tree).slice(0, 240))
+  check('and shows the newest commit instead', textOf(tree).includes('last change'), textOf(tree).slice(0, 240))
+  check('and offers no collaboration buttons', byClass(tree, 'dsse-git-act').length === 0, String(byClass(tree, 'dsse-git-act').length))
+  // A commit is still something to unfold, even on a clean tree: the expanded
+  // card is the "what changed recently" list, not only the dirty files.
+  check('and still offers the commit list', firstByClass(tree, 'dsse-git-expand')?.props?.['data-foldable'] === 'true', JSON.stringify(firstByClass(tree, 'dsse-git-expand')?.props))
+  check('and opens no detail pane until asked', byClass(tree, 'dsse-git-detail').length === 0, 'a detail pane was drawn folded')
+  firstByClass(tree, 'dsse-git-expand')?.props?.onClick()
+  await settle()
+  const opened = await instance.renderer.deepRender(instance.seat('cards'))
+  check('opening it lists the commits', byClass(opened, 'dsse-git-commit').length === 1, String(byClass(opened, 'dsse-git-commit').length))
+  check('and lists no files for a clean tree', byClass(opened, 'dsse-git-file').length === 0, String(byClass(opened, 'dsse-git-file').length))
+}
+
+{
+  // A repository with nothing to show at all — no change, no commit, an unborn
+  // branch — has nothing to unfold. A visible arrow here would open an empty
+  // pane, which reads as a broken button rather than as an empty repository.
+  const empty = {
+    ...gitOverviewPayload,
+    unborn: true,
+    branch: '',
+    oid: '',
+    upstream: '',
+    ahead: 0,
+    behind: 0,
+    counts: { dirty: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+    additions: 0,
+    deletions: 0,
+    files: [],
+    commits: [],
+    totalFiles: 0,
+    truncated: false,
+  }
+  const instance = boot({
+    routes: {
+      ...topRoutes('git', quickPayload),
+      '/api/ui-evolve/git': { ok: true, data: empty },
+    },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('an unborn branch says so instead of showing an empty name', textOf(tree).includes('未初始化提交'), textOf(tree).slice(0, 240))
+  check('and has nothing to unfold', firstByClass(tree, 'dsse-git-expand')?.props?.['data-foldable'] === 'false', JSON.stringify(firstByClass(tree, 'dsse-git-expand')?.props))
+  check('and does not sweep a dead arrow', firstByClass(tree, 'dsse-git-expand')?.props?.['data-sweep'] === 'false', JSON.stringify(firstByClass(tree, 'dsse-git-expand')?.props))
+}
+
+{
+  // The whole cost model in one assertion: with another card on top, the route is
+  // never called. Not "called less often" — never, because the component that
+  // would call it is not mounted at all.
+  const gitCalls = []
+  const instance = boot({
+    routes: {
+      ...topRoutes('recap', quickPayload),
+      '/api/ui-evolve/git': (init, target) => { gitCalls.push(String(target)); return { ok: true, data: gitOverviewPayload } },
+    },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('a summary card on top draws no git card', byClass(tree, 'dsse-git').length === 0, 'the git card was mounted')
+  check('and never asks the git route', gitCalls.length === 0, JSON.stringify(gitCalls))
+
+  // Switching to it is what starts the read, and switching back is what stops it.
+  const gitButton = treeNodes(firstByClass(tree, 'dsse-top-seg') ?? {}).find((node) => node.props?.['data-top'] === 'git')
+  gitButton?.props?.onClick()
+  // The thumb moves on the click, not on the answer. A segment control that waits
+  // for a round trip before acknowledging the press reads as a dead button, which
+  // is why the card choice has its own optimistic state.
+  const optimistic = await instance.renderer.deepRender(instance.seat('cards'))
+  check('choosing the git card moves the thumb before the answer', firstByClass(optimistic, 'dsse-top-seg')?.props?.['data-index'] === '2', String(firstByClass(optimistic, 'dsse-top-seg')?.props?.['data-index']))
+  await settle()
+  check('choosing the git card posts the choice', instance.calls.some((row) => String(row.url).endsWith('/config') && row.init?.method === 'POST' && String(row.init?.body).includes('"topCard":"git"')), JSON.stringify(instance.calls.map((row) => row.url)))
+  check('and the card appears', byClass(await instance.renderer.deepRender(instance.seat('cards')), 'dsse-git').length >= 1, 'the git card did not mount after the switch')
+}
+
+{
+  // The narrowest column drops the secondary text rather than wrapping it: the
+  // three-line card must stay three lines at 220px. The signal is an attribute,
+  // **not** a container query — `container-type` establishes layout containment,
+  // which makes the column a containing block for every `position: fixed`
+  // descendant. The three dialogs (`.dsse-layer`) and the activity popover
+  // (`.dsse-act-popover`) are rendered inside this subtree with no portal, so a
+  // container query would squeeze them into the 220–300px column or throw the
+  // popover off screen. A stylesheet assertion plus a rendered `data-narrow` is
+  // what keeps that from coming back.
+  const sheet = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
+  const segRule = /^\.dsse-top-seg\{([^}]*)\}/m.exec(sheet)
+  check('the compact switcher exists', segRule !== null, 'no .dsse-top-seg rule')
+  check('and it is allowed to shrink into a 220px column', segRule !== null && /min-width:\s*0/.test(segRule[1]), segRule === null ? 'no rule' : segRule[1].slice(0, 120))
+  check('and it is not the 162px dialog control', segRule !== null && /min-width:\s*162px/.test(segRule[1]) === false, segRule === null ? 'no rule' : segRule[1].slice(0, 120))
+  const narrowRules = sheet.split(/\r?\n/).filter((line) => line.startsWith('.dsse-monitor[data-narrow="true"]'))
+  const narrowText = narrowRules.join('\n')
+  check(
+    'the narrow column hides the breakdown rather than wrapping it',
+    narrowText.includes('.dsse-git-breakdown{display:none}'),
+    narrowText.slice(0, 140) || 'no narrow rule',
+  )
+  check(
+    'and hides the file directory with it',
+    narrowText.includes('.dsse-git-fdir{display:none}'),
+    narrowText.slice(0, 140) || 'no narrow rule',
+  )
+  // Block comments in this file *quote* the host's own `@container` usage, so the
+  // check is for a real at-rule at line start and a real declaration in the
+  // column's rule — not for the strings anywhere in the file.
+  check(
+    'the column is not a size container',
+    sheet.split(/\r?\n/).some((line) => line.startsWith('@container')) === false
+      && /^\.dsse-monitor\{[^}]*container-type/m.test(sheet) === false,
+    'container-type or @container came back; it would capture every position:fixed descendant',
+  )
+  check('every git row refuses to wrap', /^\.dsse-git-row\{[^}]*min-width:0/m.test(sheet), 'no .dsse-git-row rule')
+}
+
 {
   // The card counts its own room: "5/20" beside the edit button, where it costs
   // no row and answers "how many more fit" before anything is opened. A folded
@@ -10141,7 +10555,7 @@ const treeNodes = (root, out = []) => {
   // The count must not be the thing that gets squeezed: it is the only member of
   // this group whose text can shrink, and a clipped "3/20" is worse than a second
   // line. `flex:0 0 auto` is what this patch changed here.
-  const countRule = /\.dsse-qa-count{([^}]*)}/.exec(readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8'))
+  const countRule = /^\.dsse-qa-count\{([^}]*)\}/m.exec(readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8'))
   check('and the count cannot be squeezed', countRule !== null && /flex:\s*0\s*0\s*auto/.test(countRule[1]), countRule === null ? 'no count rule' : countRule[1].slice(0, 90))
   // Two shortcuts plus "+" is three cells, which is one row on the narrowest card,
   // so nothing folds and there is nothing to hint at. This fixture has no layout,
@@ -10357,7 +10771,7 @@ const treeNodes = (root, out = []) => {
   // A component assertion cannot see whether anything is painted: the tree is
   // identical either way and only the stylesheet decides. Assert the rules.
   const sheet = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
-  const countRule = /\.dsse-qa-count\{([^}]*)\}/.exec(sheet)
+  const countRule = /^\.dsse-qa-count\{([^}]*)\}/m.exec(sheet)
   check('the count is styled as a quiet status line', countRule !== null && /font-variant-numeric:\s*tabular-nums/.test(countRule[1]), countRule === null ? 'no count rule' : countRule[1].slice(0, 80))
   const hintRule = /\.dsse-qa-expand\[data-sweep="true"\]::before\{([^}]*)\}/.exec(sheet)
   check('the fold hint draws a coloured sweep', hintRule !== null && /conic-gradient\(/.test(hintRule[1]) && /animation:/.test(hintRule[1]), hintRule === null ? 'no hint rule' : hintRule[1].slice(0, 80))
@@ -10677,6 +11091,9 @@ const treeNodes = (root, out = []) => {
     byClass(cards, 'dsse-qa').length > 0,
     textOf(cards).slice(0, 300)
   )
+  // One slot, one card. A Git card drawn beside the shortcuts would also mean a
+  // `git` process behind a card the person is not looking at.
+  check('and it does not also draw the git card', byClass(cards, 'dsse-git').length === 0, 'the git card was mounted under the shortcut card')
 }
 
 /**
@@ -10871,7 +11288,7 @@ const treeNodes = (root, out = []) => {
   check('refresh spin schedules 520ms reset timer', spinTimer.length >= 1, String(spinTimer.length))
   for (const entry of spinTimer) entry.fn()
 
-  const seg = firstByClass(openedTree, 'dsse-seg')
+  const seg = firstByClass(openedTree, 'dsse-top-seg')
   const quickBtn = treeNodes(seg ?? {}).find((node) => node.type === 'button' && node.props?.['data-top'] === 'quick')
   check('segmented switcher defaults to recap (index 0)', seg?.props?.['data-index'] === '0' && quickBtn !== undefined, String(seg?.props?.['data-index']))
   quickBtn?.props?.onClick?.()
@@ -10911,11 +11328,11 @@ const treeNodes = (root, out = []) => {
   pressToggle(firstByClass(await sw.renderer.render(sw.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
   await settle()
   let swTree = await sw.renderer.deepRender(sw.seat('cards'))
-  const swQuick = treeNodes(firstByClass(swTree, 'dsse-seg') ?? {}).find((node) => node.type === 'button' && node.props?.['data-top'] === 'quick')
+  const swQuick = treeNodes(firstByClass(swTree, 'dsse-top-seg') ?? {}).find((node) => node.type === 'button' && node.props?.['data-top'] === 'quick')
   swQuick?.props?.onClick?.()
   // While the POST is still pending, optimistic pendingTopCard moves thumb to index '1'.
   const optimisticTree = await sw.renderer.deepRender(sw.seat('cards'))
-  check('optimistic topCard switch moves segment to index 1 before response', firstByClass(optimisticTree, 'dsse-seg')?.props?.['data-index'] === '1', String(firstByClass(optimisticTree, 'dsse-seg')?.props?.['data-index']))
+  check('optimistic topCard switch moves segment to index 1 before response', firstByClass(optimisticTree, 'dsse-top-seg')?.props?.['data-index'] === '1', String(firstByClass(optimisticTree, 'dsse-top-seg')?.props?.['data-index']))
   // Issue a concurrent non-topCard setting save while topCard POST is in flight, then reject topCard POST.
   const openSettingsBtn = firstByClass(optimisticTree, 'dsse-settings-open')
   openSettingsBtn?.props?.onClick?.()
@@ -10924,14 +11341,14 @@ const treeNodes = (root, out = []) => {
   rejectTopPost?.(new Error('config rejected'))
   await settle()
   swTree = await sw.renderer.deepRender(sw.seat('cards'))
-  check('failed config POST rolls back pendingTopCard even after concurrent saveConfig', firstByClass(swTree, 'dsse-seg')?.props?.['data-index'] === '0', String(firstByClass(swTree, 'dsse-seg')?.props?.['data-index']))
+  check('failed config POST rolls back pendingTopCard even after concurrent saveConfig', firstByClass(swTree, 'dsse-top-seg')?.props?.['data-index'] === '0', String(firstByClass(swTree, 'dsse-top-seg')?.props?.['data-index']))
   // Now succeed: recap -> quick persists and stays at index '1'.
   failConfig = false
-  const swQuick2 = treeNodes(firstByClass(swTree, 'dsse-seg') ?? {}).find((node) => node.type === 'button' && node.props?.['data-top'] === 'quick')
+  const swQuick2 = treeNodes(firstByClass(swTree, 'dsse-top-seg') ?? {}).find((node) => node.type === 'button' && node.props?.['data-top'] === 'quick')
   swQuick2?.props?.onClick?.()
   await settle()
   swTree = await sw.renderer.deepRender(sw.seat('cards'))
-  check('successful config POST persists segmented switch to quick', firstByClass(swTree, 'dsse-seg')?.props?.['data-index'] === '1', String(firstByClass(swTree, 'dsse-seg')?.props?.['data-index']))
+  check('successful config POST persists segmented switch to quick', firstByClass(swTree, 'dsse-top-seg')?.props?.['data-index'] === '1', String(firstByClass(swTree, 'dsse-top-seg')?.props?.['data-index']))
 
   // 4. QuickCard clickable .dsse-qa-agent-line + 2-step delete confirmation & timer cleanup.
   const qPayload = {

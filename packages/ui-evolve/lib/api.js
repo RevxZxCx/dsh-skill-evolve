@@ -17,7 +17,7 @@
  *    no button for it any more; the route is kept as part of the service contract.
  */
 
-import { join } from 'node:path'
+import { isAbsolute, join, resolve, sep } from 'node:path'
 import { stat as statFile } from 'node:fs/promises'
 import { isDeliverable } from './deliverable.js'
 import { SAFE_SESSION, VERSION as QUICK_ACTIONS_VERSION } from './quick-actions.js'
@@ -541,6 +541,96 @@ function resourceAddress(sessionId, cwd, path) {
   }
   const encoded = relative.split('/').map(encodeSegment).join('/')
   return `dsh-resource://file/session/${encodeSegment(sessionId)}/${encoded}`
+}
+
+/**
+ * The right-sidebar address for one changed file, or nothing.
+ *
+ * `git` names changed files relative to the repository root with `/` separators.
+ * That is the whole contract this relies on, and it is why a path that could
+ * leave the repository is refused rather than joined: `join(root, '../../etc')`
+ * would hand the Host a path outside the workspace the conversation was given,
+ * and the panel would be describing — and able to open — a file the session has
+ * no business in. Two checks: no `..`/empty segment anywhere, and the resolved
+ * target still under the resolved root. The second is what catches a spelling
+ * this process's separator rules disagree about.
+ *
+ * A deleted file has nothing to preview, and a binary file would only be a
+ * failed render in the sidebar; both keep the row and lose the address.
+ *
+ * @param {string} sessionId - the session the preview belongs to.
+ * @param {string} cwd - the session's working directory (what the desktop may name).
+ * @param {string} repoRoot - the repository root git reported.
+ * @param {string} path - a repository-relative path from porcelain.
+ * @param {string} status - the single-letter status.
+ * @param {boolean} [binary] - whether git called this row binary.
+ * @returns {string} an address, or `''` when this row cannot be opened.
+ */
+function gitFileAddress(sessionId, cwd, repoRoot, path, status, binary) {
+  if (typeof path !== 'string' || path.length === 0) return ''
+  if (status === 'D') return ''
+  if (binary === true) return ''
+  if (typeof repoRoot !== 'string' || repoRoot.length === 0) return ''
+  if (isAbsolute(path) === true) return ''
+  const parts = path.split(/[\\/]/u)
+  if (parts.some((part) => part.length === 0 || part === '.' || part === '..') === true) return ''
+  const root = resolve(repoRoot)
+  const target = resolve(join(root, ...parts))
+  if (target !== root && target.startsWith(`${root}${sep}`) === false) return ''
+  return resourceAddress(sessionId, cwd, target)
+}
+
+/**
+ * Attach a preview address to every changed-file row.
+ *
+ * The reader in `lib/git-overview.js` knows nothing about sessions, which is
+ * what keeps it a pure description of a directory. The address needs a session
+ * id, so it is added here — once, on the way out, over a copy: the reader's
+ * cached value must not accumulate one session's addresses and then answer
+ * another session with them.
+ *
+ * @param {object} value - the reader's answer.
+ * @param {string} sessionId - the session asking.
+ * @param {string} cwd - the session's working directory.
+ * @returns {object} the answer with addresses.
+ */
+function withGitAddresses(value, sessionId, cwd) {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value.files) === false) return value
+  const root = typeof value.repoRoot === 'string' ? value.repoRoot : ''
+  return {
+    ...value,
+    files: value.files.map((file) => ({
+      ...file,
+      address: gitFileAddress(sessionId, cwd, root, file?.path, file?.status, file?.binary === true),
+    })),
+  }
+}
+
+/**
+ * The directory a session's addresses are relative to.
+ *
+ * The dep is preferred because it is the same answer every other
+ * workspace-scoped read uses; the reader's own echo is the fallback for a host
+ * whose directory service answers only after the probe ran. A throwing service
+ * is not allowed to fail the route: the card is still a useful description of a
+ * repository even when the address on a row has to be absolute.
+ *
+ * @param {object} deps - the API dependencies.
+ * @param {string} agentId - the session.
+ * @param {object} value - the reader's answer.
+ * @returns {string} the directory, or `''`.
+ */
+function cwdOf(deps, agentId, value) {
+  if (typeof deps.cwdFor === 'function') {
+    try {
+      const live = deps.cwdFor(agentId)
+      if (typeof live === 'string' && live.length > 0) return live
+    } catch {
+      /* fall through to the directory the reader answered with */
+    }
+  }
+  return typeof value?.cwd === 'string' ? value.cwd : ''
 }
 
 /**
@@ -1091,6 +1181,43 @@ function createPanelApi(deps) {
         // body to fill) and never waits when the client did not ask.
         if (headOnly !== true) await speedWait(deps, req, agentId, url.searchParams)
         return json(res, 200, { ok: true, data: deps.speedOf(agentId) }, headOnly)
+      }
+      // The Git overview of the session's own workspace.
+      //
+      // Its own route rather than a field on `/panel`, for the reason `/speed`
+      // has one: it is watched on a different clock from the panel and only
+      // while one specific card is mounted. Folding it into `/panel` would put a
+      // process tree behind every SSE frame for a card that is not on screen —
+      // the exact "隐藏但仍付费" trade the top-card switch exists to refuse.
+      //
+      // `HEAD` answers before anything else happens: a probe wants to know the
+      // route exists, and spawning `git` to say "yes" would make an uptime check
+      // the busiest caller of this route.
+      //
+      // The directory is never taken from the request. It comes from the dep,
+      // which resolves it from the same host service every other
+      // workspace-scoped answer uses; a `?cwd=` here would let any page that can
+      // reach this listener have the host describe an arbitrary directory.
+      if (path === `${ROUTE_PREFIX}/git`) {
+        // The body is deliberately different from `/panel`'s "ok", so an anchor
+        // written against one route cannot silently match the other.
+        if (headOnly === true) return json(res, 200, { ok: true, data: { probing: false } }, true)
+        if (typeof agentId !== 'string' || agentId.length === 0) {
+          return json(res, 400, { ok: false, code: 'error.agent.missing', error: 'the git route needs a session id' })
+        }
+        if (typeof deps.readGitOverview !== 'function') {
+          // A host (or a test) without the reader says so instead of drawing an
+          // empty card that would read as "your repository is clean".
+          return json(res, 200, {
+            ok: true,
+            data: { available: false, reason: 'this panel does not read a workspace', cwd: '' },
+          })
+        }
+        // `refresh=1` skips the two-second cache. It does not skip the failure
+        // cooldown: a person pressing refresh in a broken workspace is the one
+        // caller most likely to press it repeatedly.
+        const value = await deps.readGitOverview(agentId, url.searchParams.get('refresh') === '1')
+        return json(res, 200, { ok: true, data: withGitAddresses(value, agentId, cwdOf(deps, agentId, value)) })
       }
       // The subagent/job list. Its own route for the same reason the speed is:
       // it changes while a turn is arriving, on a different clock from `/panel`,
@@ -1673,17 +1800,22 @@ async function readPanel(deps, agentId) {
   // the summary here and it comes back in the payload so the client knows what
   // to draw without inferring it from `summary.enabled` (a session that has no
   // completed turn also reports `enabled: false`, and that means something else).
-  const topCard = config.topCard === 'quick' ? 'quick' : 'recap'
+  const topCard = normalizeTopCard(config.topCard)
 
   let summary = { enabled: config.panelSummary === true, reason: 'no completed turn yet' }
-  if (topCard === 'quick') {
+  if (topCard !== 'recap') {
     // Nothing on the panel draws this, so the read is skipped before it can
     // reach the cache. A hit would still be a wasted lookup, and a miss would be
     // a model call nobody sees -- the exact "hidden but still paid for" the
     // switch exists to prevent. `lib/index.js` also derives `panelSummary =
-    // false` while this card is on top, so `warm()` is already silent; this line
-    // covers the read that would otherwise happen when the panel is fetched.
-    summary = { enabled: false, reason: 'quick card is on top' }
+    // false` while another card is on top, so `warm()` is already silent; this
+    // line covers the read that would otherwise happen when the panel is fetched.
+    //
+    // The reason names the card rather than the switch: a person reading it in
+    // the settings dialog needs to know which card is holding the slot, and
+    // `git` and `quick` pause it for the same reason but are not the same place
+    // to go back from.
+    summary = { enabled: false, reason: `${topCard} card is on top` }
   } else if (config.panelSummary === true && previous !== undefined) {
     // The session's own route first: a route this session is already running on
     // is proven reachable and authorised against this account, whereas the
@@ -1825,6 +1957,23 @@ function normalizeSuggestSurface(value) {
 }
 
 /**
+ * Which card owns the top slot, normalized.
+ *
+ * A value this build does not know — a config file written by a later version,
+ * a typo in a hand-edited file — lands on the summary. The summary is the card
+ * that existed before there was a choice, so it is the answer that cannot
+ * surprise anybody; and the two derived behaviours below (the summary pause, the
+ * Git route's absence) key off the same function, so an unknown word cannot be
+ * treated as one card by the payload and another by the pause.
+ *
+ * @param {unknown} value - the configured value.
+ * @returns {'recap'|'quick'|'git'} the accepted card.
+ */
+function normalizeTopCard(value) {
+  return value === 'quick' || value === 'git' ? value : 'recap'
+}
+
+/**
  * The settings the panel can change from inside itself.
  *
  * All of them are about the panel. Everything that governs the detector lives
@@ -1842,7 +1991,7 @@ function readConfig(deps) {
     // The top slot and the shortcut strip. Both were read by `readPanel` but
     // missing here, so the settings dialog could not tell which card was on top
     // and drew the shortcut switch in a state the host was not in.
-    topCard: config.topCard === 'quick' ? 'quick' : 'recap',
+    topCard: normalizeTopCard(config.topCard),
     agentShortcuts: config.agentShortcuts !== false,
     // Panel-only display preferences. They have no host settings row, so this
     // route is their only reader and writer.
@@ -1942,10 +2091,10 @@ function writeConfig(deps, body) {
   if (Number.isFinite(body?.monitorWidth)) patch.monitorWidth = body.monitorWidth
   if (typeof body?.panelSuggestions === 'boolean') patch.panelSuggestions = body.panelSuggestions
   if (Number.isFinite(body?.suggestionCount)) patch.suggestionCount = body.suggestionCount
-  // The top card. Two values, and anything else is dropped rather than
+  // The top card. Three values, and anything else is dropped rather than
   // forwarded: `applyOverride` merges blindly, so a typo would otherwise sit in
   // the overrides and make `topCard` read as neither card.
-  if (body?.topCard === 'recap' || body?.topCard === 'quick') patch.topCard = body.topCard
+  if (body?.topCard === 'recap' || body?.topCard === 'quick' || body?.topCard === 'git') patch.topCard = body.topCard
   if (typeof body?.agentShortcuts === 'boolean') patch.agentShortcuts = body.agentShortcuts
   if (typeof body?.showSpeedBadge === 'boolean') patch.showSpeedBadge = body.showSpeedBadge
   if (typeof body?.showActivityCard === 'boolean') patch.showActivityCard = body.showActivityCard

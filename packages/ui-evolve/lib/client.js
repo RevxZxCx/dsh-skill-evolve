@@ -829,6 +829,9 @@ window.__ModuleLoader__.load({
 .dsse-icon{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 @keyframes dsse-spin-once{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 .dsse-refresh[data-spinning="true"] .dsse-icon{animation:dsse-spin-once 520ms var(--dsse-ease-out,ease-out)}
+/* The Git card's own refresh shares the pulse: the answer usually comes from a
+   warm cache, so the spin is the only acknowledgement the click gets. */
+.dsse-git-refresh[data-spinning="true"] .dsse-icon{animation:dsse-spin-once 520ms var(--dsse-ease-out,ease-out)}
 .dsse-queue{position:relative;overflow:hidden;flex:0 0 auto;min-height:44px;display:flex;align-items:center;gap:8px;width:100%;padding:8px 11px;border:1px solid var(--dsw-alias-state-business-primary,rgba(77,107,254,.25));border-radius:10px;background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.07));color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-weight:500;text-align:left;cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth,ease),border-color 160ms var(--dsse-ease-smooth,ease),transform 140ms var(--dsse-ease-spring,ease),box-shadow 180ms ease}
 .dsse-queue[data-pending="true"]::after{content:"";position:absolute;inset:-4px;width:44%;background:linear-gradient(105deg,transparent,var(--dsw-alias-bg-layer-1,rgba(255,255,255,.55)),transparent);opacity:.45;transform:translateX(-180%) skewX(-18deg);animation:dsse-btn-sheen 4.8s ease-in-out infinite;pointer-events:none}
 @keyframes dsse-btn-sheen{0%,72%{transform:translateX(-180%) skewX(-18deg)}100%{transform:translateX(360%) skewX(-18deg)}}
@@ -1094,6 +1097,8 @@ window.__ModuleLoader__.load({
 .dsse-tabpanel[hidden]{display:none}
 .dsse-sec-title{margin:0 0 8px;font-size:max(.8em,11px);font-weight:600;letter-spacing:.03em;color:var(--dsw-alias-label-tertiary,#8b92a1)}
 .dsse-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px}
+/* 顶部主卡现在是三选一，两列网格会把第三张甩到下一行、留一个空格子。 */
+.dsse-card-grid.dsse-card-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .dsse-vcard{position:relative;text-align:left;padding:9px 10px 10px;border:1.5px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:10px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;cursor:pointer;transition:border-color 150ms var(--dsse-ease-smooth,ease),background-color 150ms var(--dsse-ease-smooth,ease),transform 130ms var(--dsse-ease-out,ease)}
 .dsse-vcard:hover{border-color:var(--dsw-alias-border-l3,rgba(15,17,21,.18));background:var(--dsw-alias-bg-layer-1,#fff)}
 .dsse-vcard:active{transform:scale(.985)}
@@ -1122,6 +1127,20 @@ window.__ModuleLoader__.load({
 .dsse-seg-2{grid-template-columns:repeat(2,minmax(0,1fr));min-width:112px}
 .dsse-seg-3{grid-template-columns:repeat(3,minmax(0,1fr));min-width:162px}
 .dsse-seg-3 .dsse-seg-thumb{width:calc(33.333% - 1.5px)}
+/* 顶栏专用的紧凑三段分段器（总结 | 快捷 | Git）。不复用 .dsse-seg-3：那一条
+   的 min-width 是 162px，为 560px 宽的设置弹窗写的；而 220px 最窄监视列扣掉
+   面板内边距 10×2、卡片内边距 10×2 与边线 2px 之后，顶卡内部净宽只有 178px。
+   这里 min-width:0、padding 2px 7px，三段合计约 104px，右侧的刷新/展开按钮
+   仍有充足余量，单行排满且永不折行。滑块用 transform 百分比位移，三档只差
+   一个 data-index，不需要第二条动画规则。 */
+.dsse-top-seg{position:relative;display:inline-grid;grid-template-columns:repeat(3,minmax(0,1fr));min-width:0;flex:0 1 auto;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-top-seg .dsse-seg-thumb{position:absolute;top:2px;bottom:2px;left:2px;width:calc((100% - 4px) / 3);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 1px 3px rgba(15,17,21,.10);pointer-events:none;transform:translateX(0);transition:transform 240ms var(--dsse-ease-spring,ease)}
+.dsse-top-seg[data-index="1"] .dsse-seg-thumb{transform:translateX(100%)}
+.dsse-top-seg[data-index="2"] .dsse-seg-thumb{transform:translateX(200%)}
+.dsse-top-seg button{position:relative;z-index:1;border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#8b92a1);padding:2px 7px;border-radius:6px;font:inherit;font-size:max(.78em,11px);line-height:1.4;cursor:pointer;white-space:nowrap;text-align:center;transition:color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-top-seg button:hover{color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-top-seg button[aria-pressed="true"]{color:var(--dsw-alias-label-primary,#0f1115);font-weight:600}
+.dsse-top-seg button:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-1px}
 .dsse-seg[data-index="2"] .dsse-seg-thumb{transform:translateX(200%)}
 .dsse-seg .dsse-seg-btn{position:relative;z-index:1;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);padding:4px 8px;font:inherit;font-size:max(.82em,11.5px);font-weight:500;cursor:pointer;white-space:nowrap;transition:color 140ms var(--dsse-ease-smooth,ease)}
 .dsse-seg .dsse-seg-btn[aria-pressed="true"]{color:var(--dsw-alias-label-primary,#0f1115);font-weight:600}
@@ -1266,6 +1285,16 @@ html[data-dsse-reduced-motion="true"] .dsse-monitor,html[data-dsse-reduced-motio
    20px wide but only 8px of it could be hit. The body below clips its own
    overflow, so nothing escapes the column. */
 .dsse-monitor{position:absolute;display:flex;flex-direction:column;box-sizing:border-box;background:var(--dsw-alias-bg-base,#fff);border-radius:var(--dsw-radius-md,12px) 0 0 var(--dsw-radius-md,12px);color:var(--dsw-alias-label-primary,#0f1115);font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);pointer-events:auto;transition:width 200ms var(--dsse-ease-out,ease-out),left 200ms var(--dsse-ease-out,ease-out)}
+/* 窄宽度取舍不能问容器查询，只能问实际宽度——因为 container-type 会开启
+   layout containment，从而让 .dsse-monitor 成为所有 position:fixed 后代的
+   包含块。设置弹窗、候选审核、快捷编辑三个 Modal（.dsse-layer）与活动卡
+   浮层（.dsse-act-popover）都渲染在这棵子树里且没有 portal，真机上会被挤在
+   220–300 px 的监视列内、或偏移到屏幕外。
+   所以宽度信号由 JS 写在属性上：.dsse-monitor[data-narrow="true"]，拖宽时随
+   render 同步。被隐藏的只有次要文字，220 px 档仍要能读出「几处变更 / +N -M」。 */
+.dsse-monitor[data-narrow="true"] .dsse-qa-count{display:none}
+.dsse-monitor[data-narrow="true"] .dsse-git-breakdown{display:none}
+.dsse-monitor[data-narrow="true"] .dsse-git-fdir{display:none}
 /* The header is the list's first child, not a sibling above it, so it can be
    stuck to the top of the one scroller the column has. It carries the column's
    own surface: cards slide underneath as the list scrolls, and a transparent
@@ -1532,6 +1561,84 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-qa-fold[data-folded="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:26px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--dsw-alias-bg-layer-1,#fff))}
 /* 折叠按钮只在真的折得起来时出现；一行装得下时它是个死按钮。 */
 .dsse-qa-expand[data-foldable="false"]{display:none}
+/* ---------- 顶栏 Git 工作区概览（docs/42 · D2-A / D3-A / D4-A） ----------
+   三行、零折行是这一块的硬约束：220px 最窄列里每行只有 178px，所有可伸缩的
+   文本都用 min-width:0 + ellipsis，右侧的胶囊/数字全部 flex:0 0 auto，于是
+   宽的那一半被压缩，窄的那一半不动。任何一行都不允许 wrap —— 折行会把 3 行
+   变成 4 行，把首屏留给正文的高度吃掉一格。 */
+.dsse-git{margin-top:7px;padding-top:7px;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.06));display:flex;flex-direction:column;gap:5px;min-width:0}
+.dsse-git-row{display:flex;align-items:center;gap:5px;min-width:0;min-height:20px}
+.dsse-git-ico{width:13px;height:13px;flex:0 0 auto;color:var(--dsw-alias-label-tertiary,#8b92a1);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.dsse-git-repo{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-git-badges{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}
+.dsse-git-pill{display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:999px;font-size:10px;line-height:1.45;font-weight:500;white-space:nowrap;border:1px solid transparent}
+.dsse-git-pill[data-tone="neutral"]{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-secondary,#5b6270);border-color:var(--dsw-alias-border-l1,rgba(15,17,21,.06))}
+.dsse-git-pill[data-tone="brand"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 11%,transparent);color:var(--dsw-alias-brand-text,#2f4bd8);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 24%,transparent)}
+.dsse-git-pill[data-tone="warn"]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b7791f) 13%,transparent);color:var(--dsw-alias-state-warn-primary,#b7791f);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b7791f) 28%,transparent)}
+.dsse-git-branch-btn{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;padding:1px 5px 1px 0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-primary,#0f1115);font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:11.5px;font-weight:500;cursor:pointer;text-align:left;transition:color 140ms var(--dsse-ease-smooth,ease),background-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-git-branch-btn:hover{color:var(--dsw-alias-brand-text,#2f4bd8);background:var(--dsw-alias-bg-layer-2,#f6f7f9);padding-left:4px}
+.dsse-git-branch-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-git-sync{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary,#5b6270);white-space:nowrap;flex:0 0 auto}
+.dsse-git-sync-up{color:var(--dsw-alias-brand-text,#2f4bd8);font-weight:600}
+.dsse-git-sync-down{color:var(--dsw-alias-state-warn-primary,#b7791f);font-weight:600}
+.dsse-git-sync-ok{color:var(--dsw-alias-state-success-primary,#12a150)}
+.dsse-git-sync-none{color:var(--dsw-alias-label-tertiary,#8b92a1);font-family:var(--dsse-font-family,inherit)}
+.dsse-git-summary{display:flex;align-items:center;gap:6px;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5b6270);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.dsse-git-dot{width:6px;height:6px;border-radius:50%;flex:0 0 auto}
+.dsse-git-dot[data-tone="clean"]{background:var(--dsw-alias-state-success-primary,#12a150)}
+.dsse-git-dot[data-tone="dirty"]{background:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-git-dot[data-tone="conflict"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-git-counts{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:0 0 auto}
+.dsse-git-add{color:var(--dsw-alias-state-success-primary,#12a150);font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:11px;font-weight:600}
+.dsse-git-del{color:var(--dsw-alias-state-error-primary,#c8322b);font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:11px;font-weight:600}
+.dsse-git-breakdown{margin-left:auto;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dsse-git-clean-commit{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-git-clean{flex:0 0 auto;color:var(--dsw-alias-state-success-primary,#12a150);font-weight:500}
+/* 复制成功的一次性反馈：按钮自己变绿 1.2 秒，不新增任何状态，也不占一行。 */
+.dsse-git-branch-btn[data-copied="true"],.dsse-git-commit[data-copied="true"] .dsse-git-sha{color:var(--dsw-alias-state-success-primary,#12a150)}
+/* 展开态自己滚，封顶 220px：这一块是「需要时再看」的内容，不能因为列了 40 个
+   文件就把首屏正文挤下去。 */
+.dsse-git-detail{position:relative;margin-top:3px;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.06));padding-top:5px;max-height:220px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;scrollbar-width:thin}
+.dsse-git-detail::-webkit-scrollbar{width:4px}
+.dsse-git-detail::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:2px}
+.dsse-git-sec-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;font-weight:600;color:var(--dsw-alias-label-tertiary,#8b92a1);padding:0 2px;white-space:nowrap}
+.dsse-git-sec-head span:last-child{font-weight:400;overflow:hidden;text-overflow:ellipsis}
+.dsse-git-files{display:flex;flex-direction:column;gap:1px}
+.dsse-git-file{display:flex;align-items:center;gap:5px;min-height:24px;padding:2px 4px;border-radius:6px;min-width:0;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-git-file:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-git-file:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-2px}
+.dsse-git-file[data-openable="false"]{cursor:default}
+.dsse-git-st{width:14px;height:14px;border-radius:4px;display:inline-grid;place-items:center;flex:0 0 auto;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:9.5px;font-weight:700}
+.dsse-git-st[data-st="M"]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b7791f) 15%,transparent);color:var(--dsw-alias-state-warn-primary,#b7791f)}
+.dsse-git-st[data-st="A"],.dsse-git-st[data-st="?"]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#12a150) 15%,transparent);color:var(--dsw-alias-state-success-primary,#12a150)}
+.dsse-git-st[data-st="D"],.dsse-git-st[data-st="U"]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 16%,transparent);color:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-git-st[data-st="R"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 14%,transparent);color:var(--dsw-alias-brand-text,#2f4bd8)}
+.dsse-git-fpath{flex:1;min-width:0;display:flex;align-items:baseline;gap:4px;overflow:hidden}
+.dsse-git-fname{font-size:11.5px;color:var(--dsw-alias-label-primary,#0f1115);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsse-git-fdir{font-size:10px;color:var(--dsw-alias-label-tertiary,#8b92a1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dsse-git-fstat{margin-left:auto;display:inline-flex;align-items:center;gap:3px;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10px;font-variant-numeric:tabular-nums;flex:0 0 auto}
+/* 行数让位给「复制路径」：两者都在右侧同一格里，悬停时切换而不是各占一行。
+   按钮默认 display:none，所以窄列不会因为它多出一个横向溢出点。 */
+.dsse-git-fcopy{display:none;margin-left:auto;border:0;background:var(--dsw-alias-bg-layer-3,#eef0f4);color:var(--dsw-alias-label-secondary,#5b6270);border-radius:4px;padding:1px 5px;font:inherit;font-size:10px;cursor:pointer;flex:0 0 auto}
+.dsse-git-file:hover .dsse-git-fstat{display:none}
+.dsse-git-file:hover .dsse-git-fcopy{display:inline-flex}
+.dsse-git-fcopy:hover{color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-git-more{padding:0 2px 2px;font-size:10px;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-git-commits{display:flex;flex-direction:column;gap:2px}
+.dsse-git-commit{display:flex;align-items:center;gap:5px;min-height:22px;padding:1px 4px;border-radius:5px;min-width:0;font-size:11px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-git-commit:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-git-commit:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-2px}
+.dsse-git-sha{font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10px;color:var(--dsw-alias-brand-text,#2f4bd8);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 10%,transparent);padding:0 4px;border-radius:4px;flex:0 0 auto}
+.dsse-git-cmsg{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-git-ctime{font-size:10px;color:var(--dsw-alias-label-tertiary,#8b92a1);white-space:nowrap;flex:0 0 auto}
+/* 底部协作动作条（D4-A）：只往输入框填草稿，不发送、不执行任何写命令。 */
+.dsse-git-foot{display:flex;align-items:center;gap:5px;padding-top:4px;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.06))}
+.dsse-git-act{flex:1;min-width:0;height:24px;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 7px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:6px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:border-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),background-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-git-act:hover{border-color:var(--dsw-alias-brand-primary,#2f4bd8);color:var(--dsw-alias-brand-text,#2f4bd8);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 8%,transparent)}
+.dsse-git-act:focus-visible{outline:2px solid var(--dsw-alias-brand-text,#2f4bd8);outline-offset:-1px}
+.dsse-git-empty{display:flex;align-items:center;gap:6px;padding:4px 2px;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);min-width:0}
+.dsse-git-empty span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-git-note{margin:0;padding:0 2px;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsse-qa-cell{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:48px;padding:3px 1px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary, #5b6270);font:inherit;cursor:pointer;user-select:none;transition:background-color .14s,border-color .14s,color .14s,transform .16s var(--dsse-ease-spring,ease),box-shadow .16s,opacity .14s;touch-action:none}
 .dsse-qa-cell:hover{background:var(--dsw-alias-bg-layer-2, #f5f6f8);border-color:var(--dsw-alias-border-l2, rgba(15,17,21,.10));color:var(--dsw-alias-label-primary, #0f1115);transform:translateY(-2px);box-shadow:0 4px 10px rgba(15,17,21,.06)}
 .dsse-qa-cell:active{transform:scale(0.92)}
@@ -5492,6 +5599,638 @@ function openQuickUrl(value) {
       return jsxs(React.Fragment, { children: [card, popover] })
     }
 
+    /**
+     * How often the Git card re-reads while it is on screen.
+     *
+     * Fifteen seconds, and it is a *fallback*, not the update path: the card is
+     * mounted only while its segment is selected, and every mount, session
+     * change and manual refresh asks at once. What the timer is for is the case
+     * nobody triggers — a person edits in a terminal beside the conversation and
+     * expects the dirty count to move on its own.
+     *
+     * It is deliberately longer than the server's two-second cache and equal to
+     * its failure cooldown: a timer shorter than the cache reads the same answer
+     * twice, and one shorter than the cooldown asks a broken workspace to fail
+     * more often than the workspace can recover.
+     */
+    const GIT_POLL_MS = 15000
+
+    /** The two line icons the Git card draws. Stroke-only, 20×20 viewBox. */
+    const GIT_ICON_PATHS = Object.freeze({
+      repo: 'M3.5 6.5h5l1.5 2h6.5v7.5h-13zM3.5 6.5V5h4.5',
+      branch: 'M6 4.5v8.5M6 17.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM14 6.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM14 6.5v2.5a3 3 0 0 1-3 3H6',
+    })
+
+    /** The in-progress operations, named the way a person would say them. */
+    const GIT_STATE_LABELS = Object.freeze({
+      merging: '合并中',
+      rebasing: '变基中',
+      'cherry-picking': '遴选中',
+      reverting: '回退中',
+      bisecting: '二分中',
+    })
+
+    /**
+     * One stroke icon for the Git card.
+     *
+     * Local rather than added to `Icon`: that map is shared with the cards below
+     * and its names are asserted by the bundle tests, so a second set of shapes
+     * behind the same component would make "which icon is this row" depend on a
+     * global.
+     *
+     * @param {string} name - a key of `GIT_ICON_PATHS`.
+     * @returns {any} the svg element.
+     */
+    function gitIcon(name) {
+      return jsx('svg', {
+        className: 'dsse-icon dsse-git-ico',
+        viewBox: '0 0 20 20',
+        'aria-hidden': 'true',
+        children: jsx('path', { d: GIT_ICON_PATHS[name] ?? '' }),
+      })
+    }
+
+    /**
+     * Split a repository-relative path into the two halves a narrow row shows.
+     *
+     * `git` always spells these with `/`, so the separator is a forward slash on
+     * every platform. The directory is the part that is dropped at 220px: the
+     * file name is what the person is looking for, and the path is one hover
+     * away in the row's title.
+     *
+     * @param {string} path - the path.
+     * @returns {{ name: string, dir: string }} the halves.
+     */
+    function gitPathParts(path) {
+      const text = String(path ?? '')
+      const cut = text.lastIndexOf('/')
+      if (cut < 0) return { name: text, dir: '' }
+      return { name: text.slice(cut + 1), dir: text.slice(0, cut) }
+    }
+
+    /**
+     * Which card a payload names, normalized.
+     *
+     * The client and the server both need this answer — the server to decide
+     * whether the summary is worth paying for, the client to decide what to draw
+     * — and both fall back to the summary for a word this build does not know.
+     * Keeping the fallback in one expression per side is what stops a future
+     * card from being drawn by one half and paused by neither.
+     *
+     * @param {unknown} value - the reported card.
+     * @returns {'recap'|'quick'|'git'} the card to draw.
+     */
+    function topCardOf(value) {
+      return value === 'quick' || value === 'git' ? value : 'recap'
+    }
+
+    /**
+     * The Git card: three lines of workspace truth, expanded into files.
+     *
+     * ## Why it is a component and not a field on the panel
+     *
+     * The read costs a process. Mounting it is therefore the permission to read:
+     * `topCard === 'git'` is the only condition under which the column draws
+     * this, and switching away unmounts it — which aborts the request in flight
+     * and takes the timer with it. There is no "hidden but cheaper" mode, and
+     * that is the point.
+     *
+     * ## The three lines
+     *
+     * 1. repository name, plus a badge saying whether this checkout is the
+     *    repository itself or a linked worktree, and an amber badge when a merge
+     *    or a rebase is in progress (that state is the reason a `git status`
+     *    looks strange, so hiding it would make the card lie by omission);
+     * 2. branch (or `HEAD @ <sha>` when detached, or "no commits yet" when
+     *    unborn) and the upstream distance;
+     * 3. how dirty the tree is — or, when it is clean, the newest commit, which
+     *    is the only thing left worth saying.
+     *
+     * ## What it never does
+     *
+     * It never writes: no stage, no discard, no commit, no fetch. The two footer
+     * buttons seed a Chinese instruction into the composer and stop there, so a
+     * misclick cannot change the repository — only fill a box the person can
+     * still edit or clear.
+     *
+     * @param {object} props - the card's props.
+     * @param {string} props.sessionId - the conversation whose workspace it is.
+     * @param {boolean} props.expanded - whether the file/commit list is open.
+     * @param {number} props.refresh - a counter; each bump asks for a fresh read.
+     * @param {number} [props.pulse] - a counter bumped by an SSE frame; each bump
+     *   asks for a normal read (the server's cache absorbs bursts).
+     * @param {(has: boolean) => void} [props.onDetails] - whether there is
+     *   anything to expand, so the header's arrow can hide itself when there is not.
+     * @returns {any} the card.
+     */
+    function GitTopCard(props) {
+      const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+      const expanded = props.expanded === true
+      const refresh = Number.isFinite(props.refresh) ? props.refresh : 0
+      const pulse = Number.isFinite(props.pulse) ? props.pulse : 0
+      const onDetails = typeof props.onDetails === 'function' ? props.onDetails : null
+      const [model, setModel] = React.useState({ value: undefined, note: '' })
+      const [draftNote, setDraftNote] = React.useState('')
+      const request = React.useRef(0)
+      const askRef = React.useRef(null)
+      // The last answer that actually described a workspace. The server reports a
+      // timeout or a fifteen-second cooldown as **HTTP 200** with
+      // `available: false`, so `call()` resolves and the catch below never sees
+      // it. Overwriting a good snapshot with that answer would blank the card for
+      // the whole cooldown window, which is precisely what "keep the last good
+      // snapshot" promises against.
+      const lastGood = React.useRef(undefined)
+      // The last refresh counter this instance has answered. The counter lives in
+      // the parent and is never reset, so without this a card that was refreshed
+      // once would treat every later **mount** as a fresh forced read: re-entering
+      // the Git segment would issue the mount read and a `refresh=1` read at the
+      // same moment, and the forced one skips the server's two-second cache — two
+      // processes where the cost model promises one.
+      const seenRefresh = React.useRef(refresh)
+
+      React.useEffect(() => {
+        if (sessionId === '') {
+          setModel({ value: undefined, note: '' })
+          return undefined
+        }
+        let live = true
+        let timer = null
+        let pending = null
+        const hiddenNow = () => {
+          try {
+            return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+          } catch {
+            return false
+          }
+        }
+        let hidden = hiddenNow()
+        // A different conversation is a different repository. Anything held from
+        // the last one has to go before the first request, or the card shows one
+        // workspace's branch under another workspace's name.
+        lastGood.current = undefined
+        setModel({ value: undefined, note: '' })
+
+        const schedule = (ms) => {
+          if (live === false || hidden === true) return
+          if (timer !== null) { clearTimeout(timer); timer = null }
+          timer = setTimeout(() => { void ask(false) }, ms)
+        }
+        const ask = async (force) => {
+          if (live === false || hidden === true) return
+          if (timer !== null) { clearTimeout(timer); timer = null }
+          const ticket = ++request.current
+          const controller = new AbortController()
+          pending = controller
+          try {
+            const query = `?agent=${encodeURIComponent(sessionId)}${force === true ? '&refresh=1' : ''}`
+            const answer = await call(`/git${query}`, { signal: controller.signal })
+            if (live === false || ticket !== request.current) return
+            // A 200 that says "not available" is the server's cooldown or timeout
+            // answer, not a broken request. With a snapshot already on screen it
+            // becomes a note; only a session that has never answered gets the
+            // unavailable empty state.
+            if (answer?.available === false && lastGood.current !== undefined) {
+              setModel({ value: lastGood.current, note: String(answer.reason ?? '状态暂时读不到') })
+              schedule(GIT_POLL_MS)
+              return
+            }
+            if (answer?.available !== false) lastGood.current = answer
+            setModel({ value: answer, note: '' })
+            setDraftNote('')
+            schedule(GIT_POLL_MS)
+          } catch (failure) {
+            if (live === false || ticket !== request.current) return
+            // An abort is this component's own doing (unmount, a backgrounded
+            // tab, a newer request). Reporting it as a failure would put an
+            // error line on a card nobody is looking at.
+            if (failure?.name === 'AbortError') return
+            // The last good snapshot stays on screen. A card that blanks itself
+            // on a transient failure loses the one piece of information it had.
+            setModel((prior) => ({ value: prior.value, note: '状态暂时读不到，稍后自动重试' }))
+            schedule(GIT_POLL_MS)
+          } finally {
+            if (pending === controller) pending = null
+          }
+        }
+        askRef.current = ask
+        const onVisibility = () => {
+          const next = hiddenNow()
+          if (next === hidden) return
+          hidden = next
+          if (hidden === true) {
+            if (timer !== null) { clearTimeout(timer); timer = null }
+            if (pending !== null) { pending.abort(); pending = null }
+            return
+          }
+          // Back in front: the answer on screen is as old as the time away.
+          void ask(false)
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', onVisibility)
+        }
+        if (hidden === false) void ask(false)
+        return () => {
+          live = false
+          if (timer !== null) clearTimeout(timer)
+          if (pending !== null) pending.abort()
+          if (askRef.current === ask) askRef.current = null
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('visibilitychange', onVisibility)
+          }
+        }
+      }, [sessionId])
+
+      // The header's refresh button bumps a counter instead of reaching into
+      // this component: a second effect keeps the snapshot on screen while the
+      // forced read is in flight, where re-running the effect above would clear
+      // it and flash the card for an answer that is usually identical.
+      React.useEffect(() => {
+        if (refresh === seenRefresh.current) return
+        seenRefresh.current = refresh
+        if (askRef.current !== null) void askRef.current(true)
+      }, [refresh])
+
+      // An SSE frame is a non-forced nudge: the panel payload moved, so the
+      // working tree probably did too. Same replay guard as `refresh` — the
+      // counter lives in the parent and a re-mounted card must not replay it.
+      const seenPulse = React.useRef(pulse)
+      React.useEffect(() => {
+        if (pulse === seenPulse.current) return
+        seenPulse.current = pulse
+        if (askRef.current !== null) void askRef.current(false)
+      }, [pulse])
+
+      const value = model.value
+      const isRepo = value?.isRepo === true
+      const files = Array.isArray(value?.files) ? value.files : []
+      const commits = Array.isArray(value?.commits) ? value.commits : []
+      const hasDetails = isRepo === true && (files.length > 0 || commits.length > 0)
+      React.useEffect(() => {
+        if (onDetails !== null) onDetails(hasDetails)
+      }, [hasDetails, onDetails])
+
+      if (value === undefined) {
+        // Nothing yet, or a session with no directory. One quiet line: the card
+        // has no room for a spinner and nothing to reserve space for. The failure
+        // note belongs here too — with no snapshot to keep, this is the only
+        // branch a first failed read can reach, and without it the card would say
+        // "reading" for ever while it retried every fifteen seconds.
+        return jsx('div', {
+          className: 'dsse-git',
+          children: jsx('div', {
+            className: 'dsse-git-row',
+            children: jsx('span', {
+              className: 'dsse-git-repo',
+              children: sessionId === '' ? '未选择会话' : (model.note === '' ? '正在读取工作区…' : model.note),
+            }),
+          }),
+        })
+      }
+
+      if (value.available === false) {
+        return jsx('div', {
+          className: 'dsse-git',
+          children: jsxs('div', {
+            className: 'dsse-git-empty',
+            children: [
+              gitIcon('repo'),
+              jsx('span', { title: String(value.reason ?? ''), children: String(value.reason ?? '无法读取工作区') }),
+            ],
+          }),
+        })
+      }
+
+      if (isRepo !== true) {
+        return jsx('div', {
+          className: 'dsse-git',
+          children: jsxs('div', {
+            className: 'dsse-git-empty',
+            children: [
+              gitIcon('repo'),
+              jsx('span', { title: String(value.cwd ?? ''), children: '当前目录未关联 Git 仓库' }),
+            ],
+          }),
+        })
+      }
+
+      const unborn = value.unborn === true
+      const detached = value.detached === true
+      const worktree = value.worktree === true
+      const stateLabel = GIT_STATE_LABELS[String(value.repoState ?? '')]
+      const counts = value.counts ?? {}
+      const dirty = Number(counts.dirty) || 0
+      const ahead = Number(value.ahead) || 0
+      const behind = Number(value.behind) || 0
+      const additions = Number(value.additions) || 0
+      const deletions = Number(value.deletions) || 0
+      const upstream = typeof value.upstream === 'string' ? value.upstream : ''
+      const branch = typeof value.branch === 'string' ? value.branch : ''
+      const branchLabel = unborn === true
+        ? '未初始化提交'
+        : detached === true
+          ? `HEAD @ ${String(value.oid ?? '')}`
+          : (branch === '' ? '（未命名分支）' : branch)
+      // The instruction a footer button writes names a branch whenever there is
+      // one; a detached HEAD has no branch to commit onto, so it says "当前改动".
+      const branchWord = branch === '' ? '当前' : `${branch} 分支`
+
+      const sync = unborn === true || detached === true || upstream === ''
+        ? jsx('span', {
+            className: 'dsse-git-sync-none',
+            children: unborn === true ? '无上游' : detached === true ? '游离态' : '无上游',
+          })
+        : ahead === 0 && behind === 0
+          ? jsx('span', { className: 'dsse-git-sync-ok', children: '已同步' })
+          : [
+              ahead > 0 ? jsx('span', { className: 'dsse-git-sync-up', children: `↑${ahead}` }, 'up') : null,
+              behind > 0 ? jsx('span', { className: 'dsse-git-sync-down', children: `↓${behind}` }, 'down') : null,
+            ]
+
+      const copyText = (event, text) => {
+        spawnSparks(event?.currentTarget)
+        try {
+          if (typeof navigator !== 'undefined') navigator.clipboard?.writeText?.(text)?.catch?.(() => {})
+        } catch {
+          // Clipboard permission is the host's. The row is still a visible
+          // affordance when it is denied; nothing here depends on the write.
+        }
+        const element = event?.currentTarget
+        if (element !== null && element !== undefined && element.dataset !== undefined) {
+          element.dataset.copied = 'true'
+          setTimeout(() => { if (element.dataset !== undefined) element.dataset.copied = 'false' }, 1200)
+        }
+      }
+
+      const parts = []
+      if ((Number(counts.conflicted) || 0) > 0) parts.push(`冲突 ${Number(counts.conflicted)}`)
+      if ((Number(counts.staged) || 0) > 0) parts.push(`暂存 ${Number(counts.staged)}`)
+      if ((Number(counts.unstaged) || 0) > 0) parts.push(`改动 ${Number(counts.unstaged)}`)
+      if ((Number(counts.untracked) || 0) > 0) parts.push(`新增 ${Number(counts.untracked)}`)
+      const latest = commits[0]
+
+      const seed = (event, text) => {
+        spawnSparks(event?.currentTarget)
+        if (seedDraft(bridge.actions, text) === true) {
+          setDraftNote('')
+          return
+        }
+        // The composer is not mounted yet (a settling conversation) or this host
+        // has no input actions. Saying so is better than a button that silently
+        // does nothing.
+        setDraftNote('输入框未就绪，稍后再点')
+      }
+
+      const fileRow = (file) => {
+        const partsOfPath = gitPathParts(file?.path)
+        const openable = typeof file?.address === 'string' && file.address.length > 0 && typeof openResource === 'function'
+        const open = () => {
+          if (openable === false) return
+          try {
+            openResource(file.address)
+          } catch {
+            // A sidebar with no adopted conversation refuses; the row stays a
+            // label rather than an error on a monitoring card.
+          }
+        }
+        // A row that cannot open is a label, not a disabled button: it must not
+        // take focus, must not read as a button to a screen reader, and must not
+        // show a focus ring. That is the same rule the output card follows, and
+        // `docs/35` §Ⅲ.4 names the alternative ("a row that looks clickable and
+        // does nothing") as forbidden.
+        const interaction = openable === true
+          ? {
+              role: 'button',
+              tabIndex: 0,
+              onClick: open,
+              onKeyDown: (event) => {
+                // The copy button inside this row bubbles its own Enter/Space
+                // here; without this an attempt to copy the path would open the
+                // preview instead.
+                if (event?.target !== event?.currentTarget) return
+                if (event?.key === 'Enter' || event?.key === ' ') {
+                  event.preventDefault?.()
+                  open()
+                }
+              },
+            }
+          : {}
+        return jsxs('div', {
+          className: 'dsse-git-file',
+          'data-openable': openable === true ? 'true' : 'false',
+          title: `${file?.path ?? ''}${file?.staged === true ? '（已暂存）' : ''}`,
+          ...interaction,
+          children: [
+            jsx('span', { className: 'dsse-git-st', 'data-st': String(file?.status ?? 'M'), children: String(file?.status ?? 'M') }),
+            jsxs('div', {
+              className: 'dsse-git-fpath',
+              children: [
+                jsx('span', { className: 'dsse-git-fname', children: partsOfPath.name }),
+                partsOfPath.dir === '' ? null : jsx('span', { className: 'dsse-git-fdir', children: partsOfPath.dir }),
+              ],
+            }),
+            jsxs('div', {
+              className: 'dsse-git-fstat',
+              children: [
+                Number(file?.additions) > 0 ? jsx('span', { className: 'dsse-git-add', children: `+${file.additions}` }) : null,
+                Number(file?.deletions) > 0 ? jsx('span', { className: 'dsse-git-del', children: `-${file.deletions}` }) : null,
+              ],
+            }),
+            jsx('button', {
+              type: 'button',
+              className: 'dsse-git-fcopy',
+              title: '复制相对路径',
+              onClick: (event) => {
+                event?.stopPropagation?.()
+                copyText(event, String(file?.path ?? ''))
+              },
+              children: '复制路径',
+            }),
+          ],
+        }, `f:${file?.path ?? ''}`)
+      }
+
+      const detail = expanded === false || hasDetails === false ? null : jsxs('div', {
+        className: 'dsse-git-detail',
+        children: [
+          files.length === 0 ? null : jsxs('div', {
+            className: 'dsse-git-files',
+            children: [
+              jsxs('div', {
+                className: 'dsse-git-sec-head',
+                children: [
+                  jsx('span', { children: `变更文件 (${Number(value.totalFiles) || files.length})` }),
+                  // Only promise a preview when at least one row can deliver one:
+                  // a list of deletions and binaries has no clickable row at all.
+                  files.some((file) => typeof file?.address === 'string' && file.address.length > 0)
+                    ? jsx('span', { children: '点击打开右栏' })
+                    : null,
+                ],
+              }),
+              ...files.map(fileRow),
+              value.truncated === true && Number(value.totalFiles) > files.length
+                ? jsx('div', { className: 'dsse-git-more', children: `+其余 ${Number(value.totalFiles) - files.length} 个` })
+                : null,
+            ],
+          }),
+          commits.length === 0 ? null : jsxs('div', {
+            className: 'dsse-git-commits',
+            children: [
+              jsxs('div', {
+                className: 'dsse-git-sec-head',
+                children: [
+                  jsx('span', { children: `最近提交 (${commits.length})` }),
+                  jsx('span', { children: '点 SHA 复制' }),
+                ],
+              }),
+              ...commits.map((commit) => jsxs('div', {
+                className: 'dsse-git-commit',
+                role: 'button',
+                tabIndex: 0,
+                title: `${commit?.sha ?? ''} · ${commit?.subject ?? ''}`,
+                onClick: (event) => copyText(event, String(commit?.sha ?? '')),
+                onKeyDown: (event) => {
+                  if (event?.key === 'Enter' || event?.key === ' ') {
+                    event.preventDefault?.()
+                    copyText(event, String(commit?.sha ?? ''))
+                  }
+                },
+                children: [
+                  jsx('span', { className: 'dsse-git-sha', children: String(commit?.sha ?? '') }),
+                  jsx('span', { className: 'dsse-git-cmsg', children: String(commit?.subject ?? '') }),
+                  jsx('span', { className: 'dsse-git-ctime', children: formatAgo(Number(commit?.timeSec) * 1000) }),
+                ],
+              }, `c:${commit?.sha ?? ''}`)),
+            ],
+          }),
+        ],
+      })
+
+      const footer = dirty > 0
+        ? jsxs('div', {
+            className: 'dsse-git-foot',
+            children: [
+              jsx('button', {
+                type: 'button',
+                className: 'dsse-git-act',
+                onClick: (event) => seed(event, `请基于${branchWord}的 ${dirty} 处工作区变更（+${additions} -${deletions}）做一次代码审查，指出潜在回归与遗漏测试。`),
+                children: '审查变更',
+              }),
+              jsx('button', {
+                type: 'button',
+                className: 'dsse-git-act',
+                onClick: (event) => seed(event, `请检查${branchWord}的 ${dirty} 处工作区改动，生成清晰的 conventional commit 提交信息并在确认后提交。`),
+                children: '提交变更',
+              }),
+            ],
+          })
+        : (ahead > 0 && unborn === false
+            ? jsx('div', {
+                className: 'dsse-git-foot',
+                children: jsx('button', {
+                  type: 'button',
+                  className: 'dsse-git-act',
+                  onClick: (event) => seed(event, `${branchWord}领先 ${upstream === '' ? '远端' : upstream} ${ahead} 个提交，请核对提交记录后执行推送。`),
+                  children: `推送 ${ahead} 个提交`,
+                }),
+              })
+            : null)
+
+      return jsxs('div', {
+        className: 'dsse-git',
+        children: [
+          jsxs('div', {
+            className: 'dsse-git-row',
+            children: [
+              gitIcon('repo'),
+              // `repoName` is the basename of the repository root, which is empty
+              // when the root is a drive root (`F:/`) — the branch has a fallback
+              // and so must this, or the first line is an icon and a badge with
+              // nothing between them.
+              jsx('span', {
+                className: 'dsse-git-repo',
+                title: String(value.cwd ?? ''),
+                children: String(value.repoName ?? '') || String(value.cwd ?? '') || '工作区',
+              }),
+              jsxs('div', {
+                className: 'dsse-git-badges',
+                children: [
+                  jsx('span', {
+                    className: 'dsse-git-pill',
+                    'data-tone': worktree === true ? 'brand' : 'neutral',
+                    children: worktree === true ? 'Worktree' : '本地',
+                  }),
+                  stateLabel === undefined
+                    ? null
+                    : jsx('span', { className: 'dsse-git-pill', 'data-tone': 'warn', children: stateLabel }),
+                ],
+              }),
+            ],
+          }),
+          jsxs('div', {
+            className: 'dsse-git-row',
+            children: [
+              jsxs('button', {
+                type: 'button',
+                className: 'dsse-git-branch-btn',
+                'data-copied': 'false',
+                title: unborn === true ? '当前分支还没有提交' : `点击复制：${branchLabel}`,
+                onClick: (event) => {
+                  if (unborn === true) return
+                  copyText(event, detached === true ? String(value.oid ?? '') : branch)
+                },
+                children: [
+                  gitIcon('branch'),
+                  jsx('span', { className: 'dsse-git-branch-name', children: branchLabel }),
+                ],
+              }),
+              jsx('div', {
+                className: 'dsse-git-sync',
+                title: upstream === '' ? '未配置上游分支' : `上游：${upstream}`,
+                children: sync,
+              }),
+            ],
+          }),
+          dirty > 0
+            ? jsxs('div', {
+                className: 'dsse-git-summary',
+                children: [
+                  jsx('span', {
+                    className: 'dsse-git-dot',
+                    'data-tone': (Number(counts.conflicted) || 0) > 0 ? 'conflict' : 'dirty',
+                  }),
+                  jsx('span', { children: `${dirty} 处变更` }),
+                  jsxs('span', {
+                    className: 'dsse-git-counts',
+                    children: [
+                      jsx('span', { className: 'dsse-git-add', children: `+${additions}` }),
+                      jsx('span', { className: 'dsse-git-del', children: `-${deletions}` }),
+                    ],
+                  }),
+                  jsx('span', { className: 'dsse-git-breakdown', children: parts.join(' · ') }),
+                ],
+              })
+            : jsxs('div', {
+                className: 'dsse-git-summary',
+                children: [
+                  jsx('span', { className: 'dsse-git-dot', 'data-tone': 'clean' }),
+                  jsx('span', { className: 'dsse-git-clean', children: '工作区干净' }),
+                  latest === undefined
+                    ? null
+                    : jsx('span', {
+                        className: 'dsse-git-clean-commit',
+                        title: `${latest.sha} ${latest.subject}`,
+                        children: `· ${String(latest.subject ?? '')} ${formatAgo(Number(latest.timeSec) * 1000)}`,
+                      }),
+                ],
+              }),
+          model.note === '' ? null : jsx('p', { className: 'dsse-git-note', role: 'status', children: model.note }),
+          detail,
+          footer,
+          draftNote === '' ? null : jsx('p', { className: 'dsse-git-note', role: 'status', children: draftNote }),
+        ],
+      })
+    }
+
     function SpeedBadge(props) {
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
       // The number on screen and the last moment it was real live in refs, not
@@ -6629,6 +7368,7 @@ function openQuickUrl(value) {
       const shakeTimer = React.useRef(null)
       const resetTimer = React.useRef(null)
       const refreshTimer = React.useRef(null)
+      const gitSpinTimer = React.useRef(null)
       const enterTimer = React.useRef(null)
       const enteredForRef = React.useRef('')
       const [quickModel, setQuickModel] = React.useState(EMPTY_QUICK_MODEL)
@@ -6636,6 +7376,21 @@ function openQuickUrl(value) {
       const [quickExpanded, setQuickExpanded] = React.useState(() => readStoredFlag("dsse.quick.expanded") === "true")
       const [quickEditing, setQuickEditing] = React.useState(false)
       const [quickRows, setQuickRows] = React.useState(1)
+      // The Git card's expanded list lives here rather than inside the card, so
+      // the header's arrow — which is drawn by the column, beside the segment
+      // control — can open it. The card owns everything else about itself.
+      // `gitHasDetails` is what makes that arrow honest: with no changed file and
+      // no commit there is nothing to unfold, and a visible dead arrow reads as
+      // a broken button.
+      const [gitExpanded, setGitExpanded] = React.useState(false)
+      const [gitHasDetails, setGitHasDetails] = React.useState(false)
+      const [gitRefresh, setGitRefresh] = React.useState(0)
+      // A non-forced nudge: an SSE frame means the payload moved, which is also
+      // when the working tree usually moved (the agent just wrote files). The
+      // card re-reads through the server's two-second cache, so a burst of frames
+      // costs at most one probe per window.
+      const [gitPulse, setGitPulse] = React.useState(0)
+      const [gitSpin, setGitSpin] = React.useState(false)
       const quickRequest = React.useRef(0)
       const quickSessionRef = React.useRef("")
       React.useEffect(() => {
@@ -6900,6 +7655,11 @@ function openQuickUrl(value) {
         setSkillsOpen(false)
         setPendingTopCard(undefined)
         setRefreshSpin(false)
+        setGitSpin(false)
+        if (gitSpinTimer.current !== null) {
+          clearTimeout(gitSpinTimer.current)
+          gitSpinTimer.current = null
+        }
         setEntered(false)
         enteredForRef.current = ''
         if (refreshTimer.current !== null) {
@@ -7019,6 +7779,12 @@ function openQuickUrl(value) {
           // droppable: this is the whole point of the stream.
           opened.addEventListener('message', () => {
             load(true, true)
+            // The Git card is not part of the panel payload, so a frame has to
+            // tell it too: the agent that just finished a turn is the reason the
+            // working tree changed, and waiting for the fifteen-second fallback
+            // would make the card the slowest thing on screen. Non-forced — the
+            // server's two-second cache absorbs a burst of frames.
+            setGitPulse((count) => count + 1)
           })
           // `error` covers two different outcomes, and they need opposite
           // handling. A dropped connection leaves `readyState` CONNECTING and
@@ -7169,7 +7935,7 @@ function openQuickUrl(value) {
 
       const saveConfig = async (patch) => {
         const request = ++configRequest.current
-        const isTopCardPatch = patch.topCard === 'quick' || patch.topCard === 'recap'
+        const isTopCardPatch = patch.topCard !== undefined
         const topReq = isTopCardPatch ? ++topCardRequest.current : 0
         const prior = confirmedConfig.current ?? config
         if (topReq !== 0) {
@@ -7666,10 +8432,19 @@ function openQuickUrl(value) {
                   jsx('div', { className: 'dsse-wire-bar', style: { width: '88%' } }, 'b'),
                   jsx('div', { className: 'dsse-wire-bar', style: { width: '66%' } }, 'c'),
                 ]
-              : jsx('div', {
-                  className: 'dsse-wire-tiles',
-                  children: [0, 1, 2, 3].map((tile) => jsx('span', { className: 'dsse-wire-tile' }, `t${tile}`)),
-                }),
+              // The Git card's own shape: a repository line, a branch line, a
+              // change summary. Drawn as bars rather than an icon so the three
+              // choices are compared at the same level of abstraction.
+              : value === 'git'
+                ? [
+                    jsx('div', { className: 'dsse-wire-bar dsse-wire-lead', style: { width: '62%' } }, 'a'),
+                    jsx('div', { className: 'dsse-wire-bar', style: { width: '44%' } }, 'b'),
+                    jsx('div', { className: 'dsse-wire-bar', style: { width: '82%' } }, 'c'),
+                  ]
+                : jsx('div', {
+                    className: 'dsse-wire-tiles',
+                    children: [0, 1, 2, 3].map((tile) => jsx('span', { className: 'dsse-wire-tile' }, `t${tile}`)),
+                  }),
           }),
           jsxs('div', {
             className: 'dsse-vcard-name',
@@ -7680,6 +8455,16 @@ function openQuickUrl(value) {
           }),
         ],
       }, value)
+
+      // Any card other than the summary pauses it, and the dialog has to name
+      // which one. "已随快捷卡暂停" under a Git card would send the person to a
+      // card they never chose, and the link beside it is the only way back.
+      //
+      // Normalized rather than compared raw: an older server (or a fixture) that
+      // omits `topCard` means the summary, and a bare `!== 'recap'` would
+      // otherwise disable the switch and claim a pause that is not happening.
+      const summaryPaused = config !== undefined && topCardOf(config?.topCard) !== 'recap'
+      const summaryPauseLabel = topCardOf(config?.topCard) === 'git' ? '已随 Git 卡暂停' : '已随快捷卡暂停'
 
       const settings = settingsOpen === false ? null : jsx(Modal, {
         key: settingsEpoch,
@@ -7756,10 +8541,11 @@ function openQuickUrl(value) {
                       children: [
                         jsx('h3', { className: 'dsse-sec-title', children: '顶部主卡' }),
                         jsxs('div', {
-                          className: 'dsse-card-grid',
+                          className: 'dsse-card-grid dsse-card-grid-3',
                           children: [
                             topCardOption('recap', '上一轮总结'),
                             topCardOption('quick', '快捷操作'),
+                            topCardOption('git', 'Git 概览'),
                           ],
                         }),
                         settingRow('width', '监视列宽度', jsx(SettingsSeg, {
@@ -7804,30 +8590,30 @@ function openQuickUrl(value) {
                         settingRow('summary', '每轮自动总结', jsx(SettingsSwitch, {
                           name: 'panelSummary',
                           label: '每轮自动总结',
-                          // Shown as off while the shortcut card owns the top
+                          // Shown as off while any other card owns the top
                           // slot, because the server derives `panelSummary:
-                          // false` for as long as `topCard` is `quick`. A ticked
-                          // box would claim a setting that is not in force.
-                          checked: config?.topCard === 'quick' ? false : config?.panelSummary === true,
-                          disabled: config === undefined || config?.topCard === 'quick',
+                          // false` for as long as `topCard` is not `recap`. A
+                          // ticked box would claim a setting that is not in force.
+                          checked: summaryPaused === true ? false : config?.panelSummary === true,
+                          disabled: config === undefined || summaryPaused === true,
                           onChange: (checked) => { void settingsSave({ panelSummary: checked }, 'summary', '已应用') },
-                        }), { disabled: config?.topCard === 'quick' }),
+                        }), { disabled: summaryPaused === true }),
                         jsx('div', {
                           className: 'dsse-fold',
-                          'data-open': config?.topCard === 'quick' ? 'true' : 'false',
+                          'data-open': summaryPaused === true ? 'true' : 'false',
                           // A row folded to 0fr is still in the tab order.
                           // `inert` (not `hidden`) takes it out of both the tab
                           // order and the accessibility tree while keeping the
                           // grid-rows animation: `hidden` would be display:none
                           // and the fold would stop animating.
-                          inert: config?.topCard === 'quick' ? undefined : '',
-                          'aria-hidden': config?.topCard === 'quick' ? 'false' : 'true',
+                          inert: summaryPaused === true ? undefined : '',
+                          'aria-hidden': summaryPaused === true ? 'false' : 'true',
                           children: jsx('div', {
                             className: 'dsse-fold-inner',
                             children: jsxs('div', {
                               className: 'dsse-inline-action',
                               children: [
-                                jsx('span', { children: '已随快捷卡暂停' }),
+                                jsx('span', { children: summaryPauseLabel }),
                                 jsx('button', {
                                   className: 'dsse-text-link',
                                   type: 'button',
@@ -7957,7 +8743,7 @@ function openQuickUrl(value) {
       const turnHasContent =
         data !== undefined &&
         ((summary?.text !== undefined && String(summary.text).length > 0) || (data.calls ?? 0) > 0 || (data.failed ?? 0) > 0 || turnFiles > 0)
-      const topCard = pendingTopCard?.value ?? (data?.topCard === "quick" ? "quick" : "recap")
+      const topCard = pendingTopCard?.value ?? topCardOf(data?.topCard)
       React.useEffect(() => {
         if (pendingTopCard !== undefined && pendingTopCard.settled === true && data?.topCard === pendingTopCard.value) {
           setPendingTopCard(undefined)
@@ -7989,6 +8775,14 @@ function openQuickUrl(value) {
         void quickLoad(target)
         return undefined
       }, [topCard, bridge.sessionId, liveSessionId()])
+      // A different conversation is a different repository, so the expanded list
+      // and the "there is something to expand" flag both belong to the session
+      // that produced them. The card itself unmounts when its segment is left,
+      // which is what takes its request and its timer with it.
+      React.useEffect(() => {
+        setGitExpanded(false)
+        setGitHasDetails(false)
+      }, [liveSessionId() || bridge.sessionId])
       const quickItems = Array.isArray(quickModel.items) ? quickModel.items : []
       const quickAgentItems = Array.isArray(quickModel.agentItems) ? quickModel.agentItems : []
       const quickFilled = Math.min(quickItems.length, QUICK_LIMIT)
@@ -8009,7 +8803,7 @@ function openQuickUrl(value) {
       // The shortcut card counts as content on its own: an empty session with a
       // saved shortcut has something to offer, and the card is the only place it
       // can be offered.
-      const hasAnyCard = showTurn || showActivity || showFiles || pendingCandidates > 0 || topCard === "quick"
+      const hasAnyCard = showTurn || showActivity || showFiles || pendingCandidates > 0 || topCard === "quick" || topCard === "git"
       // The activity card is not part of `hasAnyCard`: it is self-hiding, and
       // the rail must still mount it in a session whose *other* cards are all
       // empty. A background job started before the first reply finishes is
@@ -8120,6 +8914,11 @@ function openQuickUrl(value) {
                     refreshTimer.current = null
                     setRefreshSpin(false)
                   }, 520)
+                  // The panel button refreshes the whole view, and the Git card is
+                  // part of it while its segment is selected. Without this the
+                  // button would spin and leave that card showing a status from up
+                  // to fifteen seconds ago.
+                  if (topCard === 'git') setGitRefresh((count) => count + 1)
                   load(false, true)
                 },
                 children: jsx(Icon, { name: 'refresh' }),
@@ -8144,9 +8943,13 @@ function openQuickUrl(value) {
               jsxs('div', {
                 className: 'dsse-top-switch',
                 children: [
+                  // Three cards, one slot, and a compact segment control built
+                  // for this row rather than the dialog's `.dsse-seg-3`: that one
+                  // is 162px wide, which alone exceeds the 178px a 220px column
+                  // has left inside this card once padding and borders are paid.
                   jsxs('div', {
-                    className: 'dsse-seg',
-                    'data-index': topCard === 'quick' ? '1' : '0',
+                    className: 'dsse-top-seg',
+                    'data-index': topCard === 'git' ? '2' : (topCard === 'quick' ? '1' : '0'),
                     role: 'group',
                     'aria-label': '顶部卡片模式',
                     children: [
@@ -8164,6 +8967,13 @@ function openQuickUrl(value) {
                         'aria-pressed': topCard === 'quick' ? 'true' : 'false',
                         onClick: () => { if (topCard !== 'quick') saveConfig({ topCard: 'quick' }) },
                         children: '快捷',
+                      }),
+                      jsx('button', {
+                        type: 'button',
+                        'data-top': 'git',
+                        'aria-pressed': topCard === 'git' ? 'true' : 'false',
+                        onClick: () => { if (topCard !== 'git') saveConfig({ topCard: 'git' }) },
+                        children: 'Git',
                       }),
                     ],
                   }),
@@ -8210,6 +9020,45 @@ function openQuickUrl(value) {
                             children: jsx(Icon, { name: 'chevron', up: quickExpanded === true }),
                           }, 'expand'),
                         ]
+                      : topCard === 'git'
+                      ? [
+                          // Refresh asks for a forced read (`refresh=1`), which
+                          // skips the server's two-second cache but not its
+                          // failure cooldown: a person pressing refresh in a
+                          // broken workspace is the caller most likely to press
+                          // it again and again.
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-git-refresh',
+                            'data-spinning': gitSpin === true ? 'true' : 'false',
+                            title: '刷新 Git 工作区状态',
+                            'aria-label': '刷新 Git 状态',
+                            onClick: () => {
+                              // Same 520 ms pulse as the panel's refresh button: the
+                              // answer usually arrives from a warm cache, so the
+                              // spin is the only acknowledgement a click gets.
+                              setGitSpin(true)
+                              if (gitSpinTimer.current !== null) clearTimeout(gitSpinTimer.current)
+                              gitSpinTimer.current = setTimeout(() => {
+                                gitSpinTimer.current = null
+                                setGitSpin(false)
+                              }, 520)
+                              setGitRefresh((count) => count + 1)
+                            },
+                            children: jsx(Icon, { name: 'refresh' }),
+                          }, 'refresh'),
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-expand dsse-git-expand',
+                            'aria-expanded': gitExpanded === true ? 'true' : 'false',
+                            'data-foldable': gitHasDetails === true ? 'true' : 'false',
+                            'data-sweep': gitHasDetails === true && gitExpanded !== true ? 'true' : 'false',
+                            title: gitExpanded === true ? '收起变更清单' : '展开变更与提交',
+                            'aria-label': gitExpanded === true ? '收起变更清单' : '展开变更与提交',
+                            onClick: () => setGitExpanded((prior) => prior !== true),
+                            children: jsx(Icon, { name: 'chevron', up: gitExpanded === true }),
+                          }, 'expand'),
+                        ]
                       : [
                           jsx('button', {
                             type: 'button',
@@ -8247,6 +9096,22 @@ function openQuickUrl(value) {
                       onEdit: (item) => setQuickEdit(item === undefined ? {} : item),
                     }),
                   }, 'quick')
+                : topCard === "git"
+                ? jsx('div', {
+                    className: 'dsse-morph',
+                    // Mounted here and nowhere else, which is the whole cost
+                    // model: leaving this segment unmounts the card, and
+                    // unmounting aborts its request and clears its timer. A
+                    // person on the summary or the shortcuts pays nothing --
+                    // not even a cheaper poll.
+                    children: jsx(GitTopCard, {
+                      sessionId: liveSessionId() || bridge.sessionId,
+                      expanded: gitExpanded,
+                      refresh: gitRefresh,
+                      pulse: gitPulse,
+                      onDetails: setGitHasDetails,
+                    }),
+                  }, 'git')
                 : showTurn === false
                 ? null
                 : jsx('div', {
@@ -9094,6 +9959,12 @@ function openQuickUrl(value) {
           children: jsxs("div", {
             className: "dsse-monitor",
             "data-dsse-monitor": "1",
+            // The width signal the stylesheet hides secondary text on. Written
+            // here rather than read by a container query: `container-type` would
+            // make this element the containing block for every `position: fixed`
+            // descendant, and the dialogs plus the activity popover are rendered
+            // inside this subtree without a portal.
+            'data-narrow': monitor.width <= 245 ? 'true' : 'false',
             "data-reduced-motion": reducedMotion() ? "true" : "false",
             style: {
               left: `${monitor.left}px`,

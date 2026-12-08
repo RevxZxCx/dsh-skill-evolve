@@ -43,6 +43,7 @@ import { Revisions } from './revision.js'
 import { Summariser } from './summarise.js'
 import { Suggestor } from './suggest.js'
 import { createPanelApi, ROUTE_PREFIX } from './api.js'
+import { createGitOverview } from './git-overview.js'
 import { SessionState } from './session-state.js'
 import { SpeedMeter } from './speed.js'
 import { SKILL_GESTURE, readSkillArgument } from '@revxz/dsh-evolve-core'
@@ -104,6 +105,10 @@ function extractFirstTokenTime(stream) {
  *   around each turn is the only part of this package that shells out, and a
  *   test that needed a real repository to exercise it would be a test nobody
  *   runs on a machine without git.
+ * @param {any} [options.gitOverview] - replaces the workspace reader the `/git`
+ *   route asks. Same reason: the route's own behaviour (HEAD costs no process,
+ *   a request only reads the session's own directory) is what the tests are
+ *   about, and a real repository would make them depend on one.
  * @returns {void}
  */
 export function apply(ctx, config, options) {
@@ -198,7 +203,11 @@ export function apply(ctx, config, options) {
     // the host dialog, which is exactly what a stale override does.
     if (overrides.topCard === undefined && isTopCard(saved.topCard) === true && saved.topCard !== config?.topCard) {
       overrides.topCard = saved.topCard
-      if (saved.topCard === 'quick') overrides.panelSummary = false
+      // Any card other than the summary reserves the top slot, and the summary
+      // is the only thing here that spends money per turn. Derived on the way in
+      // for the same reason it is derived in `liveConfig`: a saved `git` or
+      // `quick` must not warm a summary the person cannot see.
+      if (saved.topCard !== 'recap') overrides.panelSummary = false
     }
     // The panel-only display preferences are saved for the same reason as the
     // top card: no host settings row exists for them, so the file is the only
@@ -229,16 +238,20 @@ export function apply(ctx, config, options) {
    */
   function liveConfig() {
     const merged = Object.keys(overrides).length === 0 ? config : { ...config, ...overrides }
-    // The quick card owns the top slot, and the summary is the only thing in
-    // this plugin that spends money per turn. Hiding it on screen while still
-    // warming every turn is not "off"; the two paid paths (`warm()` in
-    // `lib/summarise.js` and the on-demand read in `lib/api.js`) both read
+    // Any card other than the summary owns the top slot, and the summary is the
+    // only thing in this plugin that spends money per turn. Hiding it on screen
+    // while still warming every turn is not "off"; the two paid paths (`warm()`
+    // in `lib/summarise.js` and the on-demand read in `lib/api.js`) both read
     // `panelSummary`, so deriving it here switches both of them off at once.
     //
     // Done in `liveConfig` rather than only in `applyOverride`, because a config
     // file that says `topCard: quick` never goes through `applyOverride` at all.
-    const wantsQuick = merged?.topCard === 'quick'
-    if (wantsQuick === true && merged.panelSummary !== false) return { ...merged, panelSummary: false }
+    //
+    // The rule is "not `recap`" rather than "is `quick`" so a third card cannot
+    // arrive and quietly reintroduce the bill: the Git card hides the summary
+    // for the same reason, and the next card will too.
+    const reserved = typeof merged?.topCard === 'string' && merged.topCard !== 'recap'
+    if (reserved === true && merged.panelSummary !== false) return { ...merged, panelSummary: false }
     return merged
   }
 
@@ -953,6 +966,20 @@ export function apply(ctx, config, options) {
   // dead zone.
   const quickActions = createQuickActions()
 
+  /**
+   * The workspace overview the Git top card draws.
+   *
+   * One reader for the whole host, not one per session: its cache and its
+   * in-flight map are keyed by workspace, so two tabs watching two conversations
+   * in the same repository share a single probe instead of paying five `git`
+   * processes each. Nothing is persisted — a status from a previous process is
+   * not a status — and nothing here runs unless the `/git` route is asked, which
+   * only happens while that card is mounted.
+   */
+  const gitOverview = options?.gitOverview !== undefined && options.gitOverview !== null
+    ? options.gitOverview
+    : createGitOverview({ log })
+
   const summariser = new Summariser({
     config: () => liveConfig(),
     llm: () => service('llm'),
@@ -1328,7 +1355,7 @@ export function apply(ctx, config, options) {
        * latency in front of a click.
        */
       applyOverride(next) {
-        const wasQuick = liveConfig().topCard === 'quick'
+        const wasReserved = liveConfig().topCard !== 'recap'
         Object.assign(overrides, next)
         if (isTopCard(next?.topCard) === true) {
           // The promise is stored on the store itself, so two quick switches
@@ -1340,7 +1367,7 @@ export function apply(ctx, config, options) {
         if (typeof next?.showActivityCard === 'boolean') void panelPrefs.set('showActivityCard', next.showActivityCard)
         if (isSuggestSurface(next?.suggestSurface) === true) void panelPrefs.set('suggestSurface', next.suggestSurface)
         if (typeof next?.reducedMotion === 'boolean') void panelPrefs.set('reducedMotion', next.reducedMotion)
-        const isQuick = liveConfig().topCard === 'quick'
+        const isReserved = liveConfig().topCard !== 'recap'
         // Keep the derived key in step with the source key. Without the delete,
         // switching back to the summary would leave `panelSummary: false` in the
         // overrides and the setting would look broken rather than derived.
@@ -1349,12 +1376,12 @@ export function apply(ctx, config, options) {
         // 总结" sends `{ topCard: 'recap', panelSummary: true }` in one call, and
         // a host config that says `panelSummary: false` would otherwise win --
         // the click would land on the summary card with the summary still off.
-        if (isQuick === true) overrides.panelSummary = false
-        else if (wasQuick === true && typeof next?.panelSummary !== 'boolean') delete overrides.panelSummary
+        if (isReserved === true) overrides.panelSummary = false
+        else if (wasReserved === true && typeof next?.panelSummary !== 'boolean') delete overrides.panelSummary
         // Anything cached was answered for the other card. Dropping it is not
         // about the money (nothing is called here) but about not handing back a
         // summary produced under settings the person has since changed.
-        if (wasQuick !== isQuick) {
+        if (wasReserved !== isReserved) {
           summariser.reset()
           suggestor.reset()
         }
@@ -1550,6 +1577,19 @@ export function apply(ctx, config, options) {
       },
 
       /**
+       * The Git overview of one session's workspace.
+       *
+       * The directory comes from the same `workspaceFor` every other
+       * workspace-scoped answer uses, and never from the request: a route that
+       * accepted a path would let a page name any directory on the machine and
+       * have this process describe it. `force` is a refresh, and it means "skip
+       * the two-second cache", not "ignore the failure cooldown".
+       */
+      readGitOverview(agentId, force) {
+        return gitOverview.read(workspaceFor(service('agents')?.get?.(agentId)), { force: force === true })
+      },
+
+      /**
        * The shortcut list the panel's other top card draws.
        *
        * One instance for the whole host, not one per session or per workspace:
@@ -1741,6 +1781,15 @@ export function apply(ctx, config, options) {
   ctx.effect(
     () => () => { activity.dispose() },
     'ui-evolve: activity tracker'
+  )
+
+  // The workspace reader has no timer of its own, so there is nothing to stop
+  // mid-flight. Disposing drops the cache and the failure windows: a reload
+  // mounts a fresh reader, and a cooldown from the previous process would
+  // otherwise silence a repository that has since been fixed.
+  ctx.effect(
+    () => () => { if (typeof gitOverview.dispose === 'function') gitOverview.dispose() },
+    'ui-evolve: git overview'
   )
 
 }

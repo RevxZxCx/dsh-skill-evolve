@@ -1,0 +1,1212 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-dsse-reduced-motion="false">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>42 · ui-evolve 顶栏 Git 工作区概览原型 v1</title>
+<style>
+/* ===========================================================================
+   对齐 docs/35 与 docs/37 UI 规范：
+   - 100% 沿用宿主 --dsw-* 配色语义与兜底色；
+   - 三条标准物理缓动曲线 + reducedMotion 双层降级（保留静态流光环）；
+   - 220 px 最窄档净宽 178 px 下三段分段器 + 3 行极简概览零折行、零溢出。
+   =========================================================================== */
+:root{
+  --dsw-alias-bg-base:#ffffff;
+  --dsw-alias-bg-layer-1:#ffffff;
+  --dsw-alias-bg-layer-2:#f6f7f9;
+  --dsw-alias-bg-layer-3:#eef0f4;
+  --dsw-alias-border-l1:rgba(15,17,21,.07);
+  --dsw-alias-border-l2:rgba(15,17,21,.11);
+  --dsw-alias-border-l3:rgba(15,17,21,.18);
+  --dsw-alias-label-primary:#0f1115;
+  --dsw-alias-label-secondary:#5b6270;
+  --dsw-alias-label-tertiary:#8b92a1;
+  --dsw-alias-brand-primary:#2f4bd8;
+  --dsw-alias-brand-text:#2f4bd8;
+  --dsw-alias-state-business-primary:#2f4bd8;
+  --dsw-alias-state-business-tertiary:rgba(77,107,254,.12);
+  --dsw-alias-state-success-primary:#1f7a4d;
+  --dsw-alias-state-warn-primary:#b87314;
+  --dsw-alias-state-error-primary:#c8322b;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+
+  --dsse-ease-out:cubic-bezier(0.22, 1, 0.36, 1);
+  --dsse-ease-spring:cubic-bezier(0.34, 1.52, 0.64, 1);
+  --dsse-ease-smooth:cubic-bezier(0.4, 0, 0.2, 1);
+}
+html[data-theme="dark"]{
+  --dsw-alias-bg-base:#16181d;
+  --dsw-alias-bg-layer-1:#1e2128;
+  --dsw-alias-bg-layer-2:#262a33;
+  --dsw-alias-bg-layer-3:#2f343f;
+  --dsw-alias-border-l1:rgba(255,255,255,.07);
+  --dsw-alias-border-l2:rgba(255,255,255,.12);
+  --dsw-alias-border-l3:rgba(255,255,255,.20);
+  --dsw-alias-label-primary:#e8eaee;
+  --dsw-alias-label-secondary:#a3aab8;
+  --dsw-alias-label-tertiary:#767e8c;
+  --dsw-alias-brand-primary:#8aa0ff;
+  --dsw-alias-brand-text:#8aa0ff;
+  --dsw-alias-state-business-primary:#8aa0ff;
+  --dsw-alias-state-business-tertiary:rgba(138,160,255,.16);
+  --dsw-alias-state-success-primary:#45c486;
+  --dsw-alias-state-warn-primary:#e5a93c;
+  --dsw-alias-state-error-primary:#f0786f;
+}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:var(--sans);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;transition:background-color 180ms var(--dsse-ease-smooth),color 180ms var(--dsse-ease-smooth)}
+
+/* ---------- 演示控制台 ---------- */
+.shell{max-width:1360px;margin:0 auto;padding:12px 20px 44px}
+.toolbar{position:sticky;top:0;z-index:40;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 0 12px;margin-bottom:14px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--dsw-alias-border-l1)}
+.toolbar-title{margin:0 4px 0 0;font-size:13.5px;font-weight:600;letter-spacing:-.01em}
+.ctrl-group{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1)}
+.ctrl-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:4px 8px;border-radius:6px;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth)}
+.ctrl-btn:hover{color:var(--dsw-alias-label-primary)}
+.ctrl-btn[aria-pressed="true"]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 2px rgba(15,17,21,.08)}
+.metrics{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.metric-chip{padding:3px 8px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);color:var(--dsw-alias-brand-text);font-weight:500}
+
+/* ---------- 模拟 DSH 主工作区 ---------- */
+.workspace{display:flex;gap:16px;align-items:flex-start}
+.chat-pane{flex:1;min-width:0;min-height:680px;display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:13px;font-weight:600}
+.chat-head-meta{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:400;color:var(--dsw-alias-label-tertiary)}
+.chat-body{flex:1;padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.msg-user{align-self:flex-end;max-width:74%;padding:8px 12px;border-radius:12px;background:var(--dsw-alias-bg-layer-2);font-size:13px}
+.msg-ai{max-width:92%;font-size:13px;color:var(--dsw-alias-label-secondary)}
+.msg-ai p{margin:0 0 6px;color:var(--dsw-alias-label-primary)}
+.msg-ai ul{margin:0;padding-left:18px;font-size:12.5px}
+.msg-ai li{margin:3px 0}
+.sim-event-box{margin-top:auto;padding:9px 11px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+.sim-event-title{font-weight:600;color:var(--dsw-alias-label-primary);display:flex;align-items:center;justify-content:space-between}
+.sim-event-log{font-family:var(--mono);font-size:11px;color:var(--dsw-alias-label-secondary);max-height:76px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+
+.chat-foot{padding:0 16px 14px;display:flex;flex-direction:column;gap:8px}
+.composer{border:1px solid var(--dsw-alias-border-l2);border-radius:11px;background:var(--dsw-alias-bg-base);padding:8px 10px;display:flex;flex-direction:column;gap:6px;transition:border-color 160ms var(--dsse-ease-smooth)}
+.composer[data-seeded="true"]{border-color:var(--dsw-alias-brand-primary)}
+.composer textarea{width:100%;min-height:46px;resize:none;border:0;outline:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;line-height:1.45}
+.composer-bar{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.composer-status{color:var(--dsw-alias-brand-text);font-weight:500}
+.composer-btns{display:flex;gap:6px}
+.composer-btn{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);padding:3px 9px;border-radius:6px;font:inherit;font-size:11px;cursor:pointer}
+.composer-btn.primary{border-color:transparent;background:var(--dsw-alias-brand-primary);color:#fff;font-weight:500}
+
+/* ===========================================================================
+   右侧监视列（220 / 300 / 460 px）
+   =========================================================================== */
+.dsse-monitor{position:relative;width:300px;flex:0 0 300px;max-height:730px;display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;transition:width 220ms var(--dsse-ease-out),flex-basis 220ms var(--dsse-ease-out)}
+.dsse-monitor[data-w="220"]{width:220px;flex-basis:220px}
+.dsse-monitor[data-w="300"]{width:300px;flex-basis:300px}
+.dsse-monitor[data-w="460"]{width:460px;flex-basis:460px}
+.dsse-monitor-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 12px;scrollbar-width:thin}
+.dsse-monitor-body::-webkit-scrollbar{width:5px}
+.dsse-monitor-body::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3);border-radius:3px}
+.dsse-rail{display:flex;flex-direction:column;gap:8px}
+
+/* 聚光灯层 */
+.dsse-spot{position:relative}
+.dsse-spot::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1;background:radial-gradient(220px circle at var(--dsse-mx,50%) var(--dsse-my,50%),color-mix(in srgb,var(--dsw-alias-state-business-primary) 11%,transparent),transparent 72%);opacity:0;transition:opacity 200ms var(--dsse-ease-smooth)}
+.dsse-spot:hover::before{opacity:1}
+.dsse-spot > *{position:relative;z-index:2}
+
+@keyframes dsse-morph{from{opacity:.45;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+.dsse-morph{animation:dsse-morph 200ms var(--dsse-ease-out) backwards}
+
+/* ---------- 吸顶顶部主卡 ---------- */
+.dsse-col-top{position:sticky;top:0;z-index:5;background:var(--dsw-alias-bg-base);padding-bottom:2px}
+.dsse-col-card{border:1px solid var(--dsw-alias-border-l2);border-radius:11px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 2px 10px rgba(15,17,21,.05);padding:8px 10px;overflow:hidden}
+.dsse-top-row{display:flex;align-items:center;gap:4px;min-height:26px}
+.dsse-queue{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:0 8px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 24%,transparent);border-radius:7px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;font-weight:500;cursor:pointer;white-space:nowrap}
+.dsse-count{min-width:16px;padding:0 5px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 16%,transparent);color:var(--dsw-alias-brand-text);font-size:10.5px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}
+.dsse-speed{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:999px;color:var(--dsw-alias-label-secondary);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsse-speed-dot{width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-brand-primary)}
+.dsse-speed-unit{color:var(--dsw-alias-label-tertiary);font-size:9.5px}
+.dsse-icon-btn{width:24px;height:24px;display:inline-grid;place-items:center;flex:0 0 auto;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;position:relative;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth),transform 120ms var(--dsse-ease-spring)}
+.dsse-icon-btn:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsse-icon-btn:active{transform:scale(0.94)}
+.dsse-icon-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-text);outline-offset:-1px}
+.dsse-icon{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+@keyframes dsse-spin{to{transform:rotate(360deg)}}
+.dsse-icon-btn[data-spinning="true"] .dsse-icon{animation:dsse-spin 550ms linear infinite}
+
+/* 第二行：三段分段器 + 右侧操作 */
+.dsse-top-switch{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l1);min-width:0}
+.dsse-top-seg{position:relative;display:inline-grid;grid-template-columns:repeat(3,minmax(0,1fr));min-width:0;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);flex:0 1 auto}
+.dsse-top-seg .dsse-seg-thumb{position:absolute;top:2px;left:2px;bottom:2px;width:calc((100% - 4px) / 3);border-radius:6px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 1px 4px rgba(15,17,21,.10);transform:translateX(0);transition:transform 260ms var(--dsse-ease-spring);pointer-events:none}
+.dsse-top-seg[data-index="1"] .dsse-seg-thumb{transform:translateX(100%)}
+.dsse-top-seg[data-index="2"] .dsse-seg-thumb{transform:translateX(200%)}
+.dsse-top-seg button{position:relative;z-index:1;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);padding:2px 7px;border-radius:6px;font:inherit;font-size:max(.78em,11px);line-height:1.4;cursor:pointer;white-space:nowrap;text-align:center;transition:color 160ms var(--dsse-ease-smooth)}
+.dsse-top-seg button:hover{color:var(--dsw-alias-label-secondary)}
+.dsse-top-seg button[aria-pressed="true"]{color:var(--dsw-alias-label-primary);font-weight:600}
+.dsse-top-seg button:focus-visible{outline:2px solid var(--dsw-alias-brand-text);outline-offset:-1px}
+
+.dsse-top-actions{display:flex;align-items:center;gap:2px;flex:0 0 auto}
+.dsse-qa-count{font-size:10.5px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;padding:0 3px;white-space:nowrap}
+.dsse-monitor[data-w="220"] .dsse-qa-count{display:none}
+.dsse-qa-expand[data-foldable="false"]{display:none}
+
+/* 流光引导环（与现有总结/快捷一致） */
+@property --dsse-sweep-angle{syntax:"<angle>";initial-value:0deg;inherits:false}
+@keyframes dsse-sweep{to{--dsse-sweep-angle:360deg}}
+.dsse-qa-expand[data-sweep="true"]{filter:drop-shadow(0 0 5px color-mix(in srgb,var(--dsw-alias-state-business-primary) 34%,transparent))}
+.dsse-qa-expand[data-sweep="true"]::before{content:"";position:absolute;inset:-1px;border-radius:7px;padding:1.5px;background:conic-gradient(from var(--dsse-sweep-angle),var(--dsw-alias-state-business-primary),color-mix(in srgb,var(--dsw-alias-state-business-primary) 20%,transparent) 55%,var(--dsw-alias-state-success-primary) 82%,var(--dsw-alias-state-business-primary));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:dsse-sweep 2.8s linear infinite;pointer-events:none}
+
+/* ---------- 顶部总结 / 快捷模式 ---------- */
+.dsse-recap{margin-top:7px;padding-top:7px;border-top:1px solid var(--dsw-alias-border-l1)}
+.dsse-recap-when{display:flex;align-items:center;gap:6px;margin:0 0 4px;color:var(--dsw-alias-label-tertiary);font-size:10.5px}
+.dsse-recap-dot{width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-brand-primary);opacity:.6}
+.dsse-recap-text{margin:0;font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+.dsse-recap[data-expanded="false"] .dsse-recap-text{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.dsse-qa-grid{margin-top:7px;padding-top:7px;border-top:1px solid var(--dsw-alias-border-l1);display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:4px}
+.dsse-qa-tile{height:44px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;color:var(--dsw-alias-label-secondary);cursor:pointer;min-width:0;padding:0 3px}
+.dsse-qa-tile:hover{border-color:var(--dsw-alias-border-l3);color:var(--dsw-alias-label-primary)}
+.dsse-qa-tile span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ===========================================================================
+   Git 工作区概览（Qoder Hl1 极简风 + 220px 高密度适配）
+   =========================================================================== */
+.dsse-git{margin-top:7px;padding-top:7px;border-top:1px solid var(--dsw-alias-border-l1);display:flex;flex-direction:column;gap:5px;min-width:0}
+
+/* 第 1 行：仓库 + 执行位置 + 进行中态 */
+.dsse-git-row{display:flex;align-items:center;gap:5px;min-width:0;min-height:20px}
+.dsse-git-ico{width:13px;height:13px;flex:0 0 auto;color:var(--dsw-alias-label-tertiary);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.dsse-git-repo{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-git-badges{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}
+.dsse-git-pill{display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:999px;font-size:10px;line-height:1.45;font-weight:500;white-space:nowrap;border:1px solid transparent}
+.dsse-git-pill[data-tone="neutral"]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l1)}
+.dsse-git-pill[data-tone="brand"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 11%,transparent);color:var(--dsw-alias-brand-text);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 24%,transparent)}
+.dsse-git-pill[data-tone="warn"]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 13%,transparent);color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 28%,transparent)}
+.dsse-git-pill[data-tone="success"]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 11%,transparent);color:var(--dsw-alias-state-success-primary)}
+
+/* 第 2 行：分支（可点复制） + 同步态 */
+.dsse-git-branch-btn{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;padding:1px 5px 1px 0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-primary);font-family:var(--mono);font-size:11.5px;font-weight:500;cursor:pointer;text-align:left;transition:color 140ms var(--dsse-ease-smooth),background-color 140ms var(--dsse-ease-smooth)}
+.dsse-git-branch-btn:hover{color:var(--dsw-alias-brand-text);background:var(--dsw-alias-bg-layer-2);padding-left:4px}
+.dsse-git-branch-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-git-sync{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);white-space:nowrap;flex:0 0 auto}
+.dsse-git-sync-up{color:var(--dsw-alias-brand-text);font-weight:600}
+.dsse-git-sync-down{color:var(--dsw-alias-state-warn-primary);font-weight:600}
+.dsse-git-sync-ok{color:var(--dsw-alias-state-success-primary)}
+.dsse-git-sync-none{color:var(--dsw-alias-label-tertiary);font-family:var(--sans)}
+
+/* 第 3 行：工作区变更汇总 / 干净态 */
+.dsse-git-summary{display:flex;align-items:center;gap:6px;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.dsse-git-dot{width:6px;height:6px;border-radius:50%;flex:0 0 auto}
+.dsse-git-dot[data-tone="clean"]{background:var(--dsw-alias-state-success-primary)}
+.dsse-git-dot[data-tone="dirty"]{background:var(--dsw-alias-state-business-primary)}
+.dsse-git-dot[data-tone="conflict"]{background:var(--dsw-alias-state-error-primary)}
+.dsse-git-counts{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:0 0 auto}
+.dsse-git-add{color:var(--dsw-alias-state-success-primary);font-family:var(--mono);font-size:11px;font-weight:600}
+.dsse-git-del{color:var(--dsw-alias-state-error-primary);font-family:var(--mono);font-size:11px;font-weight:600}
+.dsse-git-breakdown{margin-left:auto;font-size:10.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsse-monitor[data-w="220"] .dsse-git-breakdown{display:none}
+.dsse-git-clean-commit{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+
+/* 展开区：变更文件 + 最近提交（带 flush 渐隐与滚动上限） */
+.dsse-git-detail{position:relative;margin-top:3px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:5px;max-height:220px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;scrollbar-width:thin}
+.dsse-git-detail::-webkit-scrollbar{width:4px}
+.dsse-git-detail::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3);border-radius:2px}
+.dsse-git-sec-head{display:flex;align-items:center;justify-content:space-between;font-size:10px;font-weight:600;color:var(--dsw-alias-label-tertiary);letter-spacing:.02em;padding:0 2px}
+.dsse-git-files{display:flex;flex-direction:column;gap:1px}
+.dsse-git-file{display:flex;align-items:center;gap:5px;min-height:24px;padding:2px 4px;border-radius:6px;min-width:0;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth)}
+.dsse-git-file:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsse-git-st{width:14px;height:14px;border-radius:4px;display:inline-grid;place-items:center;flex:0 0 auto;font-family:var(--mono);font-size:9.5px;font-weight:700}
+.dsse-git-st[data-st="M"]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 15%,transparent);color:var(--dsw-alias-state-warn-primary)}
+.dsse-git-st[data-st="A"],.dsse-git-st[data-st="?"]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 15%,transparent);color:var(--dsw-alias-state-success-primary)}
+.dsse-git-st[data-st="D"],.dsse-git-st[data-st="U"]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 16%,transparent);color:var(--dsw-alias-state-error-primary)}
+.dsse-git-fpath{flex:1;min-width:0;display:flex;align-items:baseline;gap:4px;overflow:hidden}
+.dsse-git-fname{font-size:11.5px;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsse-git-fdir{font-size:10px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dsse-monitor[data-w="220"] .dsse-git-fdir{display:none}
+.dsse-git-fstat{margin-left:auto;display:inline-flex;align-items:center;gap:3px;font-family:var(--mono);font-size:10px;font-variant-numeric:tabular-nums;flex:0 0 auto}
+.dsse-git-fcopy{display:none;margin-left:auto;border:0;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-secondary);border-radius:4px;padding:1px 5px;font-size:10px;cursor:pointer;flex:0 0 auto}
+.dsse-git-file:hover .dsse-git-fstat{display:none}
+.dsse-git-file:hover .dsse-git-fcopy{display:inline-flex}
+.dsse-git-fcopy:hover{color:var(--dsw-alias-label-primary)}
+
+.dsse-git-commits{display:flex;flex-direction:column;gap:2px}
+.dsse-git-commit{display:flex;align-items:center;gap:5px;min-height:22px;padding:1px 4px;border-radius:5px;min-width:0;font-size:11px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth)}
+.dsse-git-commit:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsse-git-sha{font-family:var(--mono);font-size:10px;color:var(--dsw-alias-brand-text);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);padding:0 4px;border-radius:4px;flex:0 0 auto}
+.dsse-git-cmsg{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
+.dsse-git-ctime{font-size:10px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;flex:0 0 auto}
+
+/* 底部轻量协作动作条（D4-A） */
+.dsse-git-foot{display:flex;align-items:center;gap:5px;padding-top:4px;border-top:1px solid var(--dsw-alias-border-l1)}
+.dsse-git-act{flex:1;min-width:0;height:24px;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 7px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:border-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth),background-color 140ms var(--dsse-ease-smooth),transform 120ms var(--dsse-ease-spring)}
+.dsse-git-act:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-text);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent)}
+.dsse-git-act:active{transform:scale(0.97)}
+
+/* 非 Git 目录温和空态 */
+.dsse-git-empty{padding:4px 2px;font-size:11.5px;color:var(--dsw-alias-label-tertiary);display:flex;align-items:center;gap:6px}
+
+/* ---------- 下半区参考卡（评估首屏比例） ---------- */
+.dsse-card{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:11px;overflow:hidden}
+.dsse-card-head{display:flex;align-items:center;gap:6px;padding:5px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);min-height:28px}
+.dsse-card-title{margin:0;font-size:12px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-card-meta{margin-left:auto;color:var(--dsw-alias-label-tertiary);font-size:10.5px;white-space:nowrap}
+.dsse-card-body{padding:6px 8px;display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+.dsse-pill-flow{display:flex;flex-wrap:wrap;gap:4px}
+.dsse-pill{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);font-size:11px}
+.dsse-mock-row{display:flex;align-items:center;justify-content:space-between;min-height:22px;padding:0 4px;border-radius:5px}
+.dsse-mock-row span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---------- 设置预览弹窗 ---------- */
+.modal-backdrop{position:fixed;inset:0;z-index:80;background:rgba(15,17,21,.36);display:none;align-items:center;justify-content:center;padding:16px}
+.modal-backdrop[data-open="true"]{display:flex}
+.dsse-settings-dialog{width:min(560px,100%);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:14px;box-shadow:0 16px 40px rgba(15,17,21,.22);overflow:hidden;display:flex;flex-direction:column}
+.dlg-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:13.5px;font-weight:600}
+.dlg-body{display:grid;grid-template-columns:140px 1fr;min-height:240px}
+.dlg-nav{border-right:1px solid var(--dsw-alias-border-l1);padding:10px 8px;display:flex;flex-direction:column;gap:3px;background:var(--dsw-alias-bg-layer-2)}
+.dlg-nav-item{border:0;background:transparent;color:var(--dsw-alias-label-secondary);text-align:left;padding:7px 10px;border-radius:7px;font:inherit;font-size:12px;cursor:pointer}
+.dlg-nav-item[aria-selected="true"]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 2px rgba(15,17,21,.06)}
+.dlg-pane{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.dsse-card-grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dsse-wire-opt{border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-1);padding:9px 8px;text-align:center;cursor:pointer;font:inherit;font-size:11.5px;color:var(--dsw-alias-label-secondary);display:flex;flex-direction:column;gap:6px;align-items:center}
+.dsse-wire-opt[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 9%,transparent);color:var(--dsw-alias-label-primary);font-weight:600}
+.dsse-wire-mini{width:100%;height:26px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);display:flex;flex-direction:column;justify-content:center;gap:3px;padding:4px 6px}
+.dsse-wire-bar{height:3px;border-radius:2px;background:var(--dsw-alias-border-l3)}
+.dlg-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px}
+.dlg-note{padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);font-size:11.5px;color:var(--dsw-alias-label-secondary);display:flex;align-items:center;justify-content:space-between}
+.dlg-link{border:0;background:transparent;color:var(--dsw-alias-brand-text);font:inherit;font-weight:600;cursor:pointer;padding:0}
+.dlg-foot{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px;color:var(--dsw-alias-label-tertiary)}
+
+/* 瞬时火花粒子 & 轻提示 */
+.dsse-spark{position:fixed;width:4px;height:4px;border-radius:50%;pointer-events:none;z-index:99;animation:dsse-spark-fly 380ms var(--dsse-ease-out,ease-out) forwards}
+@keyframes dsse-spark-fly{from{opacity:1;transform:translate(-50%,-50%) scale(1)}to{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(0.2)}}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%) translateY(8px);padding:6px 12px;border-radius:8px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base);font-size:11.5px;opacity:0;pointer-events:none;z-index:95;transition:opacity 160ms,transform 160ms var(--dsse-ease-out)}
+.toast[data-open="true"]{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ---------- 减弱动效双层降级 ---------- */
+html[data-dsse-reduced-motion="true"] *,
+html[data-dsse-reduced-motion="true"] *::before,
+html[data-dsse-reduced-motion="true"] *::after{
+  animation-duration:0.001ms !important;
+  animation-iteration-count:1 !important;
+  transition-duration:0.001ms !important;
+}
+html[data-dsse-reduced-motion="true"] .dsse-spot::before{display:none}
+/* 保留静态彩色环，仅停止旋转 */
+html[data-dsse-reduced-motion="true"] .dsse-qa-expand[data-sweep="true"]::before{animation:none !important}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:0.001ms !important;transition-duration:0.001ms !important}
+  .dsse-qa-expand[data-sweep="true"]::before{animation:none !important}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="toolbar">
+    <h1 class="toolbar-title">42 · 顶栏 Git 工作区概览原型</h1>
+
+    <div class="ctrl-group" role="group" aria-label="主题">
+      <button type="button" class="ctrl-btn" data-theme-btn="light" aria-pressed="true">浅色</button>
+      <button type="button" class="ctrl-btn" data-theme-btn="dark" aria-pressed="false">深色</button>
+    </div>
+
+    <div class="ctrl-group" role="group" aria-label="监视列宽度">
+      <button type="button" class="ctrl-btn" data-width-btn="220" aria-pressed="false">220 px</button>
+      <button type="button" class="ctrl-btn" data-width-btn="300" aria-pressed="true">300 px</button>
+      <button type="button" class="ctrl-btn" data-width-btn="460" aria-pressed="false">460 px</button>
+    </div>
+
+    <div class="ctrl-group" role="group" aria-label="动效">
+      <button type="button" class="ctrl-btn" data-motion-btn="rich" aria-pressed="true">完整动效</button>
+      <button type="button" class="ctrl-btn" data-motion-btn="reduced" aria-pressed="false">精简动效</button>
+    </div>
+
+    <div class="ctrl-group" role="group" aria-label="Git 场景">
+      <button type="button" class="ctrl-btn" data-scene-btn="dirty" aria-pressed="true">常规变更</button>
+      <button type="button" class="ctrl-btn" data-scene-btn="worktree" aria-pressed="false">Worktree</button>
+      <button type="button" class="ctrl-btn" data-scene-btn="clean" aria-pressed="false">工作区干净</button>
+      <button type="button" class="ctrl-btn" data-scene-btn="rebase" aria-pressed="false">变基/游离</button>
+      <button type="button" class="ctrl-btn" data-scene-btn="nonrepo" aria-pressed="false">非 Git 目录</button>
+    </div>
+
+    <div class="ctrl-group" role="group" aria-label="协作脚条 D4">
+      <button type="button" class="ctrl-btn" data-foot-btn="actions" aria-pressed="true">D4-A 草稿按钮</button>
+      <button type="button" class="ctrl-btn" data-foot-btn="readonly" aria-pressed="false">D4-B 纯只读</button>
+    </div>
+
+    <div class="metrics">
+      <span class="metric-chip" id="metric-route">GET /api/ui-evolve/git · 按需开启</span>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <!-- 左侧模拟 DSH 对话工作区 -->
+    <section class="chat-pane">
+      <header class="chat-head">
+        <span>DSH 对话工作区（模拟宿主）</span>
+        <span class="chat-head-meta" id="chat-cwd">cwd: f:\dsh-plugin\dsh-skill-evolve</span>
+      </header>
+      <div class="chat-body">
+        <div class="msg-user">帮我核对一下当前分支的改动范围，确认有没有遗漏单测。</div>
+        <div class="msg-ai">
+          <p>已完成本轮代码检查并同步测试文件。你可以在右侧监视列顶部随时切到 <strong>Git</strong> 查看分支、Worktree、增量行数与变更清单。</p>
+          <ul>
+            <li>切至 <strong>总结</strong> / <strong>快捷</strong> 时，<code>/api/ui-evolve/git</code> 流量与后端 git 探测完全归零。</li>
+            <li>在 <strong>220 px</strong> 最窄档下可核验三段分段器与 3 行极简概览的截断和对齐表现。</li>
+          </ul>
+        </div>
+        <div class="sim-event-box">
+          <div class="sim-event-title">
+            <span>交互回执日志（原型观测台）</span>
+            <span id="summary-state-chip">D1: panelSummary 已随 Git 卡暂停</span>
+          </div>
+          <div class="sim-event-log" id="sim-log"></div>
+        </div>
+      </div>
+      <footer class="chat-foot">
+        <div class="composer" id="composer-box" data-seeded="false">
+          <textarea id="composer-input" placeholder="输入消息…（点击 Git 卡底部的「审查变更 / 提交变更 / 推送分支」会填入草稿而不直接发送）"></textarea>
+          <div class="composer-bar">
+            <span class="composer-status" id="composer-status">就绪</span>
+            <div class="composer-btns">
+              <button type="button" class="composer-btn" id="composer-clear">清空</button>
+              <button type="button" class="composer-btn primary" id="composer-send">发送</button>
+            </div>
+          </div>
+        </div>
+      </footer>
+    </section>
+
+    <!-- 右侧监视列 -->
+    <aside class="dsse-monitor" id="monitor-col" data-w="300">
+      <div class="dsse-monitor-body">
+        <div class="dsse-rail">
+          <!-- 吸顶顶部主卡 -->
+          <div class="dsse-col-top">
+            <div class="dsse-col-card dsse-spot" id="top-card">
+              <!-- 第 1 行 -->
+              <div class="dsse-top-row">
+                <button type="button" class="dsse-queue" title="查看待审核技能候选">
+                  <span>建议</span>
+                  <span class="dsse-count">2</span>
+                </button>
+                <div class="dsse-speed" title="128 tok / 2.6s">
+                  <span class="dsse-speed-dot"></span>
+                  <span>48.6</span>
+                  <span class="dsse-speed-unit">tok/s</span>
+                </div>
+                <button type="button" class="dsse-icon-btn" id="btn-refresh" title="刷新面板与 Git 状态" aria-label="刷新"></button>
+                <button type="button" class="dsse-icon-btn" id="btn-settings" title="面板设置" aria-label="面板设置"></button>
+              </div>
+
+              <!-- 第 2 行：三段分段器 + 右侧动态操作 -->
+              <div class="dsse-top-switch">
+                <div class="dsse-top-seg" id="top-seg" data-index="2" role="group" aria-label="顶部卡片模式">
+                  <span class="dsse-seg-thumb" aria-hidden="true"></span>
+                  <button type="button" data-top="recap" aria-pressed="false">总结</button>
+                  <button type="button" data-top="quick" aria-pressed="false">快捷</button>
+                  <button type="button" data-top="git" aria-pressed="true">Git</button>
+                </div>
+                <div class="dsse-top-actions" id="top-actions"></div>
+              </div>
+
+              <!-- 顶部主体内容 -->
+              <div id="top-body"></div>
+            </div>
+          </div>
+
+          <!-- 下半区参考卡（保持真实首屏比例） -->
+          <section class="dsse-card dsse-spot">
+            <div class="dsse-card-head">
+              <h3 class="dsse-card-title">代理与任务</h3>
+              <span class="dsse-card-meta">1 运行中</span>
+            </div>
+            <div class="dsse-card-body">
+              <div class="dsse-mock-row">
+                <span>gate:mutate --changed</span>
+                <span style="color:var(--dsw-alias-brand-text);font-family:var(--mono);font-size:10.5px">7/12</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="dsse-card dsse-spot">
+            <div class="dsse-card-head">
+              <h3 class="dsse-card-title">技能与 MCP</h3>
+              <span class="dsse-card-meta">4 项</span>
+            </div>
+            <div class="dsse-card-body">
+              <div class="dsse-pill-flow">
+                <span class="dsse-pill">bounded-diff-review</span>
+                <span class="dsse-pill">ui-ux-pro-max</span>
+                <span class="dsse-pill">context7</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="dsse-card dsse-spot">
+            <div class="dsse-card-head">
+              <h3 class="dsse-card-title">产出文件</h3>
+              <span class="dsse-card-meta">2 份文档</span>
+            </div>
+            <div class="dsse-card-body">
+              <div class="dsse-mock-row"><span>42-ui-evolve-顶栏Git工作区概览方案.md</span><span style="color:var(--dsw-alias-label-tertiary)">9.2 KB</span></div>
+              <div class="dsse-mock-row"><span>ACTIVE-STATE.md</span><span style="color:var(--dsw-alias-label-tertiary)">3.8 KB</span></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- 设置预览弹窗 -->
+<div class="modal-backdrop" id="settings-modal" data-open="false" role="dialog" aria-modal="true" aria-label="面板设置">
+  <div class="dsse-settings-dialog">
+    <div class="dlg-head">
+      <span>ui-evolve 面板设置（三态联动预览）</span>
+      <button type="button" class="dsse-icon-btn" id="dlg-close" aria-label="关闭"></button>
+    </div>
+    <div class="dlg-body">
+      <nav class="dlg-nav">
+        <button type="button" class="dlg-nav-item" data-dlg-tab="appearance" aria-selected="true">1 · 外观</button>
+        <button type="button" class="dlg-nav-item" data-dlg-tab="ai" aria-selected="false">2 · 智能辅助</button>
+        <button type="button" class="dlg-nav-item" data-dlg-tab="quick" aria-selected="false">3 · 快捷操作</button>
+      </nav>
+      <div class="dlg-pane" id="dlg-pane"></div>
+    </div>
+    <div class="dlg-foot">
+      <span>topCard 持久化于 panel-prefs.json（重启保留）</span>
+      <button type="button" class="composer-btn primary" id="dlg-done">完成</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const SCENES = {
+  dirty: {
+    isRepo: true,
+    cwd: 'f:\\dsh-plugin\\dsh-skill-evolve',
+    repoName: 'dsh-skill-evolve',
+    worktree: false,
+    repoState: 'clean',
+    branch: 'master',
+    detached: false,
+    unborn: false,
+    upstream: 'origin/master',
+    ahead: 2,
+    behind: 0,
+    dirtyCount: 4,
+    stagedCount: 1,
+    unstagedCount: 2,
+    untrackedCount: 1,
+    conflictCount: 0,
+    additions: 128,
+    deletions: 34,
+    files: [
+      { path: 'packages/ui-evolve/lib/client.js', status: 'M', staged: false, add: 86, del: 24 },
+      { path: 'packages/ui-evolve/lib/api.js', status: 'M', staged: true, add: 24, del: 6 },
+      { path: 'packages/ui-evolve/lib/git-overview.js', status: '?', staged: false, add: 18, del: 0 },
+      { path: 'test/git-overview.test.mjs', status: 'M', staged: false, add: 0, del: 4 },
+    ],
+    commits: [
+      { sha: 'e540727', time: '12 分钟前', subject: 'feat(ui-evolve): 活动卡整行背景进度条与 FIFO=10' },
+      { sha: '2972c65', time: '2 小时前', subject: 'fix(ui-evolve): 活动卡前台/后台准入对齐宿主 JobListAction' },
+      { sha: '52316db', time: '4 小时前', subject: 'docs(ui-evolve): 补齐后台进度扩展与活动卡常驻文档收尾' },
+    ],
+  },
+  worktree: {
+    isRepo: true,
+    cwd: 'f:\\dsh-plugin\\dsh-skill-evolve\\.agents\\worktrees\\dsh-a1b2c3d4',
+    repoName: 'dsh-skill-evolve',
+    worktree: true,
+    repoState: 'clean',
+    branch: 'dsh-a1b2c3d4-git-top',
+    detached: false,
+    unborn: false,
+    upstream: 'origin/master',
+    ahead: 1,
+    behind: 1,
+    dirtyCount: 2,
+    stagedCount: 1,
+    unstagedCount: 1,
+    untrackedCount: 0,
+    conflictCount: 0,
+    additions: 46,
+    deletions: 12,
+    files: [
+      { path: 'packages/ui-evolve/lib/panel-prefs.js', status: 'M', staged: true, add: 14, del: 4 },
+      { path: 'packages/ui-evolve/lib/index.js', status: 'M', staged: false, add: 32, del: 8 },
+    ],
+    commits: [
+      { sha: '91bc402', time: '刚刚', subject: 'wip(ui-evolve): 顶栏三态偏好扩展与路由挂载' },
+      { sha: 'e540727', time: '1 小时前', subject: 'feat(ui-evolve): 活动卡整行背景进度条与 FIFO=10' },
+    ],
+  },
+  clean: {
+    isRepo: true,
+    cwd: 'f:\\dsh-plugin\\dsh-skill-evolve',
+    repoName: 'dsh-skill-evolve',
+    worktree: false,
+    repoState: 'clean',
+    branch: 'master',
+    detached: false,
+    unborn: false,
+    upstream: 'origin/master',
+    ahead: 0,
+    behind: 0,
+    dirtyCount: 0,
+    stagedCount: 0,
+    unstagedCount: 0,
+    untrackedCount: 0,
+    conflictCount: 0,
+    additions: 0,
+    deletions: 0,
+    files: [],
+    commits: [
+      { sha: 'e540727', time: '12 分钟前', subject: 'feat(ui-evolve): 活动卡整行背景进度条与 FIFO=10' },
+      { sha: '2972c65', time: '2 小时前', subject: 'fix(ui-evolve): 活动卡前台/后台准入对齐宿主 JobListAction' },
+      { sha: '52316db', time: '4 小时前', subject: 'docs(ui-evolve): 补齐后台进度扩展与活动卡常驻文档收尾' },
+      { sha: '35d7b35', time: '昨天', subject: 'fix(ui-evolve): 修复后台进度与活动卡的验收缺陷' },
+      { sha: '8668915', time: '昨天', subject: 'feat(ui-evolve): 扩展后台进度解析并让活动卡跑完常驻' },
+    ],
+  },
+  rebase: {
+    isRepo: true,
+    cwd: 'f:\\dsh-plugin\\dsh-skill-evolve',
+    repoName: 'dsh-skill-evolve',
+    worktree: false,
+    repoState: 'rebasing',
+    branch: 'HEAD @ e540727',
+    detached: true,
+    unborn: false,
+    upstream: null,
+    ahead: 0,
+    behind: 0,
+    dirtyCount: 3,
+    stagedCount: 0,
+    unstagedCount: 2,
+    untrackedCount: 0,
+    conflictCount: 1,
+    additions: 19,
+    deletions: 11,
+    files: [
+      { path: 'packages/ui-evolve/lib/client.js', status: 'U', staged: false, add: 11, del: 7 },
+      { path: 'packages/ui-evolve/lib/api.js', status: 'M', staged: false, add: 8, del: 4 },
+      { path: 'docs/27-开发与集成手册.md', status: 'D', staged: false, add: 0, del: 0 },
+    ],
+    commits: [
+      { sha: 'e540727', time: '12 分钟前', subject: 'feat(ui-evolve): 活动卡整行背景进度条与 FIFO=10' },
+    ],
+  },
+  nonrepo: {
+    isRepo: false,
+    cwd: 'C:\\Users\\26903\\Desktop\\scratch-notes',
+  },
+};
+
+const QUICK_TILES = [
+  { name: 'gate:fast', kind: 'cmd' },
+  { name: 'mutate', kind: 'cmd' },
+  { name: 'verify:live', kind: 'cmd' },
+  { name: '审查变更', kind: 'prompt' },
+  { name: '文档索引', kind: 'web' },
+  { name: '提交检查', kind: 'prompt' },
+];
+
+const state = {
+  topCard: 'git',
+  scene: 'dirty',
+  footerMode: 'actions',
+  expanded: { recap: false, quick: false, git: false },
+  dlgTab: 'appearance',
+  panelSummary: true,
+  toastTimer: 0,
+};
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'className') node.className = v;
+    else if (k === 'textContent') node.textContent = v;
+    else if (k === 'onClick') node.addEventListener('click', v);
+    else node.setAttribute(k, v === true ? 'true' : String(v));
+  }
+  for (const c of (Array.isArray(children) ? children : [children])) {
+    if (c === null || c === undefined || c === false) continue;
+    node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  }
+  return node;
+}
+
+function svgIcon(paths, cls = 'dsse-icon') {
+  const ns = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(ns, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('class', cls);
+  s.setAttribute('aria-hidden', 'true');
+  for (const d of paths) {
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', d);
+    s.appendChild(p);
+  }
+  return s;
+}
+
+const ICONS = {
+  refresh: ['M20 11a8 8 0 1 0 2 5.3', 'M20 4v7h-7'],
+  settings: ['M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z', 'M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z'],
+  chevronDown: ['M6 9l6 6 6-6'],
+  chevronUp: ['M6 15l6-6 6 6'],
+  edit: ['M4 20h4l10-10-4-4L4 16z', 'M13.5 6.5l4 4'],
+  repo: ['M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5a2.5 2.5 0 0 0-2.5 2.5V5.5Z', 'M4 18.5A2.5 2.5 0 0 1 6.5 16H20'],
+  branch: ['M6 3v12', 'M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z', 'M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z', 'M18 9a9 9 0 0 1-9 9'],
+  close: ['M18 6 6 18', 'M6 6l12 12'],
+};
+
+function logEvent(msg) {
+  const box = document.getElementById('sim-log');
+  const now = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  box.prepend(el('div', { textContent: `[${now}] ${msg}` }));
+  while (box.children.length > 8) box.lastChild.remove();
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.setAttribute('data-open', 'true');
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => t.setAttribute('data-open', 'false'), 1800);
+}
+
+function spawnSparks(anchor) {
+  if (document.documentElement.getAttribute('data-dsse-reduced-motion') === 'true') return;
+  const r = anchor.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI * 2 * i) / 6;
+    const dist = 12 + (i % 2) * 5;
+    const sp = document.createElement('span');
+    sp.className = 'dsse-spark';
+    sp.style.left = `${cx}px`;
+    sp.style.top = `${cy}px`;
+    sp.style.background = i % 2 === 0 ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-brand-primary)';
+    sp.style.setProperty('--dx', `${Math.round(Math.cos(a) * dist)}px`);
+    sp.style.setProperty('--dy', `${Math.round(Math.sin(a) * dist)}px`);
+    document.body.appendChild(sp);
+    setTimeout(() => sp.remove(), 400);
+  }
+}
+
+function seedComposer(text, label) {
+  const input = document.getElementById('composer-input');
+  const box = document.getElementById('composer-box');
+  const status = document.getElementById('composer-status');
+  input.value = text;
+  box.setAttribute('data-seeded', 'true');
+  status.textContent = `已由「${label}」填入草稿（未自动发送）`;
+  input.focus();
+  logEvent(`seedDraft(${label}): 填入输入框，未发送`);
+  showToast(`已将「${label}」指令填入输入框`);
+}
+
+function splitPath(p) {
+  const idx = p.lastIndexOf('/');
+  if (idx === -1) return { name: p, dir: '' };
+  return { name: p.slice(idx + 1), dir: p.slice(0, idx) };
+}
+
+function renderTopActions() {
+  const wrap = document.getElementById('top-actions');
+  wrap.replaceChildren();
+  const mode = state.topCard;
+
+  if (mode === 'recap') {
+    const open = state.expanded.recap;
+    const btn = el('button', {
+      type: 'button',
+      className: 'dsse-icon-btn dsse-qa-expand',
+      'aria-expanded': open,
+      'data-foldable': 'true',
+      'data-sweep': !open,
+      title: open ? '点击收起全文' : '点击展开全文',
+      onClick: () => { state.expanded.recap = !state.expanded.recap; renderPanel(); },
+    }, svgIcon(open ? ICONS.chevronUp : ICONS.chevronDown));
+    wrap.appendChild(btn);
+    return;
+  }
+
+  if (mode === 'quick') {
+    const open = state.expanded.quick;
+    wrap.appendChild(el('span', { className: 'dsse-qa-count', textContent: `${QUICK_TILES.length}/20` }));
+    wrap.appendChild(el('button', {
+      type: 'button',
+      className: 'dsse-icon-btn',
+      title: '编辑快捷方式',
+      onClick: () => showToast('进入快捷方式编辑态'),
+    }, svgIcon(ICONS.edit)));
+    wrap.appendChild(el('button', {
+      type: 'button',
+      className: 'dsse-icon-btn dsse-qa-expand',
+      'aria-expanded': open,
+      'data-foldable': 'true',
+      'data-sweep': !open,
+      title: open ? '收起快捷方式' : '展开全部快捷方式',
+      onClick: () => { state.expanded.quick = !state.expanded.quick; renderPanel(); },
+    }, svgIcon(open ? ICONS.chevronUp : ICONS.chevronDown)));
+    return;
+  }
+
+  // mode === 'git'
+  const data = SCENES[state.scene];
+  const hasDetails = data.isRepo && (data.files.length > 0 || data.commits.length > 0);
+  const open = state.expanded.git;
+
+  const refreshBtn = el('button', {
+    type: 'button',
+    className: 'dsse-icon-btn',
+    title: '刷新 Git 工作区状态',
+    'aria-label': '刷新 Git 状态',
+    onClick: () => {
+      refreshBtn.setAttribute('data-spinning', 'true');
+      logEvent('GET /api/ui-evolve/git?refresh=1');
+      setTimeout(() => {
+        refreshBtn.setAttribute('data-spinning', 'false');
+        showToast('Git 状态已刷新 (64 ms)');
+      }, 450);
+    },
+  }, svgIcon(ICONS.refresh));
+  wrap.appendChild(refreshBtn);
+
+  wrap.appendChild(el('button', {
+    type: 'button',
+    className: 'dsse-icon-btn dsse-qa-expand',
+    'aria-expanded': open,
+    'data-foldable': hasDetails,
+    'data-sweep': hasDetails && !open,
+    title: open ? '收起变更清单' : '展开变更与提交',
+    'aria-label': open ? '收起变更清单' : '展开变更与提交',
+    onClick: () => { state.expanded.git = !state.expanded.git; renderPanel(); },
+  }, svgIcon(open ? ICONS.chevronUp : ICONS.chevronDown)));
+}
+
+function renderGitBody(data) {
+  const root = el('div', { className: 'dsse-git dsse-morph' });
+  if (!data.isRepo) {
+    root.appendChild(el('div', { className: 'dsse-git-empty' }, [
+      svgIcon(ICONS.repo, 'dsse-git-ico'),
+      el('span', { textContent: '当前目录未关联 Git 仓库' }),
+    ]));
+    return root;
+  }
+
+  // Row 1: repo name + location + repoState
+  const stateLabel = {
+    rebasing: '变基中',
+    merging: '合并中',
+    'cherry-picking': '遴选中',
+    reverting: '回退中',
+    bisecting: '二分中',
+  }[data.repoState];
+
+  const badges = el('div', { className: 'dsse-git-badges' }, [
+    el('span', {
+      className: 'dsse-git-pill',
+      'data-tone': data.worktree ? 'brand' : 'neutral',
+      textContent: data.worktree ? 'Worktree' : '本地',
+    }),
+    stateLabel ? el('span', { className: 'dsse-git-pill', 'data-tone': 'warn', textContent: stateLabel }) : null,
+  ]);
+  root.appendChild(el('div', { className: 'dsse-git-row' }, [
+    svgIcon(ICONS.repo, 'dsse-git-ico'),
+    el('span', { className: 'dsse-git-repo', title: data.cwd, textContent: data.repoName }),
+    badges,
+  ]));
+
+  // Row 2: branch + sync
+  const branchBtn = el('button', {
+    type: 'button',
+    className: 'dsse-git-branch-btn',
+    title: `点击复制分支名：${data.branch}`,
+    onClick: (e) => {
+      spawnSparks(e.currentTarget);
+      navigator.clipboard?.writeText?.(data.branch).catch(() => {});
+      logEvent(`复制分支名: ${data.branch}`);
+      showToast(`已复制 ${data.branch}`);
+    },
+  }, [
+    svgIcon(ICONS.branch, 'dsse-git-ico'),
+    el('span', { className: 'dsse-git-branch-name', textContent: data.branch }),
+  ]);
+
+  const syncChildren = [];
+  if (!data.upstream) {
+    syncChildren.push(el('span', { className: 'dsse-git-sync-none', textContent: data.detached ? '游离态' : '无上游' }));
+  } else if (data.ahead === 0 && data.behind === 0) {
+    syncChildren.push(el('span', { className: 'dsse-git-sync-ok', textContent: '已同步' }));
+  } else {
+    if (data.ahead > 0) syncChildren.push(el('span', { className: 'dsse-git-sync-up', textContent: `↑${data.ahead}` }));
+    if (data.behind > 0) syncChildren.push(el('span', { className: 'dsse-git-sync-down', textContent: `↓${data.behind}` }));
+  }
+
+  root.appendChild(el('div', { className: 'dsse-git-row' }, [
+    branchBtn,
+    el('div', { className: 'dsse-git-sync', title: data.upstream ? `上游: ${data.upstream}` : '未配置上游分支' }, syncChildren),
+  ]));
+
+  // Row 3: summary
+  if (data.dirtyCount === 0) {
+    const latest = data.commits[0];
+    root.appendChild(el('div', { className: 'dsse-git-summary' }, [
+      el('span', { className: 'dsse-git-dot', 'data-tone': 'clean' }),
+      el('span', { textContent: '工作区干净', style: 'color:var(--dsw-alias-state-success-primary);font-weight:500;flex:0 0 auto' }),
+      latest ? el('span', { className: 'dsse-git-clean-commit', title: `${latest.sha} ${latest.subject}`, textContent: `· ${latest.subject}` }) : null,
+    ]));
+  } else {
+    const parts = [];
+    if (data.conflictCount > 0) parts.push(`冲突 ${data.conflictCount}`);
+    if (data.stagedCount > 0) parts.push(`暂存 ${data.stagedCount}`);
+    if (data.unstagedCount > 0) parts.push(`改动 ${data.unstagedCount}`);
+    if (data.untrackedCount > 0) parts.push(`新增 ${data.untrackedCount}`);
+    root.appendChild(el('div', { className: 'dsse-git-summary' }, [
+      el('span', { className: 'dsse-git-dot', 'data-tone': data.conflictCount > 0 ? 'conflict' : 'dirty' }),
+      el('span', { textContent: `${data.dirtyCount} 处变更`, style: 'white-space:nowrap' }),
+      el('div', { className: 'dsse-git-counts' }, [
+        el('span', { className: 'dsse-git-add', textContent: `+${data.additions}` }),
+        el('span', { className: 'dsse-git-del', textContent: `-${data.deletions}` }),
+      ]),
+      el('span', { className: 'dsse-git-breakdown', textContent: parts.join(' · ') }),
+    ]));
+  }
+
+  // Expanded details
+  if (state.expanded.git && (data.files.length > 0 || data.commits.length > 0)) {
+    const detail = el('div', { className: 'dsse-git-detail' });
+    if (data.files.length > 0) {
+      detail.appendChild(el('div', { className: 'dsse-git-sec-head' }, [
+        el('span', { textContent: `变更文件 (${data.files.length})` }),
+        el('span', { textContent: '点击打开右栏' }),
+      ]));
+      const list = el('div', { className: 'dsse-git-files' });
+      for (const f of data.files) {
+        const { name, dir } = splitPath(f.path);
+        const row = el('div', {
+          className: 'dsse-git-file',
+          role: 'button',
+          tabindex: '0',
+          title: `${f.path}${f.staged ? ' (已暂存)' : ''}`,
+          onClick: () => {
+            logEvent(`sidebarRight.openResource("${f.path}")`);
+            showToast(`模拟右栏预览：${name}`);
+          },
+        }, [
+          el('span', { className: 'dsse-git-st', 'data-st': f.status, textContent: f.status }),
+          el('div', { className: 'dsse-git-fpath' }, [
+            el('span', { className: 'dsse-git-fname', textContent: name }),
+            dir ? el('span', { className: 'dsse-git-fdir', textContent: dir }) : null,
+          ]),
+          el('div', { className: 'dsse-git-fstat' }, [
+            f.add > 0 ? el('span', { className: 'dsse-git-add', textContent: `+${f.add}` }) : null,
+            f.del > 0 ? el('span', { className: 'dsse-git-del', textContent: `-${f.del}` }) : null,
+          ]),
+          el('button', {
+            type: 'button',
+            className: 'dsse-git-fcopy',
+            textContent: '复制路径',
+            onClick: (e) => {
+              e.stopPropagation();
+              spawnSparks(e.currentTarget);
+              navigator.clipboard?.writeText?.(f.path).catch(() => {});
+              logEvent(`复制路径: ${f.path}`);
+              showToast(`已复制 ${f.path}`);
+            },
+          }),
+        ]);
+        list.appendChild(row);
+      }
+      detail.appendChild(list);
+    }
+
+    if (data.commits.length > 0) {
+      detail.appendChild(el('div', { className: 'dsse-git-sec-head', style: 'margin-top:2px' }, [
+        el('span', { textContent: `最近提交 (${data.commits.length})` }),
+        el('span', { textContent: '点 SHA 复制' }),
+      ]));
+      const clist = el('div', { className: 'dsse-git-commits' });
+      for (const c of data.commits) {
+        clist.appendChild(el('div', {
+          className: 'dsse-git-commit',
+          title: `${c.sha} · ${c.subject} (${c.time})`,
+          onClick: (e) => {
+            spawnSparks(e.currentTarget);
+            navigator.clipboard?.writeText?.(c.sha).catch(() => {});
+            logEvent(`复制提交 SHA: ${c.sha}`);
+            showToast(`已复制 ${c.sha}`);
+          },
+        }, [
+          el('span', { className: 'dsse-git-sha', textContent: c.sha }),
+          el('span', { className: 'dsse-git-cmsg', textContent: c.subject }),
+          el('span', { className: 'dsse-git-ctime', textContent: c.time }),
+        ]));
+      }
+      detail.appendChild(clist);
+    }
+    root.appendChild(detail);
+  }
+
+  // Footer D4-A actions
+  if (state.footerMode === 'actions') {
+    if (data.dirtyCount > 0) {
+      root.appendChild(el('div', { className: 'dsse-git-foot' }, [
+        el('button', {
+          type: 'button',
+          className: 'dsse-git-act',
+          onClick: () => seedComposer(`请基于当前 ${data.branch} 分支的 ${data.dirtyCount} 处工作区变更（+${data.additions} -${data.deletions}）做一次代码审查，指出潜在回归与遗漏测试。`, '审查变更'),
+          textContent: '审查变更',
+        }),
+        el('button', {
+          type: 'button',
+          className: 'dsse-git-act',
+          onClick: () => seedComposer(`请检查当前 ${data.branch} 分支的 ${data.dirtyCount} 处工作区改动，生成清晰的 conventional commit 提交信息并在确认后提交。`, '提交变更'),
+          textContent: '提交变更',
+        }),
+      ]));
+    } else if (data.ahead > 0) {
+      root.appendChild(el('div', { className: 'dsse-git-foot' }, [
+        el('button', {
+          type: 'button',
+          className: 'dsse-git-act',
+          onClick: () => seedComposer(`当前 ${data.branch} 分支领先 ${data.upstream || '远端'} ${data.ahead} 个提交，请核对提交记录后执行推送。`, '推送分支'),
+          textContent: `推送 ${data.ahead} 个提交`,
+        }),
+      ]));
+    }
+  }
+
+  return root;
+}
+
+function renderPanel() {
+  const seg = document.getElementById('top-seg');
+  const idxMap = { recap: '0', quick: '1', git: '2' };
+  seg.setAttribute('data-index', idxMap[state.topCard]);
+  for (const btn of seg.querySelectorAll('button')) {
+    btn.setAttribute('aria-pressed', btn.getAttribute('data-top') === state.topCard ? 'true' : 'false');
+  }
+
+  const paused = state.topCard !== 'recap';
+  const pauseText = state.topCard === 'git' ? 'D1: panelSummary 已随 Git 卡暂停' : state.topCard === 'quick' ? 'D1: panelSummary 已随快捷卡暂停' : 'D1: panelSummary 每轮自动总结开启中';
+  document.getElementById('summary-state-chip').textContent = pauseText;
+  document.getElementById('metric-route').textContent = state.topCard === 'git'
+    ? 'GET /api/ui-evolve/git · 激活按需探测'
+    : 'GET /api/ui-evolve/git · 0 流量 / 0 子进程';
+
+  const data = SCENES[state.scene];
+  document.getElementById('chat-cwd').textContent = `cwd: ${data.cwd}`;
+
+  renderTopActions();
+  const body = document.getElementById('top-body');
+  body.replaceChildren();
+
+  if (state.topCard === 'recap') {
+    const r = el('div', { className: 'dsse-recap dsse-morph', 'data-expanded': state.expanded.recap });
+    r.appendChild(el('div', { className: 'dsse-recap-when' }, [
+      el('span', { className: 'dsse-recap-dot' }),
+      el('span', { textContent: '2 分钟前' }),
+    ]));
+    r.appendChild(el('p', {
+      className: 'dsse-recap-text',
+      textContent: '完成活动卡背景进度条与 FIFO=10 扩容方案，同步通过全量 5876 条单测与独立审查，并完成宿主重启后的 Remote Web UI 真机验收与台账收尾。',
+    }));
+    body.appendChild(r);
+  } else if (state.topCard === 'quick') {
+    const grid = el('div', { className: 'dsse-qa-grid dsse-morph' });
+    const count = state.expanded.quick ? QUICK_TILES.length : 4;
+    for (const tile of QUICK_TILES.slice(0, count)) {
+      grid.appendChild(el('button', {
+        type: 'button',
+        className: 'dsse-qa-tile',
+        onClick: () => showToast(`触发快捷方式：${tile.name}`),
+      }, [
+        el('span', { textContent: tile.kind === 'cmd' ? '>' : tile.kind === 'web' ? '@' : '#', style: 'font-family:var(--mono);color:var(--dsw-alias-brand-text)' }),
+        el('span', { textContent: tile.name }),
+      ]));
+    }
+    body.appendChild(grid);
+  } else {
+    body.appendChild(renderGitBody(data));
+  }
+}
+
+function renderSettingsModal() {
+  const modal = document.getElementById('settings-modal');
+  const pane = document.getElementById('dlg-pane');
+  pane.replaceChildren();
+  for (const btn of modal.querySelectorAll('.dlg-nav-item')) {
+    btn.setAttribute('aria-selected', btn.getAttribute('data-dlg-tab') === state.dlgTab ? 'true' : 'false');
+  }
+
+  if (state.dlgTab === 'appearance') {
+    pane.appendChild(el('div', { style: 'font-size:12px;font-weight:600', textContent: '顶部主卡（三选一，切换即生效并持久化）' }));
+    const grid = el('div', { className: 'dsse-card-grid-3' });
+    for (const opt of [
+      { id: 'recap', label: '上一轮总结' },
+      { id: 'quick', label: '快捷操作' },
+      { id: 'git', label: 'Git 概览' },
+    ]) {
+      grid.appendChild(el('button', {
+        type: 'button',
+        className: 'dsse-wire-opt',
+        'aria-pressed': state.topCard === opt.id,
+        onClick: () => {
+          state.topCard = opt.id;
+          renderPanel();
+          renderSettingsModal();
+          logEvent(`设置弹窗切换 topCard → ${opt.id}`);
+        },
+      }, [
+        el('div', { className: 'dsse-wire-mini' }, [
+          el('div', { className: 'dsse-wire-bar', style: 'width:58%' }),
+          el('div', { className: 'dsse-wire-bar', style: 'width:84%;opacity:.55' }),
+        ]),
+        el('span', { textContent: opt.label }),
+      ]));
+    }
+    pane.appendChild(grid);
+    pane.appendChild(el('div', { className: 'dlg-row' }, [
+      el('span', { textContent: '顶栏速度胶囊' }),
+      el('span', { style: 'color:var(--dsw-alias-brand-text);font-weight:600', textContent: '已开启' }),
+    ]));
+    pane.appendChild(el('div', { className: 'dlg-row' }, [
+      el('span', { textContent: '代理与任务卡片' }),
+      el('span', { style: 'color:var(--dsw-alias-brand-text);font-weight:600', textContent: '已开启' }),
+    ]));
+  } else if (state.dlgTab === 'ai') {
+    const paused = state.topCard !== 'recap';
+    pane.appendChild(el('div', { className: 'dlg-row' }, [
+      el('span', { textContent: '每轮自动总结' }),
+      el('span', { style: 'color:var(--dsw-alias-label-tertiary)', textContent: paused ? '已关闭（随顶栏暂停）' : '已开启' }),
+    ]));
+    if (paused) {
+      pane.appendChild(el('div', { className: 'dlg-note' }, [
+        el('span', { textContent: state.topCard === 'git' ? '已随 Git 卡暂停（不展示不花钱）' : '已随快捷卡暂停' }),
+        el('button', {
+          type: 'button',
+          className: 'dlg-link',
+          onClick: () => { state.topCard = 'recap'; renderPanel(); renderSettingsModal(); },
+          textContent: '切回总结',
+        }),
+      ]));
+    }
+  } else {
+    pane.appendChild(el('div', { style: 'font-size:12px;color:var(--dsw-alias-label-secondary)', textContent: '此处保留原有「模型快捷方式建议带」等开关，不受顶栏新增 Git 模式影响。' }));
+  }
+}
+
+// 绑定控制台事件
+for (const btn of document.querySelectorAll('[data-theme-btn]')) {
+  btn.addEventListener('click', () => {
+    const v = btn.getAttribute('data-theme-btn');
+    document.documentElement.setAttribute('data-theme', v);
+    for (const b of document.querySelectorAll('[data-theme-btn]')) b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+  });
+}
+for (const btn of document.querySelectorAll('[data-width-btn]')) {
+  btn.addEventListener('click', () => {
+    const w = btn.getAttribute('data-width-btn');
+    document.getElementById('monitor-col').setAttribute('data-w', w);
+    for (const b of document.querySelectorAll('[data-width-btn]')) b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+  });
+}
+for (const btn of document.querySelectorAll('[data-motion-btn]')) {
+  btn.addEventListener('click', () => {
+    const reduced = btn.getAttribute('data-motion-btn') === 'reduced';
+    document.documentElement.setAttribute('data-dsse-reduced-motion', reduced ? 'true' : 'false');
+    for (const b of document.querySelectorAll('[data-motion-btn]')) b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+  });
+}
+for (const btn of document.querySelectorAll('[data-scene-btn]')) {
+  btn.addEventListener('click', () => {
+    state.scene = btn.getAttribute('data-scene-btn');
+    state.topCard = 'git';
+    for (const b of document.querySelectorAll('[data-scene-btn]')) b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+    logEvent(`切换场景 → ${state.scene}`);
+    renderPanel();
+  });
+}
+for (const btn of document.querySelectorAll('[data-foot-btn]')) {
+  btn.addEventListener('click', () => {
+    state.footerMode = btn.getAttribute('data-foot-btn');
+    for (const b of document.querySelectorAll('[data-foot-btn]')) b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+    renderPanel();
+  });
+}
+
+for (const btn of document.querySelectorAll('#top-seg button')) {
+  btn.addEventListener('click', () => {
+    const next = btn.getAttribute('data-top');
+    if (next === state.topCard) return;
+    state.topCard = next;
+    logEvent(`POST /api/ui-evolve/config { topCard: "${next}" }`);
+    renderPanel();
+  });
+}
+
+// 聚光灯指针追踪
+for (const spot of document.querySelectorAll('.dsse-spot')) {
+  let raf = 0;
+  spot.addEventListener('pointermove', (e) => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      const r = spot.getBoundingClientRect();
+      spot.style.setProperty('--dsse-mx', `${e.clientX - r.left}px`);
+      spot.style.setProperty('--dsse-my', `${e.clientY - r.top}px`);
+    });
+  });
+}
+
+document.getElementById('btn-refresh').appendChild(svgIcon(ICONS.refresh));
+document.getElementById('btn-settings').appendChild(svgIcon(ICONS.settings));
+document.getElementById('dlg-close').appendChild(svgIcon(ICONS.close));
+
+document.getElementById('btn-refresh').addEventListener('click', () => {
+  logEvent(state.topCard === 'git' ? '手动刷新：GET /panel + GET /git?refresh=1' : '手动刷新：GET /panel');
+  showToast('已刷新');
+});
+document.getElementById('btn-settings').addEventListener('click', () => {
+  renderSettingsModal();
+  document.getElementById('settings-modal').setAttribute('data-open', 'true');
+});
+document.getElementById('dlg-close').addEventListener('click', () => document.getElementById('settings-modal').setAttribute('data-open', 'false'));
+document.getElementById('dlg-done').addEventListener('click', () => document.getElementById('settings-modal').setAttribute('data-open', 'false'));
+document.getElementById('settings-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'settings-modal') document.getElementById('settings-modal').setAttribute('data-open', 'false');
+});
+for (const btn of document.querySelectorAll('.dlg-nav-item')) {
+  btn.addEventListener('click', () => {
+    state.dlgTab = btn.getAttribute('data-dlg-tab');
+    renderSettingsModal();
+  });
+}
+
+document.getElementById('composer-clear').addEventListener('click', () => {
+  document.getElementById('composer-input').value = '';
+  document.getElementById('composer-box').setAttribute('data-seeded', 'false');
+  document.getElementById('composer-status').textContent = '就绪';
+});
+document.getElementById('composer-send').addEventListener('click', () => {
+  const val = document.getElementById('composer-input').value.trim();
+  if (!val) return showToast('请先填入或输入消息');
+  logEvent(`发送消息：${val.slice(0, 42)}…`);
+  document.getElementById('composer-input').value = '';
+  document.getElementById('composer-box').setAttribute('data-seeded', 'false');
+  document.getElementById('composer-status').textContent = '已发送（演示）';
+});
+
+logEvent('初始化顶栏 Git 工作区概览原型');
+renderPanel();
+</script>
+</body>
+</html>

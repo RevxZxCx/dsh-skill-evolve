@@ -549,6 +549,55 @@ console.log('warm.js — the summary is written when the turn ends, not when the
 }
 
 {
+  // The Git card pauses the summary for exactly the same reason, and this block
+  // exists because the first version of the rule keyed on the word `quick`
+  // rather than on "not the summary". A third card would then have silently
+  // reintroduced a per-turn model call nobody asked for — the failure mode is
+  // invisible in a screenshot and shows up as a bill.
+  await makeRoot('skill-evolve-warm-git-')
+  const llm = countingLlm()
+  const host = fakeHost({ llm })
+  applyPanel(host.ctx, PanelConfig({ panelSummary: true, topCard: 'git' }))
+  const agent = fakeAgent('session-git', 'F:/proj')
+  host.agents.set(agent.id, agent)
+  await openPanel(host, agent.id)
+  const before = llm.log.prepared
+
+  playTurn(host, agent, 2)
+  await settle()
+  check('the git card on top stops the warm-up', llm.log.prepared === before, `${llm.log.prepared} vs ${before}`)
+
+  const payload = await readPanelJson(host, agent.id)
+  await settle()
+  check('and reading the panel still spends nothing', llm.log.prepared === before, `${llm.log.prepared} vs ${before}`)
+  check('and the panel says why the summary is off', payload?.summary?.enabled === false && payload?.summary?.reason === 'git card is on top', JSON.stringify(payload?.summary))
+  check('and the panel names the card that is on top', payload?.topCard === 'git', String(payload?.topCard))
+}
+
+{
+  // A saved Git card must also survive the startup fold-in with the summary
+  // paused: the fold-in writes `overrides.panelSummary = false` itself, and a
+  // rule that only lived in `liveConfig` would leave `warm()` reading the
+  // host's `true` for the first seconds after a restart.
+  await makeRoot('skill-evolve-warm-git-saved-')
+  const llm = countingLlm()
+  const host = fakeHost({ llm })
+  applyPanel(host.ctx, PanelConfig({ panelSummary: true, topCard: 'recap' }))
+  const agent = fakeAgent('session-git-saved', 'F:/proj')
+  host.agents.set(agent.id, agent)
+  await openPanel(host, agent.id)
+  const switched = await postConfig(host, { topCard: 'git' })
+  check('the settings route accepts the git card', switched?.ok === true, JSON.stringify(switched))
+  await settle()
+  const before = llm.log.prepared
+  playTurn(host, agent, 1)
+  await settle()
+  check('a git card chosen at runtime stops the next warm-up', llm.log.prepared === before, `${llm.log.prepared} vs ${before}`)
+  const payload = await readPanelJson(host, agent.id)
+  check('and the panel reports the git card', payload?.topCard === 'git', String(payload?.topCard))
+}
+
+{
   // Switching back must re-arm it. A switch that only ever turns the spend off
   // would pass the block above and leave the user with a summary card that never
   // fills in.

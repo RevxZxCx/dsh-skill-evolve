@@ -201,6 +201,7 @@ for (const [label, source, want] of [
 // cannot see.
 for (const [name, expected] of [
   ["mutate-activity.mjs", 52],
+  ["mutate-git.mjs", 44],
   ["mutate-language-and-files.mjs", 218],
   ['mutate-speed.mjs', 74],
   ['mutate-persistence.mjs', 84],

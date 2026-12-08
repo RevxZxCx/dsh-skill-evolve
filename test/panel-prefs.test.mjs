@@ -52,7 +52,7 @@ check(
 )
 // The set has to match what the panel would draw. A card added to the stylesheet
 // but not here would be refused on the way back in.
-check('the known cards are the two the panel draws', JSON.stringify(TOP_CARDS) === '["recap","quick"]', JSON.stringify(TOP_CARDS))
+check('the known cards are the three the panel draws', JSON.stringify(TOP_CARDS) === '["recap","quick","git"]', JSON.stringify(TOP_CARDS))
 check('the known surfaces are the three the panel draws', JSON.stringify(SUGGEST_SURFACES) === '["both","chips","ghost"]', JSON.stringify(SUGGEST_SURFACES))
 
 {
@@ -68,6 +68,20 @@ check('the known surfaces are the three the panel draws', JSON.stringify(SUGGEST
   // A second process, which is what a restart is.
   const second = createPanelPrefs({ root })
   check('a new instance reads the saved card back', (await second.read()).topCard === 'quick', JSON.stringify(await second.read()))
+}
+
+{
+  // The Git card is the third value of one key, not a second key: it has to
+  // survive a restart exactly like the other two, or a person who chose it lands
+  // back on the summary with no way to tell whether they pressed anything.
+  const root = sandbox()
+  const first = createPanelPrefs({ root })
+  const saved = await first.set('topCard', 'git')
+  check('the git card can be saved', saved.ok === true, JSON.stringify(saved))
+  const onDisk = JSON.parse(readFileSync(join(root, 'panel-prefs.json'), 'utf8'))
+  check('the git card reached the disk', onDisk.prefs?.topCard === 'git', JSON.stringify(onDisk))
+  const second = createPanelPrefs({ root })
+  check('a new instance reads the git card back', (await second.read()).topCard === 'git', JSON.stringify(await second.read()))
 }
 
 {
@@ -183,7 +197,7 @@ check('the known surfaces are the three the panel draws', JSON.stringify(SUGGEST
 {
   // `isTopCard` is the gate every reader goes through, so it has to be strict:
   // a card nobody draws must not reach the effective config.
-  check('isTopCard accepts the drawn cards', isTopCard('recap') === true && isTopCard('quick') === true)
+  check('isTopCard accepts the drawn cards', isTopCard('recap') === true && isTopCard('quick') === true && isTopCard('git') === true)
   check('and nothing else', ['', undefined, null, 'Quick', 'recap ', 0, {}, []].every((value) => isTopCard(value) === false))
   check('isSuggestSurface accepts the drawn surfaces', isSuggestSurface('both') === true && isSuggestSurface('chips') === true && isSuggestSurface('ghost') === true)
   check('and nothing else', ['', undefined, null, 'Both', 'both ', 0, {}, []].every((value) => isSuggestSurface(value) === false))

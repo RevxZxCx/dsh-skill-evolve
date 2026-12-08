@@ -5,9 +5,9 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-08-status-activity-progress-v2-wrapup.md`](./entries/2026-12-08-status-activity-progress-v2-wrapup.md)（2026-12-08）
-- **摘要**：docs/39 后台进度扩展与活动卡常驻二轮验收与文档收尾
-- **记录基线**：gate:fast 5854 passed / 0 failed；perf-budget 0；提交 8668915 + 35d7b35 与本次文档收尾
+- **最近状态条目**：[`2026-12-08-status-topcard-git-overview.md`](./entries/2026-12-08-status-topcard-git-overview.md)（2026-12-08）
+- **摘要**：顶栏 Git 工作区概览实施完成并通过真机验收（总结/快捷/Git 三段互斥 + 按需只读 /git）
+- **记录基线**：gate:fast 6140 passed / 0 failed；perf-budget 0；mutate-git 44 锚点 0 逃逸；审查与验收反馈 0 P0/P1/P2 未闭环
 
 ## 2. 进行中任务（`docs/tasks/`）
 
@@ -24,11 +24,14 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-08 | status | S-20261208-topcard-git-overview / done | 顶栏 Git 工作区概览实施完成并通过真机验收（总结/快捷/Git 三段互斥 + 按需只读 /git） | [`2026-12-08-status-topcard-git-overview.md`](./entries/2026-12-08-status-topcard-git-overview.md) |
 | 2026-12-08 | status | S-20261208-activity-progress-v2-wrapup / done | docs/39 后台进度扩展与活动卡常驻二轮验收与文档收尾 | [`2026-12-08-status-activity-progress-v2-wrapup.md`](./entries/2026-12-08-status-activity-progress-v2-wrapup.md) |
 | 2026-12-08 | status | S-20261208-activity-host-alignment / verified | 活动卡前台/后台准入对齐宿主 JobListAction：removed 即删、显式后台免防抖、冷回填按标记过滤 | [`2026-12-08-status-activity-host-alignment.md`](./entries/2026-12-08-status-activity-host-alignment.md) |
 | 2026-12-08 | status | S-20261208-activity-bg-progress-fifo10 / verified | 活动卡整行背景进度与 FIFO=10 已实施并通过宿主重启后的 remote-web-ui 真机验收 | [`2026-12-08-status-activity-bg-progress-fifo10.md`](./entries/2026-12-08-status-activity-bg-progress-fifo10.md) |
+| 2026-12-08 | review | R-20261208-topcard-git-overview / closed | docs/42 顶栏 Git 工作区概览独立审查：首轮 1 P1 + 4 P2，delta 复核全部 fixed，0 新增 P0/P1 | [`2026-12-08-review-topcard-git-overview.md`](./entries/2026-12-08-review-topcard-git-overview.md) |
 | 2026-12-08 | review | R-20261208-activity-host-alignment / closed | docs/40 方案 B 独立审查：0 P0/P1、2 P2 修复，delta 复核 CONFIRMED | [`2026-12-08-review-activity-host-alignment.md`](./entries/2026-12-08-review-activity-host-alignment.md) |
 | 2026-12-08 | review | R-20261208-activity-bg-progress-fifo10 / closed | docs/41 整行背景进度与 FIFO=10 独立审查：0 findings / PASS | [`2026-12-08-review-activity-bg-progress-fifo10.md`](./entries/2026-12-08-review-activity-bg-progress-fifo10.md) |
+| 2026-12-08 | defect | DEF-20261208-git-card-acceptance / verified | 验收反馈 1 P0 + 4 P2：container-type 捕获 fixed 浮层、冷却答案清空快照、移动重命名丢计数、rebase 误报 merge、SSE 不联动 Git 卡 | [`2026-12-08-defect-git-card-acceptance.md`](./entries/2026-12-08-defect-git-card-acceptance.md) |
 | 2026-12-07 | status | S-20261207-workflow-guards / done | 流程优化三项护栏落地（审查并发≤3、禁空转轮询、防死锁 .mutate.lock）并收尾推送 | [`2026-12-07-status-workflow-guards.md`](./entries/2026-12-07-status-workflow-guards.md) |
 | 2026-12-07 | status | S-20261207-mutation-speed-budget / done | 变异提速与单套件耗时预算落地：全量 12 套从 23.2 分钟降至 8.6 分钟（0 逃逸） | [`2026-12-07-status-mutation-speed-budget.md`](./entries/2026-12-07-status-mutation-speed-budget.md) |
 | 2026-12-07 | status | S-20261207-activity-progress-v2 / superseded | 后台进度解析扩展（F1–F6/通道隔离/抖动）、活动卡去冗余 % 与跑完常驻/冷回填落地 | [`2026-12-07-status-activity-progress-v2.md`](./entries/2026-12-07-status-activity-progress-v2.md) |
@@ -36,9 +39,6 @@
 | 2026-12-07 | status | S-20261207-activity-card-wrapup / done | ui-evolve「代理与任务」活动卡文档状态收尾与任务单结项 | [`2026-12-07-status-activity-card-wrapup.md`](./entries/2026-12-07-status-activity-card-wrapup.md) |
 | 2026-12-07 | review | R-20261207-workflow-guards / closed | 开发流程三项护栏独立审查：首轮 1 条 P2 过期锁清理竞态修复，delta 复核 0 发现 | [`2026-12-07-review-workflow-guards.md`](./entries/2026-12-07-review-workflow-guards.md) |
 | 2026-12-07 | review | R-20261207-mutation-speed-budget / closed | 变异提速与耗时预算门禁独立审查：0 P0/P1/P2，1 条 P3 只记不修 | [`2026-12-07-review-mutation-speed-budget.md`](./entries/2026-12-07-review-mutation-speed-budget.md) |
-| 2026-12-07 | review | R-20261207-activity-progress-v2 / closed | docs/39 增量独立审查：首轮 3 P1 / 6 P2 / 12 P3，两轮 delta 复核后 0 新增 P0/P1/P2 | [`2026-12-07-review-activity-progress-v2.md`](./entries/2026-12-07-review-activity-progress-v2.md) |
-| 2026-12-07 | review | R-20261207-activity-card / closed | 代理与任务活动卡独立审查：首轮 3 P1 / 7 P2 / 8 P3，delta 复核 1 P2 修复后 0 新增 P0/P1/P2 | [`2026-12-07-review-activity-card.md`](./entries/2026-12-07-review-activity-card.md) |
-| 2026-12-07 | decision | D-20261207-workflow-guards / applied | 流程优化三项护栏：审查并发≤3、禁空转轮询与防死锁变异互斥锁 | [`2026-12-07-decision-workflow-guards.md`](./entries/2026-12-07-decision-workflow-guards.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

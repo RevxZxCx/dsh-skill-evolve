@@ -49,7 +49,7 @@ export const PANEL_PREFS_VERSION = 1
 export const PREFERRED_KEYS = Object.freeze(['topCard', 'showSpeedBadge', 'showActivityCard', 'suggestSurface', 'reducedMotion'])
 
 /** The values `topCard` may take, mirroring `config.js`. */
-export const TOP_CARDS = Object.freeze(['recap', 'quick'])
+export const TOP_CARDS = Object.freeze(['recap', 'quick', 'git'])
 
 /** The values `suggestSurface` may take, mirroring `config.js`. */
 export const SUGGEST_SURFACES = Object.freeze(['both', 'chips', 'ghost'])

@@ -124,7 +124,11 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 1. **吸顶顶部主卡（`.dsse-col-top` > `.dsse-col-card.dsse-spot`）**：
    - **第一行 `.dsse-top-row`**：左侧为高频/动作入口（`.dsse-queue` 待审建议），中间靠 `margin-left: auto` 的状态徽标（`SpeedBadge`）隔开右侧工具图标（刷新、设置），**变化宽度的数字绝不能插在两个固定点击按钮中间**。
-   - **第二行 `.dsse-top-switch`**：左侧为互斥视图分段开关 `.dsse-seg`（`总结 | 快捷`），右侧为 `.dsse-top-actions`。操作按钮按当前激活子视图动态精简，共用的折叠开关 `.dsse-qa-expand`（切至总结时叠加 `.dsse-recap-expand`）在可折叠且未展开时点亮 `data-sweep="true"`。
+   - **第二行 `.dsse-top-switch`**：左侧为互斥视图分段开关（`总结 | 快捷 | Git`），右侧为 `.dsse-top-actions`。操作按钮按当前激活子视图动态精简，共用的折叠开关 `.dsse-qa-expand`（切至总结时叠加 `.dsse-recap-expand`，切至 Git 时叠加 `.dsse-git-expand`）在可折叠且未展开时点亮 `data-sweep="true"`。
+     - **顶栏必须用专用的紧凑三段器 `.dsse-top-seg`**（`min-width: 0`、`padding: 2px 7px`、字号 `max(.78em, 11px)`，三段合计约 104 px），**不能复用设置弹窗的 `.dsse-seg-3`**：后者 `min-width: 162 px` 是按 560 px 弹窗写的，而 220 px 监视列扣掉面板/卡片内边距与边线后，顶卡内部净宽只有 178 px。
+     - 三段互斥是**同一个槽位**的三个值（`topCard`），不是三张可以同时出现的卡：非 `recap` 值一律派生 `panelSummary = false`（见 `docs/42` D1-A），且 `Git` 卡卸载即停止 `/git` 流量。
+     - **窄宽度取舍用属性信号，不用容器查询**：`.dsse-monitor[data-narrow="true"]` 由 JS 在渲染时按 `monitor.width <= 245` 写入（拖宽同步），用它隐藏 `.dsse-qa-count`、`.dsse-git-breakdown`、`.dsse-git-fdir`。**禁止在 `.dsse-monitor` 上写 `container-type`**：它会开启 layout containment，让监视列成为所有 `position: fixed` 后代的包含块，而三个 `Modal`（`.dsse-layer`：设置 / 候选审核 / 快捷编辑）与活动卡浮层（`.dsse-act-popover`）都渲染在这棵子树里且没有 portal，真机上会被挤进 220–300 px 窄列或飞出屏幕。被隐藏的只能是次要文字，`N 处变更 / +N -M` 在 220 px 下必须仍然可读且零折行。
+     - Git 卡的三行结构（仓库+位置徽标 / 分支+同步胶囊 / 变更汇总或最近提交）见 `docs/42` §4 D2-A–D5-A；展开区封顶 `220 px` 自滚动，文件行与提交行只读，底部两个按钮**只填草稿、不发送**。
 2. **下半区滚动列表（`.dsse-monitor-body` > `.dsse-rail[data-embedded="true"]`）**：
    - 卡片间统一间距 `gap: 8px`；
    - **空即隐藏原则**：没有任何可展示内容时整张卡片返回 `null` 不占位（严禁画出一张空卡片写“暂无数据”）。

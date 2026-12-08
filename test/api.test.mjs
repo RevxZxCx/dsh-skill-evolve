@@ -1661,6 +1661,129 @@ async function route(overrides, req) {
   check('and it reads the session it was asked about', asked.length === 1 && asked[0] === 'agent-1', JSON.stringify(asked))
 }
 
+// ---- the workspace (git) route ----
+//
+// The only route in this plugin that shells out. Every case below is about the
+// call it does *not* make — no session, no reader, a HEAD probe — because the
+// expensive half is already covered by `test/git-overview.test.mjs`. What is
+// tested here is the wire: who may ask, what the request may not influence, and
+// which rows get an address the right sidebar can open.
+{
+  const asked = []
+  const reader = async (agentId, force) => {
+    asked.push({ agentId, force })
+    return {
+      available: true,
+      isRepo: true,
+      cwd: 'f:\\work\\demo',
+      repoRoot: 'f:\\work\\demo',
+      files: [{ path: 'src/a.js', status: 'M', additions: 1, deletions: 0 }],
+    }
+  }
+  const res = await route({ readGitOverview: reader }, fakeReq({ url: `${ROUTE_PREFIX}/git?agent=agent-1` }))
+  const payload = bodyOf(res)?.data
+  check('the git route answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and asks the reader for the session it was told about', asked.length === 1 && asked[0].agentId === 'agent-1', JSON.stringify(asked))
+  check('and does not force a refresh unless asked', asked[0]?.force === false, JSON.stringify(asked))
+  check('and passes the overview through', payload?.isRepo === true && payload?.repoName === undefined, JSON.stringify(payload))
+  check(
+    'and gives the changed file a sidebar address',
+    String(payload?.files?.[0]?.address).startsWith('dsh-resource://file/session/agent-1/'),
+    JSON.stringify(payload?.files),
+  )
+}
+
+{
+  const asked = []
+  const res = await route(
+    { readGitOverview: async (agentId, force) => { asked.push(force); return { available: true, isRepo: false, cwd: 'f:\\work' } } },
+    fakeReq({ url: `${ROUTE_PREFIX}/git?agent=agent-1&refresh=1` }),
+  )
+  check('refresh=1 asks the reader to skip its cache', asked[0] === true, JSON.stringify(asked))
+  check('a non-repository answer is not turned into an error', bodyOf(res)?.ok === true && bodyOf(res)?.data?.isRepo === false, String(res.body))
+}
+
+{
+  // A probe must not cost a process: that is the point of answering HEAD here
+  // rather than in the reader.
+  const asked = []
+  const res = await route(
+    { readGitOverview: async () => { asked.push(1); return { available: true, isRepo: true } } },
+    fakeReq({ url: `${ROUTE_PREFIX}/git?agent=agent-1`, method: 'HEAD' }),
+  )
+  check('a head request to the git route answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and carries no body', res.body === '' || res.body === undefined, String(res.body))
+  check('and touches neither the reader nor git', asked.length === 0, JSON.stringify(asked))
+}
+
+{
+  const res = await route({ readGitOverview: async () => ({ available: true, isRepo: true }) }, fakeReq({ url: `${ROUTE_PREFIX}/git` }))
+  check('the git route needs a session id', res.statusCode === 400, String(res.statusCode))
+}
+
+{
+  // A host without the reader says so. Answering an empty repository instead
+  // would read as "your working tree is clean", which is a lie a person cannot
+  // see through.
+  const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/git?agent=agent-1` }))
+  const payload = bodyOf(res)?.data
+  check('a panel without a workspace reader answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and names the missing capability', payload?.available === false && /does not read a workspace/.test(String(payload?.reason)), String(res.body))
+}
+
+{
+  // The request may not choose the directory. The dep owns it; a `?cwd=` in the
+  // query string must be ignored, because otherwise a page that can reach this
+  // listener could have the host describe any directory on the machine.
+  let sawQuery = 'unset'
+  const res = await route(
+    {
+      cwdFor: () => 'f:\\work\\demo',
+      readGitOverview: async () => {
+        sawQuery = 'ignored'
+        return { available: true, isRepo: true, cwd: 'f:\\work\\demo', repoRoot: 'f:\\work\\demo', files: [] }
+      },
+    },
+    fakeReq({ url: `${ROUTE_PREFIX}/git?agent=agent-1&cwd=${encodeURIComponent('C:\\Windows')}` }),
+  )
+  check('the git route reads the session directory, not a requested one', sawQuery === 'ignored' && res.statusCode === 200, String(res.body))
+}
+
+{
+  // Addresses are the one place a path from git could escape the repository.
+  // Porcelain never emits `..` or an absolute path, so a row carrying one did
+  // not come from git — and joining it would hand the sidebar a file outside the
+  // workspace.
+  const reader = async () => ({
+    available: true,
+    isRepo: true,
+    cwd: 'f:\\work\\demo',
+    repoRoot: 'f:\\work\\demo',
+    files: [
+      { path: 'src/ok.js', status: 'M' },
+      { path: 'src/../escaped.js', status: 'M' },
+      { path: '..\\..\\outside.js', status: 'M' },
+      { path: 'f:\\windows\\win.ini', status: 'M' },
+      { path: 'src/gone.js', status: 'D' },
+      { path: '', status: 'M' },
+      // A binary file has no text for the sidebar to render. The row keeps its
+      // counts and loses the affordance; an address here is a click that always
+      // opens an empty pane.
+      { path: 'assets/logo.png', status: 'M', binary: true },
+    ],
+  })
+  const payload = bodyOf(await route({ readGitOverview: reader }, fakeReq({ url: `${ROUTE_PREFIX}/git?agent=a` })))?.data
+  const byPath = new Map((payload?.files ?? []).map((file) => [file.path, file]))
+  check('a path inside the repository is addressable', String(byPath.get('src/ok.js')?.address).includes('src/ok.js'), JSON.stringify(payload?.files))
+  check('a parent segment is refused', byPath.get('src/../escaped.js')?.address === '', JSON.stringify(byPath.get('src/../escaped.js')))
+  check('a windows parent segment is refused', byPath.get('..\\..\\outside.js')?.address === '', JSON.stringify(byPath.get('..\\..\\outside.js')))
+  check('an absolute path is refused', byPath.get('f:\\windows\\win.ini')?.address === '', JSON.stringify(byPath.get('f:\\windows\\win.ini')))
+  check('a deleted file keeps its row and loses its address', byPath.get('src/gone.js')?.address === '' && byPath.has('src/gone.js'), JSON.stringify(byPath.get('src/gone.js')))
+  check('a row without a path keeps its row and loses its address', byPath.get('')?.address === '', JSON.stringify(payload?.files))
+  check('a binary file keeps its row and loses its address', byPath.get('assets/logo.png')?.address === '' && byPath.has('assets/logo.png'), JSON.stringify(byPath.get('assets/logo.png')))
+  check('every row survives the address pass', payload?.files?.length === 7, String(payload?.files?.length))
+}
+
 // ---- the next-step suggestions route ----
 //
 // The only route in this plugin that reaches a model on a read, so the cases
@@ -2259,7 +2382,7 @@ function heldBodyOf(res) {
   // The gate covers every route, not only the one that lists files: `/candidates`
   // returns the queue, and `/propose` writes into the session.
   const refused = []
-  for (const path of ['/panel', '/candidates', '/models', '/config', '/speed', '/activity?agent=a', '/activity-stream?agent=a']) {
+  for (const path of ['/panel', '/candidates', '/models', '/config', '/speed', '/git?agent=a', '/activity?agent=a', '/activity-stream?agent=a']) {
     const res = await route({ admission: () => 401 }, fakeReq({ url: `${ROUTE_PREFIX}${path}` }))
     refused.push({ path, status: res.statusCode })
   }
@@ -3162,6 +3285,21 @@ async function quickPost(depsObject, body, url = `${ROUTE_PREFIX}/quick-actions?
 }
 
 {
+  // The third card pauses the summary for the same reason the second one does,
+  // and the payload has to say which card is holding the slot: the settings
+  // dialog links back to the summary, and "the quick card" would send the person
+  // to a card they never chose.
+  const calls = []
+  const payload = await readPanel(deps({
+    config: () => ({ topCard: 'git', panelSummary: true }),
+    summariser: { summarise: async () => { calls.push('summarise'); return { enabled: true } }, reset: () => {} },
+  }), 'agent-1')
+  check('the git card on top reports itself', payload.topCard === 'git', String(payload.topCard))
+  check('and the summary says which card holds the slot', payload.summary?.enabled === false && /git card/.test(payload.summary?.reason ?? ''), JSON.stringify(payload.summary))
+  check('and no summary call was made for it', calls.length === 0, JSON.stringify(calls))
+}
+
+{
   const site = quickDeps()
   await quickPost(site.deps, { op: 'add', item: { scope: 'project', kind: 'command', name: 'gate', value: '/gate', icon: 'terminal' } })
   await quickPost(site.deps, { op: 'add', item: { scope: 'global', kind: 'web', name: 'docs', value: 'https://example.com/docs', icon: 'globe' } })
@@ -3193,6 +3331,18 @@ async function quickPost(depsObject, body, url = `${ROUTE_PREFIX}/quick-actions?
   }))
   check('the config route accepts the shortcut card', res.statusCode === 200, String(res.statusCode))
   check('and forwards it as an override', applied[0]?.topCard === 'quick', JSON.stringify(applied))
+  // The third card goes through the same gate. A route that only knew two words
+  // would answer "nothing to change" for it, and the settings dialog would spring
+  // back to the summary one render after the click.
+  const gitApplied = []
+  const git = await route({ applyOverride: (patch) => gitApplied.push(patch) }, fakeReq({
+    url: `${ROUTE_PREFIX}/config`,
+    method: 'POST',
+    body: JSON.stringify({ topCard: 'git' }),
+  }))
+  check('the config route accepts the git card', git.statusCode === 200, String(git.statusCode))
+  check('and forwards it as an override', gitApplied[0]?.topCard === 'git', JSON.stringify(gitApplied))
+  check('and the reply says it took effect', bodyOf(git)?.data?.applied?.topCard === 'git', String(git.body))
   const refused = []
   const bad = await route({ applyOverride: (patch) => refused.push(patch) }, fakeReq({
     url: `${ROUTE_PREFIX}/config`,

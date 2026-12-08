@@ -128,28 +128,33 @@ export const Config = z.object({
   suggestionCount: z.number().default(3),
 
   /**
-   * What occupies the top card of the panel: the previous-turn summary, or the
-   * quick actions a person arranged themselves.
+   * What occupies the top card of the panel: the previous-turn summary, the
+   * quick actions a person arranged themselves, or a read-only overview of the
+   * Git working tree the conversation is running in.
    *
-   * One key, two owners, because the two cards are the same slot: the top of a
-   * `position: sticky` column, where a second row costs the first screen of the
-   * answer rather than spare whitespace (`lib/client.js`, the sticky rule).
-   * Showing both is not a layout the column can afford, so this is a choice
-   * rather than a toggle per card.
+   * One key, three owners, because the three cards are the same slot: the top of
+   * a `position: sticky` column, where a second row costs the first screen of
+   * the answer rather than spare whitespace (`lib/client.js`, the sticky rule).
+   * Showing more than one is not a layout the column can afford, so this is a
+   * choice rather than a toggle per card.
    *
-   * `'quick'` also turns the summary off at the source, not just on screen. The
-   * two paid paths — the per-turn warm in `lib/index.js` and the on-demand read
-   * in `lib/api.js` — both read `panelSummary`, so `lib/index.js` derives
-   * `panelSummary = false` while this key reads `'quick'` and re-derives it when
-   * it changes back. That is why there is no second switch here: two switches
-   * for one spend is two ways for them to disagree, and the disagreement would
-   * be a bill nobody can see.
+   * Anything other than `'recap'` also turns the summary off at the source, not
+   * just on screen. The two paid paths — the per-turn warm in `lib/index.js` and
+   * the on-demand read in `lib/api.js` — both read `panelSummary`, so
+   * `lib/index.js` derives `panelSummary = false` while this key is not
+   * `'recap'` and re-derives it when it changes back. That is why there is no
+   * second switch here: two switches for one spend is two ways for them to
+   * disagree, and the disagreement would be a bill nobody can see.
+   *
+   * `'git'` costs no model call and no background work either: the Git overview
+   * is fetched only while that card is mounted, from its own route, so a person
+   * on the summary or the shortcuts never pays for a `git` process.
    *
    * Declared last so a config file written before this key existed still loads:
    * schemastery fills the default, and the default is the card that was there
    * before.
    */
-  topCard: z.union([z.const('recap'), z.const('quick')]).default('recap'),
+  topCard: z.union([z.const('recap'), z.const('quick'), z.const('git')]).default('recap'),
 
   /**
    * Let the model suggest shortcuts into this conversation's strip.

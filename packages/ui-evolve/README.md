@@ -59,7 +59,7 @@ live in `@revxz/dsh-skill-evolve`.
 | `monitorWidth` | `300` | Width of that column in px. Dragging `.dsse-monitor-grip` snaps to three tiers (`220 / 300 / 460 px`, `MONITOR_WIDTH_TIERS` / `snapMonitorWidth` in `lib/gutter.js`), clamped to 220–460. **The middle tier is the default width**, so a column nobody has dragged is never moved by a snap |
 | `panelSuggestions` | `true` | Offer the next step after a turn ends: chips above the composer, and one line of ghost text inside an empty one. Default on because the offer only costs a call when a composer asks for it |
 | `suggestionCount` | `3` | How many offers to ask for. Clamped to 2–3 in `lib/suggest.js` — one chip is a button, not a choice |
-| `topCard` | `"recap"` | Which card owns the top slot: `"recap"` (the previous-turn summary) or `"quick"` (your own shortcuts). Not a display switch — `"quick"` also derives `panelSummary: false` in `lib/index.js`, so the per-turn warm-up and the on-demand summary read both stop instead of running unseen |
+| `topCard` | `"recap"` | Which card owns the top slot: `"recap"` (the previous-turn summary), `"quick"` (your own shortcuts), or `"git"` (a read-only overview of the workspace the conversation is running in). Not a display switch — **any value other than `"recap"`** also derives `panelSummary: false` in `lib/index.js`, so the per-turn warm-up and the on-demand summary read both stop instead of running unseen. The rule is "not recap" rather than "is quick" so a fourth card cannot quietly bring the bill back |
 | `agentShortcuts` | `true` | Let the model suggest shortcuts into **this conversation's** grey strip: five rows, oldest replaced first, never counted against your own nineteen. Off means `create_shortcut` is not registered, the one-sentence prompt reminder stays empty, and the strip is neither read nor written; suggestions already stored are kept |
 | `showSpeedBadge` | `true` | Draw the tok/s capsule in the panel's top row. Off unmounts the badge, so `/speed` stops receiving requests entirely — no timer is left polling a number nobody draws. No host settings row; saved in `panel-prefs.json` |
 | `showActivityCard` | `true` | Draw the "代理与任务" (subagents and background jobs) card. Off unmounts it, so `/activity`, its long poll and the hover-only `/activity-stream` stop at the source. Nothing is asked before the config arrives. No host settings row; saved in `panel-prefs.json` |
@@ -71,7 +71,9 @@ live in `@revxz/dsh-skill-evolve`.
 The panel talks to the host over a prefix route registered at
 `/api/ui-evolve`: `GET|HEAD /panel`, `GET|HEAD /speed`, `GET /models`,
 `GET|POST /config`, `GET|POST /candidates`, `POST /propose`,
-`GET|HEAD /activity` (the activity card; `?after=<revision>` holds the read
+`GET|HEAD /git` (the top card's workspace overview; read only, and only while
+that card is mounted — see **The Git card** below), `GET|HEAD /activity` (the
+activity card; `?after=<revision>` holds the read
 until the list moves, and `POST` accepts only `{ op: "kill", jobId }`),
 `GET|HEAD /activity-stream` (the full capped tail for one hovered or pinned
 row, asked only while it is on screen),
@@ -104,6 +106,50 @@ literal in both files. `test/route-prefix.test.mjs` is what keeps them equal, an
 exists because a mismatch is the quietest failure this plugin can have: the client
 mounts, renders, and gets a 404 on every request, which looks exactly like a session
 with nothing to show.
+
+### The Git card
+
+The third value of `topCard` answers three questions about the directory the
+conversation is working in — which branch and worktree am I on, how dirty is the
+tree, what did I just commit — without becoming a Git GUI. The reading lives in
+`lib/git-overview.js`; the card is `GitTopCard` in `lib/client.js`.
+
+- **What it reads.** `git rev-parse` (repository root, git dir, common dir, inside
+  a work tree), `git status --porcelain=v2 --branch -uall`, `git diff --numstat`
+  twice (index and worktree) and `git log -n 5`. Every command runs with
+  `shell: false`, an explicit argument array, `GIT_OPTIONAL_LOCKS=0` (so a panel
+  read never wins `.git/index.lock` from the agent working in the same folder),
+  `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`, `-c core.quotepath=false`, a 2.5 s timeout
+  and a 512 KB output cap. Nothing is staged, discarded, committed, pushed or
+  fetched.
+- **What it costs.** Five processes on the first read, none while another card
+  owns the slot: `GitTopCard` is *unmounted*, not hidden, so switching to the
+  summary or the shortcuts stops the route at the source. While it is mounted:
+  one read on mount, one on every `/events` frame (non-forced — a burst is
+  absorbed by the server's two-second cache), one per manual refresh
+  (`?refresh=1`, from either the card's own button or the panel's top-row
+  refresh), one when the tab comes back, and a fifteen-second fallback. The
+  server holds a two-second cache per workspace, merges concurrent reads into one
+  probe, and stops probing for fifteen seconds after a failure — a cooldown or
+  timeout answer keeps the last good snapshot on screen with the reason in a
+  note, instead of blanking the card.
+- **What it refuses.** A directory from the request (`?agent=` only; the path
+  comes from `workspaceFor(agent)`), a file row whose address would escape the
+  repository root, an absolute path from a hand-edited payload, and a preview for
+  a deleted file.
+- **What a click does.** A file row opens the host's right sidebar at that file
+  through the same `resourceAddress` the output card uses; a commit row copies its
+  short hash; the footer buttons write a Chinese instruction into the composer and
+  never send it.
+- **At 220 px.** The three rows never wrap. The column carries
+  `data-narrow="true"` when it is 245 px or narrower (computed from the live
+  width, not the tier), and that attribute drops the change breakdown and the file
+  directory, leaving `N 处变更 +A -M`. It is an attribute rather than a container
+  query because `container-type` would make the column the containing block for
+  every `position: fixed` descendant — the dialogs and the activity popover are
+  rendered inside this subtree without a portal. The switcher is its own compact
+  `.dsse-top-seg` (≈104 px) rather than the settings dialog's 162 px
+  `.dsse-seg-3`, because 220 px leaves only 178 px inside this card.
 
 ### The activity card
 
