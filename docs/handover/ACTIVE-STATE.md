@@ -7,7 +7,7 @@
 
 - **最近状态条目**：[`2026-12-09-status-git-diff-view-and-brand-text.md`](./entries/2026-12-09-status-git-diff-view-and-brand-text.md)（2026-12-09）
 - **摘要**：Git 卡文件行改为打开宿主差异视图（含删除/二进制），并把 brand-text 误用清扫归零；真机复核通过
-- **记录基线**：gate:fast 6163 passed / 0 failed；perf-budget 0；mutate-git 52 锚点 0 逃逸；gate:mutate --changed 7 套 0 逃逸
+- **记录基线**：gate:fast 6165 passed / 0 failed；perf-budget 0；mutate-git 54 锚点 0 逃逸；gate:mutate --changed 5 套 0 逃逸
 
 ## 2. 进行中任务（`docs/tasks/`）
 

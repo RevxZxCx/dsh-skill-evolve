@@ -524,6 +524,22 @@ const mutations = [
   {
     file: client,
     suites: view,
+    label: 'the section head ignores whether a sidebar exists',
+    from: '      const anyDiff = canOpen === true && files.some(rowCanDiff)',
+    to: '      const anyDiff = files.some(rowCanDiff)',
+    why: 'on a host with no right sidebar every row is an inert label, yet the head would still say 点击查看差异 — a promise no row can keep',
+  },
+  {
+    file: client,
+    suites: view,
+    label: 'the section head promises a preview on a host with no sidebar',
+    from: '      const anyPreview = canOpen === true && files.some(rowCanPreview)',
+    to: '      const anyPreview = files.some(rowCanPreview)',
+    why: 'a host without `sidebarRight` draws no clickable row, so the head must stay silent; an ungated preview hint promises an action the list cannot perform',
+  },
+  {
+    file: client,
+    suites: view,
     label: 'the card re-reads every second',
     from: '    const GIT_POLL_MS = 15000',
     to: '    const GIT_POLL_MS = 1000',
@@ -561,6 +577,7 @@ const backups = new Map()
 // Lines a mutation could target and no assertion would notice, printed with the
 // run so a later reader knows the list is complete rather than merely green.
 const known = [
+  'the panel teardown `hasSidebarTab = undefined` is not mutated: the child injection clears the same probe with an identity guard, so deleting either clear leaves the final state identical and no suite can tell which one answered. It is defence in depth for the ordering cordis does not promise, not an observable behaviour',
   'the `seenRefresh` ref is not mutated: it exists so a re-mounted card does not replay the parent\'s refresh counter as a forced read, and the harness has no unmount — a component tree is re-rendered, never torn down and rebuilt — so nothing can stage the second mount that the bug needs',
   'the two `requiresWorkTree` branches are not mutated: they answer the same question from the same stderr on two different paths (the first call, and the retry for a git older than 2.31), so either one alone still reports a bare repository as `isRepo:false` — single-point mutations of them are equivalent, and no fixture can tell which guard answered',
   '`counts.dirty = byPath.size` is not mutated: porcelain v2 emits **one record per path** (a file staged and then edited again arrives as a single `MM` record, not two), so the merge map can only differ from the record count on a corrupt answer no fixture can produce without also changing the stats',

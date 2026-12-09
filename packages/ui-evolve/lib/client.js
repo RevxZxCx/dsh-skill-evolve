@@ -1011,7 +1011,7 @@ window.__ModuleLoader__.load({
 .dsse-btn{min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:7px 11px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.12));border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color 160ms var(--dsse-ease-out,ease-out),opacity 160ms var(--dsse-ease-out,ease-out),transform 120ms var(--dsse-ease-spring,ease)}
 .dsse-btn:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
 .dsse-btn:active{transform:scale(.97)}
-.dsse-btn-primary{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);background:var(--dsw-alias-brand-primary,#2f4bd8);color:var(--dsw-alias-label-primary-foreground,#fff)}
+.dsse-btn-primary{border-color:var(--dsw-alias-brand-primary,#2f4bd8);background:var(--dsw-alias-brand-primary,#2f4bd8);color:var(--dsw-alias-label-primary-foreground,#fff)}
 .dsse-btn-primary:hover{background:var(--dsw-alias-brand-primary,#2f4bd8);opacity:.9}
 .dsse-btn:disabled{opacity:.5;cursor:default;transform:none}
 .dsse-note{margin:7px 0 0;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px);text-align:center}
@@ -1634,7 +1634,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 /* 底部协作动作条（D4-A）：只往输入框填草稿，不发送、不执行任何写命令。 */
 .dsse-git-foot{display:flex;align-items:center;gap:5px;padding-top:4px;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.06))}
 .dsse-git-act{flex:1;min-width:0;height:24px;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 7px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:6px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:border-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),background-color 140ms var(--dsse-ease-smooth,ease)}
-.dsse-git-act:hover{border-color:var(--dsw-alias-brand-primary,#2f4bd8);color:var(--dsw-alias-state-business-primary,#2f4bd8);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 8%,transparent)}
+.dsse-git-act:hover{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);color:var(--dsw-alias-state-business-primary,#2f4bd8);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 8%,transparent)}
 .dsse-git-act:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-1px}
 .dsse-git-empty{display:flex;align-items:center;gap:6px;padding:4px 2px;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);min-width:0}
 .dsse-git-empty span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -6002,11 +6002,20 @@ function openQuickUrl(value) {
       // Whether this Host can draw the Host's own diff view. `hasSidebarTab`
       // answering `undefined` means there is no tab registry to ask — not that
       // the view is missing — so the card attempts the diff and lets the preview
-      // catch a refusal. Both answers are computed once per render rather than
-      // per row: the whole list opens the same kind of view.
+      // catch a refusal.
+      //
+      // The row predicates below are shared with the section head on purpose: a
+      // head that promises "点击查看差异" above a list of inert labels is the same
+      // defect as a row that looks clickable and does nothing. Both are gated on
+      // `canOpen` too — a host with no right sidebar at all offers neither.
+      const canOpen = typeof openResource === 'function'
       const diffAvailable = typeof hasSidebarTab === 'function' ? hasSidebarTab('forge-changes') === true : true
-      const anyDiff = diffAvailable === true && files.some((file) => typeof file?.diffAddress === 'string' && file.diffAddress.length > 0)
-      const anyPreview = files.some((file) => typeof file?.address === 'string' && file.address.length > 0)
+      const rowCanDiff = (file) => diffAvailable === true
+        && typeof file?.diffAddress === 'string' && file.diffAddress.length > 0
+        && typeof file?.path === 'string' && file.path.length > 0
+      const rowCanPreview = (file) => typeof file?.address === 'string' && file.address.length > 0
+      const anyDiff = canOpen === true && files.some(rowCanDiff)
+      const anyPreview = canOpen === true && files.some(rowCanPreview)
 
       const fileRow = (file) => {
         const partsOfPath = gitPathParts(file?.path)
@@ -6015,11 +6024,9 @@ function openQuickUrl(value) {
         // changed and renders deletions and binary edits natively; `address` is a
         // plain file preview, which shows the current text only. The diff is the
         // answer to "what changed", so it wins whenever this Host can render it.
-        const hasDiff = diffAvailable === true
-          && typeof file?.diffAddress === 'string' && file.diffAddress.length > 0
-          && typeof file?.path === 'string' && file.path.length > 0
-        const hasPreview = typeof file?.address === 'string' && file.address.length > 0
-        const openable = (hasDiff === true || hasPreview === true) && typeof openResource === 'function'
+        const hasDiff = rowCanDiff(file)
+        const hasPreview = rowCanPreview(file)
+        const openable = (hasDiff === true || hasPreview === true) && canOpen
         const open = () => {
           if (openable === false) return
           // The diff first, and the preview only when that call refuses. A host
@@ -11341,6 +11348,12 @@ function openQuickUrl(value) {
           openResource = undefined
           openSession = undefined
           killJob = undefined
+          // The tab registry is a capability probe, not a channel, but it holds a
+          // closure over the host's registry: leaving it behind after the plugin is
+          // gone means a later render can ask a disposed registry a question. The
+          // child effect clears it too; this is the teardown that has to be correct
+          // when the two run in either order.
+          hasSidebarTab = undefined
           // The offer is per session and per turn, and the plugin is leaving: an
           // in-flight request is aborted rather than left to land in a store
           // nobody subscribes to any more.

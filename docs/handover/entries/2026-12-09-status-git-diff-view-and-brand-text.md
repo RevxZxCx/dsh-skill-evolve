@@ -5,7 +5,7 @@ type: status
 status: verified
 title: Git 卡文件行改为打开宿主差异视图（含删除/二进制），并把 brand-text 误用清扫归零；真机复核通过
 packages: [ui-evolve, test, scripts, docs]
-baseline: gate:fast 6163 passed / 0 failed；perf-budget 0；mutate-git 52 锚点 0 逃逸；gate:mutate --changed 7 套 0 逃逸
+baseline: gate:fast 6165 passed / 0 failed；perf-budget 0；mutate-git 54 锚点 0 逃逸；gate:mutate --changed 5 套 0 逃逸
 pending_verify: 无（2026-12-09 真机：差异页签定位目标文件、SHA 为 rgb(77,107,254)）
 ---
 
@@ -17,12 +17,12 @@ pending_verify: 无（2026-12-09 真机：差异页签定位目标文件、SHA �
 
 - **文件行打开宿主差异视图**：`api.js` 抽出共享 `resolveRepoFile`，新增 `gitDiffAddress`（`dsh-resource://forge-changes/<enc session>/local`，不排除删除与二进制），`withGitAddresses` 每行同时给 `address` 与 `diffAddress`；`client.js` 可选注入 `sidebarRightTabs`，点击先 `openResource(diffAddress, { params: { path } })`，抛错回退文件预览，段头按能力显示 `点击查看差异` / `点击打开右栏`。
 - **强调色统一**：`client.js` 中 29 处（28 行）`--dsw-alias-brand-text`（品牌实心底前景色，真实皮肤里是白色）全部改为 `--dsw-alias-state-business-primary`，当前计数为 0；`test/tokens.test.mjs` 新增 0 次断言作为守门。
-- **测试与变异**：`api` 578 passed（含编码与双地址边界）、`client` 1472 passed（含能力探测、`params` 透传、抛错回退、注入标签、SHA 令牌）、`tokens` 8 passed；`mutate-git.mjs` 44 → **52** 锚点。
+- **测试与变异**：`api` 578 passed（含编码与双地址边界）、`client` 1474 passed（含能力探测、`params` 透传、抛错回退、注入标签、SHA 令牌、无右栏宿主）、`tokens` 8 passed；`mutate-git.mjs` 44 → **54** 锚点。
 
 ## 门禁
 
-- `npm run gate:fast`：**6163 passed / 0 failed**；`perf-budget` 退出码 0，`payload-real-session` 18,076 B、`state-file-bytes` 41,941 B 未变。
-- `npm run gate:mutate -- --changed`：7 套 0 逃逸（421.7s）；`mutate-git` 52 killed / 0 survived。
+- `npm run gate:fast`：**6165 passed / 0 failed**；`perf-budget` 退出码 0，`payload-real-session` 18,076 B、`state-file-bytes` 41,941 B 未变。
+- `npm run gate:mutate -- --changed`：5 套 0 逃逸（278.8s）；`mutate-git` 54 killed / 0 survived。
 
 ## 审查与真机
 

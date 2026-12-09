@@ -10441,6 +10441,38 @@ const gitOverviewPayload = {
 }
 
 {
+  // No right sidebar at all: every row is a plain label, so the section head must
+  // not promise a click. The head used to be computed from the addresses alone —
+  // a list of inert rows under "点击查看差异" is the same defect as a row that
+  // looks clickable and does nothing.
+  const noSidebarPayload = {
+    ...gitOverviewPayload,
+    files: [
+      { path: 'src/a.js', status: 'M', address: 'dsh-resource://file/session/session-a/src/a.js', diffAddress: 'dsh-resource://forge-changes/session-a/local' },
+    ],
+  }
+  const instance = boot({
+    sidebar: false,
+    routes: { ...topRoutes('git', quickPayload), '/api/ui-evolve/git': { ok: true, data: noSidebarPayload } },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const arrow = firstByClass(tree, 'dsse-git-expand')
+  if (arrow?.props?.['data-foldable'] === 'true') arrow.props.onClick()
+  await settle()
+  const opened = await instance.renderer.deepRender(instance.seat('cards'))
+  const rows = byClass(opened, 'dsse-git-file')
+  check('no row is clickable without a right sidebar', rows.length === 1 && rows[0]?.props?.['data-openable'] === 'false' && rows[0]?.props?.role === undefined, JSON.stringify(rows[0]?.props))
+  check(
+    'and the section head promises nothing',
+    textOf(opened).includes('点击查看差异') === false && textOf(opened).includes('点击打开右栏') === false,
+    textOf(opened).slice(-200),
+  )
+}
+
+{
   // A repository whose root is a drive root has no basename (`basename('F:/')`
   // is an empty string). The first line would then be an icon and a badge with
   // nothing between them, so the directory stands in.

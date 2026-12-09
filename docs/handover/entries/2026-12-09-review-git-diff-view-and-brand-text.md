@@ -30,6 +30,20 @@ baseline: gate:fast 6163 passed / 0 failed；gate:mutate --changed 7 套 0 逃�
   - 点 `docs/27-开发与集成手册.md` → 右栏打开「本地变更」（`forge-changes`），显示 `全部 11 个文件` / `已审阅 0 / 11`，目标文件展开并给出 `+2 −2` 的 hunk；
   - `.dsse-git-sha` 计算色 `rgb(77, 107, 254)`（强调色，背景 10% 蓝），不再是白字白底。
 
+## 第二轮（P2 修复复核，2026-12-09）
+
+用户验收又提出 **3 条 P2**，逐条核实属实并修复；修复后由**全新一次性子代理**只读 delta 复核，结论 **3 条全部 `fixed`、`NO NEW P0/P1`、`VERDICT: patch is correct`**。
+
+| # | 位置 | 问题 | 处置 |
+| --- | --- | --- | --- |
+| 1 | `client.js` panel teardown | 统一清理漏掉 `hasSidebarTab = undefined` | **fixed**：补进 `"skill-evolve: panel teardown"` 的清理体，与子注入的身份守卫清空形成双保险。该行**不可独立观测**（子清理清的是同一个探针，删任一条最终状态相同），因此不进变异，理由写在 `mutate-git.mjs` 的 `known` 里——不是「无法构造」，而是两条清理互为兜底 |
+| 2 | `client.js` 段头 | `anyDiff`/`anyPreview` 未门控 `openResource`，无 `sidebarRight` 的宿主上行全是标签、段头仍承诺可点 | **fixed**：抽出 `canOpen`，两个段头值都门控在其下并复用行级谓词 `rowCanDiff`/`rowCanPreview`；补「无右栏宿主」用例 + 两条变异锚点（分别去掉 `anyDiff`/`anyPreview` 的门控） |
+| 3 | `client.js` 两处边框 | `.dsse-btn-primary` 黑底多一圈蓝边；`.dsse-git-act:hover` 边框与文字/底色不同族 | **fixed**：前者 border 回退为与 background 同令牌 `--dsw-alias-brand-primary`；后者 border/color/background 三者统一为 `--dsw-alias-state-business-primary` |
+
+**P3（只记）**：`known` 里关于「post-teardown 渲染无法 stage」的措辞不准确——harness 里重新打开 `bridge.open` 仍可渲染，真正原因是子清理也清同一个探针；已按此改写。`anyPreview` 的 `canOpen` 门控原先缺变异锚点，已补（54 锚点）。
+
+**门禁（第二轮后）**：`gate:fast` **6165 passed / 0 failed**；`gate:mutate --changed` **5 套 0 逃逸**（278.8s）；`mutate-git.mjs` **54 锚点**，54 killed / 0 survived。
+
 ## 备注（不构成发现）
 
 - 首次点击后约 3.5 s 读到的「全部 0 个文件」是差异视图自身的加载态，8 s 后为 `11 个文件`；属宿主行为，不是本插件的等待缺陷。

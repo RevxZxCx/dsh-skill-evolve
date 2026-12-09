@@ -100,7 +100,7 @@
 
 ### D3-A · 展开态：变更文件清单 + 最近 3–5 条提交（封顶 `220 px` 滚动）
 - 复用顶栏右侧 `.dsse-qa-expand` 箭头按钮 + `data-sweep="true"` 流光环（只要存在变更文件或最近提交且处于折叠态即点亮引导）；
-- **变更文件列表**（最多列 `MAX_GIT_FILES = 40` 条，按冲突 → 修改/暂存 → 未跟踪排序，超限顶部注明 `+其余 N 个`）：每行显示状态字标（`M` / `A` / `D` / `R` / `?` / `U`，暂存态可从 `staged` 区分）、文件名 + 精简目录（`220 px` 隐藏目录）、右侧 `+N -M` 行数（悬停让位给「复制相对路径」按钮）；点击文件行复用宿主 `sidebarRight.openResource` 在右侧栏打开预览（`status === 'D'` 或 `address === ''` 时不可点击预览）；
+- **变更文件列表**（最多列 `MAX_GIT_FILES = 40` 条，按冲突 → 修改/暂存 → 未跟踪排序，超限顶部注明 `+其余 N 个`）：每行显示状态字标（`M` / `A` / `D` / `R` / `?` / `U`，暂存态可从 `staged` 区分）、文件名 + 精简目录（`220 px` 隐藏目录）、右侧 `+N -M` 行数（悬停让位给「复制相对路径」按钮）；点击文件行**优先打开宿主的差异视图**（`openResource(diffAddress, { params: { path } })`，见 §5.2），宿主未注册 `forge-changes` 页签时回退到 `sidebarRight.openResource(address)` 的文件预览；两者皆不可用（`diffAddress === '' && address === ''`）时该行是不可点击的标签；
 - **最近提交**（3–5 条）：等宽短 hash（点击复制）+ 提交标题（`truncate`）+ 相对时间。
 
 ### D4-A · 底部轻量协作动作条（仅填入草稿，零写库风险）
@@ -172,7 +172,7 @@
       "totalFiles": 4,
       "truncated": false,
       "files": [
-        { "path": "packages/ui-evolve/lib/client.js", "status": "M", "staged": false, "additions": 86, "deletions": 24, "binary": false, "address": "dsh-resource://file/session/..." }
+        { "path": "packages/ui-evolve/lib/client.js", "status": "M", "staged": false, "additions": 86, "deletions": 24, "binary": false, "address": "dsh-resource://file/session/...", "diffAddress": "dsh-resource://forge-changes/<session>/local" }
       ],
       "commits": [
         { "sha": "e540727", "timeSec": 1765170000, "subject": "feat(ui-evolve): ..." }
@@ -181,7 +181,9 @@
     }
   }
   ```
-- **右栏打开地址**：`api.js` 中对 `files[]` 复用既有 `resourceAddress(agentId, cwd, join(repoRoot, file.path))`（[`api.js:533`](../packages/ui-evolve/lib/api.js#L533)）生成 `address`；删除态（`status === 'D'`）置 `''` 不提供右栏点击打开。
+- **右栏打开地址**：`api.js` 对 `files[]` 生成两个地址，共用同一道仓库边界校验 `resolveRepoFile(repoRoot, path)`：
+  - `address` —— 纯文件预览，复用既有 `resourceAddress(agentId, cwd, join(repoRoot, file.path))`（[`api.js:533`](../packages/ui-evolve/lib/api.js#L533)）；删除态（`status === 'D'`）与二进制置 `''`。
+  - `diffAddress` —— 宿主差异视图 `dsh-resource://forge-changes/<encodeURIComponent(sessionId)>/local`；**不**排除删除态与二进制（差异视图原生渲染它们），文件经 `{ params: { path } }` 定位。
 
 #### 客户端 `<GitTopCard />` 行为规范
 
