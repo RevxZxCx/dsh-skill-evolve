@@ -1,6 +1,6 @@
 # `ui-evolve` Git 卡片分支管理、提交推送与独立子代理 Codex 审查方案
 
-> 状态：**已实施（2026-12-09）**——Stage 1–4 落地，`gate:fast` 全绿、变异 9 套 0 逃逸（`mutate-git` 53 + `mutate-git-actions` 22），8 单元独立审查 1 P1 + 12 P2 全修。真机：宿主重启后在配对浏览器复验了监控列稳定性、分支浮层（含 `a..b` 拒绝）、提交弹窗三动作与四条活体路由；期间发现并修复两处回归（条件 hooks 导致整列卸载、`.dsse-morph` 残留 `transform` 压扁弹窗），见 [`DEF-20261209-git-monitor-column-vanished.md`](file:///f:/dsh-plugin/dsh-skill-evolve/docs/handover/entries/2026-12-09-defect-git-monitor-column-vanished.md)。交接见 [`2026-12-09-status-git-actions.md`](file:///f:/dsh-plugin/dsh-skill-evolve/docs/handover/entries/2026-12-09-status-git-actions.md) 与 [`2026-12-09-review-git-actions.md`](file:///f:/dsh-plugin/dsh-skill-evolve/docs/handover/entries/2026-12-09-review-git-actions.md)  
+> 状态：**已实施并验收（2026-12-09，基线 `dece3fe`）**——Stage 1–4 落地，D1–D8 实机定稿（含 D7 移除独立生成按钮、D8「AI 自审」二次确认+静默后台结算回传），`gate:fast` 全绿（58 套 / 6416 passed），`mutate-git-actions` 29/29 全杀。真机复验覆盖监控列、分支浮层、提交弹窗三动作、`hello-java` 自动生成（16.4s）与「AI 自审」后台完成并结算回传。交接见 [`2026-12-09-status-git-actions.md`](file:///f:/dsh-plugin/dsh-skill-evolve/docs/handover/entries/2026-12-09-status-git-actions.md)、[`2026-12-09-status-git-review-selfreview.md`](file:///f:/dsh-plugin/dsh-skill-evolve/docs/handover/entries/2026-12-09-status-git-review-selfreview.md) 与收尾单 [`2026-12-09-status-git-actions-wrapup.md`](file:///f:/dsh-plugin/dsh-skill-evolve/docs/handover/entries/2026-12-09-status-git-actions-wrapup.md)。
 > 关联原型：[`docs/prototypes/43-ui-evolve-git-actions.html`](file:///f:/dsh-plugin/dsh-skill-evolve/docs/prototypes/43-ui-evolve-git-actions.html)  
 > 规范依据：[`AGENTS.md`](file:///f:/dsh-plugin/dsh-skill-evolve/AGENTS.md)、[`docs/27-开发与集成手册.md`](file:///f:/dsh-plugin/dsh-skill-evolve/docs/27-开发与集成手册.md)、[`docs/28-性能审查手册.md`](file:///f:/dsh-plugin/dsh-skill-evolve/docs/28-性能审查手册.md)、[`docs/31-代码审查提示词模板.md`](file:///f:/dsh-plugin/dsh-skill-evolve/docs/31-代码审查提示词模板.md)、[`docs/35-ui-evolve-UI设计与扩展规范手册.md`](file:///f:/dsh-plugin/dsh-skill-evolve/docs/35-ui-evolve-UI设计与扩展规范手册.md)
 
@@ -321,7 +321,7 @@
 4. 派发**一次性独立代码审查子代理**按 `bounded-diff-code-review` 审查 diff，修清全部 P0/P1（及合理的 P2）并重跑门禁
 5. 重启 DSH 宿主后运行 `npm run probe:live`（remote-web-ui 配对浏览器；本机 `verify:live` 的 401 不作判据）+ 手工真机点击四项走查：
    - 点击分支名 → 搜分支/复制当前分支名/脏工作区切换确认并恢复改动/新建分支；
-   - 点击「提交或推送」→ 切换「包含未暂存变更」+ 点「`✨ AI 生成`」+ 留空自动提交/提交并推送；
+   - 点击「提交或推送」→ 切换「包含未暂存变更」+ 手写或留空自动生成提交说明 → 提交 / 推送 / 提交并推送；
    - 点击「AI 自审」→ 先弹二次确认；确认后子代理后台静默审查，主对话不跳转、输入框与上下文保持 **0 变动**；结束时 leader 收到 settlement 摘要与结论，「代理与任务」同步追踪；
    - 切换 DeepSeek 皮肤与 `220px` 窄栏 → SHA 保持清晰蓝色、弹层不被裁切。
 

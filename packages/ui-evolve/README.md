@@ -59,7 +59,7 @@ live in `@revxz/dsh-skill-evolve`.
 | `monitorWidth` | `300` | Width of that column in px. Dragging `.dsse-monitor-grip` snaps to three tiers (`220 / 300 / 460 px`, `MONITOR_WIDTH_TIERS` / `snapMonitorWidth` in `lib/gutter.js`), clamped to 220–460. **The middle tier is the default width**, so a column nobody has dragged is never moved by a snap |
 | `panelSuggestions` | `true` | Offer the next step after a turn ends: chips above the composer, and one line of ghost text inside an empty one. Default on because the offer only costs a call when a composer asks for it |
 | `suggestionCount` | `3` | How many offers to ask for. Clamped to 2–3 in `lib/suggest.js` — one chip is a button, not a choice |
-| `topCard` | `"recap"` | Which card owns the top slot: `"recap"` (the previous-turn summary), `"quick"` (your own shortcuts), or `"git"` (a read-only overview of the workspace the conversation is running in). Not a display switch — **any value other than `"recap"`** also derives `panelSummary: false` in `lib/index.js`, so the per-turn warm-up and the on-demand summary read both stop instead of running unseen. The rule is "not recap" rather than "is quick" so a fourth card cannot quietly bring the bill back |
+| `topCard` | `"recap"` | Which card owns the top slot: `"recap"` (the previous-turn summary), `"quick"` (your own shortcuts), or `"git"` (workspace Git overview with branch switching, commit/push, and AI self-review). Not a display switch — **any value other than `"recap"`** also derives `panelSummary: false` in `lib/index.js`, so the per-turn warm-up and the on-demand summary read both stop instead of running unseen. The rule is "not recap" rather than "is quick" so a fourth card cannot quietly bring the bill back |
 | `agentShortcuts` | `true` | Let the model suggest shortcuts into **this conversation's** grey strip: five rows, oldest replaced first, never counted against your own nineteen. Off means `create_shortcut` is not registered, the one-sentence prompt reminder stays empty, and the strip is neither read nor written; suggestions already stored are kept |
 | `showSpeedBadge` | `true` | Draw the tok/s capsule in the panel's top row. Off unmounts the badge, so `/speed` stops receiving requests entirely — no timer is left polling a number nobody draws. No host settings row; saved in `panel-prefs.json` |
 | `showActivityCard` | `true` | Draw the "代理与任务" (subagents and background jobs) card. Off unmounts it, so `/activity`, its long poll and the hover-only `/activity-stream` stop at the source. Nothing is asked before the config arrives. No host settings row; saved in `panel-prefs.json` |
@@ -72,7 +72,11 @@ The panel talks to the host over a prefix route registered at
 `/api/ui-evolve`: `GET|HEAD /panel`, `GET|HEAD /speed`, `GET /models`,
 `GET|POST /config`, `GET|POST /candidates`, `POST /propose`,
 `GET|HEAD /git` (the top card's workspace overview; read only, and only while
-that card is mounted — see **The Git card** below), `GET|HEAD /activity` (the
+that card is mounted — see **The Git card** below),
+`GET /git/branches` and `POST /git/{checkout,branch,commit-message,commit,push,review}`
+(the Git card's click-only branch, commit/push, and isolated self-review actions,
+always resolved through `workspaceFor(agent)` and never from a path in the body),
+`GET|HEAD /activity` (the
 activity card; `?after=<revision>` holds the read
 until the list moves, and `POST` accepts only `{ op: "kill", jobId }`),
 `GET|HEAD /activity-stream` (the full capped tail for one hovered or pinned
@@ -143,8 +147,28 @@ tree, what did I just commit — without becoming a Git GUI. The reading lives i
   a deletion and a binary edit open there too. On a host without that tab the
   open throws and the row falls back to the plain file preview
   (`dsh-resource://file/session/…`), and a row that has neither is a label, not a
-  dead button. A commit row copies its short hash; the footer buttons write a
-  Chinese instruction into the composer and never send it.
+  dead button. A commit row copies its short hash.
+- **Branch switching, committing, and pushing (`lib/git-actions.js`).** Clicking
+  the branch name opens a searchable local/remote branch picker and a "+ 新建分支…"
+  dialog (client and server share `git check-ref-format` validation). A dirty tree
+  requires explicit confirmation to run `git stash push -u → switch → pop`, and
+  a conflicting pop preserves the stash (`STASH_RECOVERY_REQUIRED`) instead of
+  dropping work. The footer's "提交或推送" (and "推送 N 个提交") opens a modal
+  supporting target branch selection, optional "包含未暂存变更", hand-written
+  messages or blank-to-auto-generate via `llm.prepareCall` (`400 → 800` token
+  retry on empty output, `60s` timeout), `git commit -F -` over stdin, auto
+  `push -u` when upstream is absent, and explicit partial-outcome reporting when
+  a local commit lands before a rejected push. All writes queue under a per-repo
+  `withRepoLock` with `shell: false`, `GIT_TERMINAL_PROMPT=0`, and invalidate the
+  overview cache.
+- **AI self-review (`lib/git-review.js`, `assets/codex-review-rubric.md`).**
+  Clicking "AI 自审" opens a confirmation dialog warning about token spend, then
+  starts a one-shot isolated `spawn` subagent (`!inheritsParentContext`,
+  `maxDepth: 1`, `delivery: 'parent'`, seeded with the pinned OpenAI Codex
+  review rubric `sha256: ec60e7f3…` and host-registered read-only tool
+  restrictions). It runs silently in the background without navigating away from
+  the conversation and delivers its settlement summary back to the leader when
+  finished, while `ActivityCard` tracks live progress.
 - **At 220 px.** The three rows never wrap. The column carries
   `data-narrow="true"` when it is 245 px or narrower (computed from the live
   width, not the tier), and that attribute drops the change breakdown and the file

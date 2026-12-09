@@ -7,6 +7,7 @@
 
 | 编号 | 日期 | 影响范围 | 决策 | 文件 |
 | --- | --- | --- | --- | --- |
+| D-20261209-git-actions-d7-d8 | 2026-12-09 | ui-evolve, test, scripts, docs | Git 卡实机定稿两项交互裁决：移除 AI 草稿按钮（D7）与 AI 自审二次确认+静默结算回传（D8） | [`2026-12-09-decision-git-actions-d7-d8.md`](./entries/2026-12-09-decision-git-actions-d7-d8.md) |
 | D-20261207-workflow-guards | 2026-12-07 | scripts, test, docs | 流程优化三项护栏：审查并发≤3、禁空转轮询与防死锁变异互斥锁 | [`2026-12-07-decision-workflow-guards.md`](./entries/2026-12-07-decision-workflow-guards.md) |
 | D-20261207-mutation-speed-budget | 2026-12-07 | ui-evolve, scripts, test, docs | 缩短持久化测试防抖、启用变异首败短路并增设单套件耗时预算与变异准入标准 | [`2026-12-07-decision-mutation-speed-budget.md`](./entries/2026-12-07-decision-mutation-speed-budget.md) |
 | D-20261206-ui-settings-review-redesign | 2026-12-06 | ui-evolve | 设置与候选审核界面按 docs/37 重构，并采用 D1–D4 推荐默认 | [`2026-12-06-decision-ui-settings-review-redesign.md`](./entries/2026-12-06-decision-ui-settings-review-redesign.md) |

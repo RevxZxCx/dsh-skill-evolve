@@ -30,17 +30,17 @@
 | 2026-12-09 | status | S-20261209-git-review-selfreview / implemented | 「AI 自审」：二次确认、后台静默、完成时由宿主 settlement 通知回到 leader（D8） | [`2026-12-09-status-git-review-selfreview.md`](./entries/2026-12-09-status-git-review-selfreview.md) |
 | 2026-12-09 | status | S-20261209-git-diff-view-and-brand-text / verified | Git 卡文件行改为打开宿主差异视图（含删除/二进制），并把 brand-text 误用清扫归零；真机复核通过 | [`2026-12-09-status-git-diff-view-and-brand-text.md`](./entries/2026-12-09-status-git-diff-view-and-brand-text.md) |
 | 2026-12-09 | status | S-20261209-git-actions / implemented | Git 卡分支管理、提交推送与独立 Codex 审查子代理落地（docs/43 Stage 1–4） | [`2026-12-09-status-git-actions.md`](./entries/2026-12-09-status-git-actions.md) |
+| 2026-12-09 | status | S-20261209-git-actions-wrapup / done | docs/43 Git 分支管理、提交推送与 AI 自审验收通过并完成文档收尾 | [`2026-12-09-status-git-actions-wrapup.md`](./entries/2026-12-09-status-git-actions-wrapup.md) |
 | 2026-12-09 | status | S-20261209-git-actions-live-hellojava / verified | hello-java 实机反馈：审查深度、移除 AI 按钮（D7）、提交说明可靠性与「审查中」按钮回弹 | [`2026-12-09-status-git-actions-live-hellojava.md`](./entries/2026-12-09-status-git-actions-live-hellojava.md) |
 | 2026-12-09 | review | R-20261209-git-diff-view-and-brand-text / closed | 差异视图与强调色修复独立审查：3 单元 0 findings / 全部 VERDICT correct | [`2026-12-09-review-git-diff-view-and-brand-text.md`](./entries/2026-12-09-review-git-diff-view-and-brand-text.md) |
 | 2026-12-09 | review | R-20261209-git-actions / closed | docs/43 Stage 1–4 独立审查：8 单元，1 P1 + 12 P2 全修，7 条 P3 只记 | [`2026-12-09-review-git-actions.md`](./entries/2026-12-09-review-git-actions.md) |
 | 2026-12-09 | defect | DEF-20261209-git-monitor-column-vanished / fixed | 打开会话后监控列显示一秒即消失（React | [`2026-12-09-defect-git-monitor-column-vanished.md`](./entries/2026-12-09-defect-git-monitor-column-vanished.md) |
 | 2026-12-09 | defect | DEF-20261209-git-diff-view-and-brand-text / verified | Git 卡文件行只开纯文件预览（删除/二进制不可点）、提交 SHA 在真实皮肤下白字白底 | [`2026-12-09-defect-git-diff-view-and-brand-text.md`](./entries/2026-12-09-defect-git-diff-view-and-brand-text.md) |
 | 2026-12-09 | defect | DEF-20261209-git-actions-guard-audit / fixed | f289cbb 复审：P0 残留 setDraftNote、P1 工具限制整表被拒且超时不停止子代理，另有 6 条 P2 | [`2026-12-09-defect-git-actions-guard-audit.md`](./entries/2026-12-09-defect-git-actions-guard-audit.md) |
+| 2026-12-09 | decision | D-20261209-git-actions-d7-d8 / applied | Git 卡实机定稿两项交互裁决：移除 AI 草稿按钮（D7）与 AI 自审二次确认+静默结算回传（D8） | [`2026-12-09-decision-git-actions-d7-d8.md`](./entries/2026-12-09-decision-git-actions-d7-d8.md) |
 | 2026-12-08 | status | S-20261208-topcard-git-overview / done | 顶栏 Git 工作区概览实施完成并通过真机验收（总结/快捷/Git 三段互斥 + 按需只读 /git） | [`2026-12-08-status-topcard-git-overview.md`](./entries/2026-12-08-status-topcard-git-overview.md) |
 | 2026-12-08 | status | S-20261208-activity-progress-v2-wrapup / done | docs/39 后台进度扩展与活动卡常驻二轮验收与文档收尾 | [`2026-12-08-status-activity-progress-v2-wrapup.md`](./entries/2026-12-08-status-activity-progress-v2-wrapup.md) |
 | 2026-12-08 | status | S-20261208-activity-host-alignment / verified | 活动卡前台/后台准入对齐宿主 JobListAction：removed 即删、显式后台免防抖、冷回填按标记过滤 | [`2026-12-08-status-activity-host-alignment.md`](./entries/2026-12-08-status-activity-host-alignment.md) |
-| 2026-12-08 | status | S-20261208-activity-bg-progress-fifo10 / verified | 活动卡整行背景进度与 FIFO=10 已实施并通过宿主重启后的 remote-web-ui 真机验收 | [`2026-12-08-status-activity-bg-progress-fifo10.md`](./entries/2026-12-08-status-activity-bg-progress-fifo10.md) |
-| 2026-12-08 | review | R-20261208-topcard-git-overview / closed | docs/42 顶栏 Git 工作区概览独立审查：首轮 1 P1 + 4 P2，delta 复核全部 fixed，0 新增 P0/P1 | [`2026-12-08-review-topcard-git-overview.md`](./entries/2026-12-08-review-topcard-git-overview.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
