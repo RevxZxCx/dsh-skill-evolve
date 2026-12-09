@@ -5974,7 +5974,6 @@ function openQuickUrl(value) {
             }
             if (answer?.available !== false) lastGood.current = answer
             setModel({ value: answer, note: '' })
-            setDraftNote('')
             schedule(GIT_POLL_MS)
           } catch (failure) {
             if (live === false || ticket !== request.current) return
@@ -6070,6 +6069,25 @@ function openQuickUrl(value) {
         if (flashTimer.current !== null) clearTimeout(flashTimer.current)
       }, [])
 
+      // A different conversation is a different repository and a different
+      // review. A dialog left open from the last one would show its branch list
+      // and its draft under the new name, and "审查中…" would name a child of the
+      // other session.
+      React.useEffect(() => {
+        setPanel(null)
+        setPendingSwitch(null)
+        setBranches(undefined)
+        setBranchQuery('')
+        setMessage('')
+        setDraftedMessage('')
+        setNewBranch('')
+        setReviewLive(null)
+        setPanelError('')
+        setWrite('')
+        setFlash('')
+        if (flashTimer.current !== null) { clearTimeout(flashTimer.current); flashTimer.current = null }
+      }, [sessionId])
+
       const say = (text) => {
         setFlash(text)
         if (flashTimer.current !== null) clearTimeout(flashTimer.current)
@@ -6093,7 +6111,10 @@ function openQuickUrl(value) {
         const timer = setTimeout(async () => {
           try {
             const answer = await call(`/git/branches?agent=${encodeURIComponent(sessionId)}&q=${encodeURIComponent(branchQuery)}`)
-            if (live === true) setBranches(answer)
+            if (live !== true) return
+            // A refusal is a 200 with `ok:false` inside the payload, not a thrown
+            // error, so it has to be kept to be shown.
+            setBranches(answer?.ok === false ? { ok: false, error: String(answer.error ?? '读取分支列表失败。') } : answer)
           } catch (failure) {
             if (live === true) setPanelError(String(failure?.message ?? failure))
           }
@@ -6224,14 +6245,31 @@ function openQuickUrl(value) {
       if ((Number(counts.untracked) || 0) > 0) parts.push(`新增 ${Number(counts.untracked)}`)
       const latest = commits[0]
 
+      // Point the right sidebar at a running review. The resource view is the
+      // first choice; a host whose sidebar refuses the resource still has the
+      // adopted conversation, so the fallback is a real second path rather than
+      // an `else` on the same condition.
+      const focusReview = (live) => {
+        let opened = false
+        if (typeof openResource === 'function' && typeof live?.uri === 'string') {
+          try {
+            openResource(live.uri, { kind: 'subagentchat', preferNewPane: true })
+            opened = true
+          } catch {
+            /* the sidebar refused this resource; try the conversation below */
+          }
+        }
+        if (opened === false && typeof openSession === 'function' && live?.address !== undefined && live?.address !== null) {
+          try { openSession(live.address) } catch { /* no adopted conversation either */ }
+        }
+      }
+
       const startReview = async () => {
         if (write !== '' || sessionId === '') return
         if (reviewLive !== null) {
           // Already running: focus the view again rather than paying for a second
           // child. The engine answers the same request idempotently.
-          if (typeof openResource === 'function' && typeof reviewLive.uri === 'string') {
-            try { openResource(reviewLive.uri, { kind: 'subagentchat', preferNewPane: true }) } catch { /* no adopted conversation */ }
-          }
+          focusReview(reviewLive)
           return
         }
         setWrite('review')
@@ -6239,12 +6277,9 @@ function openQuickUrl(value) {
         try {
           const answer = await gitAction('review', { agent: sessionId })
           if (answer?.ok === false) { fail(String(answer.error ?? '无法启动审查')); return }
-          setReviewLive({ childId: answer.childId, uri: answer.uri })
-          if (typeof openResource === 'function' && typeof answer.uri === 'string') {
-            try { openResource(answer.uri, { kind: 'subagentchat', preferNewPane: true }) } catch { /* sidebar refuses */ }
-          } else if (typeof openSession === 'function' && answer.address !== undefined) {
-            try { openSession(answer.address) } catch { /* same */ }
-          }
+          const live = { childId: answer.childId, uri: answer.uri, address: answer.address }
+          setReviewLive(live)
+          focusReview(live)
           if (answer.alreadyRunning === true) say('该会话已有审查在运行，已为你打开')
         } catch (failure) {
           fail(String(failure?.message ?? failure))
@@ -6354,6 +6389,9 @@ function openQuickUrl(value) {
         try {
           const answer = await gitAction('push', { agent: sessionId })
           if (answer?.ok === false) { fail(String(answer.error ?? '推送失败')); return }
+          // The push can be pressed from the commit dialog as well as the footer;
+          // a dialog left open would cover the card and the confirmation.
+          if (panel !== null) setPanel(null)
           props.onChanged?.()
           say(answer.setUpstream === true ? '已推送并设置上游' : '已推送')
         } catch (failure) {
@@ -6557,7 +6595,10 @@ function openQuickUrl(value) {
                 onChange: (event) => setBranchQuery(String(event?.target?.value ?? '')),
               }, 'q'),
               panelError === '' ? null : jsx('p', { className: 'dsse-git-error', children: panelError }),
-              rowsForPicker.length === 0 ? jsx('p', { className: 'dsse-git-hint', children: branches === undefined ? '正在读取分支…' : '没有匹配的分支' }) : null,
+              branches?.ok === false ? jsx('p', { className: 'dsse-git-error', children: String(branches.error ?? '读取分支列表失败。') }) : null,
+              branches?.ok !== false && pickerRows.length === 0
+                ? jsx('p', { className: 'dsse-git-hint', children: branches === undefined ? '正在读取分支…' : '没有匹配的分支' })
+                : null,
               ...pickerRows.map((row) => jsxs('div', {
                 className: 'dsse-git-branch-row',
                 'data-current': row.current === true ? 'true' : 'false',

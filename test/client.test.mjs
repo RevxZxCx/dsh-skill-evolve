@@ -10226,6 +10226,10 @@ const gitOverviewPayload = {
   check('and did not force a refresh for a first read', String(gitCalls[0] ?? '').includes('refresh=1') === false, String(gitCalls[0]))
 
   const shown = textOf(tree)
+  // A successful read must leave the card with its data, not with the failure
+  // note: a leftover `setDraftNote` call threw *after* `setModel` and dropped
+  // every answer into the catch, so the card always said "状态暂时读不到".
+  check('a successful read leaves no failure note', shown.includes('状态暂时读不到') === false, shown.slice(0, 200))
   check('the repository name is on the first line', shown.includes('demo'), shown.slice(0, 240))
   check('the branch is on the second line', shown.includes('master'), shown.slice(0, 240))
   check('a local checkout is labelled as one', shown.includes('本地') && shown.includes('Worktree') === false, shown.slice(0, 240))
@@ -10309,6 +10313,86 @@ const gitOverviewPayload = {
 }
 
 {
+  // A branch refusal carries the engine's own sentence; it is not the same thing
+  // as a search that matched nothing.
+  const instance = boot({
+    routes: {
+      ...topRoutes('git', quickPayload),
+      '/api/ui-evolve/git': () => ({ ok: true, data: gitOverviewPayload }),
+      '/api/ui-evolve/git/branches': () => ({ ok: true, data: { ok: false, error: 'BRANCHES-NOPE' } }),
+    },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const card = await instance.renderer.deepRender(instance.seat('cards'))
+  firstByClass(card, 'dsse-git-branch-btn')?.props?.onClick({ currentTarget: { dataset: {} } })
+  await settle()
+  await instance.renderer.deepRender(instance.seat('cards'))
+  for (const entry of instance.timers.filter((row) => row.cleared === false && row.ms === 0)) entry.fn()
+  await settle()
+  const refused = await instance.renderer.deepRender(instance.seat('cards'))
+  check('a branch refusal is shown with the engine sentence', textOf(refused).includes('BRANCHES-NOPE'), textOf(refused).slice(0, 200))
+  check('and is not reported as an empty search', textOf(refused).includes('没有匹配的分支') === false, textOf(refused).slice(0, 200))
+}
+
+{
+  // A query that matches nothing shows the empty state. The check used to read
+  // the unfiltered list, so the line never appeared for a typed search.
+  const instance = boot({
+    routes: {
+      ...topRoutes('git', quickPayload),
+      '/api/ui-evolve/git': () => ({ ok: true, data: gitOverviewPayload }),
+      '/api/ui-evolve/git/branches': () => ({ ok: true, data: { ok: true, current: 'main', locals: [{ name: 'main', ref: 'refs/heads/main', current: true, upstream: '', oid: 'aaaaaaa' }], remotes: [] } }),
+    },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const card = await instance.renderer.deepRender(instance.seat('cards'))
+  firstByClass(card, 'dsse-git-branch-btn')?.props?.onClick({ currentTarget: { dataset: {} } })
+  await settle()
+  await instance.renderer.deepRender(instance.seat('cards'))
+  for (const entry of instance.timers.filter((row) => row.cleared === false && row.ms === 0)) entry.fn()
+  await settle()
+  const opened = await instance.renderer.deepRender(instance.seat('cards'))
+  const search = treeNodes(opened).find((node) => node.props?.['aria-label'] === '搜索分支')
+  search?.props?.onChange({ target: { value: 'zzz' } })
+  await settle()
+  for (const entry of instance.timers.filter((row) => row.cleared === false && row.ms === 200)) entry.fn()
+  await settle()
+  const empty = await instance.renderer.deepRender(instance.seat('cards'))
+  check('a search with no match says so', textOf(empty).includes('没有匹配的分支'), textOf(empty).slice(0, 200))
+}
+
+{
+  // A host whose sidebar refuses the review resource still has the adopted
+  // conversation. Writing the fallback as `else if` on the *resource* condition
+  // made it dead: the try block swallows the refusal and the else never runs.
+  const sessions = []
+  const instance = boot({
+    routes: {
+      ...topRoutes('git', quickPayload),
+      '/api/ui-evolve/git': () => ({ ok: true, data: gitOverviewPayload }),
+      '/api/ui-evolve/git/review': () => ({
+        ok: true,
+        data: { ok: true, alreadyRunning: false, childId: 'child-9', uri: 'dsh-resource://subagentchat/session/child-9?parent=session-a&mode=spawn', address: { parentSessionId: 'session-a', childSessionId: 'child-9', mode: 'spawn' } },
+      }),
+    },
+    sidebarThrows: true,
+    uiWorkspace: { openSession: (address) => sessions.push(address) },
+  })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const card = await instance.renderer.deepRender(instance.seat('cards'))
+  firstByClass(card, 'dsse-git-act')?.props?.onClick({ currentTarget: { dataset: {} } })
+  await settle()
+  check('a refused review resource falls back to the conversation', sessions.length === 1 && sessions[0]?.childSessionId === 'child-9', JSON.stringify(sessions))
+}
+
+
+{
   // A refusal raised from the footer has no dialog to render it. Without a line
   // of its own the button simply stops spinning and nothing is explained.
   const routes = {
@@ -10346,9 +10430,10 @@ const gitOverviewPayload = {
   const dialog = await instance.renderer.deepRender(instance.seat('cards'))
   firstByClass(dialog, 'dsse-git-ghost')?.props?.onClick()
   await settle()
-  await instance.renderer.deepRender(instance.seat('cards'))
+  const afterPush = await instance.renderer.deepRender(instance.seat('cards'))
   const refreshed = reads.filter((url) => url.includes('refresh=1'))
   check('a landed push re-reads the card with a forced refresh', refreshed.length === 1, JSON.stringify(reads))
+  check('and closes the dialog it was pressed in', byClass(afterPush, 'dsse-git-dialog').length === 0, textOf(afterPush).slice(0, 160))
 }
 
 {

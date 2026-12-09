@@ -31,7 +31,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 
 /** Local writes (checkout, stash, commit) get this long. */
@@ -57,6 +57,9 @@ export const MAX_UNTRACKED_FILES = 10
 
 /** Lines quoted from each untracked file. */
 export const MAX_UNTRACKED_LINES = 20
+
+/** An untracked file bigger than this is not opened for the model. */
+export const MAX_UNTRACKED_BYTES = 64 * 1024
 
 /** A branch name longer than this is not one a person typed. */
 export const MAX_BRANCH_NAME = 200
@@ -635,7 +638,10 @@ export class GitActions {
    */
   async collectCommitContext(cwd, includeUnstaged) {
     const limits = { read: true, timeoutMs: 2500 }
-    const status = await this.git(cwd, ['status', '--porcelain=v1', '-uall'], limits)
+    // `core.quotepath=false` keeps a Chinese or emoji path literal instead of the
+    // C-style escapes git prints by default: the escaped form does not exist on
+    // disk, so an untracked file with such a name was silently skipped.
+    const status = await this.git(cwd, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '-uall'], limits)
     const lines = status.ok === true ? status.stdout.split(/\r?\n/u).filter((line) => line.length > 0) : []
     const stagedDiff = await this.git(cwd, ['diff', '--cached', '--stat', '--patch', '--unified=2'], limits)
     const unstagedDiff = includeUnstaged === true
@@ -653,6 +659,10 @@ export class GitActions {
       for (const path of paths) {
         const absolute = isAbsolute(path) === true ? path : join(cwd, path)
         try {
+          // A lockfile or a generated bundle is not context; reading it whole is
+          // how a commit-message draft turns into a memory spike.
+          const info = await stat(absolute)
+          if (info.isFile() !== true || info.size > MAX_UNTRACKED_BYTES) continue
           const content = await readFile(absolute, 'utf8')
           excerpts.push(`${path}:\n${content.split(/\r?\n/u).slice(0, MAX_UNTRACKED_LINES).join('\n')}`)
         } catch {
@@ -769,8 +779,15 @@ export class GitActions {
     const root = await this.repoRootOf(cwd)
     return this.withRepoLock(root, async () => {
       let branch = ''
-      const head = await this.git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], { read: true })
-      const current = head.ok === true ? head.stdout.trim() : ''
+      // `symbolic-ref` names the branch even before the first commit, where
+      // `rev-parse --abbrev-ref HEAD` exits 128 and reads as a detached HEAD —
+      // which used to refuse the very first commit in a fresh repository.
+      const symbolic = await this.git(cwd, ['symbolic-ref', '--short', '-q', 'HEAD'], { read: true })
+      let current = symbolic.ok === true ? symbolic.stdout.trim() : ''
+      if (current.length === 0) {
+        const head = await this.git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], { read: true })
+        current = head.ok === true ? head.stdout.trim() : ''
+      }
       if (current === 'HEAD' || current.length === 0) {
         if (targetMode !== 'new') return { ok: false, code: 'DETACHED_HEAD', error: '当前处于游离 HEAD，请先切换到分支或新建分支。' }
       }
@@ -870,8 +887,12 @@ export class GitActions {
    * @returns {Promise<object>} the result.
    */
   async pushBranchLocked(cwd, _options) {
-    const head = await this.git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], { read: true })
-    const branch = head.ok === true ? head.stdout.trim() : ''
+    const symbolic = await this.git(cwd, ['symbolic-ref', '--short', '-q', 'HEAD'], { read: true })
+    let branch = symbolic.ok === true ? symbolic.stdout.trim() : ''
+    if (branch.length === 0) {
+      const head = await this.git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], { read: true })
+      branch = head.ok === true ? head.stdout.trim() : ''
+    }
     if (branch === 'HEAD' || branch.length === 0) {
       return { ok: false, code: 'DETACHED_HEAD', error: '当前处于游离 HEAD，无法推送。' }
     }
@@ -882,12 +903,14 @@ export class GitActions {
     const hasUpstream = upstream.ok === true && upstream.stdout.trim().length > 0
     let args = ['push']
     let setUpstream = false
+    let remoteName = ''
     if (hasUpstream === false) {
       const remotes = await this.git(cwd, ['remote'], { read: true })
       const names = remotes.ok === true ? remotes.stdout.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean) : []
       if (names.length === 0) return { ok: false, code: 'NO_REMOTE', error: '仓库没有配置任何远端。' }
       const remote = names.includes('origin') === true ? 'origin' : (names.length === 1 ? names[0] : '')
       if (remote.length === 0) return { ok: false, code: 'NO_REMOTE', error: '存在多个远端但无法确定推送目标，请先设置 upstream。' }
+      remoteName = remote
       args = ['push', '-u', remote, branch]
       setUpstream = true
     }
@@ -900,7 +923,10 @@ export class GitActions {
     return {
       ok: true,
       branch,
-      upstream: hasUpstream === true ? upstream.stdout.trim() : '',
+      // Right after `push -u` the branch has an upstream; reporting an empty
+      // string made the card say "pushed" while the next push still had nothing
+      // to compare against.
+      upstream: hasUpstream === true ? upstream.stdout.trim() : (setUpstream === true ? `${remoteName}/${branch}` : ''),
       setUpstream,
     }
   }

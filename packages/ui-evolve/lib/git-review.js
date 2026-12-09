@@ -86,6 +86,50 @@ export const DENY_TOOLS = Object.freeze([
   'propose_skill',
 ])
 
+/**
+ * The subset of {@link DENY_TOOLS} this host actually has registered.
+ *
+ * `tools.restrict({ deny })` validates every name against the host's registry and
+ * throws on the first unknown one — all or nothing. Sending the full list on a
+ * host that does not ship the expert / skill / delegation tools therefore
+ * disabled **nothing**, leaving `write`, `edit` and `apply_patch` open. Probing
+ * the child's own registry first (then the root service) keeps the list to names
+ * the host knows, so the restriction actually lands.
+ *
+ * @param {any} scoped - the child's `agent.ctx.tools`, if any.
+ * @param {any} root - the host's root `tools` service, if the route could read it.
+ * @param {any} agent - the child, passed through to scoped lookups.
+ * @returns {string[]|null} the deny list to send, or `null` when the host offers
+ *   no way to ask which tools exist.
+ */
+export function restrictableDeny(scoped, root, agent) {
+  let asked = false
+  const known = (source, name) => {
+    if (source === undefined || source === null) return undefined
+    try {
+      if (typeof source.registered === 'function') {
+        asked = true
+        return source.registered(name, agent) === true
+      }
+      if (typeof source.get === 'function') {
+        asked = true
+        const found = source.get(name, agent)
+        return found !== undefined && found !== null
+      }
+    } catch {
+      return undefined
+    }
+    return undefined
+  }
+  const deny = []
+  for (const name of DENY_TOOLS) {
+    const inChild = known(scoped, name)
+    const inRoot = inChild === undefined ? known(root, name) : undefined
+    if (inChild === true || inRoot === true) deny.push(name)
+  }
+  return asked === true ? deny : null
+}
+
 /** The persona section the Host's own prompt assembly reads first. */
 const PERSONA_SECTION = 'deployment:persona-prefix'
 const PERSONA_ORDER_NAME = 'DEPLOYMENT_PERSONA_PREFIX'
@@ -216,7 +260,34 @@ export class GitReview {
     const uri = reviewUri(childId, agentId)
     const address = { parentSessionId: agentId, childSessionId: childId, mode: 'spawn' }
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs)
+    // The signal only cancels the *pre-publication* phase. Once the child exists,
+    // the host stops it through `activation.dispose()`; a timeout or a plugin
+    // teardown that only aborts the signal leaves a review running (and billing)
+    // with nobody watching it.
+    let activationDispose = undefined
+    // The record currently owning the slot. `kill` frees the slot as well as
+    // stopping the child, so a timeout does not leave a running review that the
+    // next click answers with `alreadyRunning` for ever.
+    let current = null
+    const kill = () => {
+      clearTimeout(timer)
+      try {
+        controller.abort()
+      } catch {
+        /* already aborted */
+      }
+      if (current !== null && this.active.get(agentId) === current) this.active.delete(agentId)
+      if (typeof activationDispose === 'function') {
+        const dispose = activationDispose
+        activationDispose = undefined
+        try {
+          Promise.resolve(dispose()).catch(() => {})
+        } catch {
+          /* the host's own cleanup is best effort */
+        }
+      }
+    }
+    const timer = setTimeout(kill, this.timeoutMs)
     if (typeof timer?.unref === 'function') timer.unref()
     const reserved = {
       childId,
@@ -225,15 +296,9 @@ export class GitReview {
       startedAt: Date.now(),
       controller,
       starting: true,
-      dispose: () => {
-        clearTimeout(timer)
-        try {
-          controller.abort()
-        } catch {
-          /* already aborted */
-        }
-      },
+      dispose: kill,
     }
+    current = reserved
     this.active.set(agentId, reserved)
     const release = () => {
       if (this.active.get(agentId) === reserved) this.active.delete(agentId)
@@ -307,6 +372,7 @@ export class GitReview {
       dispose: reserved.dispose,
     }
     this.active.set(agentId, record)
+    current = record
 
     try {
       const isFlatSpec = typeof subagents.rootOf === 'function'
@@ -325,6 +391,11 @@ export class GitReview {
         ...(isFlatSpec ? baseTask : { request: baseTask }),
       })
       stopHooks()
+      // The child is published now, so only the host's own handle can stop it.
+      // `kill` reads this binding, which is what makes the timeout and the plugin
+      // teardown reach a running review instead of only the request that started it.
+      activationDispose = typeof activation?.dispose === 'function' ? activation.dispose : undefined
+      if (controller.signal.aborted === true) kill()
       // Not awaited: the HTTP answer must not wait for a review to finish. The
       // table is cleaned when the child settles, which is also when the activity
       // card's row reaches its own terminal state.
@@ -332,10 +403,7 @@ export class GitReview {
         .catch((error) => this.log(`git-review ${childId}:`, error?.message ?? error))
         .finally(() => {
           if (this.active.get(agentId) === record) this.active.delete(agentId)
-          clearTimeout(timer)
-          Promise.resolve(activation?.dispose)
-            .then((dispose) => (typeof dispose === 'function' ? dispose() : undefined))
-            .catch(() => {})
+          kill()
         })
       return {
         ok: true,
@@ -349,7 +417,7 @@ export class GitReview {
       }
     } catch (error) {
       stopHooks()
-      clearTimeout(timer)
+      kill()
       if (this.active.get(agentId) === record) this.active.delete(agentId)
       this.log('git-review: startActivation failed:', error?.message ?? error)
       return { ok: false, code: 'START_FAILED', error: `启动审查子代理失败：${error?.message ?? error}` }
@@ -395,8 +463,18 @@ export class GitReview {
       if (tools !== undefined) this.log('git-review: the child has no scoped tools service; the persona carries the read-only rule')
       return
     }
+    const probed = restrictableDeny(target, tools, agent)
+    if (probed !== null && probed.length === 0) {
+      // A strict host and an empty registry: sending a name it does not know
+      // would throw and disable nothing, so the persona is the only guard left.
+      this.log('git-review: no restictable tool was found; the persona carries the read-only rule')
+      return
+    }
     try {
-      target.restrict({ deny: [...DENY_TOOLS] })
+      // `null` means the host offers no way to ask which tools exist; the full
+      // list is the only attempt available there, and a host that rejects it says
+      // so in the catch rather than silently running unguarded.
+      target.restrict({ deny: probed === null ? [...DENY_TOOLS] : probed })
     } catch (error) {
       this.log('git-review: could not restrict tools:', error?.message ?? error)
     }

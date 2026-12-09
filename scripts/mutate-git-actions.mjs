@@ -246,6 +246,30 @@ const mutations = [
     to: '        return { ok: false, code: pushed.code ?? \'PUSH_FAILED\', error: pushed.error ?? \'推送失败。\' }',
     why: 'reporting the whole operation as failed after the commit landed invites a second commit for changes that are already in the history',
   },
+  {
+    file: actions,
+    suites: engine,
+    label: 'a fresh repository is read as a detached HEAD',
+    from: "      const symbolic = await this.git(cwd, ['symbolic-ref', '--short', '-q', 'HEAD'], { read: true })\n      let current = symbolic.ok === true ? symbolic.stdout.trim() : ''",
+    to: "      let current = ''",
+    why: '`rev-parse --abbrev-ref HEAD` exits 128 before the first commit, so the first commit in a new repository is refused as if HEAD were detached',
+  },
+  {
+    file: review,
+    suites: subagent,
+    label: 'the deny list ignores what the host has registered',
+    from: '  return asked === true ? deny : null',
+    to: '  return [...DENY_TOOLS]',
+    why: 'the host rejects the whole restrict call on the first unknown name, so an unfiltered list disables nothing — every writing tool stays open',
+  },
+  {
+    file: review,
+    suites: subagent,
+    label: 'a published review outlives its timeout',
+    from: "      activationDispose = typeof activation?.dispose === 'function' ? activation.dispose : undefined",
+    to: '      activationDispose = undefined',
+    why: 'the signal only cancels publication; without the host handle a 180 s timeout leaves the child running and billing with nobody watching it',
+  },
 ]
 
 // Baseline first: a suite that already fails turns every mutation into a false

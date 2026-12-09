@@ -31,6 +31,7 @@
 | 2026-12-09 | review | R-20261209-git-actions / closed | docs/43 Stage 1–4 独立审查：8 单元，1 P1 + 12 P2 全修，7 条 P3 只记 | [`2026-12-09-review-git-actions.md`](./entries/2026-12-09-review-git-actions.md) |
 | 2026-12-09 | defect | DEF-20261209-git-monitor-column-vanished / fixed | 打开会话后监控列显示一秒即消失（React | [`2026-12-09-defect-git-monitor-column-vanished.md`](./entries/2026-12-09-defect-git-monitor-column-vanished.md) |
 | 2026-12-09 | defect | DEF-20261209-git-diff-view-and-brand-text / verified | Git 卡文件行只开纯文件预览（删除/二进制不可点）、提交 SHA 在真实皮肤下白字白底 | [`2026-12-09-defect-git-diff-view-and-brand-text.md`](./entries/2026-12-09-defect-git-diff-view-and-brand-text.md) |
+| 2026-12-09 | defect | DEF-20261209-git-actions-guard-audit / fixed | f289cbb 复审：P0 残留 setDraftNote、P1 工具限制整表被拒且超时不停止子代理，另有 6 条 P2 | [`2026-12-09-defect-git-actions-guard-audit.md`](./entries/2026-12-09-defect-git-actions-guard-audit.md) |
 | 2026-12-08 | status | S-20261208-topcard-git-overview / done | 顶栏 Git 工作区概览实施完成并通过真机验收（总结/快捷/Git 三段互斥 + 按需只读 /git） | [`2026-12-08-status-topcard-git-overview.md`](./entries/2026-12-08-status-topcard-git-overview.md) |
 | 2026-12-08 | status | S-20261208-activity-progress-v2-wrapup / done | docs/39 后台进度扩展与活动卡常驻二轮验收与文档收尾 | [`2026-12-08-status-activity-progress-v2-wrapup.md`](./entries/2026-12-08-status-activity-progress-v2-wrapup.md) |
 | 2026-12-08 | status | S-20261208-activity-host-alignment / verified | 活动卡前台/后台准入对齐宿主 JobListAction：removed 即删、显式后台免防抖、冷回填按标记过滤 | [`2026-12-08-status-activity-host-alignment.md`](./entries/2026-12-08-status-activity-host-alignment.md) |
@@ -39,7 +40,6 @@
 | 2026-12-08 | review | R-20261208-activity-host-alignment / closed | docs/40 方案 B 独立审查：0 P0/P1、2 P2 修复，delta 复核 CONFIRMED | [`2026-12-08-review-activity-host-alignment.md`](./entries/2026-12-08-review-activity-host-alignment.md) |
 | 2026-12-08 | review | R-20261208-activity-bg-progress-fifo10 / closed | docs/41 整行背景进度与 FIFO=10 独立审查：0 findings / PASS | [`2026-12-08-review-activity-bg-progress-fifo10.md`](./entries/2026-12-08-review-activity-bg-progress-fifo10.md) |
 | 2026-12-08 | defect | DEF-20261208-git-card-acceptance / verified | 验收反馈 1 P0 + 4 P2：container-type 捕获 fixed 浮层、冷却答案清空快照、移动重命名丢计数、rebase 误报 merge、SSE 不联动 Git 卡 | [`2026-12-08-defect-git-card-acceptance.md`](./entries/2026-12-08-defect-git-card-acceptance.md) |
-| 2026-12-07 | status | S-20261207-workflow-guards / done | 流程优化三项护栏落地（审查并发≤3、禁空转轮询、防死锁 .mutate.lock）并收尾推送 | [`2026-12-07-status-workflow-guards.md`](./entries/2026-12-07-status-workflow-guards.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

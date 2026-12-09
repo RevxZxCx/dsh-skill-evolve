@@ -207,7 +207,7 @@ async function initRepo(prefix) {
   // to prevent.
   const exec = async (file, args) => {
     if (args.includes('--show-toplevel')) return { stdout: '/repo', stderr: '' }
-    if (args[0] === 'status') throw Object.assign(new Error('killed'), { killed: true, code: 'ETIMEDOUT' })
+    if (args.includes('status')) throw Object.assign(new Error('killed'), { killed: true, code: 'ETIMEDOUT' })
     return { stdout: '', stderr: '' }
   }
   const actions = createGitActions({ execFile: exec })
@@ -219,7 +219,7 @@ async function initRepo(prefix) {
   // The patch is context, not proof. A generated file over the buffer ceiling makes
   // `diff` fail while the index is full; the status is what says that.
   const exec = async (file, args) => {
-    if (args[0] === 'status') return { stdout: 'M  a.txt\n', stderr: '' }
+    if (args.includes('status')) return { stdout: 'M  a.txt\n', stderr: '' }
     if (args[0] === 'diff') throw Object.assign(new Error('too big'), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' })
     if (args[0] === 'log') return { stdout: 'old commit', stderr: '' }
     return { stdout: '', stderr: '' }
@@ -349,7 +349,7 @@ async function initRepo(prefix) {
   equal('and no commit command ran', calls.some((args) => args[0] === 'commit'), false)
 
   const dirtyExec = async (file, args) => {
-    if (args[0] === 'status') return { stdout: 'M  a.txt\n?? b.txt\n', stderr: '' }
+    if (args.includes('status')) return { stdout: 'M  a.txt\n?? b.txt\n', stderr: '' }
     if (args.includes('--cached')) return { stdout: 'diff --git a/a.txt\n+next\n', stderr: '' }
     if (args[0] === 'diff') return { stdout: '', stderr: '' }
     if (args[0] === 'log') return { stdout: 'older subject', stderr: '' }
@@ -439,6 +439,19 @@ for (const dir of dirs) {
   } catch {
     /* a leftover temp dir is not worth failing a run over */
   }
+}
+
+{
+  // A fresh repository has no commit yet. `rev-parse --abbrev-ref HEAD` exits 128
+  // there and used to read as a detached HEAD, refusing the very first commit.
+  const dir = sandbox('dsse-ga-unborn-')
+  sh(dir, 'init', '-q', '-b', 'main')
+  await writeFile(join(dir, 'first.txt'), 'one\n', 'utf8')
+  const actions = createGitActions()
+  const first = await actions.commitChanges({ cwd: dir, targetMode: 'current', message: 'feat: first', includeUnstaged: true, push: false })
+  equal('the first commit of a fresh repository lands', first.ok, true)
+  equal('and names its branch', first.branch, 'main')
+  check('and reports a short sha', /^[0-9a-f]{7}$/u.test(String(first.sha)), String(first.sha))
 }
 
 console.log(`${passed} passed, ${failed} failed`)

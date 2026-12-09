@@ -30,6 +30,7 @@ import {
   createGitReview,
   hasSomethingToReview,
   loadRubric,
+  restrictableDeny,
   reviewUri,
 } from '../packages/ui-evolve/lib/git-review.js'
 
@@ -219,7 +220,12 @@ const cleanOverview = async () => ({ available: true, isRepo: true, counts: { di
         getSectionOrder: () => 0,
         section: (spec) => sections.push(spec),
       },
-      tools: { restrict: (spec) => restrictions.push(spec) },
+      tools: {
+        // The host validates every deny name against its registry, so the fake
+        // has one: a name it does not know is a name `restrict` would throw on.
+        registered: (name) => DENY_TOOLS.includes(name),
+        restrict: (spec) => restrictions.push(spec),
+      },
     },
   })
   hook?.handler({ agent: fakeAgent('someone-else') })
@@ -231,6 +237,33 @@ const cleanOverview = async () => ({ available: true, isRepo: true, counts: { di
   equal('and its write tools are denied', restrictions[0]?.deny?.includes('write'), true)
   equal('along with delegation', restrictions[0]?.deny?.includes('subagent'), true)
   equal('the deny list is the documented one', restrictions[0]?.deny?.length, DENY_TOOLS.length)
+}
+
+{
+  // The host's `restrict` rejects the whole call when any name is unknown, so the
+  // engine must send only the tools that exist. An unconditional 15-name list on
+  // a host without the expert/skill tools disabled nothing at all.
+  const known = new Set(['write', 'edit', 'subagent'])
+  const sent = []
+  const strict = {
+    registered: (name) => known.has(name),
+    restrict: (spec) => {
+      const unknown = spec.deny.filter((name) => known.has(name) === false)
+      if (unknown.length > 0) throw new Error(`tools.restrict() names unknown global tools: ${unknown.join(', ')}`)
+      sent.push(spec)
+    },
+  }
+  equal('only the registered tools are denied', restrictableDeny(strict, undefined, {}).join(','), 'write,edit,subagent')
+  equal('a host with no registry says so', restrictableDeny({ restrict: () => {} }, undefined, {}), null)
+
+  const { review } = harness()
+  review.restrictTools({ id: 'child-1', ctx: { tools: strict } }, undefined)
+  equal('a strict host receives one filtered call', sent.length, 1)
+  equal('and the call is accepted, not thrown on', sent[0]?.deny?.includes('write'), true)
+  equal('with nothing the host does not know', sent[0]?.deny?.some((name) => known.has(name) === false), false)
+  const noRegistry = []
+  review.restrictTools({ id: 'child-2', ctx: { tools: { restrict: (spec) => noRegistry.push(spec) } } }, undefined)
+  equal('an unknown registry still gets the documented list', noRegistry[0]?.deny?.length, DENY_TOOLS.length)
 }
 
 {
@@ -268,18 +301,37 @@ const cleanOverview = async () => ({ available: true, isRepo: true, counts: { di
 {
   // The plugin teardown must stop what is running.
   const aborted = []
+  const stopped = []
   const review = createGitReview({ rubric: () => 'RUBRIC', newId: () => 'child-z' })
   const subagents = {
     startActivation: async (spec) => {
       spec.signal.addEventListener('abort', () => aborted.push(spec.childId))
-      return { result: new Promise(() => {}), dispose: async () => {} }
+      // The signal only cancels publication; a published child stops through
+      // the host's own dispose handle.
+      return { result: new Promise(() => {}), dispose: async () => stopped.push(spec.childId) }
     },
     getProvider: () => ({ inheritsParentContext: false }),
   }
   await review.start({ agentId: 'p1', parent: { id: 'p1' }, subagents, cwd: '/r', readOverview: dirtyOverview })
   review.dispose()
   check('dispose aborts the running child', aborted.includes('child-z'), JSON.stringify(aborted))
+  check('and stops the published child through the host', stopped.includes('child-z'), JSON.stringify(stopped))
   equal('and empties the table', review.isRunning('p1'), false)
+}
+
+{
+  // A review that outlives its budget must be stopped through the same handle.
+  const stopped = []
+  const review = createGitReview({ rubric: () => 'RUBRIC', newId: () => 'child-t', timeoutMs: 30 })
+  const subagents = {
+    startActivation: async () => ({ result: new Promise(() => {}), dispose: async () => stopped.push('child-t') }),
+    getProvider: () => ({ inheritsParentContext: false }),
+  }
+  const started = await review.start({ agentId: 'p1', parent: { id: 'p1' }, subagents, cwd: '/r', readOverview: dirtyOverview })
+  equal('the review starts', started.ok, true)
+  await new Promise((resolve) => setTimeout(resolve, 90))
+  check('the timeout stops the published child', stopped.includes('child-t'), JSON.stringify(stopped))
+  equal('and frees the conversation slot', review.isRunning('p1'), false)
 }
 
 console.log(`${passed} passed, ${failed} failed`)
