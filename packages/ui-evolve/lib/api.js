@@ -544,7 +544,7 @@ function resourceAddress(sessionId, cwd, path) {
 }
 
 /**
- * The right-sidebar address for one changed file, or nothing.
+ * Resolve one repository-relative path, or refuse it.
  *
  * `git` names changed files relative to the repository root with `/` separators.
  * That is the whole contract this relies on, and it is why a path that could
@@ -555,8 +555,32 @@ function resourceAddress(sessionId, cwd, path) {
  * target still under the resolved root. The second is what catches a spelling
  * this process's separator rules disagree about.
  *
- * A deleted file has nothing to preview, and a binary file would only be a
- * failed render in the sidebar; both keep the row and lose the address.
+ * Shared by both addresses below: the file preview and the diff view resolve the
+ * same way, and two copies of this check would drift until one of them stopped
+ * refusing something.
+ *
+ * @param {string} repoRoot - the repository root git reported.
+ * @param {string} path - a repository-relative path from porcelain.
+ * @returns {string} the absolute target, or `''` when the path is refused.
+ */
+function resolveRepoFile(repoRoot, path) {
+  if (typeof path !== 'string' || path.length === 0) return ''
+  if (typeof repoRoot !== 'string' || repoRoot.length === 0) return ''
+  if (isAbsolute(path) === true) return ''
+  const parts = path.split(/[\\/]/u)
+  if (parts.some((part) => part.length === 0 || part === '.' || part === '..') === true) return ''
+  const root = resolve(repoRoot)
+  const target = resolve(join(root, ...parts))
+  if (target !== root && target.startsWith(`${root}${sep}`) === false) return ''
+  return target
+}
+
+/**
+ * The right-sidebar address for one changed file, or nothing.
+ *
+ * A deleted file has nothing to preview, and a binary file would only be a failed
+ * render in the sidebar; both keep the row and lose the address. `diffAddress`
+ * below is the opposite trade — the Host's changes view can show both.
  *
  * @param {string} sessionId - the session the preview belongs to.
  * @param {string} cwd - the session's working directory (what the desktop may name).
@@ -567,27 +591,53 @@ function resourceAddress(sessionId, cwd, path) {
  * @returns {string} an address, or `''` when this row cannot be opened.
  */
 function gitFileAddress(sessionId, cwd, repoRoot, path, status, binary) {
-  if (typeof path !== 'string' || path.length === 0) return ''
   if (status === 'D') return ''
   if (binary === true) return ''
-  if (typeof repoRoot !== 'string' || repoRoot.length === 0) return ''
-  if (isAbsolute(path) === true) return ''
-  const parts = path.split(/[\\/]/u)
-  if (parts.some((part) => part.length === 0 || part === '.' || part === '..') === true) return ''
-  const root = resolve(repoRoot)
-  const target = resolve(join(root, ...parts))
-  if (target !== root && target.startsWith(`${root}${sep}`) === false) return ''
+  const target = resolveRepoFile(repoRoot, path)
+  if (target === '') return ''
   return resourceAddress(sessionId, cwd, target)
 }
 
 /**
- * Attach a preview address to every changed-file row.
+ * The address of the Host's changes view, focused on one file, or nothing.
+ *
+ * The Host's own forge plugin registers the `forge-changes` tab type: one tab per
+ * session showing that checkout's local diff, and `openResource` accepts
+ * `{ params: { path } }` to scroll to a file. That is the view a person means
+ * when they click a changed file in a Git card — a plain file preview shows the
+ * current text and hides exactly what changed.
+ *
+ * Unlike `gitFileAddress` this does **not** refuse a deleted or binary row: the
+ * diff view renders a deletion and a binary change natively, and refusing them
+ * here would make the two most interesting rows in a dirty tree inert.
+ *
+ * @param {string} sessionId - the session whose checkout the tab shows.
+ * @param {string} repoRoot - the repository root git reported.
+ * @param {string} path - a repository-relative path from porcelain.
+ * @returns {string} the tab address, or `''` when the row cannot be opened.
+ */
+function gitDiffAddress(sessionId, repoRoot, path) {
+  if (typeof sessionId !== 'string' || sessionId.length === 0) return ''
+  if (resolveRepoFile(repoRoot, path) === '') return ''
+  // The Host's own `changesAddress({ sessionId, source: { kind: 'local' } })`.
+  // Percent-encoded per segment, for the same reason `resourceAddress` encodes: a
+  // session id is opaque and may contain a separator.
+  return `dsh-resource://forge-changes/${encodeURIComponent(sessionId)}/local`
+}
+
+/**
+ * Attach the preview and diff addresses to every changed-file row.
  *
  * The reader in `lib/git-overview.js` knows nothing about sessions, which is
- * what keeps it a pure description of a directory. The address needs a session
- * id, so it is added here — once, on the way out, over a copy: the reader's
+ * what keeps it a pure description of a directory. The addresses need a session
+ * id, so they are added here — once, on the way out, over a copy: the reader's
  * cached value must not accumulate one session's addresses and then answer
  * another session with them.
+ *
+ * Two addresses, not one, because they answer different questions and only the
+ * client can tell which the Host can honour: `diffAddress` is the changes view
+ * (needs the forge plugin), `address` is a plain file preview (needs only
+ * `sidebarRight`). The card prefers the first and falls back to the second.
  *
  * @param {object} value - the reader's answer.
  * @param {string} sessionId - the session asking.
@@ -603,6 +653,7 @@ function withGitAddresses(value, sessionId, cwd) {
     files: value.files.map((file) => ({
       ...file,
       address: gitFileAddress(sessionId, cwd, root, file?.path, file?.status, file?.binary === true),
+      diffAddress: gitDiffAddress(sessionId, root, file?.path),
     })),
   }
 }

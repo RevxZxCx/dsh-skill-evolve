@@ -1039,6 +1039,12 @@ function boot(options) {
     : {
         openResource: (address, options) => {
           if (settings.sidebarThrows === true) throw new Error('sidebarRight: nothing is on screen')
+          // A host that registers no `forge-changes` type refuses the address the
+          // only way it can: the open throws. That is the path the card's fallback
+          // exists for, so the fixture has to be able to stage it.
+          if (settings.diffThrows === true && String(address).startsWith('dsh-resource://forge-changes/') === true) {
+            throw new Error('sidebarRight: unknown resource type forge-changes')
+          }
           openedResources.push(address)
           openedResourceOptions.push(options)
         },
@@ -1090,6 +1096,14 @@ function boot(options) {
       }
       if (names.includes('uiWorkspace') && settings.uiWorkspace !== undefined) {
         child.uiWorkspace = settings.uiWorkspace
+        provided = true
+      }
+      // The tab registry is its own optional service: a host can preview a file
+      // and register no tab types. `settings.sidebarTabs` is the registry stub; a
+      // boot that omits it leaves `hasSidebarTab` undefined, which is the "no
+      // registry to ask" branch (attempt the diff, fall back on a refusal).
+      if (names.includes('sidebarRightTabs') && settings.sidebarTabs !== undefined) {
+        child.sidebarRightTabs = settings.sidebarTabs
         provided = true
       }
       if (names.includes('jobs') && settings.jobs !== undefined) {
@@ -10349,6 +10363,81 @@ const gitOverviewPayload = {
   await settle()
   check('the panel refresh button refreshes the git card too', calls.length === beforeButton + 1, `${beforeButton} → ${calls.length}`)
   check('and a manual refresh is forced', String(calls.at(-1) ?? '').includes('refresh=1'), String(calls.at(-1)))
+}
+
+{
+  // A changed file should open the Host's diff view, not a plain preview. The
+  // preview shows the current text and hides exactly what changed; the diff view
+  // is one tab per session, and the file is named through `params` — the Host's
+  // own `forge-changes` contract. A binary row is the decisive case: a preview
+  // has nothing to render, a diff has everything.
+  const diffPayload = {
+    ...gitOverviewPayload,
+    files: [
+      { path: 'packages/ui-evolve/lib/client.js', status: 'M', additions: 3, deletions: 1, address: 'dsh-resource://file/session/session-a/packages/ui-evolve/lib/client.js', diffAddress: 'dsh-resource://forge-changes/session-a/local' },
+      { path: 'assets/logo.png', status: 'M', binary: true, address: '', diffAddress: 'dsh-resource://forge-changes/session-a/local' },
+    ],
+  }
+  const open = async (settings) => {
+    const instance = boot({
+      ...settings,
+      routes: { ...topRoutes('git', quickPayload), '/api/ui-evolve/git': { ok: true, data: diffPayload } },
+    })
+    instance.module.apply(instance.ctx)
+    pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+    await settle()
+    const tree = await instance.renderer.deepRender(instance.seat('cards'))
+    const arrow = firstByClass(tree, 'dsse-git-expand')
+    if (arrow?.props?.['data-foldable'] === 'true') arrow.props.onClick()
+    await settle()
+    const opened = await instance.renderer.deepRender(instance.seat('cards'))
+    return { instance, tree: opened }
+  }
+
+  const forge = { get: (kind) => (kind === 'forge-changes' ? { kind } : undefined) }
+  {
+    const { instance, tree } = await open({ sidebarTabs: forge })
+    const rows = byClass(tree, 'dsse-git-file')
+    check('the registry injection ran with its own teardown', instance.effects.includes('skill-evolve: sidebar tab registry'), JSON.stringify(instance.effects.slice(-4)))
+    check('a binary row is clickable when the diff view exists', rows[1]?.props?.['data-openable'] === 'true' && rows[1]?.props?.role === 'button', JSON.stringify(rows[1]?.props))
+    rows[0]?.props?.onClick?.()
+    check('a row opens the diff view', String(instance.openedResources.at(-1)) === 'dsh-resource://forge-changes/session-a/local', JSON.stringify(instance.openedResources))
+    check('and names the file through params', JSON.stringify(instance.openedResourceOptions.at(-1)) === JSON.stringify({ params: { path: 'packages/ui-evolve/lib/client.js' } }), JSON.stringify(instance.openedResourceOptions.at(-1)))
+    check('the section promises a diff, not a preview', textOf(tree).includes('点击查看差异'), textOf(tree).slice(-160))
+  }
+
+  {
+    // A host without the forge bundle registers no `forge-changes` type. The card
+    // must not offer a button that does nothing: the binary row goes back to being
+    // a label, and the rest fall back to the plain preview.
+    const { instance, tree } = await open({ sidebarTabs: { get: () => undefined } })
+    const rows = byClass(tree, 'dsse-git-file')
+    check('a binary row is a label when no diff view exists', rows[1]?.props?.['data-openable'] === 'false' && rows[1]?.props?.role === undefined, JSON.stringify(rows[1]?.props))
+    rows[0]?.props?.onClick?.()
+    check('and the rest fall back to the file preview', String(instance.openedResources.at(-1)).startsWith('dsh-resource://file/session/'), JSON.stringify(instance.openedResources))
+    check('the section promises the preview it can deliver', textOf(tree).includes('点击打开右栏') && textOf(tree).includes('点击查看差异') === false, textOf(tree).slice(-160))
+  }
+
+  {
+    // The registry is optional, so the common case is "no way to ask". The card
+    // then attempts the diff and lets the refusal pick the preview — the fallback
+    // has to be a real path, not only a branch guarded by a capability probe.
+    const { instance, tree } = await open({ diffThrows: true })
+    const rows = byClass(tree, 'dsse-git-file')
+    rows[0]?.props?.onClick?.()
+    check('a refused diff view falls back to the preview', String(instance.openedResources.at(-1)).startsWith('dsh-resource://file/session/'), JSON.stringify(instance.openedResources))
+    check('and the row is still a button', rows[0]?.props?.role === 'button', JSON.stringify(rows[0]?.props))
+    check('the section still offers the diff', textOf(tree).includes('点击查看差异'), textOf(tree).slice(-160))
+  }
+
+  {
+    // The commit hash is the one place a white foreground was invisible: the
+    // skin's `--dsw-alias-brand-text` is white, and this badge sits on a 10% blue
+    // tint. The accent the host itself uses is `state-business-primary`.
+    const sheet = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
+    const shaRule = /^\.dsse-git-sha\{([^}]*)\}/m.exec(sheet)
+    check('a commit hash is tinted with the accent token', shaRule !== null && /--dsw-alias-state-business-primary/.test(shaRule[1]) && /--dsw-alias-brand-text/.test(shaRule[1]) === false, shaRule === null ? 'no .dsse-git-sha rule' : shaRule[1].slice(0, 140))
+  }
 }
 
 {

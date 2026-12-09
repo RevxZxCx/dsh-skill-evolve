@@ -1782,6 +1782,67 @@ async function route(overrides, req) {
   check('a row without a path keeps its row and loses its address', byPath.get('')?.address === '', JSON.stringify(payload?.files))
   check('a binary file keeps its row and loses its address', byPath.get('assets/logo.png')?.address === '' && byPath.has('assets/logo.png'), JSON.stringify(byPath.get('assets/logo.png')))
   check('every row survives the address pass', payload?.files?.length === 7, String(payload?.files?.length))
+
+  // The diff address is the Host's changes view. It is a *different* kind of
+  // answer: one tab per session (no path in the URI) plus `{ params: { path } }`
+  // supplied by the client, and it must survive the rows a plain preview refuses
+  // — a deletion and a binary edit are exactly what a diff view is for.
+  check(
+    'a normal row points at the Host changes view',
+    byPath.get('src/ok.js')?.diffAddress === 'dsh-resource://forge-changes/a/local',
+    JSON.stringify(byPath.get('src/ok.js')?.diffAddress),
+  )
+  check(
+    'a deleted row keeps its diff address',
+    byPath.get('src/gone.js')?.diffAddress === 'dsh-resource://forge-changes/a/local' && byPath.get('src/gone.js')?.address === '',
+    JSON.stringify(byPath.get('src/gone.js')),
+  )
+  check(
+    'a binary row keeps its diff address',
+    byPath.get('assets/logo.png')?.diffAddress === 'dsh-resource://forge-changes/a/local' && byPath.get('assets/logo.png')?.address === '',
+    JSON.stringify(byPath.get('assets/logo.png')),
+  )
+  check('a parent segment is refused by both addresses', byPath.get('src/../escaped.js')?.diffAddress === '' && byPath.get('src/../escaped.js')?.address === '', JSON.stringify(byPath.get('src/../escaped.js')))
+  check('a windows parent segment is refused by both addresses', byPath.get('..\\..\\outside.js')?.diffAddress === '', JSON.stringify(byPath.get('..\\..\\outside.js')))
+  check('an absolute path is refused by both addresses', byPath.get('f:\\windows\\win.ini')?.diffAddress === '', JSON.stringify(byPath.get('f:\\windows\\win.ini')))
+  check('a row without a path gets no diff address either', byPath.get('')?.diffAddress === '', JSON.stringify(byPath.get('')))
+}
+
+{
+  // The session id is opaque and may contain a separator or a space; the address
+  // is one path segment, so it has to be encoded. A host whose ids are plain
+  // hexadecimal can never show this bug.
+  const reader = async () => ({
+    available: true,
+    isRepo: true,
+    cwd: 'f:\\work\\demo',
+    repoRoot: 'f:\\work\\demo',
+    files: [{ path: 'src/ok.js', status: 'M' }],
+  })
+  const payload = bodyOf(await route({ readGitOverview: reader }, fakeReq({ url: `${ROUTE_PREFIX}/git?agent=${encodeURIComponent('a/b c')}` })))?.data
+  check(
+    'a session id with a separator and a space is one encoded segment',
+    payload?.files?.[0]?.diffAddress === 'dsh-resource://forge-changes/a%2Fb%20c/local',
+    JSON.stringify(payload?.files?.[0]?.diffAddress),
+  )
+  check(
+    'and the plain preview address uses the same session id',
+    String(payload?.files?.[0]?.address).startsWith('dsh-resource://file/session/a%2Fb%20c/'),
+    JSON.stringify(payload?.files?.[0]?.address),
+  )
+}
+
+{
+  // No repository root: nothing to resolve against, so neither address exists.
+  const reader = async () => ({
+    available: true,
+    isRepo: true,
+    cwd: 'f:\\work\\demo',
+    repoRoot: '',
+    files: [{ path: 'src/ok.js', status: 'M' }],
+  })
+  const payload = bodyOf(await route({ readGitOverview: reader }, fakeReq({ url: `${ROUTE_PREFIX}/git?agent=a` })))?.data
+  check('no repository root means no addresses', payload?.files?.[0]?.address === '' && payload?.files?.[0]?.diffAddress === '', JSON.stringify(payload?.files?.[0]))
 }
 
 // ---- the next-step suggestions route ----

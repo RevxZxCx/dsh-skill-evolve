@@ -197,7 +197,7 @@
 | [`packages/ui-evolve/lib/panel-prefs.js`](../packages/ui-evolve/lib/panel-prefs.js) | `TOP_CARDS` 扩为 `Object.freeze(['recap', 'quick', 'git'])`（`PANEL_PREFS_VERSION` 保持 `1`） |
 | [`packages/ui-evolve/lib/index.js`](../packages/ui-evolve/lib/index.js) | `liveConfig` / `applyOverride` 按 D1-A 泛化 `topCard !== 'recap'`；构造 `gitOverview = createGitOverview({ log })` 并通过 `deps.readGitOverview(agent, force)` 传给 `createPanelApi`，在 `ctx.effect` 卸载清理；新增 `options.gitOverview` 测试注入缝 |
 | [`packages/ui-evolve/lib/api.js`](../packages/ui-evolve/lib/api.js) | `readPanel` / `readConfig` / `writeConfig` 接受 `'recap' \| 'quick' \| 'git'`；新增路由 `GET\|HEAD ${ROUTE_PREFIX}/git`（支持 `?agent=<id>&refresh=1`，`HEAD` 立即 200 不跑 git，为文件项附 `address`） |
-| [`packages/ui-evolve/lib/client.js`](../packages/ui-evolve/lib/client.js) | 1. 新增紧凑三段分段器 `.dsse-top-seg` 与 `.dsse-git-*` 样式（100% 宿主 `--dsw-*` + 兜底色，`reducedMotion` 双层降级）；<br>2. 新增 `<GitTopCard />` 组件（含 D2-A 3 行概览、D3-A 展开文件+提交、D4-A 底部草稿按钮、D5-A 220px 隐藏快捷计数与不折行）；<br>3. 设置弹窗「顶部主卡」改为 3 张线框卡（`上一轮总结` / `快捷操作` / `Git 概览`），AI 页签联动提示随 `topCard` 动态显示 |
+| [`packages/ui-evolve/lib/client.js`](../packages/ui-evolve/lib/client.js) | 1. 新增紧凑三段分段器 `.dsse-top-seg` 与 `.dsse-git-*` 样式（100% 宿主 `--dsw-*` + 兜底色，`reducedMotion` 双层降级）；<br>2. 新增 `<GitTopCard />` 组件（含 D2-A 3 行概览、D3-A 展开文件+提交、D4-A 底部草稿按钮、D5-A 220px 隐藏快捷计数与不折行）；<br>3. 设置弹窗「顶部主卡」改为 3 张线框卡（`上一轮总结` / `快捷操作` / `Git 概览`），AI 页签联动提示随 `topCard` 动态显示；<br>4. **文件行优先打开宿主的差异视图**：`openResource(diffAddress, { params: { path } })` 走 `forge-changes` 页签（删除态与二进制文件同样可点），宿主未注册该页签时抛错回退到文件预览 `address`；能力判断经可选注入的 `sidebarRightTabs.get('forge-changes')`，缺失时按「先尝试、失败回退」处理 |
 
 ### 5.3 四阶段实施路径（推荐施工顺序）
 

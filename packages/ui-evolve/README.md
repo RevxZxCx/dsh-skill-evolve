@@ -137,10 +137,14 @@ tree, what did I just commit — without becoming a Git GUI. The reading lives i
   comes from `workspaceFor(agent)`), a file row whose address would escape the
   repository root, an absolute path from a hand-edited payload, and a preview for
   a deleted file.
-- **What a click does.** A file row opens the host's right sidebar at that file
-  through the same `resourceAddress` the output card uses; a commit row copies its
-  short hash; the footer buttons write a Chinese instruction into the composer and
-  never send it.
+- **What a click does.** A file row opens the host's **changes view** first —
+  `dsh-resource://forge-changes/<session>/local` with `{ params: { path } }`, the
+  tab the forge bundle registers — because a diff is what "what changed" means;
+  a deletion and a binary edit open there too. On a host without that tab the
+  open throws and the row falls back to the plain file preview
+  (`dsh-resource://file/session/…`), and a row that has neither is a label, not a
+  dead button. A commit row copies its short hash; the footer buttons write a
+  Chinese instruction into the composer and never send it.
 - **At 220 px.** The three rows never wrap. The column carries
   `data-narrow="true"` when it is 245 px or narrower (computed from the live
   width, not the tier), and that attribute drops the change breakdown and the file

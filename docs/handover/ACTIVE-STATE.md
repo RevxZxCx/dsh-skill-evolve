@@ -5,9 +5,9 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-08-status-topcard-git-overview.md`](./entries/2026-12-08-status-topcard-git-overview.md)（2026-12-08）
-- **摘要**：顶栏 Git 工作区概览实施完成并通过真机验收（总结/快捷/Git 三段互斥 + 按需只读 /git）
-- **记录基线**：gate:fast 6140 passed / 0 failed；perf-budget 0；mutate-git 44 锚点 0 逃逸；审查与验收反馈 0 P0/P1/P2 未闭环
+- **最近状态条目**：[`2026-12-09-status-git-diff-view-and-brand-text.md`](./entries/2026-12-09-status-git-diff-view-and-brand-text.md)（2026-12-09）
+- **摘要**：Git 卡文件行改为打开宿主差异视图（含删除/二进制），并把 brand-text 误用清扫归零；真机复核通过
+- **记录基线**：gate:fast 6163 passed / 0 failed；perf-budget 0；mutate-git 52 锚点 0 逃逸；gate:mutate --changed 7 套 0 逃逸
 
 ## 2. 进行中任务（`docs/tasks/`）
 
@@ -24,6 +24,9 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-09 | status | S-20261209-git-diff-view-and-brand-text / verified | Git 卡文件行改为打开宿主差异视图（含删除/二进制），并把 brand-text 误用清扫归零；真机复核通过 | [`2026-12-09-status-git-diff-view-and-brand-text.md`](./entries/2026-12-09-status-git-diff-view-and-brand-text.md) |
+| 2026-12-09 | review | R-20261209-git-diff-view-and-brand-text / closed | 差异视图与强调色修复独立审查：3 单元 0 findings / 全部 VERDICT correct | [`2026-12-09-review-git-diff-view-and-brand-text.md`](./entries/2026-12-09-review-git-diff-view-and-brand-text.md) |
+| 2026-12-09 | defect | DEF-20261209-git-diff-view-and-brand-text / verified | Git 卡文件行只开纯文件预览（删除/二进制不可点）、提交 SHA 在真实皮肤下白字白底 | [`2026-12-09-defect-git-diff-view-and-brand-text.md`](./entries/2026-12-09-defect-git-diff-view-and-brand-text.md) |
 | 2026-12-08 | status | S-20261208-topcard-git-overview / done | 顶栏 Git 工作区概览实施完成并通过真机验收（总结/快捷/Git 三段互斥 + 按需只读 /git） | [`2026-12-08-status-topcard-git-overview.md`](./entries/2026-12-08-status-topcard-git-overview.md) |
 | 2026-12-08 | status | S-20261208-activity-progress-v2-wrapup / done | docs/39 后台进度扩展与活动卡常驻二轮验收与文档收尾 | [`2026-12-08-status-activity-progress-v2-wrapup.md`](./entries/2026-12-08-status-activity-progress-v2-wrapup.md) |
 | 2026-12-08 | status | S-20261208-activity-host-alignment / verified | 活动卡前台/后台准入对齐宿主 JobListAction：removed 即删、显式后台免防抖、冷回填按标记过滤 | [`2026-12-08-status-activity-host-alignment.md`](./entries/2026-12-08-status-activity-host-alignment.md) |
@@ -36,9 +39,6 @@
 | 2026-12-07 | status | S-20261207-mutation-speed-budget / done | 变异提速与单套件耗时预算落地：全量 12 套从 23.2 分钟降至 8.6 分钟（0 逃逸） | [`2026-12-07-status-mutation-speed-budget.md`](./entries/2026-12-07-status-mutation-speed-budget.md) |
 | 2026-12-07 | status | S-20261207-activity-progress-v2 / superseded | 后台进度解析扩展（F1–F6/通道隔离/抖动）、活动卡去冗余 % 与跑完常驻/冷回填落地 | [`2026-12-07-status-activity-progress-v2.md`](./entries/2026-12-07-status-activity-progress-v2.md) |
 | 2026-12-07 | status | S-20261207-activity-card / superseded | ui-evolve「代理与任务」活动卡与后台任务三层进度引擎落地并完成真机验收 | [`2026-12-07-status-activity-card.md`](./entries/2026-12-07-status-activity-card.md) |
-| 2026-12-07 | status | S-20261207-activity-card-wrapup / done | ui-evolve「代理与任务」活动卡文档状态收尾与任务单结项 | [`2026-12-07-status-activity-card-wrapup.md`](./entries/2026-12-07-status-activity-card-wrapup.md) |
-| 2026-12-07 | review | R-20261207-workflow-guards / closed | 开发流程三项护栏独立审查：首轮 1 条 P2 过期锁清理竞态修复，delta 复核 0 发现 | [`2026-12-07-review-workflow-guards.md`](./entries/2026-12-07-review-workflow-guards.md) |
-| 2026-12-07 | review | R-20261207-mutation-speed-budget / closed | 变异提速与耗时预算门禁独立审查：0 P0/P1/P2，1 条 P3 只记不修 | [`2026-12-07-review-mutation-speed-budget.md`](./entries/2026-12-07-review-mutation-speed-budget.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

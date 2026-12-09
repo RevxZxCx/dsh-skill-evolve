@@ -57,7 +57,6 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 ## 2 · 特效与动效设计体系
 
 ### 2.1 三条物理曲线与非对称时序
-
 在 `.dsse-monitor,.dsse-layer,.dsse-suggest` 上统一声明三条标准缓动曲线，禁止散落自定义线性或乱跳的 `cubic-bezier`：
 
 | Token | 值 | 物理手感与用途 |
@@ -73,7 +72,6 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - 流光掠过（`.dsse-pill::after` / `.dsse-suggest-item::after`）：`460–520 ms`。
 
 ### 2.2 属性选择原则：合成层优先
-
 1. **高频与悬停动效只改 `transform` 和 `opacity`**（配合 `border-color` / `box-shadow` 小范围使用），严禁动画 `width`、`height`、`top`、`left`、`margin`、`padding`。
 2. **折叠高度例外边界**：`max-height` 仅用于可预测上限的容器展开/收起（如 `.dsse-pill-wrap`、` .dsse-files`、`.dsse-qa-grid` `260–280 ms`），`Clip` 长文本使用 WAAPI `node.animate`；长列表内部滚动条严禁绑定逐帧滚动动画。
 3. **零悬停零开销**：全卡片跟随聚光灯 `.dsse-spot::before` 在不悬停时保持 `opacity: 0`，仅在指针进入且移动时通过事件回调更新坐标。
@@ -91,12 +89,17 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
    - `.dsse-qa-expand[data-sweep="true"]`（待展开状态下的 `conic-gradient` 旋转彩色流光环 + 外发光，用于顶栏「快捷」与「总结」折叠态）。
 
 ### 2.4 双重无障碍降级纪律
-
 所有新特效必须同时满足 CSS 与 JS 两层降级（见 `client.js` `@media (prefers-reduced-motion: reduce)`）：
 - CSS 层覆盖 `.dsse-monitor`、`.dsse-layer`、`.dsse-suggest` 下全部元素及其 `::before`/`::after`（动画/过渡压缩至 `0.001ms`），隐藏装饰性伪元素动画（`.dsse-spot::before`、`.dsse-pill::after`、`.dsse-queue[data-pending="true"]::after`、`.dsse-spark`、`.dsse-ripple`）。
 - **关键区别**：承载状态信息的指示器不能整个抹掉，例如 `.dsse-qa-expand[data-sweep="true"]::before` 在 `reduced-motion` 下**保留一圈静态彩色环、只停止旋转**（`animation: none`），让关掉动效的用户仍能看清「这里还有折叠内容」。
 
 ---
+
+### 2.5 前景强调色只用 state-business-primary
+
+1. **禁止把 `--dsw-alias-brand-text` 当作强调色。** 它是「品牌实心底上的前景色」：宿主默认主题里它是中性近黑/近白，`dsh-claude-style` 皮肤里它是纯白。用在浅色背景的文字、边框或聚焦环上，浅色主题下就是白字白底——Git 卡的提交 SHA 曾整行看不见。语义化的强调色是 **`--dsw-alias-state-business-primary`**（浅色 `rgb(65,118,230)`、深色 `rgb(122,170,255)`、`deepseek` 皮肤 `#4d6bfe`，兜底 `#2f4bd8`），宿主自己的蓝色强调与活动卡只用它。
+2. **品牌实心底上的文字用 `--dsw-alias-label-primary-foreground`**，不要用 brand-text 反推前景。
+3. 守门：`test/tokens.test.mjs` 断言 `client.js` 里 `--dsw-alias-brand-text` 的出现次数为 **0**。新增强调一律用 `state-business-primary` / `state-business-tertiary`，不要再造第二个蓝。
 
 ## 3 · 动效分级矩阵：哪些地方该做、哪些地方绝不做
 

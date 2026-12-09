@@ -67,6 +67,21 @@ const invented = ['--dsw-alias-bg-brand', '--dsw-alias-label-brand', '--dsw-alia
 const reintroduced = invented.filter((token) => used.includes(token))
 check('the invented aliases stay gone', reintroduced.length === 0, reintroduced.join(', '))
 
+// A token can be defined and still be the wrong one. `--dsw-alias-brand-text` is
+// the *foreground on a brand-filled surface*: the default theme makes it neutral
+// (near-black / near-white), and the claude-style skin makes it pure white. Used
+// as an accent colour on a light background — which is what 29 declarations here
+// did — it renders white-on-white for the commit hashes and inverts emphasis
+// everywhere else. The accent the host itself uses is
+// `--dsw-alias-state-business-primary`, so that is the only acceptable name for
+// this purpose.
+const brandText = [...bundle.matchAll(/--dsw-alias-brand-text/g)].length
+check(
+  'the brand-text foreground token is never used as an accent colour',
+  brandText === 0,
+  `${brandText} usage(s) of --dsw-alias-brand-text remain; use --dsw-alias-state-business-primary`,
+)
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed > 0) {
   for (const failure of failures) console.log(`  FAIL ${failure}`)
