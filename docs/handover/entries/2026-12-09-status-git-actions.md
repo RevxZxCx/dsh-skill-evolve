@@ -6,7 +6,7 @@ status: implemented
 title: Git 卡分支管理、提交推送与独立 Codex 审查子代理落地（docs/43 Stage 1–4）
 packages: [ui-evolve, test, scripts, docs]
 baseline: gate:fast 6381 passed / 0 failed（58 套）；gate:mutate --changed 9 套 0 逃逸（594.3s）；mutate-git 53、mutate-git-actions 22 锚点全杀
-pending_verify: 四项点击走查未完成——配对浏览器里右侧栏固定展开，监控列被 `sidebarOpen()` 门控隐藏（`--dsse-monitor-reserve` 归 0），HEAD 版本同样如此；已完成的活体验证见下
+pending_verify: 真机已复验（2026-12-09 晚：监控列稳定、分支浮层与提交弹窗几何/内容正确）；未执行正式 checkout、`✨ AI 生成` 与「审查变更」的真实模型调用
 ---
 
 # 2026-12-09 · Git 写操作与独立审查落地
@@ -41,4 +41,8 @@ pending_verify: 四项点击走查未完成——配对浏览器里右侧栏固�
   - `GET /git/branches` → `current: master`，本地分支 `master`、`feat/ui-settings-review-redesign`；
   - `POST /git/checkout { name: 'a..b' }` → `200` + `INVALID_BRANCH_NAME`，未执行任何写操作；
   - `POST /git/commit { includeUnstaged: false }` → `200` + `NO_STAGED_CHANGES`，未暂存、未提交。
-- **四项点击走查未执行（阻塞）**：该浏览器里监控列始终不渲染。排查记录：右栏处于展开状态，插件按设计在 `sidebarOpen() === true` 时不画列（`--dsse-monitor-reserve` 由 232px 归 0）；页头的「收起右侧栏 / 收起右侧边栏」两个按钮点击后右栏仍未收起（宿主把该侧栏钉在此会话里）。用**已提交版本**的 `client.js`（`git show HEAD:… >` 临时替换后重载）复现同一现象，因此不是本次改动的回归；控制台 `error` / `unhandledrejection` / `console.error` 均为空。下一步：在用户自己的浏览器里（右栏可收起、窗口 ≥ 1600px）按 docs/43 §7 走四项。
+- **点击走查（修复后，2026-12-09 晚）**：
+  - 监控列在打开会话后 400–5600 ms 持续存在（`--dsse-monitor-reserve` 232px），控制台 0 error；
+  - 分支浮层：遮罩宽 1280（不再被 `.dsse-morph` 的 transform 捕获），弹窗 422 px、完整在视口内；行 `master（✓ 当前 / 复制）`、`feat/ui-settings-review-redesign`、`origin/master（跟踪）`；新建分支输入 `a..b` 提示「不能包含 .. @{ 或 //」；
+  - 提交弹窗：`包含未暂存变更` + `推送 / 提交并推送 / 提交` 三动作，422 px 且在视口内。
+- **未执行**：正式 checkout（会动工作区）、`✨ AI 生成` 与「审查变更」（都会真实调用模型/子代理）。首轮真机曾报告「监控列闪现后消失」并确认是我方回归，根因与修复见 [`DEF-20261209-git-monitor-column-vanished.md`](./2026-12-09-defect-git-monitor-column-vanished.md)。

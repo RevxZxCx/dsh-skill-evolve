@@ -45,6 +45,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 | 坑点 | 症状 | 规范写法 |
 | --- | --- | --- |
 | `animation-fill-mode: both` 锁死常态 `transform` | `.dsse-card` 入场动画结束后，`forwards` 压住常规 `:hover { transform: translateY(-1px) }` 导致卡片悬停不浮起 | 入场动画统一用 `backwards`（如 `.dsse-card { animation: dsse-card-enter 280ms ... backwards }`） |
+| 入场动画残留 `transform` 捕获 `position: fixed` 后代 | `.dsse-morph` 用 `both` 把终帧 `translateY(0) scale(1)` 永久留在元素上；`transform` 非 `none` 时它就是所有 fixed 后代的包含块，Git 卡弹层被压进 180 px 的卡片（实测 `.dsse-git-dialog` 宽 148 px） | 入场动画一律 `backwards`；带 fixed 浮层的祖先链禁止 `transform` / `filter` / `contain` / `container-type`（见 §4.7） |
 | 规则书写顺序覆盖 `:hover` | `.dsse-monitor-body .dsse-card { box-shadow: none }` 特异性高于 `.dsse-card:hover`，压掉阴影与描边 | 必须在其后紧跟更高或同权重的 `.dsse-monitor-body .dsse-card:hover` |
 | `filter` 与 `mask` 同节点合成 | 把 `drop-shadow` 写在带 `mask-composite: exclude` 的 `::before` 伪元素上，光晕会被裁回 2 px 环带内部导致平直无光 | 旋转彩环写在 `::before` + `mask`，外发光 `filter: drop-shadow(...)` 写在宿主按钮本身（如 `.dsse-qa-expand[data-sweep="true"]`） |
 | WAAPI 动画中途读高度 | `Clip` 收起/展开动画尚未结束时再次测量 `scrollHeight` / `clientHeight`，读到过渡中途帧高度 | 测量前先执行 `animRef.current?.cancel?.()` 清掉在途动画 |

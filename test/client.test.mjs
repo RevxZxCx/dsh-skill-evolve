@@ -12038,5 +12038,43 @@ const gitOverviewPayload = {
   check('and it asks the activity route not at all', instance.calls.some((row) => String(row.url).includes('/api/ui-evolve/activity')) === false, JSON.stringify(instance.calls.map((row) => row.url)))
 }
 
+{
+  // A `both` fill leaves the final keyframe's transform on the wrapper for ever,
+  // and a non-none transform makes that wrapper the containing block for the
+  // fixed git dialogs inside it — the branch picker was clamped into the 180px
+  // card. `backwards` ends at the base style: the same resting look, no transform.
+  const bundle = readFileSync(join(repo, 'packages', 'ui-evolve', 'lib', 'client.js'), 'utf8')
+  const morph = /\.dsse-morph\{animation:[^}]*\}/.exec(bundle)
+  check(
+    'the morph wrapper keeps no transform after its animation',
+    morph !== null && /\bbackwards\b/.test(morph[0]),
+    morph === null ? 'no .dsse-morph rule' : morph[0].slice(0, 140),
+  )
+}
+
+/**
+ * Hooks must all run before the card's first early return.
+ *
+ * React counts hooks per render. A `useState` written below `if (value ===
+ * undefined) return …` runs only once the data arrives, so the second render has
+ * more hooks than the first and React tears the slot down with error #310 — the
+ * column appeared for a second and then vanished. The stand-in React in this
+ * file does not count hooks, so the invariant is asserted against the source.
+ */
+{
+  const source = readFileSync(join(repo, 'packages', 'ui-evolve', 'lib', 'client.js'), 'utf8')
+  const start = source.indexOf('    function GitTopCard(props) {')
+  const nextFunction = source.indexOf('\n    function ', start + 10)
+  const body = start === -1 ? '' : source.slice(start, nextFunction === -1 ? undefined : nextFunction)
+  const lines = body.split('\n')
+  const firstReturn = lines.findIndex((line) => line.startsWith('      if (value === undefined) {'))
+  const hooks = lines.map((line, index) => ({ line, index })).filter((row) => /React\.use[A-Z]/.test(row.line)).map((row) => row.index)
+  check(
+    'every Git card hook runs before its first early return',
+    start !== -1 && firstReturn > 0 && hooks.length > 0 && hooks.every((index) => index < firstReturn),
+    JSON.stringify({ firstReturn, hooks }),
+  )
+}
+
 report()
 process.exit(failed === 0 ? 0 : 1)

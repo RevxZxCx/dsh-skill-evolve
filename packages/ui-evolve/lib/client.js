@@ -852,7 +852,7 @@ window.__ModuleLoader__.load({
 .dsse-seg button[aria-pressed="true"]{color:var(--dsw-alias-label-primary,#0f1115);font-weight:600}
 @keyframes dsse-morph-in{from{opacity:0;transform:translateY(5px) scale(0.985)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes dsse-expand-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
-.dsse-morph{animation:dsse-morph-in 220ms var(--dsse-ease-out,ease-out) both}
+.dsse-morph{animation:dsse-morph-in 220ms var(--dsse-ease-out,ease-out) backwards}
 .dsse-card[data-clickable="true"]{cursor:pointer}
 .dsse-card[data-clickable="true"]:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
 .dsse-card{position:relative;flex:0 0 auto;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:11px;box-shadow:0 2px 8px rgba(15,17,21,.04);overflow:hidden;animation:dsse-card-enter 280ms var(--dsse-ease-out,ease-out) backwards;transition:border-color 200ms var(--dsse-ease-smooth,ease),box-shadow 200ms var(--dsse-ease-smooth,ease),transform 200ms var(--dsse-ease-out,ease-out)}
@@ -6047,6 +6047,84 @@ function openQuickUrl(value) {
         if (onDetails !== null) onDetails(hasDetails)
       }, [hasDetails, onDetails])
 
+      // ---- the action state -------------------------------------------------
+      // One panel at a time: the branch picker, a new-branch form, the dirty-tree
+      // confirmation, or the commit dialog. `write` is the action in flight, and
+      // it is what disables the controls while a git command runs.
+      const [panel, setPanel] = React.useState(null)
+      const [write, setWrite] = React.useState('')
+      const [panelError, setPanelError] = React.useState('')
+      const [branches, setBranches] = React.useState(undefined)
+      const [branchQuery, setBranchQuery] = React.useState('')
+      const [pendingSwitch, setPendingSwitch] = React.useState(null)
+      const [message, setMessage] = React.useState('')
+      const [draftedMessage, setDraftedMessage] = React.useState('')
+      const [includeUnstaged, setIncludeUnstaged] = React.useState(true)
+      const [targetMode, setTargetMode] = React.useState('current')
+      const [newBranch, setNewBranch] = React.useState('')
+      const [reviewLive, setReviewLive] = React.useState(null)
+      const [flash, setFlash] = React.useState('')
+      const flashTimer = React.useRef(null)
+
+      React.useEffect(() => () => {
+        if (flashTimer.current !== null) clearTimeout(flashTimer.current)
+      }, [])
+
+      const say = (text) => {
+        setFlash(text)
+        if (flashTimer.current !== null) clearTimeout(flashTimer.current)
+        flashTimer.current = setTimeout(() => { flashTimer.current = null; setFlash('') }, 4000)
+      }
+
+      // A dialog renders `panelError`; the footer has no such line. A refusal
+      // raised from the footer (no right sidebar, no spawn provider, a rejected
+      // push) would otherwise vanish the moment the busy state ends.
+      const fail = (text) => {
+        if (panel === null) say(text)
+        else setPanelError(text)
+      }
+
+      // The branch list is asked for only while the picker is open — nothing on
+      // this card polls a branch list.
+      React.useEffect(() => {
+        if (panel?.kind !== 'branches' || sessionId === '') return undefined
+        let live = true
+        setPanelError('')
+        const timer = setTimeout(async () => {
+          try {
+            const answer = await call(`/git/branches?agent=${encodeURIComponent(sessionId)}&q=${encodeURIComponent(branchQuery)}`)
+            if (live === true) setBranches(answer)
+          } catch (failure) {
+            if (live === true) setPanelError(String(failure?.message ?? failure))
+          }
+        }, branchQuery === '' ? 0 : 200)
+        return () => { live = false; clearTimeout(timer) }
+      }, [panel?.kind, branchQuery, sessionId])
+
+      // While a review this card started is running, watch the activity list for
+      // its terminal state. This is the only read the actions add, and it exists
+      // only between the click and the child settling.
+      React.useEffect(() => {
+        if (reviewLive === null || sessionId === '') return undefined
+        let live = true
+        let timer = null
+        const check = async () => {
+          if (live === false) return
+          try {
+            const answer = await call(`/activity?agent=${encodeURIComponent(sessionId)}`)
+            const items = Array.isArray(answer?.items) ? answer.items : []
+            const row = items.find((item) => String(item?.id ?? '') === String(reviewLive.childId ?? ''))
+            const ended = row === undefined || row?.live === false || ['completed', 'stopped', 'failed'].includes(String(row?.status ?? '')) === true
+            if (ended === true) { if (live === true) setReviewLive(null); return }
+          } catch {
+            /* the list is a convenience; the review itself is unaffected */
+          }
+          if (live === true) timer = setTimeout(check, 2500)
+        }
+        timer = setTimeout(check, 1200)
+        return () => { live = false; if (timer !== null) clearTimeout(timer) }
+      }, [reviewLive, sessionId])
+
       if (value === undefined) {
         // Nothing yet, or a session with no directory. One quiet line: the card
         // has no room for a spinner and nothing to reserve space for. The failure
@@ -6145,84 +6223,6 @@ function openQuickUrl(value) {
       if ((Number(counts.unstaged) || 0) > 0) parts.push(`改动 ${Number(counts.unstaged)}`)
       if ((Number(counts.untracked) || 0) > 0) parts.push(`新增 ${Number(counts.untracked)}`)
       const latest = commits[0]
-
-      // ---- the action state -------------------------------------------------
-      // One panel at a time: the branch picker, a new-branch form, the dirty-tree
-      // confirmation, or the commit dialog. `write` is the action in flight, and
-      // it is what disables the controls while a git command runs.
-      const [panel, setPanel] = React.useState(null)
-      const [write, setWrite] = React.useState('')
-      const [panelError, setPanelError] = React.useState('')
-      const [branches, setBranches] = React.useState(undefined)
-      const [branchQuery, setBranchQuery] = React.useState('')
-      const [pendingSwitch, setPendingSwitch] = React.useState(null)
-      const [message, setMessage] = React.useState('')
-      const [draftedMessage, setDraftedMessage] = React.useState('')
-      const [includeUnstaged, setIncludeUnstaged] = React.useState(true)
-      const [targetMode, setTargetMode] = React.useState('current')
-      const [newBranch, setNewBranch] = React.useState('')
-      const [reviewLive, setReviewLive] = React.useState(null)
-      const [flash, setFlash] = React.useState('')
-      const flashTimer = React.useRef(null)
-
-      React.useEffect(() => () => {
-        if (flashTimer.current !== null) clearTimeout(flashTimer.current)
-      }, [])
-
-      const say = (text) => {
-        setFlash(text)
-        if (flashTimer.current !== null) clearTimeout(flashTimer.current)
-        flashTimer.current = setTimeout(() => { flashTimer.current = null; setFlash('') }, 4000)
-      }
-
-      // A dialog renders `panelError`; the footer has no such line. A refusal
-      // raised from the footer (no right sidebar, no spawn provider, a rejected
-      // push) would otherwise vanish the moment the busy state ends.
-      const fail = (text) => {
-        if (panel === null) say(text)
-        else setPanelError(text)
-      }
-
-      // The branch list is asked for only while the picker is open — nothing on
-      // this card polls a branch list.
-      React.useEffect(() => {
-        if (panel?.kind !== 'branches' || sessionId === '') return undefined
-        let live = true
-        setPanelError('')
-        const timer = setTimeout(async () => {
-          try {
-            const answer = await call(`/git/branches?agent=${encodeURIComponent(sessionId)}&q=${encodeURIComponent(branchQuery)}`)
-            if (live === true) setBranches(answer)
-          } catch (failure) {
-            if (live === true) setPanelError(String(failure?.message ?? failure))
-          }
-        }, branchQuery === '' ? 0 : 200)
-        return () => { live = false; clearTimeout(timer) }
-      }, [panel?.kind, branchQuery, sessionId])
-
-      // While a review this card started is running, watch the activity list for
-      // its terminal state. This is the only read the actions add, and it exists
-      // only between the click and the child settling.
-      React.useEffect(() => {
-        if (reviewLive === null || sessionId === '') return undefined
-        let live = true
-        let timer = null
-        const check = async () => {
-          if (live === false) return
-          try {
-            const answer = await call(`/activity?agent=${encodeURIComponent(sessionId)}`)
-            const items = Array.isArray(answer?.items) ? answer.items : []
-            const row = items.find((item) => String(item?.id ?? '') === String(reviewLive.childId ?? ''))
-            const ended = row === undefined || row?.live === false || ['completed', 'stopped', 'failed'].includes(String(row?.status ?? '')) === true
-            if (ended === true) { if (live === true) setReviewLive(null); return }
-          } catch {
-            /* the list is a convenience; the review itself is unaffected */
-          }
-          if (live === true) timer = setTimeout(check, 2500)
-        }
-        timer = setTimeout(check, 1200)
-        return () => { live = false; if (timer !== null) clearTimeout(timer) }
-      }, [reviewLive, sessionId])
 
       const startReview = async () => {
         if (write !== '' || sessionId === '') return
