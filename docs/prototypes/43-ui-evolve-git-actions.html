@@ -1,0 +1,2325 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-dsse-reduced-motion="false">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>43 · ui-evolve Git 分支管理、提交推送与 Codex 子代理审查原型</title>
+<style>
+/* ===========================================================================
+   对齐 docs/35 与 docs/42 规范：
+   - 严禁在前端强调文字/边框/聚焦环使用 --dsw-alias-brand-text（Claude 皮肤为纯白）；
+     统一使用 --dsw-alias-state-business-primary，实心主按钮使用 --dsw-alias-brand-primary。
+   - .dsse-monitor 不使用 container-type/contain/transform/filter，靠 data-narrow 切 220px。
+   - 完整实现 Qoder xv0 / UN1 / jC0 / vC0 / xC0 / WN1 交互流 + Cursor/Trae AI 生成按钮。
+   =========================================================================== */
+:root{
+  --dsw-alias-bg-base:#ffffff;
+  --dsw-alias-bg-layer-1:#ffffff;
+  --dsw-alias-bg-layer-2:#f6f7f9;
+  --dsw-alias-bg-layer-3:#eef0f4;
+  --dsw-alias-border-l1:rgba(15,17,21,.07);
+  --dsw-alias-border-l2:rgba(15,17,21,.11);
+  --dsw-alias-border-l3:rgba(15,17,21,.18);
+  --dsw-alias-label-primary:#0f1115;
+  --dsw-alias-label-secondary:#5b6270;
+  --dsw-alias-label-tertiary:#8b92a1;
+  --dsw-alias-label-primary-foreground:#ffffff;
+  --dsw-alias-brand-primary:#0f1115;
+  --dsw-alias-brand-text:#0f1115;
+  --dsw-alias-state-business-primary:#4176e6;
+  --dsw-alias-state-business-tertiary:rgba(65,118,230,.12);
+  --dsw-alias-state-success-primary:#1f7a4d;
+  --dsw-alias-state-warn-primary:#b87314;
+  --dsw-alias-state-error-primary:#c8322b;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+
+  --dsse-ease-out:cubic-bezier(0.22, 1, 0.36, 1);
+  --dsse-ease-spring:cubic-bezier(0.34, 1.52, 0.64, 1);
+  --dsse-ease-smooth:cubic-bezier(0.4, 0, 0.2, 1);
+}
+html[data-theme="dark"]{
+  --dsw-alias-bg-base:#151517;
+  --dsw-alias-bg-layer-1:#232324;
+  --dsw-alias-bg-layer-2:#2c2c2e;
+  --dsw-alias-bg-layer-3:#353638;
+  --dsw-alias-border-l1:rgba(255,255,255,.07);
+  --dsw-alias-border-l2:rgba(255,255,255,.12);
+  --dsw-alias-border-l3:rgba(255,255,255,.20);
+  --dsw-alias-label-primary:#f9fafb;
+  --dsw-alias-label-secondary:#cfd3d6;
+  --dsw-alias-label-tertiary:#979da6;
+  --dsw-alias-label-primary-foreground:#0f1115;
+  --dsw-alias-brand-primary:#f9fafb;
+  --dsw-alias-brand-text:#f9fafb;
+  --dsw-alias-state-business-primary:#7aaaff;
+  --dsw-alias-state-business-tertiary:rgba(122,170,255,.18);
+  --dsw-alias-state-success-primary:#4ed17e;
+  --dsw-alias-state-warn-primary:#f7ad31;
+  --dsw-alias-state-error-primary:#f25a5a;
+}
+html[data-theme="deepseek"]{
+  --dsw-alias-bg-base:#ffffff;
+  --dsw-alias-bg-layer-1:#ffffff;
+  --dsw-alias-bg-layer-2:#f5f7fc;
+  --dsw-alias-bg-layer-3:#ebf0fa;
+  --dsw-alias-border-l1:rgba(15,17,21,.07);
+  --dsw-alias-border-l2:rgba(15,17,21,.12);
+  --dsw-alias-border-l3:rgba(15,17,21,.20);
+  --dsw-alias-label-primary:#0f1115;
+  --dsw-alias-label-secondary:#5b6270;
+  --dsw-alias-label-tertiary:#8b92a1;
+  --dsw-alias-label-primary-foreground:#ffffff;
+  --dsw-alias-brand-primary:#4d6bfe;
+  /* 故意设成纯白，模拟 dsh-claude-style 真实皮肤；若组件误用它会立即暴露白字白底 */
+  --dsw-alias-brand-text:#ffffff;
+  --dsw-alias-state-business-primary:#4d6bfe;
+  --dsw-alias-state-business-tertiary:rgba(77,107,254,.12);
+  --dsw-alias-state-success-primary:#12a150;
+  --dsw-alias-state-warn-primary:#b7791f;
+  --dsw-alias-state-error-primary:#c8322b;
+}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:var(--sans);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;transition:background-color 180ms var(--dsse-ease-smooth),color 180ms var(--dsse-ease-smooth)}
+
+/* ---------- 演示控制台 ---------- */
+.shell{max-width:1380px;margin:0 auto;padding:12px 20px 56px}
+.toolbar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 0 12px;margin-bottom:14px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--dsw-alias-border-l1)}
+.toolbar-title{margin:0 4px 0 0;font-size:13.5px;font-weight:600;letter-spacing:-.01em}
+.ctrl-group{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1)}
+.ctrl-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:4px 8px;border-radius:6px;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth)}
+.ctrl-btn:hover{color:var(--dsw-alias-label-primary)}
+.ctrl-btn[aria-pressed="true"]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 2px rgba(15,17,21,.08)}
+.ctrl-btn.accent{color:var(--dsw-alias-state-business-primary);font-weight:500}
+.metrics{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.metric-chip{padding:3px 8px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 11%,transparent);color:var(--dsw-alias-state-business-primary);font-weight:500}
+
+/* ---------- 模拟 DSH 主工作区 ---------- */
+.workspace{display:flex;gap:16px;align-items:flex-start}
+.chat-pane{flex:1;min-width:0;min-height:690px;display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:13px;font-weight:600}
+.chat-head-meta{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:400;color:var(--dsw-alias-label-tertiary)}
+.chat-body{flex:1;padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.msg-user{align-self:flex-end;max-width:74%;padding:8px 12px;border-radius:12px;background:var(--dsw-alias-bg-layer-2);font-size:13px}
+.msg-ai{max-width:92%;font-size:13px;color:var(--dsw-alias-label-secondary)}
+.msg-ai p{margin:0 0 6px;color:var(--dsw-alias-label-primary)}
+.msg-ai ul{margin:0;padding-left:18px;font-size:12.5px}
+.msg-ai li{margin:4px 0}
+.msg-ai code{font-family:var(--mono);font-size:11.5px;padding:1px 5px;border-radius:4px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.sim-event-box{margin-top:auto;padding:9px 11px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+.sim-event-title{font-weight:600;color:var(--dsw-alias-label-primary);display:flex;align-items:center;justify-content:space-between}
+.sim-clear-btn{border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;cursor:pointer;padding:1px 4px;border-radius:4px}
+.sim-clear-btn:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-3)}
+.sim-event-log{font-family:var(--mono);font-size:11px;color:var(--dsw-alias-label-secondary);max-height:110px;overflow-y:auto;display:flex;flex-direction:column;gap:3px}
+.sim-log-row{display:flex;gap:8px;align-items:baseline}
+.sim-log-tag{flex:0 0 auto;font-size:10px;padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent);color:var(--dsw-alias-state-business-primary);font-weight:600}
+.sim-log-tag[data-tone="warn"]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:var(--dsw-alias-state-warn-primary)}
+.sim-log-tag[data-tone="ok"]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent);color:var(--dsw-alias-state-success-primary)}
+
+.chat-foot{padding:0 16px 14px;display:flex;flex-direction:column;gap:8px}
+.composer{border:1px solid var(--dsw-alias-border-l2);border-radius:11px;background:var(--dsw-alias-bg-base);padding:8px 10px;display:flex;flex-direction:column;gap:6px;transition:border-color 160ms var(--dsse-ease-smooth)}
+.composer[data-seeded="true"]{border-color:var(--dsw-alias-state-business-primary)}
+.composer textarea{width:100%;min-height:42px;resize:none;border:0;outline:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;line-height:1.45}
+.composer-bar{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.composer-status{color:var(--dsw-alias-state-business-primary);font-weight:500}
+.composer-btns{display:flex;gap:6px}
+.composer-btn{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);padding:3px 9px;border-radius:6px;font:inherit;font-size:11px;cursor:pointer}
+.composer-btn.primary{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground);font-weight:500}
+
+/* ===========================================================================
+   右侧监视列（严格不用 container-type / contain，避免捕获 fixed 弹层）
+   =========================================================================== */
+.dsse-monitor{position:relative;width:300px;flex:0 0 300px;max-height:730px;display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;transition:width 220ms var(--dsse-ease-out),flex-basis 220ms var(--dsse-ease-out)}
+.dsse-monitor[data-w="220"]{width:220px;flex-basis:220px}
+.dsse-monitor[data-w="300"]{width:300px;flex-basis:300px}
+.dsse-monitor[data-w="460"]{width:460px;flex-basis:460px}
+.dsse-monitor-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 12px;scrollbar-width:thin}
+.dsse-monitor-body::-webkit-scrollbar{width:5px}
+.dsse-monitor-body::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3);border-radius:3px}
+.dsse-rail{display:flex;flex-direction:column;gap:8px}
+
+.dsse-col-top{position:sticky;top:0;z-index:5;background:var(--dsw-alias-bg-base);padding-bottom:2px}
+.dsse-card{position:relative;flex:0 0 auto;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:11px;box-shadow:0 2px 8px rgba(15,17,21,.04);overflow:hidden;transition:border-color 200ms var(--dsse-ease-smooth),box-shadow 200ms var(--dsse-ease-smooth)}
+.dsse-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 38%,var(--dsw-alias-border-l2));box-shadow:0 6px 18px rgba(15,17,21,.08)}
+.dsse-card-body{padding:7px 9px}
+.dsse-card-head{display:flex;align-items:center;gap:6px;padding:6px 9px;border-bottom:1px solid var(--dsw-alias-border-l1);min-width:0}
+.dsse-card-title{margin:0;font-size:12px;font-weight:600;white-space:nowrap}
+.dsse-card-meta{margin-left:auto;color:var(--dsw-alias-label-tertiary);font-size:10.5px;white-space:nowrap}
+
+/* 顶卡三段紧凑切换条（总结 | 快捷 | Git） */
+.dsse-top-switch{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}
+.dsse-top-seg{position:relative;display:inline-grid;grid-template-columns:repeat(3,minmax(0,1fr));min-width:0;flex:0 1 auto;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2)}
+.dsse-top-seg .dsse-seg-thumb{position:absolute;top:2px;bottom:2px;left:2px;width:calc((100% - 4px) / 3);border-radius:6px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 1px 3px rgba(15,17,21,.10);pointer-events:none;transform:translateX(0);transition:transform 240ms var(--dsse-ease-spring)}
+.dsse-top-seg[data-index="1"] .dsse-seg-thumb{transform:translateX(100%)}
+.dsse-top-seg[data-index="2"] .dsse-seg-thumb{transform:translateX(200%)}
+.dsse-top-seg button{position:relative;z-index:1;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);padding:2px 7px;border-radius:6px;font:inherit;font-size:11px;line-height:1.4;cursor:pointer;white-space:nowrap;text-align:center;transition:color 140ms var(--dsse-ease-smooth)}
+.dsse-top-seg button:hover{color:var(--dsw-alias-label-secondary)}
+.dsse-top-seg button[aria-pressed="true"]{color:var(--dsw-alias-label-primary);font-weight:600}
+.dsse-top-seg button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-1px}
+.dsse-top-actions{margin-left:auto;display:flex;align-items:center;gap:2px;flex:0 0 auto}
+.dsse-icon-btn{position:relative;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);display:inline-grid;place-items:center;cursor:pointer;padding:0;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth)}
+.dsse-icon-btn:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsse-icon-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-1px}
+.dsse-icon-btn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.dsse-git-expand svg{transition:transform 220ms var(--dsse-ease-spring)}
+.dsse-git-expand[aria-expanded="true"] svg{transform:rotate(180deg)}
+@keyframes dsse-spin{to{transform:rotate(360deg)}}
+.dsse-git-refresh[data-spinning="true"] svg{animation:dsse-spin 520ms linear infinite}
+.dsse-qa-expand{position:relative;overflow:visible}
+.dsse-qa-expand[data-sweep="true"]::before{content:"";position:absolute;inset:-2px;border-radius:8px;padding:1.5px;background:conic-gradient(from 0deg,transparent 0%,color-mix(in srgb,var(--dsw-alias-state-business-primary) 75%,transparent) 28%,transparent 52%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;animation:dsse-spin 2.4s linear infinite}
+
+/* ---------- Git 卡片主体（含可检出分支下拉触发器 & 提交弹窗入口） ---------- */
+.dsse-git{margin-top:7px;padding-top:7px;border-top:1px solid var(--dsw-alias-border-l1);display:flex;flex-direction:column;gap:5px;min-width:0}
+.dsse-git-row{display:flex;align-items:center;gap:5px;min-width:0;min-height:20px}
+.dsse-git-ico{width:13px;height:13px;flex:0 0 auto;color:var(--dsw-alias-label-tertiary);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.dsse-git-repo{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-git-badges{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}
+.dsse-git-pill{display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:999px;font-size:10px;line-height:1.45;font-weight:500;white-space:nowrap;border:1px solid transparent}
+.dsse-git-pill[data-tone="neutral"]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l1)}
+.dsse-git-pill[data-tone="brand"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 11%,transparent);color:var(--dsw-alias-state-business-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 24%,transparent)}
+.dsse-git-pill[data-tone="warn"]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 13%,transparent);color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 28%,transparent)}
+
+/* 分支行：左触发检出/新建弹窗（带小下箭头，对齐 Qoder UN1），右同步角标 */
+.dsse-git-branch-btn{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;padding:2px 5px 2px 3px;margin-left:-3px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font-family:var(--mono);font-size:11.5px;font-weight:500;cursor:pointer;text-align:left;transition:color 140ms var(--dsse-ease-smooth),background-color 140ms var(--dsse-ease-smooth),border-color 140ms var(--dsse-ease-smooth)}
+.dsse-git-branch-btn:hover,.dsse-git-branch-btn[aria-expanded="true"]{color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1)}
+.dsse-git-branch-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-1px}
+.dsse-git-branch-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-git-chev{width:11px;height:11px;flex:0 0 auto;opacity:.65;transition:transform 160ms var(--dsse-ease-spring)}
+.dsse-git-branch-btn[aria-expanded="true"] .dsse-git-chev{transform:rotate(180deg);opacity:1}
+
+.dsse-git-sync{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);white-space:nowrap;flex:0 0 auto}
+.dsse-git-sync-up{color:var(--dsw-alias-state-business-primary);font-weight:600}
+.dsse-git-sync-down{color:var(--dsw-alias-state-warn-primary);font-weight:600}
+.dsse-git-sync-ok{color:var(--dsw-alias-state-success-primary)}
+.dsse-git-sync-none{color:var(--dsw-alias-label-tertiary);font-family:var(--sans)}
+
+.dsse-git-summary{display:flex;align-items:center;gap:6px;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.dsse-git-dot{width:6px;height:6px;border-radius:50%;flex:0 0 auto}
+.dsse-git-dot[data-tone="clean"]{background:var(--dsw-alias-state-success-primary)}
+.dsse-git-dot[data-tone="dirty"]{background:var(--dsw-alias-state-business-primary)}
+.dsse-git-dot[data-tone="conflict"]{background:var(--dsw-alias-state-error-primary)}
+.dsse-git-counts{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:0 0 auto}
+.dsse-git-add{color:var(--dsw-alias-state-success-primary);font-family:var(--mono);font-size:11px;font-weight:600}
+.dsse-git-del{color:var(--dsw-alias-state-error-primary);font-family:var(--mono);font-size:11px;font-weight:600}
+.dsse-git-breakdown{margin-left:auto;font-size:10.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dsse-git-clean-commit{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.dsse-git-clean{flex:0 0 auto;color:var(--dsw-alias-state-success-primary);font-weight:500}
+
+/* 展开详情（变更文件 + 最近提交） */
+.dsse-git-detail{margin-top:3px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:5px;max-height:220px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;scrollbar-width:thin}
+.dsse-git-detail::-webkit-scrollbar{width:4px}
+.dsse-git-detail::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3);border-radius:2px}
+.dsse-git-sec-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;font-weight:600;color:var(--dsw-alias-label-tertiary);padding:0 2px;white-space:nowrap}
+.dsse-git-sec-head span:last-child{font-weight:400;overflow:hidden;text-overflow:ellipsis}
+.dsse-git-files,.dsse-git-commits{display:flex;flex-direction:column;gap:1px}
+.dsse-git-file{display:flex;align-items:center;gap:5px;min-height:24px;padding:2px 4px;border-radius:6px;min-width:0;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth)}
+.dsse-git-file:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsse-git-file:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.dsse-git-st{width:14px;height:14px;border-radius:4px;display:inline-grid;place-items:center;flex:0 0 auto;font-family:var(--mono);font-size:9.5px;font-weight:700}
+.dsse-git-st[data-st="M"]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 15%,transparent);color:var(--dsw-alias-state-warn-primary)}
+.dsse-git-st[data-st="A"],.dsse-git-st[data-st="?"]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 15%,transparent);color:var(--dsw-alias-state-success-primary)}
+.dsse-git-st[data-st="D"],.dsse-git-st[data-st="U"]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 16%,transparent);color:var(--dsw-alias-state-error-primary)}
+.dsse-git-st[data-st="R"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent);color:var(--dsw-alias-state-business-primary)}
+.dsse-git-fpath{flex:1;min-width:0;display:flex;align-items:baseline;gap:4px;overflow:hidden}
+.dsse-git-fname{font-size:11.5px;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsse-git-fdir{font-size:10px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dsse-git-fstat{margin-left:auto;display:inline-flex;align-items:center;gap:3px;font-family:var(--mono);font-size:10px;font-variant-numeric:tabular-nums;flex:0 0 auto}
+.dsse-git-fcopy{display:none;margin-left:auto;border:0;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-secondary);border-radius:4px;padding:1px 5px;font:inherit;font-size:10px;cursor:pointer;flex:0 0 auto}
+.dsse-git-file:hover .dsse-git-fstat{display:none}
+.dsse-git-file:hover .dsse-git-fcopy{display:inline-flex}
+.dsse-git-fcopy:hover{color:var(--dsw-alias-label-primary)}
+.dsse-git-commit{display:flex;align-items:center;gap:5px;min-height:22px;padding:1px 4px;border-radius:5px;min-width:0;font-size:11px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth)}
+.dsse-git-commit:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsse-git-commit:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+/* 核心修复验证点：SHA 必须走 --dsw-alias-state-business-primary，而非 --dsw-alias-brand-text */
+.dsse-git-sha{font-family:var(--mono);font-size:10px;color:var(--dsw-alias-state-business-primary);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);padding:0 4px;border-radius:4px;flex:0 0 auto}
+.dsse-git-commit[data-copied="true"] .dsse-git-sha{color:var(--dsw-alias-state-success-primary)}
+.dsse-git-cmsg{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
+.dsse-git-ctime{font-size:10px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;flex:0 0 auto}
+
+/* 底部操作条：左「审查变更」(拉起 Codex 审查子代理，不占主对话)，右「提交或推送」(打开交互弹窗) */
+.dsse-git-foot{display:flex;align-items:center;gap:5px;padding-top:4px;border-top:1px solid var(--dsw-alias-border-l1)}
+.dsse-git-act{flex:1;min-width:0;height:25px;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 7px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:border-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth),background-color 140ms var(--dsse-ease-smooth)}
+.dsse-git-act:hover{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-state-business-primary);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent)}
+.dsse-git-act[data-busy="true"]{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,transparent);color:var(--dsw-alias-state-business-primary);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 7%,transparent)}
+.dsse-git-act[data-tone="primary"]{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 32%,transparent);color:var(--dsw-alias-state-business-primary);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 9%,transparent)}
+.dsse-git-act[data-tone="primary"]:hover{border-color:var(--dsw-alias-state-business-primary);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 16%,transparent)}
+.dsse-git-act:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-1px}
+
+/* 活动卡片子代理行 */
+.dsse-act-row{display:flex;flex-direction:column;gap:3px;padding:6px 7px;margin-top:4px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);cursor:pointer;transition:border-color 140ms var(--dsse-ease-smooth),background-color 140ms var(--dsse-ease-smooth)}
+.dsse-act-row:first-child{margin-top:0}
+.dsse-act-row:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 38%,transparent);background:var(--dsw-alias-bg-layer-3)}
+.dsse-act-top{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsse-act-dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;background:var(--dsw-alias-state-business-primary)}
+.dsse-act-dot[data-st="done"]{background:var(--dsw-alias-state-success-primary)}
+.dsse-act-sub{font-size:10.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-act-tag{margin-left:auto;font-size:10px;font-weight:500;padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 11%,transparent);color:var(--dsw-alias-state-business-primary)}
+
+/* 模拟宿主右侧边栏（subagentchat 实时审查抽屉） */
+.dsse-subchat-pane{width:380px;flex:0 0 380px;max-height:730px;display:none;flex-direction:column;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 8px 28px rgba(15,17,21,.08);overflow:hidden}
+.dsse-subchat-pane[data-open="true"]{display:flex}
+.dsse-subchat-head{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
+.dsse-subchat-title{font-size:12.5px;font-weight:600;color:var(--dsw-alias-label-primary);white-space:nowrap}
+.dsse-subchat-badge{font-size:10px;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent);color:var(--dsw-alias-state-business-primary);font-weight:500;white-space:nowrap}
+.dsse-subchat-close{margin-left:auto;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;display:grid;place-items:center;font-size:15px}
+.dsse-subchat-close:hover{background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary)}
+.dsse-subchat-meta{padding:7px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);font-family:var(--mono);font-size:10.5px;color:var(--dsw-alias-label-tertiary);display:flex;flex-wrap:wrap;gap:4px 10px;background:var(--dsw-alias-bg-base)}
+.dsse-subchat-body{flex:1;min-height:0;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:12.5px;color:var(--dsw-alias-label-secondary)}
+.dsse-subchat-task{padding:7px 10px;border-radius:9px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);font-family:var(--mono);font-size:11px;color:var(--dsw-alias-label-primary)}
+.dsse-subchat-finding{padding:8px 10px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);display:flex;flex-direction:column;gap:4px}
+.dsse-subchat-ftitle{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);display:flex;align-items:center;gap:6px}
+.dsse-prio{font-family:var(--mono);font-size:10px;padding:0 5px;border-radius:4px;font-weight:700}
+.dsse-prio[data-p="P1"]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 15%,transparent);color:var(--dsw-alias-state-error-primary)}
+.dsse-prio[data-p="P2"]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 16%,transparent);color:var(--dsw-alias-state-warn-primary)}
+.dsse-subchat-link{align-self:flex-start;border:0;padding:0;background:transparent;color:var(--dsw-alias-state-business-primary);font-family:var(--mono);font-size:11px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.dsse-subchat-link:hover{opacity:.8}
+
+/* 220px 最窄列用 data-narrow 属性隐藏次要文案，零折行 */
+.dsse-monitor[data-narrow="true"] .dsse-git-breakdown,
+.dsse-monitor[data-narrow="true"] .dsse-git-fdir,
+.dsse-monitor[data-narrow="true"] .dsse-git-clean-commit{display:none}
+.dsse-monitor[data-narrow="true"] .dsse-top-seg button{padding:2px 5px;font-size:10.5px}
+
+/* 占位卡（说明总结/快捷互斥） */
+.dsse-subcard-row{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--dsw-alias-label-secondary);padding:2px 0}
+.dsse-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);font-size:11px;color:var(--dsw-alias-label-primary)}
+.dsse-qa-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:6px}
+.dsse-qa-cell{height:40px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);display:grid;place-items:center;font-size:11px;color:var(--dsw-alias-label-secondary)}
+
+/* ===========================================================================
+   Qoder UN1 / $31 风格分支选择浮层（fixed + 视口夹紧，脱离窄列裁剪）
+   =========================================================================== */
+@keyframes dsse-pop-in{from{opacity:0;transform:translateY(-4px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+.dsse-branch-pop{position:fixed;z-index:55;width:264px;max-height:336px;display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l2);border-radius:11px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 14px 36px rgba(15,17,21,.16),0 2px 6px rgba(15,17,21,.06);overflow:hidden;transform-origin:top left;animation:dsse-pop-in 150ms var(--dsse-ease-spring) both}
+.dsse-branch-search-wrap{display:flex;align-items:center;gap:6px;padding:7px 9px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
+.dsse-branch-search-wrap svg{width:13px;height:13px;color:var(--dsw-alias-label-tertiary);flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8}
+.dsse-branch-search{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px}
+.dsse-branch-search::placeholder{color:var(--dsw-alias-label-tertiary)}
+.dsse-branch-scroll{flex:1;min-height:0;overflow-y:auto;padding:4px;scrollbar-width:thin}
+.dsse-branch-scroll::-webkit-scrollbar{width:4px}
+.dsse-branch-scroll::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3);border-radius:2px}
+.dsse-branch-group{padding:5px 8px 3px;font-size:10px;font-weight:600;color:var(--dsw-alias-label-tertiary);letter-spacing:.02em}
+.dsse-branch-opt{width:100%;display:flex;align-items:center;gap:7px;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;text-align:left;cursor:pointer;min-width:0;transition:background-color 120ms var(--dsse-ease-smooth),color 120ms var(--dsse-ease-smooth)}
+.dsse-branch-opt:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsse-branch-opt[aria-selected="true"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);color:var(--dsw-alias-state-business-primary);font-weight:600}
+.dsse-branch-opt:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.dsse-branch-opt-ico{width:13px;height:13px;flex:0 0 auto;opacity:.75;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.dsse-branch-opt-row{display:flex;align-items:center;gap:2px}
+.dsse-branch-opt-row .dsse-branch-opt{flex:1;min-width:0}
+.dsse-branch-copy{width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;display:inline-grid;place-items:center;flex:0 0 auto;padding:0;transition:background-color 120ms var(--dsse-ease-smooth),color 120ms var(--dsse-ease-smooth)}
+.dsse-branch-copy:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-business-primary)}
+.dsse-branch-copy svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.dsse-branch-opt-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:11.5px}
+.dsse-branch-opt-check{width:13px;height:13px;flex:0 0 auto;color:var(--dsw-alias-state-business-primary);fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.dsse-branch-opt-tag{font-size:10px;padding:0 5px;border-radius:4px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);flex:0 0 auto}
+.dsse-branch-empty{padding:14px 10px;text-align:center;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
+.dsse-branch-foot{padding:4px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.dsse-branch-create{width:100%;display:flex;align-items:center;gap:7px;padding:6px 8px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-state-business-primary);font:inherit;font-size:12px;font-weight:500;cursor:pointer;text-align:left;transition:background-color 120ms var(--dsse-ease-smooth)}
+.dsse-branch-create:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 9%,transparent)}
+.dsse-branch-create:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+
+/* ===========================================================================
+   弹窗系统（.dsse-layer + .dsse-dialog：Commit & Push / 新建分支 / Stash 确认）
+   =========================================================================== */
+@keyframes dsse-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes dsse-dialog-in{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+.dsse-layer{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 26%,transparent);backdrop-filter:blur(2px);animation:dsse-fade-in 160ms var(--dsse-ease-out) both}
+.dsse-dialog{width:min(450px,100%);display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 24px 64px rgba(15,17,21,.22);overflow:visible;animation:dsse-dialog-in 220ms var(--dsse-ease-spring) both}
+.dsse-dialog.sm{width:min(390px,100%)}
+.dsse-dlg-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:15px 16px 0 18px}
+.dsse-dlg-title{margin:0;font-size:15px;font-weight:600;line-height:1.35}
+.dsse-dlg-desc{margin:3px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary);line-height:1.45}
+.dsse-dlg-close{width:26px;height:26px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;display:grid;place-items:center;flex:0 0 auto;font-size:16px;line-height:1}
+.dsse-dlg-close:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsse-dlg-body{padding:14px 18px 16px;display:flex;flex-direction:column;gap:11px}
+
+.dsse-notice{display:flex;align-items:flex-start;gap:7px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 11%,transparent);border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 26%,transparent);color:var(--dsw-alias-label-secondary);font-size:11.5px;line-height:1.45}
+.dsse-notice svg{width:14px;height:14px;flex:0 0 auto;color:var(--dsw-alias-state-warn-primary);margin-top:1px}
+
+.dsse-field-label-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.dsse-field-label{font-size:11.5px;font-weight:500;color:var(--dsw-alias-label-secondary)}
+.dsse-ai-gen-btn{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 28%,transparent);border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 9%,transparent);color:var(--dsw-alias-state-business-primary);font:inherit;font-size:11px;font-weight:500;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth),border-color 140ms var(--dsse-ease-smooth)}
+.dsse-ai-gen-btn:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 16%,transparent);border-color:var(--dsw-alias-state-business-primary)}
+.dsse-ai-gen-btn:disabled{opacity:.5;cursor:default}
+.dsse-ai-gen-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+
+/* 目标分支选择触发器 */
+.dsse-target-wrap{position:relative}
+.dsse-target-btn{width:100%;height:36px;padding:0 11px;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;display:flex;align-items:center;gap:7px;cursor:pointer;text-align:left;transition:border-color 140ms var(--dsse-ease-smooth),background-color 140ms var(--dsse-ease-smooth)}
+.dsse-target-btn:hover:not(:disabled){border-color:var(--dsw-alias-border-l3)}
+.dsse-target-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.dsse-target-btn:disabled{opacity:.55;cursor:default}
+.dsse-target-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12px}
+.dsse-target-menu{position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:10;padding:4px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:0 12px 30px rgba(15,17,21,.16)}
+.dsse-target-item{width:100%;display:flex;align-items:center;gap:7px;padding:7px 9px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;text-align:left}
+.dsse-target-item:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsse-target-item[aria-selected="true"]{color:var(--dsw-alias-state-business-primary);font-weight:600}
+
+.dsse-input,.dsse-textarea{width:100%;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;outline:none;transition:border-color 140ms var(--dsse-ease-smooth),box-shadow 140ms var(--dsse-ease-smooth)}
+.dsse-input{height:36px;padding:0 11px;font-family:var(--mono);font-size:12px}
+.dsse-textarea{min-height:92px;padding:8px 11px;resize:vertical;line-height:1.5}
+.dsse-input:focus,.dsse-textarea:focus{border-color:var(--dsw-alias-state-business-primary);box-shadow:0 0 0 3px var(--dsw-alias-state-business-tertiary)}
+.dsse-input[data-invalid="true"]{border-color:var(--dsw-alias-state-error-primary)}
+.dsse-field-err{margin:4px 0 0;font-size:11px;color:var(--dsw-alias-state-error-primary)}
+
+.dsse-phase-status{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+.dsse-spinner{width:13px;height:13px;border-radius:50%;border:2px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 24%,transparent);border-top-color:var(--dsw-alias-state-business-primary);animation:dsse-spin 700ms linear infinite;flex:0 0 auto}
+
+.dsse-scope-row{display:flex;align-items:center;gap:8px;padding:4px 2px;cursor:pointer;user-select:none;font-size:12.5px;color:var(--dsw-alias-label-secondary)}
+.dsse-scope-row input{accent-color:var(--dsw-alias-state-business-primary);width:15px;height:15px;cursor:pointer;margin:0}
+.dsse-scope-text{flex:1;min-width:0}
+.dsse-scope-summary{font-family:var(--mono);font-size:11.5px;display:inline-flex;align-items:center;gap:6px;flex:0 0 auto}
+.dsse-scope-files{color:var(--dsw-alias-label-tertiary);font-family:var(--sans);font-size:11px}
+
+.dsse-dlg-foot{display:flex;align-items:center;justify-content:flex-end;gap:7px;padding:11px 18px 14px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);border-radius:0 0 14px 14px}
+.dsse-btn{min-height:32px;display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color 140ms var(--dsse-ease-smooth),border-color 140ms var(--dsse-ease-smooth),opacity 140ms var(--dsse-ease-smooth),transform 110ms var(--dsse-ease-spring)}
+.dsse-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-3)}
+.dsse-btn:active:not(:disabled){transform:scale(.97)}
+.dsse-btn:disabled{opacity:.45;cursor:default}
+.dsse-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.dsse-btn-ghost{background:transparent;border-color:transparent;color:var(--dsw-alias-label-secondary);margin-right:auto}
+.dsse-btn-ghost:hover:not(:disabled){background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary)}
+/* 实心主按钮同时用 brand-primary 作为底色和边框，并用 label-primary-foreground 做前景色 */
+.dsse-btn-primary{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground)}
+.dsse-btn-primary:hover:not(:disabled){background:var(--dsw-alias-brand-primary);opacity:.9}
+
+/* 非阻塞 Toast（右上/右下结果反馈） */
+.dsse-toast-stack{position:fixed;right:20px;bottom:20px;z-index:80;display:flex;flex-direction:column;gap:8px;max-width:360px;pointer-events:none}
+.dsse-toast{pointer-events:auto;display:flex;align-items:flex-start;gap:8px;padding:10px 13px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:0 12px 32px rgba(15,17,21,.16);font-size:12px;animation:dsse-dialog-in 200ms var(--dsse-ease-spring) both}
+.dsse-toast-dot{width:8px;height:8px;border-radius:50%;margin-top:5px;flex:0 0 auto;background:var(--dsw-alias-state-business-primary)}
+.dsse-toast[data-tone="success"] .dsse-toast-dot{background:var(--dsw-alias-state-success-primary)}
+.dsse-toast[data-tone="warn"] .dsse-toast-dot{background:var(--dsw-alias-state-warn-primary)}
+.dsse-toast[data-tone="error"] .dsse-toast-dot{background:var(--dsw-alias-state-error-primary)}
+.dsse-toast-title{font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsse-toast-desc{margin-top:2px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+
+/* 双重无障碍降级：reducedMotion = true 时停止动画/位移，仅保留状态静态环 */
+html[data-dsse-reduced-motion="true"] *,
+html[data-dsse-reduced-motion="true"] *::before,
+html[data-dsse-reduced-motion="true"] *::after{animation-duration:0.001ms !important;transition-duration:0.001ms !important}
+html[data-dsse-reduced-motion="true"] .dsse-qa-expand[data-sweep="true"]::before{animation:none !important}
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- 演示控制台 -->
+  <div class="toolbar">
+    <h1 class="toolbar-title">43 · Git 分支管理、提交推送与 Codex 子代理审查原型</h1>
+
+    <div class="ctrl-group" id="widthCtrl" role="group" aria-label="侧栏宽度">
+      <button type="button" class="ctrl-btn" data-w="220" aria-pressed="false">220px 窄列</button>
+      <button type="button" class="ctrl-btn" data-w="300" aria-pressed="true">300px 标准</button>
+      <button type="button" class="ctrl-btn" data-w="460" aria-pressed="false">460px 宽列</button>
+    </div>
+
+    <div class="ctrl-group" id="themeCtrl" role="group" aria-label="主题皮肤">
+      <button type="button" class="ctrl-btn" data-theme="light" aria-pressed="true">浅色</button>
+      <button type="button" class="ctrl-btn" data-theme="dark" aria-pressed="false">深色</button>
+      <button type="button" class="ctrl-btn" data-theme="deepseek" aria-pressed="false">DeepSeek皮肤</button>
+    </div>
+
+    <div class="ctrl-group" id="motionCtrl" role="group" aria-label="动效模式">
+      <button type="button" class="ctrl-btn" data-motion="false" aria-pressed="true">完整动效</button>
+      <button type="button" class="ctrl-btn" data-motion="true" aria-pressed="false">减弱动效</button>
+    </div>
+
+    <div class="ctrl-group" id="scenarioCtrl" role="group" aria-label="演示场景">
+      <button type="button" class="ctrl-btn" data-sc="dirty" aria-pressed="true">脏工作区</button>
+      <button type="button" class="ctrl-btn" data-sc="aheadClean" aria-pressed="false">干净待推 ↑2</button>
+      <button type="button" class="ctrl-btn" data-sc="detached" aria-pressed="false">分离 HEAD</button>
+      <button type="button" class="ctrl-btn" data-sc="pushFail" aria-pressed="false">推送失败演练</button>
+    </div>
+
+    <div class="ctrl-group" role="group" aria-label="快速直达">
+      <button type="button" class="ctrl-btn accent" id="quickBranchBtn">展开分支列表</button>
+      <button type="button" class="ctrl-btn accent" id="quickCommitBtn">打开提交/推送弹窗</button>
+      <button type="button" class="ctrl-btn accent" id="quickReviewBtn">Codex 子代理审查</button>
+    </div>
+
+    <div class="metrics">
+      <span class="metric-chip" id="metricState">300px · 浅色</span>
+    </div>
+  </div>
+
+  <!-- 模拟宿主左右分栏 -->
+  <div class="workspace">
+    <!-- 左侧对话区 + 路由调用日志 -->
+    <div class="chat-pane">
+      <div class="chat-head">
+        <span>dsh-skill-evolve · Git 分支切换 / 提交推送 / 独立子代理 Codex 审查</span>
+        <span class="chat-head-meta">全部 Git 操作与代码审查均不占用主对话上下文</span>
+      </div>
+      <div class="chat-body">
+        <div class="msg-user">右侧 Git 卡片支持切换/新建分支、弹窗提交/推送（AI 自动生成说明），并新开子代理按 Codex 标准审查未提交改动。</div>
+        <div class="msg-ai">
+          <p><strong>本原型完整覆盖四项交互升级（全部脱离主对话流执行）：</strong></p>
+          <ul>
+            <li><strong>分支管理（Qoder <code>UN1 / jC0 / vC0 / xC0</code>）：</strong>点击第二行分支名弹出浮层，支持检索、当前分支蓝勾与复制按钮、远端跟踪检出、<code>+ 新建分支</code>（<code>yj()</code> 实时校验）；脏工作区切换时弹出「保存改动后检出分支？」（<code>stash → switch → pop</code>）。</li>
+            <li><strong>提交或推送弹窗（Qoder <code>WN1</code> + Cursor/Trae <code>✨ AI 生成</code>）：</strong>支持目标分支（当前 / 新建）、手写或 <code>✨ AI 生成</code> / 留空自动生成、<code>包含未暂存变更</code> 勾选、<code>推送 / 提交并推送 / 提交</code> 三键；分离 HEAD 自动切到新建分支。</li>
+            <li><strong>独立子代理 Codex 审查（<code>POST /api/ui-evolve/git/review</code>）：</strong>点击底部<code>审查变更</code>，直接拉起 <code>spawn</code> 隔离只读子代理（<code>delivery: 'caller'</code>，不回灌主对话），注入 <code>docs/31</code> 固化 OpenAI Codex rubric（<code>sha256: ec60e7f3…</code>），在<strong>右侧边栏打开 <code>subagentchat</code> 实时视图</strong>并在「代理与任务」跟踪状态。</li>
+            <li><strong>配色与窄列守门：</strong>切换到「DeepSeek皮肤」可验证提交编号保持清晰蓝色（<code>#4d6bfe</code>），且 220px 最窄列下弹层不被裁切。</li>
+          </ul>
+        </div>
+
+        <div class="sim-event-box">
+          <div class="sim-event-title">
+            <span>模拟后端路由调用 &amp; 宿主桥接日志</span>
+            <button type="button" class="sim-clear-btn" id="clearLogBtn">清空</button>
+          </div>
+          <div class="sim-event-log" id="eventLog"></div>
+        </div>
+      </div>
+
+      <div class="chat-foot">
+        <div class="composer" id="composerBox" data-seeded="false">
+          <textarea id="composerInput" placeholder="主对话输入框（分支切换、提交推送、以及 Codex 审查变更全部在弹窗或独立子代理右栏完成，零写入主对话）"></textarea>
+          <div class="composer-bar">
+            <span class="composer-status" id="composerStatus">就绪</span>
+            <div class="composer-btns">
+              <button type="button" class="composer-btn" id="clearDraftBtn">清空草稿</button>
+              <button type="button" class="composer-btn primary" id="fakeSendBtn">发送</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 模拟宿主右侧边栏（subagentchat 实时视图，点击「审查变更」或「代理与任务」条目打开） -->
+    <aside class="dsse-subchat-pane" id="subchatPane" data-open="false" aria-label="子代理代码审查右栏"></aside>
+
+    <!-- 右侧监视列 -->
+    <aside class="dsse-monitor" id="monitorCol" data-w="300" data-narrow="false" aria-label="会话侧栏监视区">
+      <div class="dsse-monitor-body">
+        <div class="dsse-rail" id="railMount"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- 弹窗与浮层挂载点（位于 .dsse-monitor 之外，避免被窄列或 overflow 裁剪） -->
+<div id="popoverMount"></div>
+<div id="modalMount"></div>
+<div class="dsse-toast-stack" id="toastStack" aria-live="polite"></div>
+
+<script>
+(() => {
+  // =========================================================================
+  // 1. 状态与场景夹具
+  // =========================================================================
+  const SCENARIOS = {
+    dirty: {
+      repoName: 'dsh-skill-evolve',
+      cwd: 'f:\\dsh-plugin\\dsh-skill-evolve',
+      worktree: false,
+      repoState: 'clean',
+      branch: 'feat/git-actions',
+      oid: 'c0541a3',
+      detached: false,
+      unborn: false,
+      upstream: 'origin/feat/git-actions',
+      ahead: 2,
+      behind: 0,
+      forcePushError: false,
+      localBranches: ['master', 'feat/git-actions', 'fix/token-contrast', 'docs/handover-cleanup'],
+      remoteBranches: ['origin/master', 'origin/main', 'origin/feat/git-actions', 'origin/release/0.2'],
+      files: [
+        { path: 'packages/ui-evolve/lib/client.js', status: 'M', staged: true, additions: 54, deletions: 12 },
+        { path: 'packages/ui-evolve/lib/git-actions.js', status: 'A', staged: false, additions: 48, deletions: 0 },
+        { path: 'packages/ui-evolve/lib/api.js', status: 'M', staged: false, additions: 26, deletions: 14 },
+        { path: 'test/legacy-smoke.mjs', status: 'D', staged: false, additions: 0, deletions: 8 },
+      ],
+      commits: [
+        { sha: 'c0541a3', timeSec: Math.floor(Date.now() / 1000) - 960, subject: 'fix(ui-evolve): 段头按能力门控、边框令牌对齐' },
+        { sha: 'd6e31ab', timeSec: Math.floor(Date.now() / 1000) - 4200, subject: 'fix(ui-evolve): 文件行改为打开宿主差异视图' },
+        { sha: '4dedada', timeSec: Math.floor(Date.now() / 1000) - 86400, subject: 'feat(ui-evolve): 新增顶栏 Git 工作区概览' },
+      ],
+    },
+    aheadClean: {
+      repoName: 'dsh-skill-evolve',
+      cwd: 'f:\\dsh-plugin\\dsh-skill-evolve',
+      worktree: false,
+      repoState: 'clean',
+      branch: 'master',
+      oid: 'c0541a3',
+      detached: false,
+      unborn: false,
+      upstream: 'origin/master',
+      ahead: 2,
+      behind: 0,
+      forcePushError: false,
+      localBranches: ['master', 'feat/git-actions', 'exp/worktree-switch'],
+      remoteBranches: ['origin/master', 'origin/exp/worktree-switch'],
+      files: [],
+      commits: [
+        { sha: 'c0541a3', timeSec: Math.floor(Date.now() / 1000) - 960, subject: 'fix(ui-evolve): 段头按能力门控、边框令牌对齐' },
+        { sha: 'd6e31ab', timeSec: Math.floor(Date.now() / 1000) - 4200, subject: 'fix(ui-evolve): 文件行改为打开宿主差异视图' },
+      ],
+    },
+    detached: {
+      repoName: 'dsh-skill-evolve',
+      cwd: 'f:\\dsh-plugin\\dsh-skill-evolve',
+      worktree: true,
+      repoState: 'clean',
+      branch: '',
+      oid: '4dedada',
+      detached: true,
+      unborn: false,
+      upstream: '',
+      ahead: 0,
+      behind: 0,
+      forcePushError: false,
+      localBranches: ['master', 'feat/git-actions'],
+      remoteBranches: ['origin/master'],
+      files: [
+        { path: 'packages/ui-evolve/lib/client.js', status: 'M', staged: false, additions: 19, deletions: 4 },
+      ],
+      commits: [
+        { sha: '4dedada', timeSec: Math.floor(Date.now() / 1000) - 86400, subject: 'feat(ui-evolve): 新增顶栏 Git 工作区概览' },
+      ],
+    },
+    pushFail: {
+      repoName: 'dsh-skill-evolve',
+      cwd: 'f:\\dsh-plugin\\dsh-skill-evolve',
+      worktree: false,
+      repoState: 'clean',
+      branch: 'feat/git-actions',
+      oid: 'c0541a3',
+      detached: false,
+      unborn: false,
+      upstream: 'origin/feat/git-actions',
+      ahead: 1,
+      behind: 1,
+      forcePushError: true,
+      localBranches: ['master', 'feat/git-actions'],
+      remoteBranches: ['origin/master', 'origin/feat/git-actions'],
+      files: [
+        { path: 'packages/ui-evolve/lib/git-actions.js', status: 'M', staged: true, additions: 32, deletions: 6 },
+      ],
+      commits: [
+        { sha: 'c0541a3', timeSec: Math.floor(Date.now() / 1000) - 960, subject: 'fix(ui-evolve): 段头按能力门控、边框令牌对齐' },
+      ],
+    },
+  };
+
+  const state = {
+    width: 300,
+    theme: 'light',
+    reducedMotion: false,
+    scenarioKey: 'dirty',
+    topCard: 'git',
+    expanded: true,
+    spinning: false,
+    branchPopOpen: false,
+    branchQuery: '',
+    dirtyConfirmTarget: null, // { name, kind, remote }
+    createBranchOpen: false,
+    createBranchValue: '',
+    commitModalOpen: false,
+    commitTargetMenuOpen: false,
+    commitTargetMode: 'current', // 'current' | 'new'
+    commitNewBranch: '',
+    commitMessage: '',
+    commitGeneratedRaw: null, // 用于比对是否手改 / 切范围后失效
+    commitIncludeUnstaged: true,
+    commitPhase: 'idle', // 'idle' | 'generating' | 'submitting'
+    commitPhaseText: '',
+    commitError: '',
+    reviewRun: {
+      status: 'idle', // 'idle' | 'running' | 'done'
+      childId: '',
+      stepText: '',
+      open: false,
+      timer: null,
+    },
+    repo: cloneScenario('dirty'),
+  };
+
+  function cloneScenario(key) {
+    return JSON.parse(JSON.stringify(SCENARIOS[key]));
+  }
+
+  // Qoder 同源 Git 分支名合法性校验 (gtd.js function yj)
+  function isValidBranchName(raw) {
+    if (typeof raw !== 'string') return false;
+    const name = raw.trim();
+    if (!name || raw !== name) return false;
+    if (
+      name.startsWith('-') ||
+      name.startsWith('/') ||
+      name.endsWith('/') ||
+      name === '@' ||
+      name.includes('..') ||
+      name.includes('@{') ||
+      name.includes('//') ||
+      /[\u0000-\u0020\u007f~^:?*[\]\\]/u.test(name)
+    ) {
+      return false;
+    }
+    return name.split('/').every((seg) => seg.length > 0 && !seg.startsWith('.') && !seg.endsWith('.') && !seg.endsWith('.lock'));
+  }
+
+  function branchValidationError(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (!isValidBranchName(trimmed)) return '分支名不合法：不能含空格、..、@{、~^:?*[]\\ 或以 - / .lock 结尾';
+    if (state.repo.localBranches.includes(trimmed)) return `本地分支 "${trimmed}" 已存在`;
+    return '';
+  }
+
+  function formatAgo(sec) {
+    const diff = Math.max(1, Math.floor(Date.now() / 1000) - sec);
+    if (diff < 60) return '刚刚';
+    if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
+    if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前';
+    return Math.floor(diff / 86400) + ' 天前';
+  }
+
+  function repoCounts(repo) {
+    const files = repo.files || [];
+    let staged = 0, unstaged = 0, untracked = 0, conflicted = 0, additions = 0, deletions = 0;
+    for (const f of files) {
+      if (f.staged) staged += 1;
+      else if (f.status === '?') untracked += 1;
+      else unstaged += 1;
+      if (f.status === 'U') conflicted += 1;
+      additions += f.additions || 0;
+      deletions += f.deletions || 0;
+    }
+    return { dirty: files.length, staged, unstaged, untracked, conflicted, additions, deletions };
+  }
+
+  function scopedSelection(repo, includeUnstaged) {
+    const all = repo.files || [];
+    const picked = includeUnstaged ? all : all.filter((f) => f.staged);
+    let additions = 0, deletions = 0;
+    for (const f of picked) {
+      additions += f.additions || 0;
+      deletions += f.deletions || 0;
+    }
+    return { files: picked, count: picked.length, additions, deletions };
+  }
+
+  function buildMockAiMessage(files) {
+    if (!files.length) return 'chore(git): 更新工作区状态';
+    const hasActions = files.some((f) => f.path.includes('git-actions'));
+    const hasClient = files.some((f) => f.path.includes('client.js'));
+    const hasLegacy = files.some((f) => f.status === 'D');
+    if (hasActions && hasClient) {
+      return 'feat(ui-evolve): 支持 Git 卡片分支切换与提交推送弹窗\n\n- 新增分支检索、检出与新建分支交互（脏工作区自动提示暂存）\n- 新增提交或推送弹窗，支持 AI 自动生成说明与三按钮操作';
+    }
+    if (hasActions) return 'feat(ui-evolve): 新增 Git 只读分支检索与安全写操作路由';
+    if (hasLegacy) return 'chore(ui-evolve): 清理废弃文件并同步客户端状态';
+    return 'fix(ui-evolve): 调整客户端 Git 面板交互状态';
+  }
+
+  // =========================================================================
+  // 2. 日志与 Toast 工具
+  // =========================================================================
+  const logEl = document.getElementById('eventLog');
+  function logEvent(tag, text, tone = 'brand') {
+    const row = document.createElement('div');
+    row.className = 'sim-log-row';
+    const now = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    const badge = document.createElement('span');
+    badge.className = 'sim-log-tag';
+    badge.dataset.tone = tone;
+    badge.textContent = tag;
+    const msg = document.createElement('span');
+    msg.textContent = `[${now}] ${text}`;
+    row.append(badge, msg);
+    logEl.prepend(row);
+    while (logEl.children.length > 24) logEl.lastElementChild.remove();
+  }
+
+  const toastStack = document.getElementById('toastStack');
+  function showToast(title, desc = '', tone = 'success') {
+    const item = document.createElement('div');
+    item.className = 'dsse-toast';
+    item.dataset.tone = tone;
+    const dot = document.createElement('span');
+    dot.className = 'dsse-toast-dot';
+    const body = document.createElement('div');
+    const t = document.createElement('div');
+    t.className = 'dsse-toast-title';
+    t.textContent = title;
+    body.appendChild(t);
+    if (desc) {
+      const d = document.createElement('div');
+      d.className = 'dsse-toast-desc';
+      d.textContent = desc;
+      body.appendChild(d);
+    }
+    item.append(dot, body);
+    toastStack.appendChild(item);
+    setTimeout(() => { item.remove(); }, 3400);
+  }
+
+  function svgEl(paths, cls = 'dsse-git-ico') {
+    const ns = 'http://www.w3.org/2000/svg';
+    const s = document.createElementNS(ns, 'svg');
+    s.setAttribute('viewBox', '0 0 16 16');
+    if (cls) s.setAttribute('class', cls);
+    for (const d of paths) {
+      const p = document.createElementNS(ns, 'path');
+      p.setAttribute('d', d);
+      s.appendChild(p);
+    }
+    return s;
+  }
+
+  const ICO_REPO = ['M3 2.5h10v11H3z', 'M3 5.5h10'];
+  const ICO_BRANCH = ['M5 3v10', 'M5 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', 'M11 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', 'M5 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', 'M11 6c0 3.5-6 2.5-6 5'];
+  const ICO_CHEV = ['M4.5 6l3.5 3.5L11.5 6'];
+  const ICO_REFRESH = ['M13 8a5 5 0 1 1-1.3-3.4', 'M13 2.8v2.7h-2.7'];
+  const ICO_EXPAND = ['M4 6l4 4 4-4'];
+  const ICO_SEARCH = ['M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10z', 'M14 14l-3.2-3.2'];
+  const ICO_CHECK = ['M3.5 8.5l3 3 6-6.5'];
+  const ICO_REMOTE = ['M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2z', 'M2.3 8h11.4', 'M8 2c1.8 2 1.8 10 0 12'];
+  const ICO_COPY = ['M5 5V3h8v8h-2', 'M3 5h8v8H3z'];
+
+  // =========================================================================
+  // 3. 动作实现（真实反映服务端契约与状态流）
+  // =========================================================================
+  function openBranchPopover(anchorBtn) {
+    state.branchPopOpen = !state.branchPopOpen;
+    if (state.branchPopOpen) {
+      state.branchQuery = '';
+      logEvent('GET', `/api/ui-evolve/git/branches?agent=session-a&q=`, 'brand');
+    }
+    renderAll(anchorBtn);
+    if (state.branchPopOpen) {
+      setTimeout(() => {
+        const inp = document.getElementById('branchSearchInput');
+        inp?.focus();
+      }, 10);
+    }
+  }
+
+  function requestCheckoutBranch(target) {
+    state.branchPopOpen = false;
+    if (target.kind === 'local' && !state.repo.detached && target.name === state.repo.branch) {
+      renderAll();
+      return;
+    }
+    if ((state.repo.files || []).length > 0) {
+      state.dirtyConfirmTarget = target;
+      renderAll();
+      return;
+    }
+    executeCheckout(target, false);
+  }
+
+  function executeCheckout(target, stashPop) {
+    state.dirtyConfirmTarget = null;
+    if (target.kind === 'remote') {
+      const localName = target.name.replace(/^[^/]+\//, '');
+      if (!state.repo.localBranches.includes(localName)) {
+        state.repo.localBranches.unshift(localName);
+      }
+      state.repo.branch = localName;
+      state.repo.detached = false;
+      state.repo.upstream = target.name;
+      state.repo.ahead = 0;
+      state.repo.behind = 0;
+      logEvent('POST', `/api/ui-evolve/git/checkout { branch: "${localName}", track: "${target.name}", preserveChanges: ${stashPop} }`, 'ok');
+      showToast(`已检出 ${localName}`, `已创建并跟踪 ${target.name}${stashPop ? '（并恢复暂存改动）' : ''}`, 'success');
+    } else {
+      state.repo.branch = target.name;
+      state.repo.detached = false;
+      state.repo.upstream = state.repo.remoteBranches.includes(`origin/${target.name}`) ? `origin/${target.name}` : '';
+      state.repo.ahead = state.repo.upstream ? (target.name === 'master' ? 2 : 0) : 0;
+      state.repo.behind = 0;
+      logEvent('POST', `/api/ui-evolve/git/checkout { branch: "${target.name}", preserveChanges: ${stashPop} }`, 'ok');
+      showToast(`已检出 ${target.name}`, stashPop ? '已自动保存并恢复当前工作区改动' : '', 'success');
+    }
+    renderAll();
+  }
+
+  function executeCreateBranch(rawName) {
+    const name = rawName.trim();
+    const err = branchValidationError(name);
+    if (err) {
+      showToast('分支名无效', err, 'error');
+      return false;
+    }
+    state.repo.localBranches.unshift(name);
+    const fromLabel = state.repo.detached ? state.repo.oid : state.repo.branch;
+    state.repo.branch = name;
+    state.repo.detached = false;
+    state.repo.upstream = '';
+    state.repo.ahead = 0;
+    state.repo.behind = 0;
+    state.createBranchOpen = false;
+    state.createBranchValue = '';
+    logEvent('POST', `/api/ui-evolve/git/branch { name: "${name}", from: "${fromLabel}" }`, 'ok');
+    showToast(`已创建并检出 ${name}`, '工作区中的现有变更已保留', 'success');
+    renderAll();
+    return true;
+  }
+
+  function openCommitModal(defaultMode) {
+    const repo = state.repo;
+    const c = repoCounts(repo);
+    state.branchPopOpen = false;
+    state.commitModalOpen = true;
+    state.commitTargetMenuOpen = false;
+    state.commitTargetMode = repo.detached || !repo.branch ? 'new' : 'current';
+    state.commitNewBranch = defaultMode || '';
+    state.commitMessage = '';
+    state.commitGeneratedRaw = null;
+    state.commitIncludeUnstaged = (c.unstaged + c.untracked + c.conflicted) > 0 || c.staged === 0;
+    state.commitPhase = 'idle';
+    state.commitPhaseText = '';
+    state.commitError = '';
+    renderAll();
+    setTimeout(() => {
+      if (state.commitTargetMode === 'new') document.getElementById('commitNewBranchInput')?.focus();
+      else document.getElementById('commitMessageBox')?.focus();
+    }, 15);
+  }
+
+  function runAiGenerateMessage(callback) {
+    const sel = scopedSelection(state.repo, state.commitIncludeUnstaged);
+    if (sel.count === 0) {
+      state.commitError = '当前范围内没有可生成说明的变更。';
+      renderAll();
+      return;
+    }
+    state.commitPhase = 'generating';
+    state.commitPhaseText = '正在读取变更并生成提交说明…';
+    state.commitError = '';
+    renderAll();
+    logEvent('POST', `/api/ui-evolve/git/commit-message { includeUnstaged: ${state.commitIncludeUnstaged}, files: ${sel.count} }`, 'brand');
+    setTimeout(() => {
+      if (!state.commitModalOpen) return;
+      const generated = buildMockAiMessage(sel.files);
+      state.commitMessage = generated;
+      state.commitGeneratedRaw = generated;
+      state.commitPhase = 'idle';
+      state.commitPhaseText = '';
+      renderAll();
+      if (typeof callback === 'function') callback(generated);
+    }, 520);
+  }
+
+  function executeCommit(withPush) {
+    const repo = state.repo;
+    const sel = scopedSelection(repo, state.commitIncludeUnstaged);
+    if (sel.count === 0) return;
+
+    if (state.commitTargetMode === 'new') {
+      const err = branchValidationError(state.commitNewBranch);
+      if (!state.commitNewBranch.trim() || err) {
+        state.commitError = err || '请输入新分支名称';
+        renderAll();
+        document.getElementById('commitNewBranchInput')?.focus();
+        return;
+      }
+    }
+
+    const doSubmit = (finalMsg) => {
+      state.commitPhase = 'submitting';
+      state.commitPhaseText = withPush ? '正在提交并推送至远端…' : '正在提交本地变更…';
+      renderAll();
+
+      setTimeout(() => {
+        if (!state.commitModalOpen) return;
+        let createdBranch = '';
+        if (state.commitTargetMode === 'new') {
+          createdBranch = state.commitNewBranch.trim();
+          repo.localBranches.unshift(createdBranch);
+          repo.branch = createdBranch;
+          repo.detached = false;
+          repo.upstream = '';
+          repo.ahead = 0;
+        }
+        const sha = Math.random().toString(16).slice(2, 9).padEnd(7, '0');
+        const subject = finalMsg.split(/\r?\n/)[0].slice(0, 72);
+        repo.commits.unshift({ sha, timeSec: Math.floor(Date.now() / 1000), subject });
+        repo.oid = sha;
+        // 清理已提交的文件
+        if (state.commitIncludeUnstaged) repo.files = [];
+        else repo.files = repo.files.filter((f) => !f.staged);
+
+        repo.ahead = (repo.ahead || 0) + 1;
+        logEvent('POST', `/api/ui-evolve/git/commit { branch: "${repo.branch}", includeUnstaged: ${state.commitIncludeUnstaged}, push: ${withPush}, msg: ${JSON.stringify(subject)} }`, 'ok');
+
+        if (withPush) {
+          if (repo.forcePushError) {
+            state.commitPhase = 'idle';
+            state.commitPhaseText = '';
+            state.commitModalOpen = false;
+            logEvent('POST', `/api/ui-evolve/git/push → NON_FAST_FORWARD (本地提交 ${sha} 已保留)`, 'warn');
+            showToast('提交成功，但推送失败', '远端包含本地尚未同步的提交，请先同步后重试。', 'warn');
+            renderAll();
+            return;
+          }
+          if (!repo.upstream) repo.upstream = `origin/${repo.branch}`;
+          if (!repo.remoteBranches.includes(repo.upstream)) repo.remoteBranches.unshift(repo.upstream);
+          const pushedCount = repo.ahead;
+          repo.ahead = 0;
+          logEvent('POST', `/api/ui-evolve/git/push { setUpstream: true, branch: "${repo.branch}", commits: ${pushedCount} }`, 'ok');
+          showToast('提交并推送成功', `${sha} · 已推送至 ${repo.upstream}`, 'success');
+        } else {
+          showToast('提交成功', `${sha} · ${subject}`, 'success');
+        }
+
+        state.commitPhase = 'idle';
+        state.commitPhaseText = '';
+        state.commitModalOpen = false;
+        renderAll();
+      }, 450);
+    };
+
+    const trimmed = state.commitMessage.trim();
+    if (!trimmed) {
+      // Qoder WN1 核心：留空点提交，自动先跑 AI 生成再提交
+      runAiGenerateMessage((generated) => doSubmit(generated));
+      return;
+    }
+    doSubmit(trimmed);
+  }
+
+  function executePushOnly() {
+    const repo = state.repo;
+    if (!repo.branch) return;
+    state.commitPhase = 'submitting';
+    state.commitPhaseText = '正在推送当前分支至远端…';
+    state.commitError = '';
+    renderAll();
+
+    setTimeout(() => {
+      if (!state.commitModalOpen) return;
+      if (repo.forcePushError) {
+        state.commitPhase = 'idle';
+        state.commitPhaseText = '';
+        state.commitError = '远端包含本地尚未同步的提交（non-fast-forward），请先同步后再推送。';
+        logEvent('POST', `/api/ui-evolve/git/push → ERROR NON_FAST_FORWARD`, 'warn');
+        showToast('推送未完成', '远端包含本地尚未同步的提交，请先同步后重试。', 'error');
+        renderAll();
+        return;
+      }
+      if (!repo.upstream) repo.upstream = `origin/${repo.branch}`;
+      const pushed = repo.ahead || 0;
+      repo.ahead = 0;
+      state.commitPhase = 'idle';
+      state.commitPhaseText = '';
+      state.commitModalOpen = false;
+      logEvent('POST', `/api/ui-evolve/git/push { branch: "${repo.branch}", upstream: "${repo.upstream}", commits: ${pushed} }`, 'ok');
+      showToast('推送成功', `${repo.upstream}${pushed > 0 ? `（已推送 ${pushed} 个提交）` : '（当前分支已同步）'}`, 'success');
+      renderAll();
+    }, 450);
+  }
+
+  // =========================================================================
+  // 3.5 独立子代理 Codex 代码审查流程（POST /api/ui-evolve/git/review）
+  // =========================================================================
+  function triggerSubagentReview() {
+    const c = repoCounts(state.repo);
+    if (c.dirty === 0) {
+      showToast('当前工作区无未提交变更', '请先修改文件后再发起工作区变更审查', 'warn');
+      logEvent('POST', '/api/ui-evolve/git/review → NOTHING_TO_REVIEW (工作区干净)', 'warn');
+      return;
+    }
+    if (state.reviewRun.status === 'running') {
+      state.reviewRun.open = true;
+      logEvent('POST', `/api/ui-evolve/git/review → alreadyRunning: true (聚焦 ${state.reviewRun.childId})`, 'brand');
+      showToast('审查进行中', '已在右侧边栏聚焦当前 Codex 审查子代理', 'success');
+      renderAll();
+      return;
+    }
+
+    if (state.reviewRun.timer) clearTimeout(state.reviewRun.timer);
+    const childId = 'rev-' + Math.random().toString(16).slice(2, 8);
+    const uri = `dsh-resource://subagentchat/session/${childId}?parent=session-a&mode=spawn`;
+    state.reviewRun = {
+      status: 'running',
+      childId,
+      stepText: '正在以 spawn 只读沙箱拉起子代理（git status / git diff）…',
+      open: true,
+      timer: null,
+    };
+    logEvent('POST', `/api/ui-evolve/git/review { agent: "session-a" } → { provider: "spawn", delivery: "caller", childId: "${childId}", rubric: "codex-sha256:ec60e7f3" }`, 'ok');
+    logEvent('SIDEBAR', `openResource("${uri}", { kind: "subagentchat", preferNewPane: true })`, 'brand');
+    showToast('已启动 Codex 审查子代理', '正在独立上下文中审查未提交变更，不占用主对话', 'success');
+    renderAll();
+
+    state.reviewRun.timer = setTimeout(() => {
+      if (state.reviewRun.childId !== childId) return;
+      state.reviewRun.stepText = '正在按 Codex 8 条准则核对回归风险、状态竞态与边界测试…';
+      renderAll();
+      state.reviewRun.timer = setTimeout(() => {
+        if (state.reviewRun.childId !== childId) return;
+        state.reviewRun.status = 'done';
+        state.reviewRun.stepText = '审查完成 · 发现 2 个问题（1 个 P1，1 个 P2）';
+        state.reviewRun.timer = null;
+        logEvent('SUBAGENT', `subagent/end { id: "${childId}", stopReason: "completed", parentNotified: false }`, 'ok');
+        showToast('Codex 代码审查完成', '发现 2 个问题 · 点击右栏条目查看差异定位', 'warn');
+        renderAll();
+      }, 950);
+    }, 750);
+  }
+
+  // =========================================================================
+  // 4. 渲染函数
+  // =========================================================================
+  let lastBranchAnchorRect = null;
+
+  function renderMonitor() {
+    const mount = document.getElementById('railMount');
+    mount.textContent = '';
+
+    const repo = state.repo;
+    const c = repoCounts(repo);
+    const hasDetails = (repo.files || []).length > 0 || (repo.commits || []).length > 0;
+
+    // 顶卡外壳
+    const topWrap = document.createElement('div');
+    topWrap.className = 'dsse-col-top';
+    const card = document.createElement('section');
+    card.className = 'dsse-card';
+    const body = document.createElement('div');
+    body.className = 'dsse-card-body';
+
+    // 顶部三段开关（总结 | 快捷 | Git） + 操作钮
+    const swRow = document.createElement('div');
+    swRow.className = 'dsse-top-switch';
+    const seg = document.createElement('div');
+    seg.className = 'dsse-top-seg';
+    seg.dataset.index = state.topCard === 'git' ? '2' : state.topCard === 'quick' ? '1' : '0';
+    const thumb = document.createElement('span');
+    thumb.className = 'dsse-seg-thumb';
+    seg.appendChild(thumb);
+    for (const [id, label] of [['recap', '总结'], ['quick', '快捷'], ['git', 'Git']]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      btn.setAttribute('aria-pressed', state.topCard === id ? 'true' : 'false');
+      btn.onclick = () => {
+        state.topCard = id;
+        state.branchPopOpen = false;
+        renderAll();
+      };
+      seg.appendChild(btn);
+    }
+    swRow.appendChild(seg);
+
+    const topAct = document.createElement('div');
+    topAct.className = 'dsse-top-actions';
+
+    const refBtn = document.createElement('button');
+    refBtn.type = 'button';
+    refBtn.className = 'dsse-icon-btn dsse-git-refresh';
+    refBtn.title = '立即刷新工作区状态';
+    refBtn.dataset.spinning = state.spinning ? 'true' : 'false';
+    refBtn.appendChild(svgEl(ICO_REFRESH, ''));
+    refBtn.onclick = () => {
+      state.spinning = true;
+      logEvent('GET', `/api/ui-evolve/git?agent=session-a&refresh=1`, 'brand');
+      renderAll();
+      setTimeout(() => { state.spinning = false; renderAll(); }, 520);
+    };
+    topAct.appendChild(refBtn);
+
+    if (state.topCard === 'git' && hasDetails) {
+      const expBtn = document.createElement('button');
+      expBtn.type = 'button';
+      expBtn.className = 'dsse-icon-btn dsse-git-expand dsse-qa-expand';
+      expBtn.title = state.expanded ? '收起文件与提交' : '展开变更文件与最近提交';
+      expBtn.setAttribute('aria-expanded', state.expanded ? 'true' : 'false');
+      expBtn.dataset.sweep = state.expanded ? 'false' : 'true';
+      expBtn.appendChild(svgEl(ICO_EXPAND, ''));
+      expBtn.onclick = () => { state.expanded = !state.expanded; renderAll(); };
+      topAct.appendChild(expBtn);
+    }
+    swRow.appendChild(topAct);
+    body.appendChild(swRow);
+
+    if (state.topCard === 'recap') {
+      const p = document.createElement('div');
+      p.style.cssText = 'margin-top:8px;font-size:12px;color:var(--dsw-alias-label-secondary)';
+      p.textContent = '已切换到「上一轮总结」模式：此时 /api/ui-evolve/git 完全停用，零后台 git 进程。点击上方「Git」切回工作区概览。';
+      body.appendChild(p);
+    } else if (state.topCard === 'quick') {
+      const grid = document.createElement('div');
+      grid.className = 'dsse-qa-grid';
+      for (const t of ['gate:fast', 'gate:mutate', '审查提交']) {
+        const cell = document.createElement('div');
+        cell.className = 'dsse-qa-cell';
+        cell.textContent = t;
+        grid.appendChild(cell);
+      }
+      body.appendChild(grid);
+    } else {
+      // Git 卡片主体
+      const git = document.createElement('div');
+      git.className = 'dsse-git';
+
+      // Row 1: 仓库名 + Worktree/本地 胶囊
+      const r1 = document.createElement('div');
+      r1.className = 'dsse-git-row';
+      r1.appendChild(svgEl(ICO_REPO));
+      const rName = document.createElement('span');
+      rName.className = 'dsse-git-repo';
+      rName.title = repo.cwd;
+      rName.textContent = repo.repoName;
+      r1.appendChild(rName);
+
+      const badges = document.createElement('div');
+      badges.className = 'dsse-git-badges';
+      const envPill = document.createElement('span');
+      envPill.className = 'dsse-git-pill';
+      envPill.dataset.tone = repo.worktree ? 'brand' : 'neutral';
+      envPill.textContent = repo.worktree ? 'Worktree' : '本地';
+      badges.appendChild(envPill);
+      r1.appendChild(badges);
+      git.appendChild(r1);
+
+      // Row 2: 可点击分支触发器（点击展开检出/新建分支列表）+ 右侧同步计数
+      const r2 = document.createElement('div');
+      r2.className = 'dsse-git-row';
+      const brLabel = repo.detached ? `HEAD @ ${repo.oid}` : repo.branch;
+      const brBtn = document.createElement('button');
+      brBtn.type = 'button';
+      brBtn.id = 'gitBranchTrigger';
+      brBtn.className = 'dsse-git-branch-btn';
+      brBtn.setAttribute('aria-haspopup', 'listbox');
+      brBtn.setAttribute('aria-expanded', state.branchPopOpen ? 'true' : 'false');
+      brBtn.title = `切换或新建分支（当前：${brLabel}）`;
+      brBtn.appendChild(svgEl(ICO_BRANCH));
+      const brTxt = document.createElement('span');
+      brTxt.className = 'dsse-git-branch-name';
+      brTxt.textContent = brLabel;
+      brBtn.appendChild(brTxt);
+      brBtn.appendChild(svgEl(ICO_CHEV, 'dsse-git-chev'));
+      brBtn.onclick = (e) => {
+        e.stopPropagation();
+        lastBranchAnchorRect = brBtn.getBoundingClientRect();
+        openBranchPopover(brBtn);
+      };
+      r2.appendChild(brBtn);
+
+      const sync = document.createElement('div');
+      sync.className = 'dsse-git-sync';
+      if (repo.detached) {
+        const s = document.createElement('span');
+        s.className = 'dsse-git-sync-none';
+        s.textContent = '游离态';
+        sync.appendChild(s);
+      } else if (!repo.upstream) {
+        const s = document.createElement('span');
+        s.className = 'dsse-git-sync-none';
+        s.textContent = '无上游';
+        sync.appendChild(s);
+      } else if (repo.ahead === 0 && repo.behind === 0) {
+        const s = document.createElement('span');
+        s.className = 'dsse-git-sync-ok';
+        s.textContent = '已同步';
+        sync.appendChild(s);
+      } else {
+        if (repo.ahead > 0) {
+          const u = document.createElement('span');
+          u.className = 'dsse-git-sync-up';
+          u.textContent = `↑${repo.ahead}`;
+          sync.appendChild(u);
+        }
+        if (repo.behind > 0) {
+          const d = document.createElement('span');
+          d.className = 'dsse-git-sync-down';
+          d.textContent = `↓${repo.behind}`;
+          sync.appendChild(d);
+        }
+      }
+      r2.appendChild(sync);
+      git.appendChild(r2);
+
+      // Row 3: 变更统计或干净状态
+      const r3 = document.createElement('div');
+      r3.className = 'dsse-git-summary';
+      const dot = document.createElement('span');
+      dot.className = 'dsse-git-dot';
+      dot.dataset.tone = c.conflicted > 0 ? 'conflict' : (c.dirty > 0 ? 'dirty' : 'clean');
+      r3.appendChild(dot);
+      if (c.dirty > 0) {
+        const cntText = document.createElement('span');
+        cntText.textContent = `${c.dirty} 处变更`;
+        r3.appendChild(cntText);
+        const nums = document.createElement('span');
+        nums.className = 'dsse-git-counts';
+        const addEl = document.createElement('span');
+        addEl.className = 'dsse-git-add';
+        addEl.textContent = `+${c.additions}`;
+        const delEl = document.createElement('span');
+        delEl.className = 'dsse-git-del';
+        delEl.textContent = `-${c.deletions}`;
+        nums.append(addEl, delEl);
+        r3.appendChild(nums);
+
+        const parts = [];
+        if (c.staged > 0) parts.push(`暂存 ${c.staged}`);
+        if (c.unstaged > 0) parts.push(`改动 ${c.unstaged}`);
+        if (c.untracked > 0) parts.push(`新增 ${c.untracked}`);
+        const brk = document.createElement('span');
+        brk.className = 'dsse-git-breakdown';
+        brk.textContent = parts.join(' · ');
+        r3.appendChild(brk);
+      } else {
+        const cl = document.createElement('span');
+        cl.className = 'dsse-git-clean';
+        cl.textContent = '工作区干净';
+        r3.appendChild(cl);
+        if (repo.commits[0]) {
+          const lc = document.createElement('span');
+          lc.className = 'dsse-git-clean-commit';
+          lc.textContent = `${repo.commits[0].sha} ${repo.commits[0].subject}`;
+          r3.appendChild(lc);
+        }
+      }
+      git.appendChild(r3);
+
+      // 展开列表：变更文件（点开差异视图）+ 最近提交（蓝 SHA 点复制）
+      if (state.expanded && hasDetails) {
+        const detail = document.createElement('div');
+        detail.className = 'dsse-git-detail';
+
+        if ((repo.files || []).length > 0) {
+          const filesSec = document.createElement('div');
+          filesSec.className = 'dsse-git-files';
+          const head = document.createElement('div');
+          head.className = 'dsse-git-sec-head';
+          const h1 = document.createElement('span');
+          h1.textContent = `变更文件 (${repo.files.length})`;
+          const h2 = document.createElement('span');
+          h2.textContent = '点击查看差异';
+          head.append(h1, h2);
+          filesSec.appendChild(head);
+
+          for (const f of repo.files) {
+            const row = document.createElement('div');
+            row.className = 'dsse-git-file';
+            row.tabIndex = 0;
+            row.setAttribute('role', 'button');
+            row.title = `${f.path}${f.staged ? '（已暂存）' : ''}`;
+            const st = document.createElement('span');
+            st.className = 'dsse-git-st';
+            st.dataset.st = f.status;
+            st.textContent = f.status;
+
+            const idx = f.path.lastIndexOf('/');
+            const fname = idx >= 0 ? f.path.slice(idx + 1) : f.path;
+            const fdir = idx >= 0 ? f.path.slice(0, idx) : '';
+            const fp = document.createElement('div');
+            fp.className = 'dsse-git-fpath';
+            const nSpan = document.createElement('span');
+            nSpan.className = 'dsse-git-fname';
+            nSpan.textContent = fname;
+            fp.appendChild(nSpan);
+            if (fdir) {
+              const dSpan = document.createElement('span');
+              dSpan.className = 'dsse-git-fdir';
+              dSpan.textContent = fdir;
+              fp.appendChild(dSpan);
+            }
+
+            const stat = document.createElement('div');
+            stat.className = 'dsse-git-fstat';
+            if (f.additions > 0) {
+              const a = document.createElement('span');
+              a.className = 'dsse-git-add';
+              a.textContent = `+${f.additions}`;
+              stat.appendChild(a);
+            }
+            if (f.deletions > 0) {
+              const d = document.createElement('span');
+              d.className = 'dsse-git-del';
+              d.textContent = `-${f.deletions}`;
+              stat.appendChild(d);
+            }
+
+            const cpBtn = document.createElement('button');
+            cpBtn.type = 'button';
+            cpBtn.className = 'dsse-git-fcopy';
+            cpBtn.textContent = '复制路径';
+            cpBtn.onclick = (e) => {
+              e.stopPropagation();
+              navigator.clipboard?.writeText?.(f.path).catch(() => {});
+              showToast('已复制路径', f.path, 'success');
+            };
+
+            row.onclick = () => {
+              logEvent('DIFF', `sidebarRight.openResource("dsh-resource://forge-changes/session-a/local", { params: { path: "${f.path}" } })`, 'brand');
+              showToast('已打开宿主差异视图', f.path, 'success');
+            };
+            row.append(st, fp, stat, cpBtn);
+            filesSec.appendChild(row);
+          }
+          detail.appendChild(filesSec);
+        }
+
+        if ((repo.commits || []).length > 0) {
+          const comSec = document.createElement('div');
+          comSec.className = 'dsse-git-commits';
+          const head = document.createElement('div');
+          head.className = 'dsse-git-sec-head';
+          const h1 = document.createElement('span');
+          h1.textContent = `最近提交 (${repo.commits.length})`;
+          const h2 = document.createElement('span');
+          h2.textContent = '点 SHA 复制';
+          head.append(h1, h2);
+          comSec.appendChild(head);
+
+          for (const cm of repo.commits) {
+            const row = document.createElement('div');
+            row.className = 'dsse-git-commit';
+            row.tabIndex = 0;
+            row.setAttribute('role', 'button');
+            row.title = `${cm.sha} · ${cm.subject}`;
+            const sha = document.createElement('span');
+            sha.className = 'dsse-git-sha';
+            sha.textContent = cm.sha;
+            const subj = document.createElement('span');
+            subj.className = 'dsse-git-cmsg';
+            subj.textContent = cm.subject;
+            const ago = document.createElement('span');
+            ago.className = 'dsse-git-ctime';
+            ago.textContent = formatAgo(cm.timeSec);
+            row.onclick = () => {
+              row.dataset.copied = 'true';
+              navigator.clipboard?.writeText?.(cm.sha).catch(() => {});
+              showToast('已复制提交编号', cm.sha, 'success');
+              setTimeout(() => { row.dataset.copied = 'false'; }, 1200);
+            };
+            row.append(sha, subj, ago);
+            comSec.appendChild(row);
+          }
+          detail.appendChild(comSec);
+        }
+
+        git.appendChild(detail);
+      }
+
+      // 底部操作条：审查变更（拉起 Codex 只读审查子代理） + 提交或推送（打开操作弹窗）
+      if (c.dirty > 0) {
+        const foot = document.createElement('div');
+        foot.className = 'dsse-git-foot';
+
+        const revRunning = state.reviewRun.status === 'running';
+        const revBtn = document.createElement('button');
+        revBtn.type = 'button';
+        revBtn.className = 'dsse-git-act';
+        revBtn.dataset.busy = revRunning ? 'true' : 'false';
+        revBtn.title = revRunning ? '点击在右侧边栏聚焦正在运行的 Codex 审查子代理' : '启动独立只读子代理，按 Codex 标准审查未提交变更（不占用主对话）';
+        revBtn.textContent = revRunning ? '审查中…' : '审查变更';
+        revBtn.onclick = () => triggerSubagentReview();
+
+        const cpBtn = document.createElement('button');
+        cpBtn.type = 'button';
+        cpBtn.className = 'dsse-git-act';
+        cpBtn.dataset.tone = 'primary';
+        cpBtn.textContent = '提交或推送';
+        cpBtn.onclick = () => openCommitModal('');
+
+        foot.append(revBtn, cpBtn);
+        git.appendChild(foot);
+      } else if (repo.ahead > 0 && !repo.unborn && !repo.detached) {
+        const foot = document.createElement('div');
+        foot.className = 'dsse-git-foot';
+        const pushBtn = document.createElement('button');
+        pushBtn.type = 'button';
+        pushBtn.className = 'dsse-git-act';
+        pushBtn.dataset.tone = 'primary';
+        pushBtn.textContent = `推送 ${repo.ahead} 个提交`;
+        pushBtn.onclick = () => openCommitModal('');
+        foot.appendChild(pushBtn);
+        git.appendChild(foot);
+      }
+
+      body.appendChild(git);
+    }
+
+    card.appendChild(body);
+    topWrap.appendChild(card);
+    mount.appendChild(topWrap);
+
+    // 模拟下方的其他监控卡片：产出文档 + 代理与任务（真实联动 Codex 审查子代理）
+    {
+      const subDocs = document.createElement('section');
+      subDocs.className = 'dsse-card';
+      const sh = document.createElement('div');
+      sh.className = 'dsse-card-head';
+      const st = document.createElement('h3');
+      st.className = 'dsse-card-title';
+      st.textContent = '产出文档';
+      const sm = document.createElement('span');
+      sm.className = 'dsse-card-meta';
+      sm.textContent = '2 个文件';
+      sh.append(st, sm);
+      const sb = document.createElement('div');
+      sb.className = 'dsse-card-body';
+      for (const r of ['docs/43-方案.md', 'docs/prototypes/43.html']) {
+        const line = document.createElement('div');
+        line.className = 'dsse-subcard-row';
+        line.textContent = r;
+        sb.appendChild(line);
+      }
+      subDocs.append(sh, sb);
+      mount.appendChild(subDocs);
+    }
+
+    {
+      const subAct = document.createElement('section');
+      subAct.className = 'dsse-card';
+      const sh = document.createElement('div');
+      sh.className = 'dsse-card-head';
+      const st = document.createElement('h3');
+      st.className = 'dsse-card-title';
+      st.textContent = '代理与任务';
+      const sm = document.createElement('span');
+      sm.className = 'dsse-card-meta';
+      sm.textContent = state.reviewRun.status === 'running' ? '运行中 1' : (state.reviewRun.status === 'done' ? '已结束 1' : '空闲');
+      sh.append(st, sm);
+      const sb = document.createElement('div');
+      sb.className = 'dsse-card-body';
+
+      if (state.reviewRun.status === 'idle') {
+        const emp = document.createElement('div');
+        emp.className = 'dsse-subcard-row';
+        emp.textContent = '点击 Git 卡片「审查变更」后，独立子代理将实时出现在这里';
+        sb.appendChild(emp);
+      } else {
+        const row = document.createElement('div');
+        row.className = 'dsse-act-row';
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        row.title = '点击在右侧边栏打开 subagentchat 审查视图';
+        row.onclick = () => {
+          state.reviewRun.open = true;
+          logEvent('SIDEBAR', `openResource("dsh-resource://subagentchat/session/${state.reviewRun.childId}", { kind: "subagentchat", preferNewPane: true })`, 'brand');
+          renderAll();
+        };
+        row.onkeydown = (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            row.click();
+          }
+        };
+        const top = document.createElement('div');
+        top.className = 'dsse-act-top';
+        const dot = document.createElement('span');
+        dot.className = 'dsse-act-dot';
+        dot.dataset.st = state.reviewRun.status;
+        const nm = document.createElement('span');
+        nm.textContent = `代码审查 (${state.reviewRun.childId})`;
+        const tg = document.createElement('span');
+        tg.className = 'dsse-act-tag';
+        tg.textContent = state.reviewRun.status === 'running' ? 'Codex · 运行中' : 'Codex · 已完成';
+        top.append(dot, nm, tg);
+        const subline = document.createElement('div');
+        subline.className = 'dsse-act-sub';
+        subline.textContent = state.reviewRun.stepText;
+        row.append(top, subline);
+        sb.appendChild(row);
+      }
+      subAct.append(sh, sb);
+      mount.appendChild(subAct);
+    }
+  }
+
+  // =========================================================================
+  // 5. 分支浮层渲染（视口夹紧，脱离窄列裁剪）
+  // =========================================================================
+  function renderBranchPopover(anchorBtn) {
+    const mount = document.getElementById('popoverMount');
+    mount.textContent = '';
+    if (!state.branchPopOpen) return;
+
+    const btn = anchorBtn || document.getElementById('gitBranchTrigger');
+    const rect = btn ? btn.getBoundingClientRect() : (lastBranchAnchorRect || { left: window.innerWidth - 300, bottom: 160 });
+    const popW = 264;
+    const popMaxH = 336;
+    const pad = 12;
+    const left = Math.max(pad, Math.min(rect.left, window.innerWidth - popW - pad));
+    const top = Math.max(pad, Math.min(rect.bottom + 5, window.innerHeight - popMaxH - pad));
+
+    const pop = document.createElement('div');
+    pop.className = 'dsse-branch-pop';
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', '切换或新建分支');
+    pop.onclick = (e) => e.stopPropagation();
+
+    // 搜索框
+    const sw = document.createElement('div');
+    sw.className = 'dsse-branch-search-wrap';
+    sw.appendChild(svgEl(ICO_SEARCH, ''));
+    const inp = document.createElement('input');
+    inp.id = 'branchSearchInput';
+    inp.className = 'dsse-branch-search';
+    inp.type = 'text';
+    inp.placeholder = '搜索分支…';
+    inp.value = state.branchQuery;
+    inp.oninput = (e) => {
+      state.branchQuery = e.target.value;
+      fillBranchList(listEl);
+    };
+    inp.onkeydown = (e) => {
+      if (e.key === 'Escape') {
+        state.branchPopOpen = false;
+        renderAll();
+      }
+    };
+    sw.appendChild(inp);
+    pop.appendChild(sw);
+
+    // 列表体
+    const listEl = document.createElement('div');
+    listEl.className = 'dsse-branch-scroll';
+    fillBranchList(listEl);
+    pop.appendChild(listEl);
+
+    // 底部固定「+ 新建分支」
+    const foot = document.createElement('div');
+    foot.className = 'dsse-branch-foot';
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'dsse-branch-create';
+    const plus = document.createElement('span');
+    plus.style.cssText = 'width:13px;text-align:center;font-weight:700;font-size:14px;line-height:1';
+    plus.textContent = '+';
+    const txt = document.createElement('span');
+    txt.textContent = '新建分支…';
+    addBtn.append(plus, txt);
+    addBtn.onclick = () => {
+      state.branchPopOpen = false;
+      state.createBranchOpen = true;
+      state.createBranchValue = '';
+      renderAll();
+      setTimeout(() => document.getElementById('newBranchNameInput')?.focus(), 15);
+    };
+    foot.appendChild(addBtn);
+    pop.appendChild(foot);
+
+    mount.appendChild(pop);
+  }
+
+  function fillBranchList(listEl) {
+    listEl.textContent = '';
+    const repo = state.repo;
+    const tokens = state.branchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = (name) => tokens.every((tk) => name.toLowerCase().includes(tk));
+
+    const locals = repo.localBranches.filter(matches);
+    const remotes = repo.remoteBranches.filter(matches);
+
+    if (locals.length === 0 && remotes.length === 0) {
+      const emp = document.createElement('div');
+      emp.className = 'dsse-branch-empty';
+      emp.textContent = '没有匹配的本地或远端分支';
+      listEl.appendChild(emp);
+      return;
+    }
+
+    if (locals.length > 0) {
+      const grp = document.createElement('div');
+      grp.className = 'dsse-branch-group';
+      grp.textContent = '本地分支';
+      listEl.appendChild(grp);
+      for (const name of locals) {
+        const active = !repo.detached && repo.branch === name;
+        const row = document.createElement('div');
+        row.className = 'dsse-branch-opt-row';
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = 'dsse-branch-opt';
+        opt.setAttribute('aria-selected', active ? 'true' : 'false');
+        opt.appendChild(svgEl(ICO_BRANCH, 'dsse-branch-opt-ico'));
+        const nm = document.createElement('span');
+        nm.className = 'dsse-branch-opt-name';
+        nm.textContent = name;
+        opt.appendChild(nm);
+        if (active) {
+          opt.appendChild(svgEl(ICO_CHECK, 'dsse-branch-opt-check'));
+        }
+        opt.onclick = () => requestCheckoutBranch({ kind: 'local', name });
+        row.appendChild(opt);
+        if (active) {
+          const cp = document.createElement('button');
+          cp.type = 'button';
+          cp.className = 'dsse-branch-copy';
+          cp.title = '复制当前分支名';
+          cp.setAttribute('aria-label', '复制当前分支名');
+          cp.appendChild(svgEl(ICO_COPY, ''));
+          cp.onclick = (e) => {
+            e.stopPropagation();
+            navigator.clipboard?.writeText?.(name).catch(() => {});
+            showToast('已复制分支名称', name, 'success');
+          };
+          row.appendChild(cp);
+        }
+        listEl.appendChild(row);
+      }
+    }
+
+    if (remotes.length > 0) {
+      const grp = document.createElement('div');
+      grp.className = 'dsse-branch-group';
+      grp.textContent = '远端分支';
+      listEl.appendChild(grp);
+      for (const name of remotes) {
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = 'dsse-branch-opt';
+        opt.setAttribute('aria-selected', 'false');
+        opt.appendChild(svgEl(ICO_REMOTE, 'dsse-branch-opt-ico'));
+        const nm = document.createElement('span');
+        nm.className = 'dsse-branch-opt-name';
+        nm.textContent = name;
+        opt.appendChild(nm);
+        const tag = document.createElement('span');
+        tag.className = 'dsse-branch-opt-tag';
+        tag.textContent = '跟踪';
+        opt.appendChild(tag);
+        opt.onclick = () => requestCheckoutBranch({ kind: 'remote', name });
+        listEl.appendChild(opt);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 6. 弹窗渲染（Commit/Push 弹窗 + 新建分支弹窗 + 脏树 Stash 确认弹窗）
+  // =========================================================================
+  function renderModals() {
+    const mount = document.getElementById('modalMount');
+    mount.textContent = '';
+
+    // 6A. 脏工作区切分支确认（对齐 Qoder vC0）
+    if (state.dirtyConfirmTarget) {
+      const target = state.dirtyConfirmTarget;
+      const layer = makeLayer(() => { state.dirtyConfirmTarget = null; renderAll(); });
+      const dlg = document.createElement('div');
+      dlg.className = 'dsse-dialog sm';
+      dlg.onclick = (e) => e.stopPropagation();
+
+      dlg.appendChild(makeDlgHead(
+        '保存改动后检出分支？',
+        `工作区当前有未提交变更。将临时存储当前改动（git stash），检出 ${target.name}，再尝试恢复这些改动。如果分支内容冲突，需要手动解决。`,
+        () => { state.dirtyConfirmTarget = null; renderAll(); }
+      ));
+
+      const foot = document.createElement('div');
+      foot.className = 'dsse-dlg-foot';
+      const cancel = makeBtn('取消', '', () => { state.dirtyConfirmTarget = null; renderAll(); });
+      const ok = makeBtn('保存改动并检出', 'dsse-btn-primary', () => executeCheckout(target, true));
+      foot.append(cancel, ok);
+      dlg.appendChild(foot);
+      layer.appendChild(dlg);
+      mount.appendChild(layer);
+      return;
+    }
+
+    // 6B. 新建并检出分支弹窗（对齐 Qoder xC0）
+    if (state.createBranchOpen) {
+      const fromBranch = state.repo.detached ? `HEAD @ ${state.repo.oid}` : state.repo.branch;
+      const layer = makeLayer(() => { state.createBranchOpen = false; renderAll(); });
+      const dlg = document.createElement('div');
+      dlg.className = 'dsse-dialog sm';
+      dlg.onclick = (e) => e.stopPropagation();
+
+      dlg.appendChild(makeDlgHead(
+        '新建并检出分支',
+        `从 ${fromBranch} 创建新分支。工作区中的现有变更会保留。`,
+        () => { state.createBranchOpen = false; renderAll(); }
+      ));
+
+      const body = document.createElement('div');
+      body.className = 'dsse-dlg-body';
+      const lbl = document.createElement('label');
+      lbl.className = 'dsse-field-label';
+      lbl.textContent = '新分支名称';
+      lbl.htmlFor = 'newBranchNameInput';
+      const inp = document.createElement('input');
+      inp.id = 'newBranchNameInput';
+      inp.className = 'dsse-input';
+      inp.placeholder = '例如 feat/review-panel';
+      inp.value = state.createBranchValue;
+
+      const errEl = document.createElement('p');
+      errEl.className = 'dsse-field-err';
+      errEl.style.display = 'none';
+
+      const syncCreateValidation = () => {
+        const err = branchValidationError(state.createBranchValue);
+        const trimmed = state.createBranchValue.trim();
+        inp.dataset.invalid = err ? 'true' : 'false';
+        errEl.textContent = err;
+        errEl.style.display = err ? 'block' : 'none';
+        createBtn.disabled = !trimmed || Boolean(err);
+      };
+
+      inp.oninput = (e) => {
+        state.createBranchValue = e.target.value;
+        syncCreateValidation();
+      };
+      inp.onkeydown = (e) => {
+        if (e.key === 'Enter' && !createBtn.disabled) {
+          executeCreateBranch(state.createBranchValue);
+        } else if (e.key === 'Escape') {
+          state.createBranchOpen = false;
+          renderAll();
+        }
+      };
+
+      body.append(lbl, inp, errEl);
+      dlg.appendChild(body);
+
+      const foot = document.createElement('div');
+      foot.className = 'dsse-dlg-foot';
+      const cancelBtn = makeBtn('取消', '', () => { state.createBranchOpen = false; renderAll(); });
+      const createBtn = makeBtn('创建并检出', 'dsse-btn-primary', () => executeCreateBranch(state.createBranchValue));
+      syncCreateValidation();
+      foot.append(cancelBtn, createBtn);
+      dlg.appendChild(foot);
+      layer.appendChild(dlg);
+      mount.appendChild(layer);
+      return;
+    }
+
+    // 6C. 提交或推送弹窗（对齐 Qoder WN1 + Cursor/Trae AI 生成）
+    if (state.commitModalOpen) {
+      const repo = state.repo;
+      const busy = state.commitPhase !== 'idle';
+      const sel = scopedSelection(repo, state.commitIncludeUnstaged);
+      const branchTrimmed = state.commitNewBranch.trim();
+      const newBranchErr = state.commitTargetMode === 'new' ? branchValidationError(state.commitNewBranch) : '';
+      const targetReady = state.commitTargetMode === 'current'
+        ? Boolean(repo.branch && !repo.detached)
+        : (Boolean(branchTrimmed) && !newBranchErr);
+      const canCommit = !busy && sel.count > 0 && targetReady;
+      const canPush = !busy && Boolean(repo.branch && !repo.detached);
+
+      const layer = makeLayer(() => {
+        if (!busy) {
+          state.commitModalOpen = false;
+          renderAll();
+        }
+      });
+      const dlg = document.createElement('div');
+      dlg.className = 'dsse-dialog';
+      dlg.onclick = (e) => {
+        e.stopPropagation();
+        if (state.commitTargetMenuOpen) {
+          state.commitTargetMenuOpen = false;
+          renderAll();
+        }
+      };
+
+      dlg.appendChild(makeDlgHead(
+        '提交或推送',
+        `提交 ${repo.repoName} 中的变更。`,
+        () => {
+          if (!busy) {
+            state.commitModalOpen = false;
+            renderAll();
+          }
+        }
+      ));
+
+      const body = document.createElement('div');
+      body.className = 'dsse-dlg-body';
+
+      if (repo.detached) {
+        const notice = document.createElement('div');
+        notice.className = 'dsse-notice';
+        notice.appendChild(svgEl(['M8 1.5l6.5 11.5h-13z', 'M8 6v3.5', 'M8 11.5v.5'], ''));
+        const span = document.createElement('span');
+        span.textContent = '当前未检出分支（游离 HEAD），提交时将自动创建新分支。';
+        notice.appendChild(span);
+        body.appendChild(notice);
+      }
+
+      // 目标分支下拉（当前分支 / + 新建分支）
+      const tgtWrap = document.createElement('div');
+      tgtWrap.className = 'dsse-target-wrap';
+      const tgtBtn = document.createElement('button');
+      tgtBtn.type = 'button';
+      tgtBtn.className = 'dsse-target-btn';
+      tgtBtn.disabled = busy;
+      tgtBtn.appendChild(svgEl(ICO_BRANCH));
+      const tgtName = document.createElement('span');
+      tgtName.className = 'dsse-target-name';
+      tgtName.textContent = state.commitTargetMode === 'current' ? repo.branch : '+ 新建分支';
+      tgtBtn.appendChild(tgtName);
+      tgtBtn.appendChild(svgEl(ICO_CHEV, 'dsse-git-chev'));
+      tgtBtn.onclick = (e) => {
+        e.stopPropagation();
+        state.commitTargetMenuOpen = !state.commitTargetMenuOpen;
+        renderAll();
+      };
+      tgtWrap.appendChild(tgtBtn);
+
+      if (state.commitTargetMenuOpen) {
+        const menu = document.createElement('div');
+        menu.className = 'dsse-target-menu';
+        menu.onclick = (e) => e.stopPropagation();
+        if (repo.branch && !repo.detached) {
+          const curItem = document.createElement('button');
+          curItem.type = 'button';
+          curItem.className = 'dsse-target-item';
+          curItem.setAttribute('aria-selected', state.commitTargetMode === 'current' ? 'true' : 'false');
+          curItem.appendChild(svgEl(ICO_BRANCH));
+          const sp = document.createElement('span');
+          sp.className = 'dsse-target-name';
+          sp.textContent = repo.branch;
+          curItem.appendChild(sp);
+          if (state.commitTargetMode === 'current') curItem.appendChild(svgEl(ICO_CHECK, 'dsse-branch-opt-check'));
+          curItem.onclick = () => {
+            state.commitTargetMode = 'current';
+            state.commitTargetMenuOpen = false;
+            renderAll();
+          };
+          menu.appendChild(curItem);
+        }
+        const newItem = document.createElement('button');
+        newItem.type = 'button';
+        newItem.className = 'dsse-target-item';
+        newItem.setAttribute('aria-selected', state.commitTargetMode === 'new' ? 'true' : 'false');
+        const plus = document.createElement('span');
+        plus.style.cssText = 'width:13px;text-align:center;font-weight:700';
+        plus.textContent = '+';
+        const sp2 = document.createElement('span');
+        sp2.style.flex = '1';
+        sp2.textContent = '新建分支';
+        newItem.append(plus, sp2);
+        if (state.commitTargetMode === 'new') newItem.appendChild(svgEl(ICO_CHECK, 'dsse-branch-opt-check'));
+        newItem.onclick = () => {
+          state.commitTargetMode = 'new';
+          state.commitTargetMenuOpen = false;
+          renderAll();
+          setTimeout(() => document.getElementById('commitNewBranchInput')?.focus(), 15);
+        };
+        menu.appendChild(newItem);
+        tgtWrap.appendChild(menu);
+      }
+      body.appendChild(tgtWrap);
+
+      // 新建分支输入（选择新建分支时出现）
+      if (state.commitTargetMode === 'new') {
+        const nbWrap = document.createElement('div');
+        const nbInp = document.createElement('input');
+        nbInp.id = 'commitNewBranchInput';
+        nbInp.className = 'dsse-input';
+        nbInp.placeholder = '例如 feat/git-actions';
+        nbInp.value = state.commitNewBranch;
+        nbInp.disabled = busy;
+        nbInp.dataset.invalid = newBranchErr ? 'true' : 'false';
+        const nbErr = document.createElement('p');
+        nbErr.className = 'dsse-field-err';
+        nbErr.textContent = newBranchErr;
+        nbErr.style.display = newBranchErr ? 'block' : 'none';
+        nbInp.oninput = (e) => {
+          state.commitNewBranch = e.target.value;
+          const curErr = branchValidationError(state.commitNewBranch);
+          nbInp.dataset.invalid = curErr ? 'true' : 'false';
+          nbErr.textContent = curErr;
+          nbErr.style.display = curErr ? 'block' : 'none';
+          const okTarget = Boolean(state.commitNewBranch.trim()) && !curErr;
+          commitPushBtn.disabled = busy || sel.count === 0 || !okTarget;
+          commitOnlyBtn.disabled = busy || sel.count === 0 || !okTarget;
+        };
+        nbWrap.append(nbInp, nbErr);
+        body.appendChild(nbWrap);
+      }
+
+      // 提交说明框 + 右上角「✨ AI 生成」显式按钮（不填则点击提交/提交并推送时自动生成）
+      const msgWrap = document.createElement('div');
+      const labelRow = document.createElement('div');
+      labelRow.className = 'dsse-field-label-row';
+      const msgLabel = document.createElement('label');
+      msgLabel.className = 'dsse-field-label';
+      msgLabel.htmlFor = 'commitMessageBox';
+      msgLabel.textContent = '提交说明';
+      const aiBtn = document.createElement('button');
+      aiBtn.type = 'button';
+      aiBtn.className = 'dsse-ai-gen-btn';
+      aiBtn.disabled = busy || sel.count === 0;
+      aiBtn.textContent = '✨ AI 生成';
+      aiBtn.title = '立即基于当前选定范围的 diff 生成提交说明（留空直接点提交也会自动生成）';
+      aiBtn.onclick = () => runAiGenerateMessage();
+      labelRow.append(msgLabel, aiBtn);
+
+      const ta = document.createElement('textarea');
+      ta.id = 'commitMessageBox';
+      ta.className = 'dsse-textarea';
+      ta.rows = 4;
+      ta.disabled = busy;
+      ta.placeholder = '输入提交说明（留空则点击「提交」时由 AI 自动生成）…';
+      ta.value = state.commitMessage;
+      ta.oninput = (e) => {
+        state.commitMessage = e.target.value;
+        state.commitGeneratedRaw = null;
+      };
+      ta.onkeydown = (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !commitOnlyBtn.disabled) {
+          executeCommit(false);
+        }
+      };
+      msgWrap.append(labelRow, ta);
+      body.appendChild(msgWrap);
+
+      // 阶段状态行（generating / submitting）或错误行
+      if (state.commitPhase !== 'idle') {
+        const ph = document.createElement('div');
+        ph.className = 'dsse-phase-status';
+        const sp = document.createElement('span');
+        sp.className = 'dsse-spinner';
+        const tx = document.createElement('span');
+        tx.textContent = state.commitPhaseText;
+        ph.append(sp, tx);
+        body.appendChild(ph);
+      } else if (state.commitError) {
+        const er = document.createElement('div');
+        er.className = 'dsse-field-err';
+        er.textContent = state.commitError;
+        body.appendChild(er);
+      }
+
+      // 「包含未暂存变更」勾选 + 实时文件/行数汇总
+      const scopeLbl = document.createElement('label');
+      scopeLbl.className = 'dsse-scope-row';
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = state.commitIncludeUnstaged;
+      chk.disabled = busy;
+      chk.onchange = () => {
+        state.commitIncludeUnstaged = chk.checked;
+        // 与 Qoder WN1 一致：若当前文本框内容仍是上次 AI 自动生成的，切换范围时清空使其失效
+        if (state.commitGeneratedRaw && state.commitMessage.trim() === state.commitGeneratedRaw.trim()) {
+          state.commitMessage = '';
+          state.commitGeneratedRaw = null;
+        }
+        renderAll();
+      };
+      const stTxt = document.createElement('span');
+      stTxt.className = 'dsse-scope-text';
+      stTxt.textContent = '包含未暂存变更';
+
+      const sum = document.createElement('span');
+      sum.className = 'dsse-scope-summary';
+      const fc = document.createElement('span');
+      fc.className = 'dsse-scope-files';
+      fc.textContent = `${sel.count} 个文件`;
+      const sa = document.createElement('span');
+      sa.className = 'dsse-git-add';
+      sa.textContent = `+${sel.additions}`;
+      const sd = document.createElement('span');
+      sd.className = 'dsse-git-del';
+      sd.textContent = `-${sel.deletions}`;
+      sum.append(fc, sa, sd);
+      scopeLbl.append(chk, stTxt, sum);
+      body.appendChild(scopeLbl);
+
+      dlg.appendChild(body);
+
+      // 底部三按钮（与 Qoder WN1 顺位一致：左 Ghost「推送」 / 中 次按钮「提交并推送」 / 右 主按钮「提交」）
+      const foot = document.createElement('div');
+      foot.className = 'dsse-dlg-foot';
+      const pushOnlyBtn = makeBtn(
+        repo.ahead > 0 ? `推送 (↑${repo.ahead})` : '推送',
+        'dsse-btn-ghost',
+        executePushOnly
+      );
+      pushOnlyBtn.disabled = !canPush;
+
+      const commitPushBtn = makeBtn('提交并推送', '', () => executeCommit(true));
+      commitPushBtn.disabled = !canCommit;
+
+      const commitOnlyBtn = makeBtn(busy ? '正在执行…' : '提交', 'dsse-btn-primary', () => executeCommit(false));
+      commitOnlyBtn.disabled = !canCommit;
+
+      foot.append(pushOnlyBtn, commitPushBtn, commitOnlyBtn);
+      dlg.appendChild(foot);
+      layer.appendChild(dlg);
+      mount.appendChild(layer);
+    }
+  }
+
+  function makeLayer(onBackdrop) {
+    const layer = document.createElement('div');
+    layer.className = 'dsse-layer';
+    layer.onclick = onBackdrop;
+    return layer;
+  }
+
+  function makeDlgHead(title, desc, onClose) {
+    const head = document.createElement('div');
+    head.className = 'dsse-dlg-head';
+    const left = document.createElement('div');
+    const h = document.createElement('h2');
+    h.className = 'dsse-dlg-title';
+    h.textContent = title;
+    const p = document.createElement('p');
+    p.className = 'dsse-dlg-desc';
+    p.textContent = desc;
+    left.append(h, p);
+    const cls = document.createElement('button');
+    cls.type = 'button';
+    cls.className = 'dsse-dlg-close';
+    cls.setAttribute('aria-label', '关闭');
+    cls.textContent = '×';
+    cls.onclick = onClose;
+    head.append(left, cls);
+    return head;
+  }
+
+  function makeBtn(label, extraCls, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `dsse-btn ${extraCls}`.trim();
+    b.textContent = label;
+    b.onclick = onClick;
+    return b;
+  }
+
+  function renderSubchatPane() {
+    const pane = document.getElementById('subchatPane');
+    if (!pane) return;
+    pane.textContent = '';
+    const rev = state.reviewRun;
+    pane.dataset.open = rev.open && rev.status !== 'idle' ? 'true' : 'false';
+    if (!rev.open || rev.status === 'idle') return;
+
+    const head = document.createElement('div');
+    head.className = 'dsse-subchat-head';
+    const ttl = document.createElement('span');
+    ttl.className = 'dsse-subchat-title';
+    ttl.textContent = `代码审查 · ${rev.childId}`;
+    const bdg = document.createElement('span');
+    bdg.className = 'dsse-subchat-badge';
+    bdg.textContent = '独立子代理 · 不占主对话';
+    const cls = document.createElement('button');
+    cls.type = 'button';
+    cls.className = 'dsse-subchat-close';
+    cls.title = '关闭侧栏视图（子代理仍在后台完成并记录在代理卡片）';
+    cls.textContent = '×';
+    cls.onclick = () => { state.reviewRun.open = false; renderAll(); };
+    head.append(ttl, bdg, cls);
+
+    const meta = document.createElement('div');
+    meta.className = 'dsse-subchat-meta';
+    for (const txt of [
+      'provider: spawn',
+      'delivery: caller',
+      'rubric: Codex sha256:ec60e7f3',
+      'tools: read-only',
+    ]) {
+      const sp = document.createElement('span');
+      sp.textContent = txt;
+      meta.appendChild(sp);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'dsse-subchat-body';
+
+    const task = document.createElement('div');
+    task.className = 'dsse-subchat-task';
+    task.textContent = 'Task: Review the current code changes (staged, unstaged, and untracked files) and provide prioritized findings.';
+    body.appendChild(task);
+
+    if (rev.status === 'running') {
+      const st = document.createElement('div');
+      st.className = 'dsse-phase-status';
+      const spin = document.createElement('span');
+      spin.className = 'dsse-spinner';
+      const msg = document.createElement('span');
+      msg.textContent = rev.stepText;
+      st.append(spin, msg);
+      body.appendChild(st);
+    } else {
+      const verdict = document.createElement('p');
+      verdict.style.cssText = 'margin:0;color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.55';
+      verdict.textContent = '整体结论（暂不建议直接提交）：未提交改动实现了分支检索与提交弹窗主干，但在脏树 stash 恢复冲突与只读范围切换处存在 2 处需修复的行为问题。以下发现已按 Codex rubric 优先级排序，主对话上下文保持 0 新增消息。';
+      body.appendChild(verdict);
+
+      const findings = [
+        {
+          prio: 'P1',
+          title: 'git-actions.js 冲突恢复分支未清暂存索引',
+          path: 'packages/ui-evolve/lib/git-actions.js',
+          lines: 'L118-L132',
+          body: '当 git stash pop 发生冲突返回非零退出码时，若未把 STASH_RECOVERY_REQUIRED 标记透传给 UI，用户刷新列表后会误以为分支已完成干净切换。',
+        },
+        {
+          prio: 'P2',
+          title: '切换包含未暂存变更开关未重置模型自动草稿标志',
+          path: 'packages/ui-evolve/lib/client.js',
+          lines: 'L54-L68',
+          body: '用户未手改 AI 生成说明时切换「包含未暂存变更」，旧草稿仍可能覆盖更大/更小范围的文件集合，建议按 commitGeneratedRaw === commitMessage 条件失效清空。',
+        },
+      ];
+
+      for (const f of findings) {
+        const box = document.createElement('div');
+        box.className = 'dsse-subchat-finding';
+        const ft = document.createElement('div');
+        ft.className = 'dsse-subchat-ftitle';
+        const pr = document.createElement('span');
+        pr.className = 'dsse-prio';
+        pr.dataset.p = f.prio;
+        pr.textContent = f.prio;
+        const tt = document.createElement('span');
+        tt.textContent = f.title;
+        ft.append(pr, tt);
+
+        const lk = document.createElement('button');
+        lk.type = 'button';
+        lk.className = 'dsse-subchat-link';
+        lk.textContent = `${f.path}:${f.lines}`;
+        lk.onclick = () => {
+          logEvent('DIFF', `sidebarRight.openResource("dsh-resource://forge-changes/session-a/local", { params: { path: "${f.path}" } })`, 'brand');
+          showToast('已打开宿主差异视图', `${f.path} (${f.lines})`, 'success');
+        };
+
+        const bd = document.createElement('div');
+        bd.style.cssText = 'font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary)';
+        bd.textContent = f.body;
+        box.append(ft, lk, bd);
+        body.appendChild(box);
+      }
+    }
+
+    pane.append(head, meta, body);
+  }
+
+  function renderAll(anchorBtn) {
+    const col = document.getElementById('monitorCol');
+    col.dataset.w = String(state.width);
+    col.dataset.narrow = state.width <= 245 ? 'true' : 'false';
+    const themeLabel = state.theme === 'dark' ? '深色' : state.theme === 'deepseek' ? 'DeepSeek皮肤' : '浅色';
+    document.getElementById('metricState').textContent = `${state.width}px · ${themeLabel}`;
+
+    renderMonitor();
+    renderSubchatPane();
+    renderBranchPopover(anchorBtn);
+    renderModals();
+  }
+
+  // =========================================================================
+  // 7. 控制台绑定与全局点击/ESC 关闭
+  // =========================================================================
+  document.getElementById('widthCtrl').onclick = (e) => {
+    const b = e.target.closest('[data-w]');
+    if (!b) return;
+    state.width = Number(b.dataset.w);
+    state.branchPopOpen = false;
+    for (const x of document.querySelectorAll('#widthCtrl [data-w]')) {
+      x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+    }
+    renderAll();
+  };
+
+  document.getElementById('themeCtrl').onclick = (e) => {
+    const b = e.target.closest('[data-theme]');
+    if (!b) return;
+    state.theme = b.dataset.theme;
+    document.documentElement.dataset.theme = state.theme;
+    for (const x of document.querySelectorAll('#themeCtrl [data-theme]')) {
+      x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+    }
+    renderAll();
+  };
+
+  document.getElementById('motionCtrl').onclick = (e) => {
+    const b = e.target.closest('[data-motion]');
+    if (!b) return;
+    state.reducedMotion = b.dataset.motion === 'true';
+    document.documentElement.dataset.dsseReducedMotion = state.reducedMotion ? 'true' : 'false';
+    for (const x of document.querySelectorAll('#motionCtrl [data-motion]')) {
+      x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+    }
+    renderAll();
+  };
+
+  document.getElementById('scenarioCtrl').onclick = (e) => {
+    const b = e.target.closest('[data-sc]');
+    if (!b) return;
+    state.scenarioKey = b.dataset.sc;
+    state.repo = cloneScenario(state.scenarioKey);
+    state.topCard = 'git';
+    state.branchPopOpen = false;
+    state.commitModalOpen = false;
+    state.dirtyConfirmTarget = null;
+    state.createBranchOpen = false;
+    if (state.reviewRun.timer) clearTimeout(state.reviewRun.timer);
+    state.reviewRun = { status: 'idle', childId: '', stepText: '', open: false, timer: null };
+    for (const x of document.querySelectorAll('#scenarioCtrl [data-sc]')) {
+      x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+    }
+    logEvent('SCENE', `切换到场景：${b.textContent}`, 'brand');
+    renderAll();
+  };
+
+  document.getElementById('quickBranchBtn').onclick = (e) => {
+    e.stopPropagation();
+    state.topCard = 'git';
+    state.commitModalOpen = false;
+    state.dirtyConfirmTarget = null;
+    state.createBranchOpen = false;
+    if (state.reviewRun.timer) clearTimeout(state.reviewRun.timer);
+    state.reviewRun = { status: 'idle', childId: '', stepText: '', open: false, timer: null };
+    renderMonitor();
+    const trigger = document.getElementById('gitBranchTrigger');
+    if (trigger) lastBranchAnchorRect = trigger.getBoundingClientRect();
+    state.branchPopOpen = true;
+    state.branchQuery = '';
+    renderAll(trigger);
+    setTimeout(() => document.getElementById('branchSearchInput')?.focus(), 10);
+  };
+
+  document.getElementById('quickCommitBtn').onclick = () => {
+    state.topCard = 'git';
+    openCommitModal('');
+  };
+
+  document.getElementById('quickReviewBtn').onclick = () => {
+    state.topCard = 'git';
+    triggerSubagentReview();
+  };
+
+  document.getElementById('clearLogBtn').onclick = () => { logEl.textContent = ''; };
+  document.getElementById('clearDraftBtn').onclick = () => {
+    document.getElementById('composerInput').value = '';
+    document.getElementById('composerBox').dataset.seeded = 'false';
+    document.getElementById('composerStatus').textContent = '就绪';
+  };
+  document.getElementById('fakeSendBtn').onclick = () => {
+    const txt = document.getElementById('composerInput').value.trim();
+    if (!txt) return;
+    logEvent('CHAT', `发送审查指令给模型：${txt.slice(0, 48)}…`, 'ok');
+    document.getElementById('composerInput').value = '';
+    document.getElementById('composerBox').dataset.seeded = 'false';
+    document.getElementById('composerStatus').textContent = '已发送（演示）';
+  };
+
+  document.addEventListener('click', () => {
+    if (state.branchPopOpen) {
+      state.branchPopOpen = false;
+      renderAll();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (state.branchPopOpen) { state.branchPopOpen = false; renderAll(); return; }
+    if (state.dirtyConfirmTarget) { state.dirtyConfirmTarget = null; renderAll(); return; }
+    if (state.createBranchOpen) { state.createBranchOpen = false; renderAll(); return; }
+    if (state.commitModalOpen && state.commitPhase === 'idle') { state.commitModalOpen = false; renderAll(); }
+  });
+
+  logEvent('INIT', '原型就绪：点击分支名切换/新建；「提交或推送」弹窗执行；「审查变更」拉起独立 Codex 审查子代理', 'brand');
+  renderAll();
+})();
+</script>
+</body>
+</html>

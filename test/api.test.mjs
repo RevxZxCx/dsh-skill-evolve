@@ -3418,6 +3418,111 @@ async function quickPost(depsObject, body, url = `${ROUTE_PREFIX}/quick-actions?
   check('and the route says there was nothing to change', refusal?.ok === false && refusal?.reason === 'nothing to change', String(bad.body))
 }
 
+// ---- the git action routes -------------------------------------------------
+//
+// Seven routes that write. Every one is a click, none of them is a timer, and
+// the directory comes from the session — never from the body. What is asserted
+// here is the wire: who may ask, which method, which dependency, and that a
+// refusal stays a 200 the card can render.
+{
+  const seen = []
+  const answer = { ok: true, current: 'main', locals: [], remotes: [] }
+  const res = await route(
+    { gitBranches: async (agentId, query) => { seen.push({ agentId, query }); return answer } },
+    fakeReq({ url: `${ROUTE_PREFIX}/git/branches?agent=session-a&q=feat` }),
+  )
+  check('the branches route answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and delegates to its dependency', JSON.stringify(bodyOf(res)?.data) === JSON.stringify(answer), String(res.body))
+  check('and passes the session and the query', seen[0]?.agentId === 'session-a' && seen[0]?.query === 'feat', JSON.stringify(seen))
+}
+
+{
+  const res = await route({ gitBranches: async () => ({ ok: true }) }, fakeReq({ url: `${ROUTE_PREFIX}/git/branches` }))
+  check('the branches route needs a session id', res.statusCode === 400, String(res.statusCode))
+  const post = await route({ gitBranches: async () => ({ ok: true }) }, fakeReq({ url: `${ROUTE_PREFIX}/git/branches?agent=a`, method: 'POST', body: '{}' }))
+  check('and refuses a POST', post.statusCode === 405, String(post.statusCode))
+}
+
+{
+  const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/git/branches?agent=session-a` }))
+  check('a panel without the engine answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and names the missing capability', bodyOf(res)?.data?.code === 'GIT_ACTIONS_ABSENT', String(res.body))
+}
+
+{
+  const bad = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/git/branches?agent=${encodeURIComponent('../etc')}` }))
+  check('a fabricated session id is refused', bad.statusCode === 400, String(bad.statusCode))
+  const unknown = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/git/nope`, method: 'POST', body: '{}' }))
+  check('an unknown action is a 404', unknown.statusCode === 404, String(unknown.statusCode))
+}
+
+{
+  // Every writing action is a POST that takes its session from the body, and
+  // every one of them hands the body through untouched. The engine decides what
+  // it needs; the route does not filter fields into a second schema.
+  const cases = [
+    ['checkout', { kind: 'local', name: 'main', preserveChanges: true }],
+    ['branch', { name: 'feature/x' }],
+    ['commit-message', { includeUnstaged: true }],
+    ['commit', { targetMode: 'current', message: 'feat: x', includeUnstaged: true, push: true }],
+    ['push', {}],
+    ['review', {}],
+  ]
+  for (const [action, extra] of cases) {
+    const seen = []
+    const record = async (agentId, body) => { seen.push({ agentId, body }); return { ok: true, action } }
+    const res = await route(
+      {
+        gitCheckout: record,
+        gitCreateBranch: record,
+        gitCommitMessage: record,
+        gitCommit: record,
+        gitPush: record,
+        startGitReview: record,
+      },
+      fakeReq({ url: `${ROUTE_PREFIX}/git/${action}`, method: 'POST', body: JSON.stringify({ agent: 'session-a', ...extra }) }),
+    )
+    check(`the ${action} route answers 200`, res.statusCode === 200, String(res.statusCode))
+    check(`and delegates to its own dependency for ${action}`, bodyOf(res)?.data?.action === action, String(res.body))
+    check(`and passes the session through for ${action}`, seen[0]?.agentId === 'session-a', JSON.stringify(seen[0]?.agentId))
+    // The whole body, not only its session: a route that rebuilt `{ agent }`
+    // would drop `includeUnstaged` / `name` / `targetMode` and still pass an
+    // agent-only check.
+    const expectedBody = JSON.stringify({ agent: 'session-a', ...extra })
+    check(`and leaves the body intact for ${action}`, JSON.stringify(seen[0]?.body) === expectedBody, JSON.stringify(seen[0]?.body))
+    const get = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/git/${action}?agent=session-a` }))
+    check(`a GET to ${action} is refused`, get.statusCode === 405, String(get.statusCode))
+  }
+}
+
+{
+  const res = await route({ gitPush: async () => ({ ok: true }) }, fakeReq({ url: `${ROUTE_PREFIX}/git/push`, method: 'POST', body: JSON.stringify({}) }))
+  check('a writing action without a session is refused', res.statusCode === 400, String(res.statusCode))
+}
+
+{
+  // A refusal from the engine is a 200 with `ok:false` inside `data`, so the card
+  // can show the sentence. The envelope stays `ok:true` because the request was
+  // understood.
+  const res = await route(
+    { gitCheckout: async () => ({ ok: false, code: 'DIRTY_WORKTREE', error: '当前工作区有未提交变更。' }) },
+    fakeReq({ url: `${ROUTE_PREFIX}/git/checkout`, method: 'POST', body: JSON.stringify({ agent: 'session-a', kind: 'local', name: 'main' }) }),
+  )
+  check('a refusal keeps the envelope ok', bodyOf(res)?.ok === true, String(res.body))
+  check('and carries the code and the sentence', bodyOf(res)?.data?.code === 'DIRTY_WORKTREE' && bodyOf(res)?.data?.ok === false, String(res.body))
+}
+
+{
+  const asked = []
+  const res = await route(
+    { startGitReview: async () => { asked.push(1); return { ok: true } } },
+    fakeReq({ url: `${ROUTE_PREFIX}/git/review`, method: 'HEAD' }),
+  )
+  check('a head probe to an action answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and starts nothing', asked.length === 0, JSON.stringify(asked))
+}
+
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed > 0) {
   for (const failure of failures) console.log(`  FAIL ${failure}`)

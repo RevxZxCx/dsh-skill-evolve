@@ -545,14 +545,6 @@ const mutations = [
     to: '    const GIT_POLL_MS = 1000',
     why: 'fifteen requests a second of a route that spawns processes, for a workspace that changes when a person saves a file',
   },
-  {
-    file: client,
-    suites: view,
-    label: 'the draft button writes nothing',
-    from: '        if (seedDraft(bridge.actions, text) === true) {',
-    to: '        if (false) {',
-    why: 'the collaboration buttons would always report "输入框未就绪" and the composer would stay empty, which is the defect this bridge is asserted through',
-  },
 ]
 
 // Baseline first: a workspace that already fails turns every mutation into a

@@ -218,6 +218,15 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - 进度条色态：`stopping`/OSC 4 为 `warning`，`failed`/OSC 2 为 `danger`；行背景填充与浮层细条使用同一 `activityBarTone`，且 reduced-motion 下背景填充宽度不做过渡。
 - 解析按 `channel` 隔离，`gapBefore` 重置对应通道；`\r` 原地刷新只作为瞬态帧，不进入 60 行永久日志；F1–F6 覆盖 `tqdm`/`curl`/`wget`/`ffmpeg`/构建器与裸百分比，F6 对统计词与抖动有门控。
 
+### 4.7 Git 卡写操作浮层（docs/43 落地）
+
+- **四个浮层共用 `GitDialog`**：分支选择、新建分支、脏树确认、提交或推送。结构是 `.dsse-git-layer`（`position:fixed;inset:0;z-index:60` 的遮罩 + 居中 flex）内嵌 `.dsse-git-dialog`，几何为 `width:min(420px,calc(100vw - 32px))`、`max-height:min(560px,calc(100vh - 32px))`，正文区 `overflow-y:auto;min-height:0` 自行滚动。**没有 portal**，因此从渲染点到 `.dsse-monitor` 的祖先链上禁止 `container-type` / `transform` / `filter` / `will-change`（前三者都会成为 `position:fixed` 的包含块，220 px 窄列里弹窗会被压进列宽或飞出视口）。
+- **忙碌锁**：`write !== ''`（任一 `/git/*` 在途）时遮罩点击与 `Esc` 都不关闭弹窗，所有动作按钮 `disabled`，正在跑的按钮文案变「切换中… / 提交中… / 推送中… / 审查中…」，避免半途切走留下未归位的 stash 或半提交。
+- **分支名双端同规**：前端 `branchNameProblem` 只做即时的「不能包含 …／路径段不能以 .lock 结尾」提示，唯一裁决仍是后端 `validateBranchName`；前端规则放宽只影响提示，不影响安全。
+- **分支行可达性**：行是 `role="button"` + `tabIndex=0` + Enter/Space 触发，当前分支行 `cursor:default` 且点击无动作；行内「复制」按钮 `stopPropagation`，避免复制同时切分支。
+- **AI 草稿与范围联动**：`✨ AI 生成` 结果记入 `draftedMessage`；用户手改说明即退役草稿（`message !== draftedMessage` 时清空），切换「包含未暂存变更」时若说明仍是草稿则清空——草稿永远只描述它被生成时的范围。
+- **审查运行期只读 `/activity`**：点击「审查变更」后到子代理结算之间，每 `2.5s` 读一次活动列表找 `childId`，终态（`completed`/`stopped`/`failed` 或列表已无该行）立刻停表；**不轮询 `/git`**，卡片自身的 15s 兜底轮询不受影响。
+
 ---
 
 ## 5 · 新增卡片部件的设计思路与落地模板

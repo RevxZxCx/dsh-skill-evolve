@@ -10,11 +10,14 @@
  * 2. **A failure is a 200 with a reason, not a 500.** The panel's job is to
  *    explain, and an error dialog in a sidebar is useless. Endpoints that cannot
  *    answer return `{ ok: true, data: { available: false, reason } }`.
- * 3. **Nothing here mutates.** The panel reads; the model writes through its
- *    tools. The one route that writes anything is `POST /propose`, which places a
- *    hint into the next turn rather than touching the queue directly — the same
- *    path a detected hint takes, so it passes the same evidence gate. The panel has
- *    no button for it any more; the route is kept as part of the service contract.
+ * 3. **Reads by default; writes only where a person clicked.** The panel reads;
+ *    the model writes through its tools. Two exceptions are deliberate:
+ *    `POST /propose` places a hint into the next turn rather than touching the
+ *    queue directly — the same path a detected hint takes, so it passes the same
+ *    evidence gate — and the `/git/*` family (`checkout`, `branch`,
+ *    `commit-message`, `commit`, `push`, `review`) runs the person's own git
+ *    commands, always in the session's workspace and never in a path from the
+ *    body.
  */
 
 import { isAbsolute, join, resolve, sep } from 'node:path'
@@ -23,7 +26,6 @@ import { isDeliverable } from './deliverable.js'
 import { SAFE_SESSION, VERSION as QUICK_ACTIONS_VERSION } from './quick-actions.js'
 import { MAX_AGENT_SHORTCUTS } from './session-state.js'
 
-/** Largest request body accepted, in bytes. */
 /**
  * Read a dependency that may be handed over either as a live value or as a
  * function returning one.
@@ -49,6 +51,7 @@ function valueOf(dependency) {
   return value
 }
 
+/** Largest request body accepted, in bytes. */
 const MAX_BODY_BYTES = 64 * 1024
 
 /**
@@ -62,6 +65,33 @@ const MAX_BODY_BYTES = 64 * 1024
  * rather than by hope.
  */
 const ROUTE_PREFIX = '/api/ui-evolve'
+
+/**
+ * The Git actions that write, on `/git/*`.
+ *
+ * `branches` is the only read; it is listed nowhere here and is served by
+ * `gitBranches`. Writing a name into this set is the declaration that the route
+ * must be a POST with a validated session in the body.
+ */
+const GIT_WRITE_ACTIONS = new Set(['checkout', 'branch', 'commit-message', 'commit', 'push', 'review'])
+
+/**
+ * Which injected dependency answers which action.
+ *
+ * The routes do not import the engines: `lib/index.js` owns the wiring, the same
+ * way every other route here gets its data through `deps`. That is what lets a
+ * test hand over a stub without a repository, and what keeps the service lookups
+ * (`agents`, `llm`, `subagents`) out of this file.
+ */
+const DEPS_FOR_GIT_ACTION = Object.freeze({
+  branches: 'gitBranches',
+  checkout: 'gitCheckout',
+  branch: 'gitCreateBranch',
+  'commit-message': 'gitCommitMessage',
+  commit: 'gitCommit',
+  push: 'gitPush',
+  review: 'startGitReview',
+})
 
 /**
  * What the panel says when `@revxz/dsh-skill-evolve` is not installed.
@@ -1269,6 +1299,53 @@ function createPanelApi(deps) {
         // caller most likely to press it repeatedly.
         const value = await deps.readGitOverview(agentId, url.searchParams.get('refresh') === '1')
         return json(res, 200, { ok: true, data: withGitAddresses(value, agentId, cwdOf(deps, agentId, value)) })
+      }
+      // The Git card's actions: branches, checkout, a new branch, a drafted
+      // commit message, the commit itself, the push, and the review subagent.
+      //
+      // Every one of them is triggered by a click and nothing else — there is no
+      // timer and no warm-up on this path. The directory is the session's own
+      // (`cwdFor`), never one from the body: a write route that accepted a path
+      // could be pointed at any checkout on the machine.
+      //
+      // A refusal is `{ ok: true, data: { ok: false, code, error } }` rather than
+      // an HTTP error, for the same reason every other route here is: the card
+      // has to *show* the reason ("工作区有未提交变更") and an error status would
+      // turn it into a generic failure. The one exception is a malformed request,
+      // which is a 400 and not something the person caused.
+      if (path.startsWith(`${ROUTE_PREFIX}/git/`) === true) {
+        if (headOnly === true) return json(res, 200, { ok: true, data: { probed: true } }, true)
+        const action = path.slice(`${ROUTE_PREFIX}/git/`.length)
+        const readOnly = action === 'branches'
+        const writing = GIT_WRITE_ACTIONS.has(action)
+        if (readOnly === false && writing === false) {
+          return json(res, 404, { ok: false, code: 'error.git.action', error: `unknown git action: ${action}` })
+        }
+        if ((readOnly === true && req.method !== 'GET') || (writing === true && req.method !== 'POST')) {
+          return json(res, 405, { ok: false, code: 'error.method.unsupported', error: `${req.method} is not supported for ${action}` })
+        }
+        let body = {}
+        if (writing === true) {
+          const read = await readJsonBody(req)
+          if (read.ok === false) return json(res, read.status, { ok: false, code: read.code, error: read.error })
+          body = read.value ?? {}
+        }
+        // The conversation is named in the query for reads and in the body for
+        // writes; both are validated against the same pattern, so a fabricated id
+        // cannot reach `cwdFor`.
+        const named = writing === true ? body?.agent : agentId
+        const owner = typeof named === 'string' && SAFE_SESSION.test(named) === true ? named : ''
+        if (owner.length === 0) {
+          return json(res, 400, { ok: false, code: 'error.agent.missing', error: `the git ${action} route needs a session id` })
+        }
+        const dependency = DEPS_FOR_GIT_ACTION[action]
+        if (typeof deps[dependency] !== 'function') {
+          return json(res, 200, { ok: true, data: { ok: false, code: 'GIT_ACTIONS_ABSENT', error: 'this panel does not run git actions' } })
+        }
+        const answer = action === 'branches'
+          ? await deps.gitBranches(owner, url.searchParams.get('q') ?? '')
+          : await deps[dependency](owner, body)
+        return json(res, 200, { ok: true, data: answer })
       }
       // The subagent/job list. Its own route for the same reason the speed is:
       // it changes while a turn is arriving, on a different clock from `/panel`,

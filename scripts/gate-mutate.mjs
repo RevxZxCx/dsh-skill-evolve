@@ -2,13 +2,13 @@
 /**
  * Mutation suite router & serial runner.
  *
- * Single source of truth mapping changed source files to the 13 mutation suites.
+ * Single source of truth mapping changed source files to the 14 mutation suites.
  *
  * Usage:
- *   node scripts/gate-mutate.mjs --list              # print all 13 suites & triggers
+ *   node scripts/gate-mutate.mjs --list              # print all 14 suites & triggers
  *   node scripts/gate-mutate.mjs --changed           # run suites matching current git diff
  *   node scripts/gate-mutate.mjs --changed --dry-run # print matched suites without running
- *   node scripts/gate-mutate.mjs --all               # run all 13 suites serially
+ *   node scripts/gate-mutate.mjs --all               # run all 14 suites serially
  *   node scripts/gate-mutate.mjs suggest guards      # run specific suites by substring
  */
 
@@ -40,6 +40,13 @@ export const MUTATION_ROUTES = [
     triggers: [
       /^packages\/ui-evolve\/lib\/(client|gutter)\.js$/,
       /^scripts\/mutate-checklist-panel\.mjs$/,
+    ],
+  },
+  {
+    script: 'scripts/mutate-git-actions.mjs',
+    triggers: [
+      /^packages\/ui-evolve\/lib\/(git-actions|git-review)\.js$/,
+      /^scripts\/mutate-git-actions\.mjs$/,
     ],
   },
   {

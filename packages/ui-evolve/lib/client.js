@@ -1636,6 +1636,36 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-git-act{flex:1;min-width:0;height:24px;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 7px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:6px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:border-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),background-color 140ms var(--dsse-ease-smooth,ease)}
 .dsse-git-act:hover{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);color:var(--dsw-alias-state-business-primary,#2f4bd8);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 8%,transparent)}
 .dsse-git-act:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-1px}
+/* 分支浮层与三个对话框。全部 position:fixed 且由 JS 夹紧到视口内：监视列在
+   220px 时只有 178px 净宽，任何以列宽为参考系的浮层都会被裁掉。
+   .dsse-monitor 上没有 contain/transform/filter，fixed 仍然锚在视口
+   （docs/35 §2.5）。 */
+.dsse-git-layer{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,var(--dsw-alias-label-primary,#0f1115) 20%,transparent)}
+.dsse-git-dialog{width:min(420px,calc(100vw - 32px));max-height:min(560px,calc(100vh - 32px));display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:12px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 18px 48px rgba(15,17,21,.22)}
+.dsse-git-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.06));font-size:12.5px;font-weight:600}
+.dsse-git-dialog-body{display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;overflow-y:auto;min-height:0}
+.dsse-git-field{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5b6270);min-width:0}
+.dsse-git-input{height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:7px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:12px;min-width:0}
+.dsse-git-textarea{min-height:74px;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:7px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:12px;line-height:1.5;resize:vertical;min-width:0}
+.dsse-git-input:focus,.dsse-git-textarea:focus{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-1px}
+.dsse-git-rowline{display:flex;align-items:center;gap:6px;min-height:24px;min-width:0}
+.dsse-git-branch-row{display:flex;align-items:center;gap:6px;min-height:24px;padding:3px 6px;border-radius:6px;cursor:pointer;min-width:0;font-size:11.5px}
+.dsse-git-branch-row:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-git-branch-row[data-current="true"]{font-weight:600;cursor:default}
+.dsse-git-branch-row[data-kind="remote"] .dsse-git-branch-tag{margin-left:auto;font-size:9.5px;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-git-group{font-size:10px;font-weight:600;color:var(--dsw-alias-label-tertiary,#8b92a1);padding:5px 6px 1px}
+.dsse-git-error{font-size:11px;color:var(--dsw-alias-state-error-primary,#c8322b);margin:0}
+.dsse-git-hint{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b92a1);margin:0}
+.dsse-git-ai{display:inline-flex;align-items:center;height:20px;padding:0 8px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 30%,transparent);border-radius:999px;background:transparent;color:var(--dsw-alias-state-business-primary,#2f4bd8);font:inherit;font-size:10.5px;cursor:pointer;flex:0 0 auto}
+.dsse-git-ai:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 8%,transparent)}
+.dsse-git-ai[data-busy="true"]{opacity:.55;cursor:default}
+.dsse-git-act:disabled,.dsse-git-primary:disabled{opacity:.55;cursor:default}
+.dsse-git-primary{height:26px;padding:0 10px;border:1px solid var(--dsw-alias-brand-primary,#2f4bd8);border-radius:6px;background:var(--dsw-alias-brand-primary,#2f4bd8);color:var(--dsw-alias-label-primary-foreground,#fff);font:inherit;font-size:11px;font-weight:600;cursor:pointer;flex:0 0 auto}
+.dsse-git-primary:hover{opacity:.9}
+.dsse-git-ghost{height:26px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:11px;cursor:pointer;flex:0 0 auto}
+.dsse-git-ghost:hover{color:var(--dsw-alias-state-business-primary,#2f4bd8);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 7%,transparent)}
+.dsse-git-check{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer}
+.dsse-git-spacer{flex:1 1 auto}
 .dsse-git-empty{display:flex;align-items:center;gap:6px;padding:4px 2px;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);min-width:0}
 .dsse-git-empty span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsse-git-note{margin:0;padding:0 2px;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -5704,6 +5734,132 @@ function openQuickUrl(value) {
     }
 
     /**
+     * One JSON POST to a `/git/*` action route.
+     *
+     * `call()` prefixes `/api/ui-evolve` and throws on `ok:false`, which is what
+     * lets every caller use a plain try/catch: a refusal from the engine arrives
+     * as a thrown Error carrying its message.
+     *
+     * @param {string} path - the action below `/git/`.
+     * @param {object} body - the request body.
+     * @returns {Promise<any>} the answer, or the refusal's data.
+     */
+    function gitAction(path, body) {
+      return call(`/git/${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body ?? {}),
+      })
+    }
+
+    /**
+     * The client's mirror of `validateBranchName`.
+     *
+     * The server is the one that decides — it refuses an invalid name before any
+     * git runs — but a dialog that only learns the rule after a round trip is a
+     * dialog that lets a person type something that was never going to work.
+     * Same rules, same order, same sentences.
+     *
+     * @param {unknown} raw - the proposed name.
+     * @returns {string} the problem, or `''` when the name is acceptable.
+     */
+    function branchNameProblem(raw) {
+      const name = typeof raw === 'string' ? raw : ''
+      if (name.length === 0) return '不能为空'
+      if (name !== name.trim()) return '首尾不能有空白'
+      if (name.length > 200) return '不能超过 200 个字符'
+      if (name.startsWith('-') || name.startsWith('/')) return '不能以 - 或 / 开头'
+      if (name.endsWith('/')) return '不能以 / 结尾'
+      if (name === '@') return '不能是 @'
+      if (name.includes('..') || name.includes('@{') || name.includes('//')) return '不能包含 .. @{ 或 //'
+      const reserved = `~^:?*[${String.fromCharCode(92)}]`
+      const refusedChar = name.split('').some((ch) => {
+        const code = ch.codePointAt(0)
+        return code <= 0x20 || code === 0x7f || reserved.includes(ch) === true
+      })
+      if (refusedChar === true) return '不能包含空格、控制字符或 ~ ^ : ? * [ ] 等保留字符'
+      for (const part of name.split('/')) {
+        if (part.length === 0 || part.startsWith('.') || part.endsWith('.') || part.endsWith('.lock')) return '路径段不合法'
+      }
+      return ''
+    }
+
+    /** The form a branch is compared in, mirroring the server's search form. */
+    function branchSearchForm(value) {
+      return String(value ?? '').toLowerCase().replace(/[-_/.\s]+/gu, '')
+    }
+
+    /** Copy one string, with the same one-shot feedback the hashes use. */
+    function copyOne(event, text) {
+      spawnSparks(event?.currentTarget)
+      try {
+        if (typeof navigator !== 'undefined') navigator.clipboard?.writeText?.(text)?.catch?.(() => {})
+      } catch {
+        /* clipboard permission belongs to the host */
+      }
+      const element = event?.currentTarget
+      if (element?.dataset !== undefined) {
+        element.dataset.copied = 'true'
+        setTimeout(() => { if (element.dataset !== undefined) element.dataset.copied = 'false' }, 1200)
+      }
+    }
+
+    /**
+     * The shell every Git dialog shares.
+     *
+     * `position: fixed` inside `.dsse-monitor` is anchored to the viewport: that
+     * column carries no `contain`/`transform`/`filter`, which is the rule
+     * `docs/35` §2.5 records. The click-outside handler is skipped while a write
+     * is in flight — a stray click must not hide the panel that is about to report
+     * whether the commit landed.
+     *
+     * @param {object} props - `{ title, busy, onClose, children }`.
+     * @returns {any} the dialog.
+     */
+    function GitDialog(props) {
+      const busy = props.busy === true
+      React.useEffect(() => {
+        const onKey = (event) => {
+          if (event?.key !== 'Escape' || busy === true) return
+          props.onClose?.()
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('keydown', onKey)
+          return () => document.removeEventListener('keydown', onKey)
+        }
+        return undefined
+      }, [busy, props.onClose])
+      return jsx('div', {
+        className: 'dsse-git-layer',
+        onClick: () => { if (busy === false) props.onClose?.() },
+        children: jsxs('div', {
+          className: 'dsse-git-dialog',
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-label': props.title,
+          onClick: (event) => event?.stopPropagation?.(),
+          children: [
+            jsxs('div', {
+              className: 'dsse-git-dialog-head',
+              children: [
+                jsx('span', { children: props.title }),
+                jsx('button', {
+                  type: 'button',
+                  className: 'dsse-icon-btn',
+                  'aria-label': '关闭',
+                  disabled: busy,
+                  onClick: () => props.onClose?.(),
+                  children: jsx(Icon, { name: 'close' }),
+                }),
+              ],
+            }),
+            jsx('div', { className: 'dsse-git-dialog-body', children: props.children }),
+          ],
+        }),
+      })
+    }
+
+    /**
      * The Git card: three lines of workspace truth, expanded into files.
      *
      * ## Why it is a component and not a field on the panel
@@ -5725,12 +5881,14 @@ function openQuickUrl(value) {
      * 3. how dirty the tree is — or, when it is clean, the newest commit, which
      *    is the only thing left worth saying.
      *
-     * ## What it never does
+     * ## What it never does on its own
      *
-     * It never writes: no stage, no discard, no commit, no fetch. The two footer
-     * buttons seed a Chinese instruction into the composer and stop there, so a
-     * misclick cannot change the repository — only fill a box the person can
-     * still edit or clear.
+     * Nothing runs from a timer or a render: every write is one click on this
+     * card, goes to a `/git/*` route, and runs in the conversation's own
+     * workspace. The card never fills the composer with an instruction for the
+     * model to carry out, so a misclick cannot spend a turn or move the
+     * conversation's context. Branch, commit and push answers come back as data;
+     * the review is a separate child, delivered to the caller.
      *
      * @param {object} props - the card's props.
      * @param {string} props.sessionId - the conversation whose workspace it is.
@@ -5740,6 +5898,8 @@ function openQuickUrl(value) {
      *   asks for a normal read (the server's cache absorbs bursts).
      * @param {(has: boolean) => void} [props.onDetails] - whether there is
      *   anything to expand, so the header's arrow can hide itself when there is not.
+     * @param {() => void} [props.onChanged] - a write landed; re-read now rather
+     *   than waiting for the fifteen-second fallback.
      * @returns {any} the card.
      */
     function GitTopCard(props) {
@@ -5749,7 +5909,6 @@ function openQuickUrl(value) {
       const pulse = Number.isFinite(props.pulse) ? props.pulse : 0
       const onDetails = typeof props.onDetails === 'function' ? props.onDetails : null
       const [model, setModel] = React.useState({ value: undefined, note: '' })
-      const [draftNote, setDraftNote] = React.useState('')
       const request = React.useRef(0)
       const askRef = React.useRef(null)
       // The last answer that actually described a workspace. The server reports a
@@ -5987,16 +6146,221 @@ function openQuickUrl(value) {
       if ((Number(counts.untracked) || 0) > 0) parts.push(`新增 ${Number(counts.untracked)}`)
       const latest = commits[0]
 
-      const seed = (event, text) => {
-        spawnSparks(event?.currentTarget)
-        if (seedDraft(bridge.actions, text) === true) {
-          setDraftNote('')
+      // ---- the action state -------------------------------------------------
+      // One panel at a time: the branch picker, a new-branch form, the dirty-tree
+      // confirmation, or the commit dialog. `write` is the action in flight, and
+      // it is what disables the controls while a git command runs.
+      const [panel, setPanel] = React.useState(null)
+      const [write, setWrite] = React.useState('')
+      const [panelError, setPanelError] = React.useState('')
+      const [branches, setBranches] = React.useState(undefined)
+      const [branchQuery, setBranchQuery] = React.useState('')
+      const [pendingSwitch, setPendingSwitch] = React.useState(null)
+      const [message, setMessage] = React.useState('')
+      const [draftedMessage, setDraftedMessage] = React.useState('')
+      const [includeUnstaged, setIncludeUnstaged] = React.useState(true)
+      const [targetMode, setTargetMode] = React.useState('current')
+      const [newBranch, setNewBranch] = React.useState('')
+      const [reviewLive, setReviewLive] = React.useState(null)
+      const [flash, setFlash] = React.useState('')
+      const flashTimer = React.useRef(null)
+
+      React.useEffect(() => () => {
+        if (flashTimer.current !== null) clearTimeout(flashTimer.current)
+      }, [])
+
+      const say = (text) => {
+        setFlash(text)
+        if (flashTimer.current !== null) clearTimeout(flashTimer.current)
+        flashTimer.current = setTimeout(() => { flashTimer.current = null; setFlash('') }, 4000)
+      }
+
+      // A dialog renders `panelError`; the footer has no such line. A refusal
+      // raised from the footer (no right sidebar, no spawn provider, a rejected
+      // push) would otherwise vanish the moment the busy state ends.
+      const fail = (text) => {
+        if (panel === null) say(text)
+        else setPanelError(text)
+      }
+
+      // The branch list is asked for only while the picker is open — nothing on
+      // this card polls a branch list.
+      React.useEffect(() => {
+        if (panel?.kind !== 'branches' || sessionId === '') return undefined
+        let live = true
+        setPanelError('')
+        const timer = setTimeout(async () => {
+          try {
+            const answer = await call(`/git/branches?agent=${encodeURIComponent(sessionId)}&q=${encodeURIComponent(branchQuery)}`)
+            if (live === true) setBranches(answer)
+          } catch (failure) {
+            if (live === true) setPanelError(String(failure?.message ?? failure))
+          }
+        }, branchQuery === '' ? 0 : 200)
+        return () => { live = false; clearTimeout(timer) }
+      }, [panel?.kind, branchQuery, sessionId])
+
+      // While a review this card started is running, watch the activity list for
+      // its terminal state. This is the only read the actions add, and it exists
+      // only between the click and the child settling.
+      React.useEffect(() => {
+        if (reviewLive === null || sessionId === '') return undefined
+        let live = true
+        let timer = null
+        const check = async () => {
+          if (live === false) return
+          try {
+            const answer = await call(`/activity?agent=${encodeURIComponent(sessionId)}`)
+            const items = Array.isArray(answer?.items) ? answer.items : []
+            const row = items.find((item) => String(item?.id ?? '') === String(reviewLive.childId ?? ''))
+            const ended = row === undefined || row?.live === false || ['completed', 'stopped', 'failed'].includes(String(row?.status ?? '')) === true
+            if (ended === true) { if (live === true) setReviewLive(null); return }
+          } catch {
+            /* the list is a convenience; the review itself is unaffected */
+          }
+          if (live === true) timer = setTimeout(check, 2500)
+        }
+        timer = setTimeout(check, 1200)
+        return () => { live = false; if (timer !== null) clearTimeout(timer) }
+      }, [reviewLive, sessionId])
+
+      const startReview = async () => {
+        if (write !== '' || sessionId === '') return
+        if (reviewLive !== null) {
+          // Already running: focus the view again rather than paying for a second
+          // child. The engine answers the same request idempotently.
+          if (typeof openResource === 'function' && typeof reviewLive.uri === 'string') {
+            try { openResource(reviewLive.uri, { kind: 'subagentchat', preferNewPane: true }) } catch { /* no adopted conversation */ }
+          }
           return
         }
-        // The composer is not mounted yet (a settling conversation) or this host
-        // has no input actions. Saying so is better than a button that silently
-        // does nothing.
-        setDraftNote('输入框未就绪，稍后再点')
+        setWrite('review')
+        setPanelError('')
+        try {
+          const answer = await gitAction('review', { agent: sessionId })
+          if (answer?.ok === false) { fail(String(answer.error ?? '无法启动审查')); return }
+          setReviewLive({ childId: answer.childId, uri: answer.uri })
+          if (typeof openResource === 'function' && typeof answer.uri === 'string') {
+            try { openResource(answer.uri, { kind: 'subagentchat', preferNewPane: true }) } catch { /* sidebar refuses */ }
+          } else if (typeof openSession === 'function' && answer.address !== undefined) {
+            try { openSession(answer.address) } catch { /* same */ }
+          }
+          if (answer.alreadyRunning === true) say('该会话已有审查在运行，已为你打开')
+        } catch (failure) {
+          fail(String(failure?.message ?? failure))
+        } finally {
+          setWrite('')
+        }
+      }
+
+      const switchTo = async (row, preserveChanges) => {
+        if (write !== '' || sessionId === '') return
+        setWrite('checkout')
+        setPanelError('')
+        try {
+          const answer = await gitAction('checkout', {
+            agent: sessionId,
+            kind: row.kind,
+            name: row.name,
+            ...(row.kind === 'remote' ? { remoteRef: row.remoteRef } : {}),
+            preserveChanges: preserveChanges === true,
+          })
+          if (answer?.ok === false) {
+            if (answer.code === 'DIRTY_WORKTREE') { setPendingSwitch(row); setPanel({ kind: 'confirm' }); return }
+            setPanelError(String(answer.error ?? '切换分支失败'))
+            return
+          }
+          setPanel(null)
+          setPendingSwitch(null)
+          props.onChanged?.()
+          say(answer.stashed === true ? `已切到 ${answer.branch}，改动已恢复` : `已切到 ${answer.branch}`)
+        } catch (failure) {
+          setPanelError(String(failure?.message ?? failure))
+        } finally {
+          setWrite('')
+        }
+      }
+
+      const createBranchNow = async () => {
+        if (write !== '' || sessionId === '') return
+        const problem = branchNameProblem(newBranch)
+        if (problem !== '') { setPanelError(problem); return }
+        setWrite('branch')
+        setPanelError('')
+        try {
+          const answer = await gitAction('branch', { agent: sessionId, name: newBranch })
+          if (answer?.ok === false) { setPanelError(String(answer.error ?? '新建分支失败')); return }
+          setPanel(null)
+          setNewBranch('')
+          props.onChanged?.()
+          say(`已新建并切到 ${answer.branch}`)
+        } catch (failure) {
+          setPanelError(String(failure?.message ?? failure))
+        } finally {
+          setWrite('')
+        }
+      }
+
+      const draftMessage = async () => {
+        if (write !== '' || sessionId === '') return
+        setWrite('message')
+        setPanelError('')
+        try {
+          const answer = await gitAction('commit-message', { agent: sessionId, includeUnstaged })
+          if (answer?.ok === false) { setPanelError(String(answer.error ?? '生成提交说明失败')); return }
+          setMessage(answer.message)
+          setDraftedMessage(answer.message)
+        } catch (failure) {
+          setPanelError(String(failure?.message ?? failure))
+        } finally {
+          setWrite('')
+        }
+      }
+
+      const commitNow = async (push) => {
+        if (write !== '' || sessionId === '') return
+        if (targetMode === 'new') {
+          const problem = branchNameProblem(newBranch)
+          if (problem !== '') { setPanelError(problem); return }
+        }
+        setWrite(push === true ? 'commit-push' : 'commit')
+        setPanelError('')
+        try {
+          const answer = await gitAction('commit', {
+            agent: sessionId,
+            targetMode,
+            ...(targetMode === 'new' ? { newBranch } : {}),
+            message,
+            includeUnstaged,
+            push: push === true,
+          })
+          if (answer?.ok === false) { setPanelError(String(answer.error ?? '提交失败')); return }
+          setPanel(null)
+          props.onChanged?.()
+          if (answer.pushed === true) say(`已提交并推送 ${answer.sha}`)
+          else if (answer.pushError !== undefined) say(`提交成功（${answer.sha}），但推送失败：${answer.pushError.message}`)
+          else say(`已提交 ${answer.sha}`)
+        } catch (failure) {
+          setPanelError(String(failure?.message ?? failure))
+        } finally {
+          setWrite('')
+        }
+      }
+
+      const pushNow = async () => {
+        if (write !== '' || sessionId === '') return
+        setWrite('push')
+        setPanelError('')
+        try {
+          const answer = await gitAction('push', { agent: sessionId })
+          if (answer?.ok === false) { fail(String(answer.error ?? '推送失败')); return }
+          props.onChanged?.()
+          say(answer.setUpstream === true ? '已推送并设置上游' : '已推送')
+        } catch (failure) {
+          fail(String(failure?.message ?? failure))
+        } finally {
+          setWrite('')
+        }
       }
 
       // Whether this Host can draw the Host's own diff view. `hasSidebarTab`
@@ -6164,6 +6528,268 @@ function openQuickUrl(value) {
         ],
       })
 
+      const busyWrite = write !== ''
+      const rowsForPicker = branches === undefined
+        ? []
+        : [
+            ...(Array.isArray(branches.locals) ? branches.locals : []).map((row) => ({ ...row, kind: 'local' })),
+            ...(Array.isArray(branches.remotes) ? branches.remotes : []).map((row) => ({ ...row, kind: 'remote', remoteRef: String(row.name ?? '') })),
+          ]
+      const pickerFilter = branchSearchForm(branchQuery)
+      const pickerRows = rowsForPicker
+        .filter((row) => pickerFilter === '' || branchSearchForm(row.name).includes(pickerFilter))
+        .slice(0, 60)
+
+      const panels = panel === null ? null : (() => {
+        if (panel.kind === 'branches') {
+          return jsx(GitDialog, {
+            title: '切换分支',
+            busy: busyWrite,
+            onClose: () => { setPanel(null); setBranchQuery('') },
+            children: [
+              jsx('input', {
+                className: 'dsse-git-input',
+                autoFocus: true,
+                disabled: busyWrite,
+                placeholder: '搜索分支…',
+                'aria-label': '搜索分支',
+                value: branchQuery,
+                onChange: (event) => setBranchQuery(String(event?.target?.value ?? '')),
+              }, 'q'),
+              panelError === '' ? null : jsx('p', { className: 'dsse-git-error', children: panelError }),
+              rowsForPicker.length === 0 ? jsx('p', { className: 'dsse-git-hint', children: branches === undefined ? '正在读取分支…' : '没有匹配的分支' }) : null,
+              ...pickerRows.map((row) => jsxs('div', {
+                className: 'dsse-git-branch-row',
+                'data-current': row.current === true ? 'true' : 'false',
+                'data-kind': row.kind,
+                role: 'button',
+                tabIndex: busyWrite === true ? -1 : 0,
+                'aria-disabled': busyWrite === true ? 'true' : 'false',
+                title: row.kind === 'remote' ? `${String(row.name ?? '')}（远端）` : String(row.name ?? ''),
+                onClick: () => { if (row.current !== true && busyWrite === false) void switchTo(row, false) },
+                onKeyDown: (event) => {
+                  if (event?.target !== event?.currentTarget) return
+                  if ((event?.key === 'Enter' || event?.key === ' ') && row.current !== true && busyWrite === false) {
+                    event.preventDefault?.()
+                    void switchTo(row, false)
+                  }
+                },
+                children: [
+                  jsx('span', { className: 'dsse-git-branch-name', children: String(row.name ?? '') }),
+                  row.current === true ? jsx('span', { className: 'dsse-git-branch-tag', children: '✓ 当前' }) : null,
+                  row.kind === 'remote' ? jsx('span', { className: 'dsse-git-branch-tag', children: '跟踪' }) : null,
+                  row.current === true ? jsx('button', {
+                    type: 'button',
+                    className: 'dsse-git-fcopy',
+                    style: { display: 'inline-flex' },
+                    title: '复制分支名',
+                    onClick: (event) => { event?.stopPropagation?.(); copyOne(event, String(row.name ?? '')) },
+                    children: '复制',
+                  }) : null,
+                ],
+              }, `${row.kind}:${row.name}`)),
+              jsx('button', {
+                type: 'button',
+                className: 'dsse-git-ghost',
+                disabled: busyWrite,
+                onClick: () => { setPanelError(''); setNewBranch(''); setPanel({ kind: 'new' }) },
+                children: '+ 新建分支…',
+              }),
+            ],
+          })
+        }
+        if (panel.kind === 'new') {
+          const problem = newBranch === '' ? '' : branchNameProblem(newBranch)
+          return jsx(GitDialog, {
+            title: '新建分支',
+            busy: busyWrite,
+            onClose: () => setPanel(null),
+            children: [
+              jsx('input', {
+                className: 'dsse-git-input',
+                autoFocus: true,
+                disabled: busyWrite,
+                placeholder: '例如 feature/login',
+                'aria-label': '新分支名',
+                value: newBranch,
+                onChange: (event) => setNewBranch(String(event?.target?.value ?? '')),
+              }),
+              problem === '' ? null : jsx('p', { className: 'dsse-git-hint', children: problem }),
+              panelError === '' ? null : jsx('p', { className: 'dsse-git-error', children: panelError }),
+              jsxs('div', {
+                className: 'dsse-git-rowline',
+                style: { justifyContent: 'flex-end' },
+                children: [
+                  jsx('button', { type: 'button', className: 'dsse-git-ghost', disabled: busyWrite, onClick: () => setPanel(null), children: '取消' }),
+                  jsx('button', {
+                    type: 'button',
+                    className: 'dsse-git-primary',
+                    disabled: busyWrite || newBranch === '' || problem !== '',
+                    onClick: () => { void createBranchNow() },
+                    children: write === 'branch' ? '创建中…' : '新建并切换',
+                  }),
+                ],
+              }),
+            ],
+          })
+        }
+        if (panel.kind === 'confirm') {
+          const target = pendingSwitch
+          return jsx(GitDialog, {
+            title: '有未提交的改动',
+            busy: busyWrite,
+            onClose: () => { setPanel(null); setPendingSwitch(null) },
+            children: [
+              jsx('p', { className: 'dsse-git-hint', children: `切到 ${String(target?.name ?? '')} 前需要先保存当前改动。` }),
+              panelError === '' ? null : jsx('p', { className: 'dsse-git-error', children: panelError }),
+              jsxs('div', {
+                className: 'dsse-git-rowline',
+                style: { justifyContent: 'flex-end' },
+                children: [
+                  jsx('button', { type: 'button', className: 'dsse-git-ghost', disabled: busyWrite, onClick: () => { setPanel(null); setPendingSwitch(null) }, children: '取消' }),
+                  jsx('button', {
+                    type: 'button',
+                    className: 'dsse-git-primary',
+                    disabled: busyWrite || target === undefined || target === null,
+                    onClick: () => { if (target !== undefined && target !== null) void switchTo(target, true) },
+                    children: write === 'checkout' ? '切换中…' : '保存改动并检出',
+                  }),
+                ],
+              }),
+            ],
+          })
+        }
+        return jsx(GitDialog, {
+          title: '提交或推送',
+          busy: busyWrite,
+          onClose: () => setPanel(null),
+          children: [
+            jsxs('div', {
+              className: 'dsse-git-field',
+              children: [
+                jsx('span', { children: '目标分支' }),
+                jsxs('div', {
+                  className: 'dsse-git-rowline',
+                  children: [
+                    jsx('button', {
+                      type: 'button',
+                      className: 'dsse-git-act',
+                      'aria-pressed': targetMode === 'current' ? 'true' : 'false',
+                      disabled: busyWrite || detached === true,
+                      onClick: () => setTargetMode('current'),
+                      children: branch === '' ? '当前分支' : `当前分支 · ${branch}`,
+                    }),
+                    jsx('button', {
+                      type: 'button',
+                      className: 'dsse-git-act',
+                      'aria-pressed': targetMode === 'new' ? 'true' : 'false',
+                      disabled: busyWrite,
+                      onClick: () => setTargetMode('new'),
+                      children: '+ 新建分支',
+                    }),
+                  ],
+                }),
+              ],
+            }),
+            targetMode === 'new' ? jsx('input', {
+              className: 'dsse-git-input',
+              disabled: busyWrite,
+              placeholder: '新分支名',
+              'aria-label': '新分支名',
+              value: newBranch,
+              onChange: (event) => setNewBranch(String(event?.target?.value ?? '')),
+            }) : null,
+            targetMode === 'new' && newBranch !== '' && branchNameProblem(newBranch) !== ''
+              ? jsx('p', { className: 'dsse-git-hint', children: branchNameProblem(newBranch) })
+              : null,
+            jsxs('div', {
+              className: 'dsse-git-field',
+              children: [
+                jsxs('div', {
+                  className: 'dsse-git-rowline',
+                  children: [
+                    jsx('span', { children: '提交说明' }),
+                    jsx('span', { className: 'dsse-git-spacer' }),
+                    jsx('button', {
+                      type: 'button',
+                      className: 'dsse-git-ai',
+                      'data-busy': write === 'message' ? 'true' : 'false',
+                      disabled: busyWrite,
+                      title: '让模型先草拟一条提交说明',
+                      onClick: () => { void draftMessage() },
+                      children: write === 'message' ? '生成中…' : '✨ AI 生成',
+                    }),
+                  ],
+                }),
+                jsx('textarea', {
+                  className: 'dsse-git-textarea',
+                  disabled: busyWrite,
+                  placeholder: '输入提交说明（留空则由 AI 生成）…',
+                  'aria-label': '提交说明',
+                  value: message,
+                  onChange: (event) => {
+                    const next = String(event?.target?.value ?? '')
+                    setMessage(next)
+                    // A hand edit retires the AI draft: the scope checkbox no longer
+                    // clears something the person wrote themselves.
+                    if (next !== draftedMessage) setDraftedMessage('')
+                  },
+                }),
+              ],
+            }),
+            jsx('label', {
+              className: 'dsse-git-check',
+              children: [
+                jsx('input', {
+                  type: 'checkbox',
+                  checked: includeUnstaged,
+                  disabled: busyWrite,
+                  onChange: (event) => {
+                    const next = event?.target?.checked === true
+                    setIncludeUnstaged(next)
+                    // An AI draft describes the old scope; switching the scope
+                    // without clearing it would describe the wrong files.
+                    if (message !== '' && message === draftedMessage) {
+                      setMessage('')
+                      setDraftedMessage('')
+                    }
+                  },
+                }),
+                jsx('span', { children: '包含未暂存变更' }),
+              ],
+            }),
+            panelError === '' ? null : jsx('p', { className: 'dsse-git-error', children: panelError }),
+            jsxs('div', {
+              className: 'dsse-git-rowline',
+              children: [
+                jsx('button', {
+                  type: 'button',
+                  className: 'dsse-git-ghost',
+                  disabled: busyWrite || detached === true,
+                  onClick: () => { void pushNow() },
+                  children: write === 'push' ? '推送中…' : '推送',
+                }),
+                jsx('span', { className: 'dsse-git-spacer' }),
+                jsx('button', {
+                  type: 'button',
+                  className: 'dsse-git-act',
+                  disabled: busyWrite,
+                  onClick: () => { void commitNow(true) },
+                  children: write === 'commit-push' ? '提交中…' : '提交并推送',
+                }),
+                jsx('button', {
+                  type: 'button',
+                  className: 'dsse-git-primary',
+                  disabled: busyWrite,
+                  onClick: () => { void commitNow(false) },
+                  children: write === 'commit' ? '提交中…' : '提交',
+                }),
+              ],
+            }),
+          ],
+        })
+      })()
+
       const footer = dirty > 0
         ? jsxs('div', {
             className: 'dsse-git-foot',
@@ -6171,14 +6797,23 @@ function openQuickUrl(value) {
               jsx('button', {
                 type: 'button',
                 className: 'dsse-git-act',
-                onClick: (event) => seed(event, `请基于${branchWord}的 ${dirty} 处工作区变更（+${additions} -${deletions}）做一次代码审查，指出潜在回归与遗漏测试。`),
-                children: '审查变更',
+                'data-busy': write === 'review' ? 'true' : 'false',
+                disabled: busyWrite,
+                onClick: () => { void startReview() },
+                children: reviewLive === null && write !== 'review' ? '审查变更' : '审查中…',
               }),
               jsx('button', {
                 type: 'button',
                 className: 'dsse-git-act',
-                onClick: (event) => seed(event, `请检查${branchWord}的 ${dirty} 处工作区改动，生成清晰的 conventional commit 提交信息并在确认后提交。`),
-                children: '提交变更',
+                disabled: busyWrite,
+                onClick: () => {
+                  setPanelError('')
+                  setMessage('')
+                  setDraftedMessage('')
+                  setTargetMode(detached === true ? 'new' : 'current')
+                  setPanel({ kind: 'commit' })
+                },
+                children: '提交或推送',
               }),
             ],
           })
@@ -6188,11 +6823,13 @@ function openQuickUrl(value) {
                 children: jsx('button', {
                   type: 'button',
                   className: 'dsse-git-act',
-                  onClick: (event) => seed(event, `${branchWord}领先 ${upstream === '' ? '远端' : upstream} ${ahead} 个提交，请核对提交记录后执行推送。`),
-                  children: `推送 ${ahead} 个提交`,
+                  disabled: busyWrite,
+                  onClick: () => { void pushNow() },
+                  children: write === 'push' ? '推送中…' : `推送 ${ahead} 个提交`,
                 }),
               })
             : null)
+
 
       return jsxs('div', {
         className: 'dsse-git',
@@ -6232,10 +6869,13 @@ function openQuickUrl(value) {
                 type: 'button',
                 className: 'dsse-git-branch-btn',
                 'data-copied': 'false',
-                title: unborn === true ? '当前分支还没有提交' : `点击复制：${branchLabel}`,
-                onClick: (event) => {
-                  if (unborn === true) return
-                  copyText(event, detached === true ? String(value.oid ?? '') : branch)
+                title: unborn === true ? '当前分支还没有提交' : `分支：${branchLabel}`,
+                'aria-expanded': panel?.kind === 'branches' ? 'true' : 'false',
+                onClick: () => {
+                  setPanelError('')
+                  setBranches(undefined)
+                  setBranchQuery('')
+                  setPanel(panel?.kind === 'branches' ? null : { kind: 'branches' })
                 },
                 children: [
                   gitIcon('branch'),
@@ -6285,7 +6925,8 @@ function openQuickUrl(value) {
           model.note === '' ? null : jsx('p', { className: 'dsse-git-note', role: 'status', children: model.note }),
           detail,
           footer,
-          draftNote === '' ? null : jsx('p', { className: 'dsse-git-note', role: 'status', children: draftNote }),
+          panels,
+          flash === '' ? null : jsx('p', { className: 'dsse-git-note', role: 'status', children: flash }),
         ],
       })
     }
@@ -9169,6 +9810,10 @@ function openQuickUrl(value) {
                       refresh: gitRefresh,
                       pulse: gitPulse,
                       onDetails: setGitHasDetails,
+                      // A write changed the checkout the card is describing. The
+                      // fallback poll would catch it in fifteen seconds; the person
+                      // who just committed is looking at it now.
+                      onChanged: () => setGitRefresh((value) => value + 1),
                     }),
                   }, 'git')
                 : showTurn === false

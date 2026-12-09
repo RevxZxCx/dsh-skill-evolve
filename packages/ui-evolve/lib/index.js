@@ -43,7 +43,9 @@ import { Revisions } from './revision.js'
 import { Summariser } from './summarise.js'
 import { Suggestor } from './suggest.js'
 import { createPanelApi, ROUTE_PREFIX } from './api.js'
+import { createGitActions } from './git-actions.js'
 import { createGitOverview } from './git-overview.js'
+import { createGitReview } from './git-review.js'
 import { SessionState } from './session-state.js'
 import { SpeedMeter } from './speed.js'
 import { SKILL_GESTURE, readSkillArgument } from '@revxz/dsh-evolve-core'
@@ -980,6 +982,31 @@ export function apply(ctx, config, options) {
     ? options.gitOverview
     : createGitOverview({ log })
 
+  /**
+   * The write half of the Git card.
+   *
+   * One engine for the whole host: its lock is keyed by repository root, so two
+   * conversations in one checkout serialize against each other and two checkouts
+   * do not. Nothing here runs unless a route asks — the engine has no timer.
+   */
+  const gitActions = options?.gitActions !== undefined && options.gitActions !== null
+    ? options.gitActions
+    : createGitActions({ log })
+
+  /**
+   * The independent review subagent.
+   *
+   * `on` is passed through so the engine can install its persona and its tool
+   * restrictions on the child at `agent/created` — the only moment the child
+   * exists and its context can still be shaped.
+   */
+  const gitReview = options?.gitReview !== undefined && options.gitReview !== null
+    ? options.gitReview
+    : createGitReview({
+      on: (event, handler) => ctx.on(event, handler),
+      log,
+    })
+
   const summariser = new Summariser({
     config: () => liveConfig(),
     llm: () => service('llm'),
@@ -1299,6 +1326,56 @@ export function apply(ctx, config, options) {
       }
     }
 
+    /**
+     * The directory a Git action runs in.
+     *
+     * One function for the reads and the writes, so the route's `agent` and the
+     * card's overview cannot disagree about which checkout is being described.
+     *
+     * @param {string} agentId - the session.
+     * @returns {string} the workspace, or `''`.
+     */
+    function directoryFor(agentId) {
+      return workspaceFor(service('agents')?.get?.(agentId))
+    }
+
+    /**
+     * The answer every Git action gives a session with no working directory.
+     *
+     * A profile without a workspace service, or an agent that has not started,
+     * resolves to `''`. Handing that to the engine would run git in the host
+     * process's own directory, which is neither the person's repository nor one
+     * the route may touch.
+     *
+     * @returns {{ ok: boolean, code: string, error: string }} the refusal.
+     */
+    function noWorkspace() {
+      return { ok: false, code: 'NO_WORKSPACE', error: '这个会话还没有工作目录，无法执行 Git 操作。' }
+    }
+
+    /**
+     * Run one write and drop the cached overview, whatever its outcome.
+     *
+     * A write that failed halfway — a stash pushed before a refused switch, a
+     * commit that landed before a rejected push — has still changed the checkout,
+     * so the two-second cache is describing a tree that no longer exists.
+     *
+     * @param {string} agentId - the session.
+     * @param {(cwd: string) => Promise<any>} run - the write.
+     * @returns {Promise<any>} its answer.
+     */
+    async function writeAndRefresh(agentId, run) {
+      const cwd = directoryFor(agentId)
+      // An empty workspace would run git in the host process's own directory.
+      // The read half already refuses this session; the write half must too.
+      if (cwd.length === 0) return noWorkspace()
+      try {
+        return await run(cwd)
+      } finally {
+        gitOverview.invalidate(cwd)
+      }
+    }
+
     const api = createPanelApi({
       config: () => liveConfig(),
       whenReady: () => whenPrefs,
@@ -1590,6 +1667,75 @@ export function apply(ctx, config, options) {
       },
 
       /**
+       * The Git card's actions, one dependency per route.
+       *
+       * The directory is resolved here from `workspaceFor`, exactly like every
+       * other workspace-scoped answer: a route that accepted a path would let a
+       * page point a `commit` at any checkout on the machine. The model route is
+       * the session's own (`routeFor`), because it is proven reachable and
+       * authorised for this account — the same rule the summariser follows.
+       */
+      gitBranches(agentId, query) {
+        const cwd = directoryFor(agentId)
+        return cwd.length === 0 ? noWorkspace() : gitActions.listBranches(cwd, query)
+      },
+
+      gitCheckout(agentId, body) {
+        return writeAndRefresh(agentId, (cwd) => gitActions.checkoutBranch(cwd, body))
+      },
+
+      gitCreateBranch(agentId, body) {
+        return writeAndRefresh(agentId, (cwd) => gitActions.createBranch(cwd, body))
+      },
+
+      gitCommitMessage(agentId, body) {
+        const cwd = directoryFor(agentId)
+        if (cwd.length === 0) return noWorkspace()
+        return gitActions.generateCommitMessage({
+          cwd,
+          includeUnstaged: body?.includeUnstaged === true,
+          llm: service('llm'),
+          route: routeFor(agentId),
+        })
+      },
+
+      gitCommit(agentId, body) {
+        return writeAndRefresh(agentId, (cwd) => gitActions.commitChanges({
+          cwd,
+          targetMode: body?.targetMode === 'new' ? 'new' : 'current',
+          newBranch: body?.newBranch,
+          message: body?.message,
+          includeUnstaged: body?.includeUnstaged === true,
+          push: body?.push === true,
+          llm: service('llm'),
+          route: routeFor(agentId),
+        }))
+      },
+
+      gitPush(agentId) {
+        return writeAndRefresh(agentId, (cwd) => gitActions.pushBranch(cwd))
+      },
+
+      /**
+       * Start the independent Codex review.
+       *
+       * Every service is looked up per call: `subagents` may be activated after
+       * this plugin, and a profile without it must still load the panel. The
+       * engine refuses rather than degrading to a fork.
+       */
+      startGitReview(agentId) {
+        const agent = service('agents')?.get?.(agentId)
+        return gitReview.start({
+          agentId,
+          parent: agent,
+          subagents: service('subagents'),
+          tools: service('tools'),
+          cwd: workspaceFor(agent),
+          readOverview: (cwd, readOptions) => gitOverview.read(cwd, readOptions),
+        })
+      },
+
+      /**
        * The shortcut list the panel's other top card draws.
        *
        * One instance for the whole host, not one per session or per workspace:
@@ -1790,6 +1936,18 @@ export function apply(ctx, config, options) {
   ctx.effect(
     () => () => { if (typeof gitOverview.dispose === 'function') gitOverview.dispose() },
     'ui-evolve: git overview'
+  )
+
+  // Neither engine has a timer of its own, but both can hold something: the
+  // review table holds live child sessions and the action engine holds queued
+  // writes. Disposing the plugin has to stop the children it started, or they
+  // keep running for a panel that no longer draws them.
+  ctx.effect(
+    () => () => {
+      if (typeof gitReview.dispose === 'function') gitReview.dispose()
+      if (typeof gitActions.dispose === 'function') gitActions.dispose()
+    },
+    'ui-evolve: git actions'
   )
 
 }

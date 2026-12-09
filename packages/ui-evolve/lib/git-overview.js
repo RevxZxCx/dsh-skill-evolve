@@ -827,6 +827,10 @@ export class GitOverview {
     const key = this.keyOf(cwd)
     this.cache.delete(key)
     this.cooldown.delete(key)
+    // A write just happened, so an answer already in flight describes the tree
+    // from before it. Dropping the in-flight entry lets the next read start a
+    // fresh probe instead of joining an answer that is about to be wrong.
+    this.inFlight.delete(key)
   }
 
   /** Drop every answer and stop caching late ones. */

@@ -23,6 +23,7 @@
   },
   "files": [
     "lib/*.js",
+    "assets/**",
     "cordis.patch.yml"
   ],
   "peerDependencies": {

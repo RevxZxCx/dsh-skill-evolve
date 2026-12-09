@@ -10268,7 +10268,6 @@ const gitOverviewPayload = {
   check('and it is not a focusable button', fileRows[1]?.props?.role === undefined && fileRows[1]?.props?.tabIndex === undefined && fileRows[1]?.props?.onClick === undefined, JSON.stringify(fileRows[1]?.props))
   check('while a previewable row is one', fileRows[0]?.props?.role === 'button' && fileRows[0]?.props?.tabIndex === 0, JSON.stringify(fileRows[0]?.props))
 
-  // The footer writes instructions; it never runs them.
   const recorder = recordingActions()
   const actions = {
     setDraft: (text) => recorder.calls.push(['setDraft', text]),
@@ -10277,13 +10276,27 @@ const gitOverviewPayload = {
   }
   await settledSeat(instance, 'ghost', { sessionId: 'session-a', turn: 1, useInput: inputHook(), inputActions: actions })
   const withComposer = await instance.renderer.deepRender(instance.seat('cards'))
+  // The footer now runs the actions instead of writing a prompt: a review is
+  // started as an isolated child, and the commit flow opens its own dialog.
+  const beforeReview = instance.calls.length
   const footButtons = byClass(withComposer, 'dsse-git-act')
-  check('a dirty tree offers two collaboration buttons', footButtons.length === 2, String(footButtons.length))
+  check('a dirty tree offers review and commit', footButtons.length === 2, String(footButtons.length))
   footButtons[0]?.props?.onClick({ currentTarget: { dataset: {} } })
-  const drafted = recorder.calls.filter((row) => row[0] === 'setDraft')
-  check('审查变更 seeds the composer', drafted.length === 1 && String(drafted[0][1]).includes('master'), JSON.stringify(recorder.calls))
-  check('and names the change count it saw', String(drafted[0]?.[1] ?? '').includes('4 处'), String(drafted[0]?.[1]))
-  check('and never sends it', recorder.calls.every((row) => row[0] !== 'submit'), JSON.stringify(recorder.calls))
+  await settle()
+  const reviewCall = instance.calls.slice(beforeReview).find((row) => String(row.url).includes('/api/ui-evolve/git/review'))
+  check('审查变更 starts a review instead of seeding the composer', reviewCall !== undefined, JSON.stringify(instance.calls.slice(beforeReview).map((row) => row.url)))
+  check('and names the session in the body', String(reviewCall?.init?.body ?? '').includes('session-a'), String(reviewCall?.init?.body))
+  check('and never touches the composer', recorder.calls.length === 0, JSON.stringify(recorder.calls))
+  const updated = await instance.renderer.deepRender(instance.seat('cards'))
+  check('the button says it is running', textOf(updated).includes('审查中…'), textOf(updated).slice(0, 120))
+
+  footButtons[1]?.props?.onClick({ currentTarget: { dataset: {} } })
+  await settle()
+  const dialog = await instance.renderer.deepRender(instance.seat('cards'))
+  check('提交或推送 opens a dialog', byClass(dialog, 'dsse-git-dialog').length === 1, textOf(dialog).slice(0, 160))
+  check('with a message field', treeNodes(dialog).some((node) => node.props?.className === 'dsse-git-textarea'), textOf(dialog).slice(0, 200))
+  check('and a scope checkbox', textOf(dialog).includes('包含未暂存变更'), textOf(dialog).slice(0, 200))
+  check('and the three actions', textOf(dialog).includes('提交并推送') && textOf(dialog).includes('推送'), textOf(dialog).slice(0, 220))
 
   // The fifteen-second fallback, and the only way to see the interval: drive the
   // timers the card armed and count the reads. The assertion is "one more read",
@@ -10293,6 +10306,49 @@ const gitOverviewPayload = {
   for (const entry of instance.timers.filter((timer) => timer.ms === 15000 && timer.cleared === false)) entry.fn()
   await settle()
   check('the fallback poll asks again when its timer fires', gitCalls.length === beforeTick + 1, `${beforeTick} → ${gitCalls.length}`)
+}
+
+{
+  // A refusal raised from the footer has no dialog to render it. Without a line
+  // of its own the button simply stops spinning and nothing is explained.
+  const routes = {
+    ...topRoutes('git', quickPayload),
+    '/api/ui-evolve/git': () => ({ ok: true, data: gitOverviewPayload }),
+    '/api/ui-evolve/git/review': () => ({ ok: true, data: { ok: false, code: 'SUBAGENT_UNAVAILABLE', error: 'NO-SPAWN-HERE' } }),
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  firstByClass(tree, 'dsse-git-act')?.props?.onClick({ currentTarget: { dataset: {} } })
+  await settle()
+  const after = await instance.renderer.deepRender(instance.seat('cards'))
+  check('a footer refusal is shown on the card', textOf(after).includes('NO-SPAWN-HERE'), textOf(after).slice(-200))
+}
+
+{
+  // A write landed, so the card re-reads at once: the person who just pushed is
+  // looking at the numbers, not at a fifteen-second-old snapshot.
+  const reads = []
+  const routes = {
+    ...topRoutes('git', quickPayload),
+    '/api/ui-evolve/git': (init, target) => { reads.push(String(target)); return { ok: true, data: gitOverviewPayload } },
+    '/api/ui-evolve/git/push': () => ({ ok: true, data: { ok: true, pushed: true, branch: 'master', setUpstream: false } }),
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  byClass(tree, 'dsse-git-act')[1]?.props?.onClick({ currentTarget: { dataset: {} } })
+  await settle()
+  const dialog = await instance.renderer.deepRender(instance.seat('cards'))
+  firstByClass(dialog, 'dsse-git-ghost')?.props?.onClick()
+  await settle()
+  await instance.renderer.deepRender(instance.seat('cards'))
+  const refreshed = reads.filter((url) => url.includes('refresh=1'))
+  check('a landed push re-reads the card with a forced refresh', refreshed.length === 1, JSON.stringify(reads))
 }
 
 {

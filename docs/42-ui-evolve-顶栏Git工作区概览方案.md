@@ -108,6 +108,7 @@
   - 当 `dirtyCount > 0`：显示 `审查变更`、`提交变更`（点击后调用 `seedDraft` 填入中文指令草稿，**不自动发送、不直接执行任何 git 写命令**）；
   - 当 `dirtyCount === 0 && ahead > 0`：显示 `推送 N 个提交`（填入推送指令草稿）；
   - 工作区干净且无未推送提交时整条不渲染、不占位。
+- **已被 [`docs/43`](./43-ui-evolve-Git分支管理与提交推送及子代理审查方案.md) 取代**：底部两键不再写草稿，改为「审查变更」启动独立只读子代理、「提交或推送」打开专用弹窗走 `/git/*` 写路由；`seedDraft` 路径已从 Git 卡移除（D1–D6 见 docs/43）。
 
 ### D5-A · `220 px` 最窄档三段分段器布局
 - 专用紧凑三段分段器 `.dsse-col-top .dsse-top-seg`（`min-width: 0`，约 `104 px`，不复用 `min-width: 162px` 的 `.dsse-seg-3`），按钮文字：`总结` | `快捷` | `Git`（`padding: 2px 7px`，字号 `max(.78em, 11px)`）；
@@ -234,7 +235,7 @@
 
 ## 7 · 明确不做
 
-- **不做完整 Git GUI**：不提供 diff hunk 逐行视图、行内编辑、Stage/Unstage、Discard 丢弃修改、直接 Commit/Push/Pull/Checkout 执行按钮（保留在宿主的 Source Control 或交给 Agent）。
+- **不做完整 Git GUI**：不提供 diff hunk 逐行视图、行内编辑、Stage/Unstage、Discard 丢弃修改。分支检出/新建、提交与推送、独立审查已由 [`docs/43`](./43-ui-evolve-Git分支管理与提交推送及子代理审查方案.md) 以增量方案补上（`/git/*` 七条写路由），但**仍不做**逐 hunk 暂存、Discard 与 Pull/Rebase/Merge 冲突编辑，这些继续留在宿主 Source Control 或交给 Agent。
 - **不做远端平台轮询**：不调 GitHub/GitLab API 拉取 PR 状态、CI Checks 或 Reviewer（由宿主 `dsh-experimental-forge` 负责）。
 - **不做工作区多仓扫描**：只读 `workspaceFor(agent)` 所在 Git 仓库，不递归扫描子模块或兄弟目录。
 - **不塞入 `/panel`、不改 `STATE_VERSION`、不用 `localStorage`**：`topCard: 'git'` 沿用 `panel-prefs.json` v1，Git 数据纯粹实时探测 + 内存短缓存。
