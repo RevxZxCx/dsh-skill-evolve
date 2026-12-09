@@ -121,7 +121,7 @@ const cleanOverview = async () => ({ available: true, isRepo: true, counts: { di
   equal('and the uri', answer.uri, 'dsh-resource://subagentchat/session/child-1?parent=p1&mode=spawn')
   equal('it uses the spawn provider and delivers to the caller', [calls[0].provider, calls[0].delivery], ['spawn', 'caller'])
   equal('the child id is the one it minted', calls[0].childId, 'child-1')
-  equal('a depth-limited provider is told to stop at zero', calls[0].maxDepth, 0)
+  equal('a depth-limited provider is allowed exactly one level', calls[0].maxDepth, 1)
   equal('the prompt is the short worktree task', calls[0].request.prompt[0].text, SHORT_WORKTREE_REVIEW_PROMPT)
   check('the parent agent is handed to the host', calls[0].request.parent.id === 'p1')
 }

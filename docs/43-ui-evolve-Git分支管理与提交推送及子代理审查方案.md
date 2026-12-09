@@ -17,7 +17,7 @@
 本次升级严格对齐 **Qoder 0.5.7 实证逆向产物**（`F:\dsh-plugin\_qoder_rev\gtd.js` / `assets\BkeoGa4m.js`）与 DSH 宿主真实能力，实现三项核心交互：**全过程零写入主对话、零污染主上下文**：
 
 1. **分支检出与新建（Qoder `UN1 / jC0 / $31 / vC0 / xC0`）**：点击分支名弹出搜索式分支浮层（本地 + 远端 + `+ 新建分支`），干净工作区直接 `switch`，脏工作区经确认弹窗走 `stash → switch → pop`，新建分支带实时 `yj()` 规则校验。
-2. **提交与推送弹窗（Qoder `WN1` + Cursor/Trae `✨ AI 生成`）**：点击“提交或推送”弹出交互对话框——支持目标分支切换（当前 / 顺手新建）、提交说明双轨 AI 生成（手写 / 点击 `✨ AI 生成` 预览编辑 / 留空提交时自动生成）、`包含未暂存变更` 范围切换、以及 `推送` / `提交并推送` / `提交` 三按钮直达专用 Git 写路由。
+2. **提交与推送弹窗（Qoder `WN1`）**：点击“提交或推送”弹出交互对话框——支持目标分支切换（当前 / 顺手新建）、提交说明（手写，或留空提交时自动生成）、`包含未暂存变更` 范围切换、以及 `推送` / `提交并推送` / `提交` 三按钮直达专用 Git 写路由。
 3. **独立只读子代理 Codex 审查（对标 `@deepseek-ai/dsh-subagent` + `docs/31` Codex Rubric）**：点击“审查变更”通过专用路由调用宿主 `ctx.subagents.startActivation({ provider: 'spawn', delivery: 'caller', ... })` 启动一次性只读子代理，挂载逐字节一致的 OpenAI Codex 官方 review rubric（`sha256: ec60e7f36a1d1c2679ce095c0205ecc56f7dd8fb57707a13ef362072390f219f`）与简体中文 Markdown 输出约束，并通过现有 `openResource('dsh-resource://subagentchat/session/...')` 在宿主右侧边栏自动打开实时审查视图，同时由现有 `ActivityCard` 自动跟踪运行状态。
 
 ---
@@ -27,11 +27,12 @@
 | 编号 | 决策内容 | 关键约束与依据 |
 | --- | --- | --- |
 | **D1** | **Qoder 两档暂存范围**：提交弹窗仅提供「`包含未暂存变更`」复选框 + 当前已暂存边界，**不在弹窗内做逐文件勾选** | 保持极简心智；需要精确挑选部分文件时，弹窗头部提供直观统计，用户可回文件列表或终端暂存 |
-| **D2** | **提交说明双轨 AI 生成**：留空直接点「提交 / 提交并推送」时先自动生成再提交；同时提供 `✨ AI 生成` 按钮供预先生成、预览与微调 | 按 Conventional Commits + 中文描述输出；**仅在用户触发时按需调用** `service('llm')` + `routeFor(agentId)` |
+| **D2** | **提交说明双轨 AI 生成**：留空直接点「提交 / 提交并推送」时先自动生成再提交；同时提供 `✨ AI 生成` 按钮供预先生成、预览与微调 | 按 Conventional Commits + 中文描述输出；**仅在用户触发时按需调用** `service('llm')` + `routeFor(agentId)`。**已由 D7 修订：按钮移除，仅保留留空自动生成** |
 | **D3** | **脏工作区切分支安全流**：检测到未提交变更时先弹「保存改动后检出分支？」二次确认，执行 `stash push -u → switch → stash pop`；远端分支检出为本地跟踪分支 | 若 `stash pop` 发生冲突，**保留 stash 条目**并返回 `STASH_RECOVERY_REQUIRED`，绝不丢改动 |
 | **D4** | **推送与安全边界**：无 upstream 时自动 `git push -u origin <branch>`；强制 `GIT_TERMINAL_PROMPT=0`、`shell: false`、本地 15s / 推送 30s 超时 | 明确映射 `NON_FAST_FORWARD`、`AUTH_REQUIRED`、`IDENTITY_MISSING`、`LOCK_CONTENTION` 等错误码 |
 | **D5** | **分支触发器与复制职责分离**：点击 Git 卡第二行分支名改打开分支切换浮层；原「复制分支名」收进浮层内当前分支行右侧次级图标按钮 | 保留一键复制能力且避免点击冲突（浮层外行用 flex 兄弟按钮，不做 button 套 button） |
 | **D6** | **审查按钮改由独立 `spawn` 子代理按 Codex 标准执行**：点击「审查变更」调用 `POST /api/ui-evolve/git/review`，启动只读隔离上下文子代理并自动打开右栏 `subagentchat` 视图 | 强制 `provider: 'spawn'` + `delivery: 'caller'` + `!provider.inheritsParentContext`，严禁把审查结果注入或回灌主对话 |
+| **D7** | **移除提交弹窗里的 `✨ AI 生成` 按钮**（用户 2026-12-09 实机反馈「多余」）：提交说明只保留两种来路——自己写，或**留空点提交时自动生成** | 按钮与「留空自动生成」是同一件事的两个入口，去掉后少一步选择。`POST /git/commit-message` 路由保留（自动回退与后续集成可用），UI 不再直接触发。自动生成首答为空时用更大预算重试一次（首 400、重试 800 tokens），失败文案区分「预算被推理吃光」 |
 
 ---
 
@@ -59,7 +60,7 @@
 | --- | --- |
 | `/panel` / SSE 体积 | 零增加（0 bytes） |
 | 后台常驻进程 / 轮询 | 0 个（全按需请求；审查状态复用已有 `ActivityTracker` 事件订阅） |
-| 付费 LLM 调用 | 仅用户显式点击「`✨ AI 生成`」、留空点提交、或点击「审查变更」时发起；绝不在面板挂载/展开时预热 |
+| 付费 LLM 调用 | 仅在留空点提交（自动生成提交说明）或点击「审查变更」时发起；绝不在面板挂载/展开时预热 |
 | Git 命令进程并发 | 按 `canonical repoRoot` 加串行互斥锁（`withRepoLock`），防止连点触发 `.git/index.lock` 竞争 |
 | `commit-message` 摘要预算 | diff 输入严格截断（上限 16 KiB / 160 行，按文件切片），防止大仓库 diff 撑爆模型请求 |
 
@@ -73,7 +74,7 @@
 
 1. **禁止使用 `--dsw-alias-brand-text`**：`dsh-claude-style` 下该令牌为纯白 `#ffffff`。
    - 所有蓝底白字主按钮（如弹窗主确认按钮）统一用：`background: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary-foreground);`
-   - 所有前景强调文字、选中高亮、边框、聚焦环、`✨ AI 生成` 胶囊与旋转指示器统一用：`var(--dsw-alias-state-business-primary)`。
+   - 所有前景强调文字、选中高亮、边框、聚焦环与旋转指示器统一用：`var(--dsw-alias-state-business-primary)`。
 2. **禁止破坏 `position: fixed` 锚定**：`.dsse-monitor` 严禁出现 `container-type` / `contain` / `transform` / `filter`。所有浮层与弹窗均挂在 `.dsse-monitor` 外部容器或 `document.body` Portal 下，并使用视口夹紧（viewport clamping）保证在 `220px` 最窄列时不被裁切。
 3. **无障碍与减弱动效**：支持 `Esc` 关闭最顶层浮层/弹窗（生成或提交中禁用遮罩点击与 `Esc` 误关）、`data-dsse-reduced-motion="true"` 停止动画、全 DOM 构建用 `textContent` / 宿主 Safe React `jsx` 创建（绝不拼接 `innerHTML`）。
 
@@ -87,10 +88,10 @@
 2. **脏工作区切换确认弹窗（Qoder `vC0`） & 新建分支弹窗（Qoder `xC0`）**：
    - 若 `counts.dirty > 0`，点击非当前分支先弹出 `vC0` 确认框：「保存改动后检出分支？」，点「保存改动并检出」调用 `POST /api/ui-evolve/git/checkout`（`preserveChanges: true`）。
    - 新建分支弹窗支持输入即校验（复用前后端一致的 `validateBranchName`，对齐 Qoder `yj()` 规则），禁用提交无效或已存在的分支名。
-3. **提交或推送弹窗（Qoder `WN1` + Cursor/Trae AI 生成）**：
+3. **提交或推送弹窗（Qoder `WN1`）**：
    - **入口时机**：仅在 `dirty > 0`（左「审查变更」、右「提交或推送」）或干净但 `ahead > 0 && !unborn && !detached`（整宽「推送 N 个提交」）显示底部条，保持原有显隐纪律。
    - **目标分支选择器**：默认选中 `当前分支 ✓`；当处于 detached HEAD 或 unborn 无分支时，自动切到 `+ 新建分支` 并显示醒目提示条。
-   - **提交说明与双轨 AI**：textarea 占位符「输入提交说明（留空则由 AI 生成）…」；标签行右侧放 `✨ AI 生成` 胶囊按钮。记录 `lastAiGeneratedText`：当用户未手改直接切换「包含未暂存变更」勾选时，若 `commitMessage === lastAiGeneratedText` 则自动清空旧 AI 草稿避免提交说明与文件范围错配。
+   - **提交说明**（D7）：textarea 占位符「输入提交说明（留空则由 AI 生成）…」；**不提供**手动生成按钮。留空提交时由服务端 `generateCommitMessage` 自动生成；首答为空会以更大预算重试一次，仍失败则把原因显示在弹窗里，由用户改写后提交。
    - **底部三按钮**：左侧 Ghost「`推送`」（仅非 detached 且当前分支有效时可点），右侧次级「`提交并推送`」与主色「`提交`」。若「提交并推送」在本地提交成功后遇到推送失败，关闭弹窗前/后需明确 Toast「提交成功（`<sha>`），但推送失败：<原因>」，并刷新 Git 卡片展示最新 commit 与 `↑ahead`。
 4. **「审查变更」按钮与右栏 `subagentchat` 联动（D6）**：
    - 状态机：`idle`（文案「审查变更」） → `launching` / `running`（`data-busy="true"`，文案「审查中…」，再次点击**不重复创建**，而是直接调用 `POST /api/ui-evolve/git/review` 或直接重新聚焦右栏已有 `subagentchat` 标签页）。
@@ -212,7 +213,7 @@
    - 覆写 `agent.ctx.systemPrompt.section({ name: 'deployment:persona-prefix', order: agent.ctx.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX') ?? 0, text: persona })`（注意：若父代理已存在同名 section，需 `try/catch` 或仅在需要时注册；实测 `dsh-subagent/src/manager.ts` + `dsh-code-review/lib/runtime.js:109` 直接对新建子 `agent.ctx.systemPrompt.section(...)` 注册不会报错）。
    - 禁用写入/编辑/面板自修改/递归委派工具：
      - 计算禁用列表 `DENY_TOOLS`：`['write', 'edit', 'apply_patch', 'str_replace_editor', 'summon_expert', 'summon_experts', 'list_experts', 'list_expert_teams', 'get_expert_team', 'summon_expert_team', 'subagent', 'list_subagent_models', 'report_turn', 'save_shortcut', 'propose_skill']`。
-     - 探测当前可用工具（兼容 PTC 根注册表 `typeof tools?.registered === 'function'` / 公开 `typeof tools?.setRoot === 'function'` 直接整表禁用 / 回落 `tools?.get`），调用 `agent.ctx.tools?.restrict?.({ deny })`；若 `provider.capabilities?.depthLimit === true`，启动入参同时传 `maxDepth: 0`。
+     - 探测当前可用工具（兼容 PTC 根注册表 `typeof tools?.registered === 'function'` / 公开 `typeof tools?.setRoot === 'function'` 直接整表禁用 / 回落 `tools?.get`），调用 `agent.ctx.tools?.restrict?.({ deny })`；若 `provider.capabilities?.depthLimit === true`，启动入参同时传 `maxDepth: 1`（子代理自身即 depth 1，0 会在发布前被宿主拒绝）。
 5. **`startActivation` 调用与生命周期清理**：
    - 使用 `childId = randomUUID()`（若宿主提供 branded helper 兼容纯字符串 `SessionId`），`signal` 用超时控制（默认 `180_000 ms` 或宿主中止信号）。
    - 启动调用：
@@ -229,7 +230,7 @@
        childId,
        signal: controller.signal,
        delivery: 'caller', // 关键！不向父会话投递 settlement 消息，保证 0 占用主对话
-       ...(provider.capabilities?.depthLimit === true ? { maxDepth: 0 } : {}),
+       ...(provider.capabilities?.depthLimit === true ? { maxDepth: 1 } : {}),
        ...(isFlatSpec ? baseTask : { request: baseTask }),
      })
      ```

@@ -61,6 +61,8 @@ function run(suites) {
 
 const engine = ['test/git-actions.test.mjs']
 const subagent = ['test/git-review.test.mjs']
+const client = path.join(repo, 'packages', 'ui-evolve', 'lib', 'client.js')
+const view = ['test/client.test.mjs']
 
 const mutations = [
   // 1 · safety and injection
@@ -269,6 +271,30 @@ const mutations = [
     from: "      activationDispose = typeof activation?.dispose === 'function' ? activation.dispose : undefined",
     to: '      activationDispose = undefined',
     why: 'the signal only cancels publication; without the host handle a 180 s timeout leaves the child running and billing with nobody watching it',
+  },
+  {
+    file: review,
+    suites: subagent,
+    label: 'the review child is started at depth zero',
+    from: "        ...(provider.capabilities?.depthLimit === true ? { maxDepth: 1 } : {}),",
+    to: "        ...(provider.capabilities?.depthLimit === true ? { maxDepth: 0 } : {}),",
+    why: 'the child itself is depth 1; a limit of 0 rejects the review before it exists with "subagent depth 1 exceeds max"',
+  },
+  {
+    file: actions,
+    suites: engine,
+    label: 'an empty first draft is never retried',
+    from: '      if (message.length === 0 && controller.signal.aborted === false) {',
+    to: '      if (false) {',
+    why: 'a thinking model can spend a 400-token budget entirely on reasoning; without the retry the person is told there is no message and has to write it by hand',
+  },
+  {
+    file: client,
+    suites: view,
+    label: 'an empty activity list ends a running review',
+    from: '              if (misses < 3) {',
+    to: '              if (false) {',
+    why: 'the catalog lists a just-started child a moment later; reading the first empty look as "it finished" snapped the button back to 审查变更 while the review was still running',
   },
 ]
 

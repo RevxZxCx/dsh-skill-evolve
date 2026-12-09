@@ -1656,9 +1656,6 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-git-group{font-size:10px;font-weight:600;color:var(--dsw-alias-label-tertiary,#8b92a1);padding:5px 6px 1px}
 .dsse-git-error{font-size:11px;color:var(--dsw-alias-state-error-primary,#c8322b);margin:0}
 .dsse-git-hint{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b92a1);margin:0}
-.dsse-git-ai{display:inline-flex;align-items:center;height:20px;padding:0 8px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 30%,transparent);border-radius:999px;background:transparent;color:var(--dsw-alias-state-business-primary,#2f4bd8);font:inherit;font-size:10.5px;cursor:pointer;flex:0 0 auto}
-.dsse-git-ai:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 8%,transparent)}
-.dsse-git-ai[data-busy="true"]{opacity:.55;cursor:default}
 .dsse-git-act:disabled,.dsse-git-primary:disabled{opacity:.55;cursor:default}
 .dsse-git-primary{height:26px;padding:0 10px;border:1px solid var(--dsw-alias-brand-primary,#2f4bd8);border-radius:6px;background:var(--dsw-alias-brand-primary,#2f4bd8);color:var(--dsw-alias-label-primary-foreground,#fff);font:inherit;font-size:11px;font-weight:600;cursor:pointer;flex:0 0 auto}
 .dsse-git-primary:hover{opacity:.9}
@@ -6057,7 +6054,6 @@ function openQuickUrl(value) {
       const [branchQuery, setBranchQuery] = React.useState('')
       const [pendingSwitch, setPendingSwitch] = React.useState(null)
       const [message, setMessage] = React.useState('')
-      const [draftedMessage, setDraftedMessage] = React.useState('')
       const [includeUnstaged, setIncludeUnstaged] = React.useState(true)
       const [targetMode, setTargetMode] = React.useState('current')
       const [newBranch, setNewBranch] = React.useState('')
@@ -6079,7 +6075,6 @@ function openQuickUrl(value) {
         setBranches(undefined)
         setBranchQuery('')
         setMessage('')
-        setDraftedMessage('')
         setNewBranch('')
         setReviewLive(null)
         setPanelError('')
@@ -6129,13 +6124,28 @@ function openQuickUrl(value) {
         if (reviewLive === null || sessionId === '') return undefined
         let live = true
         let timer = null
+        let misses = 0
         const check = async () => {
           if (live === false) return
           try {
             const answer = await call(`/activity?agent=${encodeURIComponent(sessionId)}`)
             const items = Array.isArray(answer?.items) ? answer.items : []
             const row = items.find((item) => String(item?.id ?? '') === String(reviewLive.childId ?? ''))
-            const ended = row === undefined || row?.live === false || ['completed', 'stopped', 'failed'].includes(String(row?.status ?? '')) === true
+            if (row === undefined) {
+              // A just-started child takes a moment to reach the activity
+              // catalog. Treating the first empty look as "it finished" cleared
+              // `reviewLive` before the row appeared, so the button snapped back
+              // to 审查变更 while the review was still running.
+              misses += 1
+              if (misses < 3) {
+                if (live === true) timer = setTimeout(check, 2500)
+                return
+              }
+              if (live === true) setReviewLive(null)
+              return
+            }
+            misses = 0
+            const ended = row.live === false || ['completed', 'stopped', 'failed'].includes(String(row.status ?? '')) === true
             if (ended === true) { if (live === true) setReviewLive(null); return }
           } catch {
             /* the list is a convenience; the review itself is unaffected */
@@ -6329,22 +6339,6 @@ function openQuickUrl(value) {
           setNewBranch('')
           props.onChanged?.()
           say(`已新建并切到 ${answer.branch}`)
-        } catch (failure) {
-          setPanelError(String(failure?.message ?? failure))
-        } finally {
-          setWrite('')
-        }
-      }
-
-      const draftMessage = async () => {
-        if (write !== '' || sessionId === '') return
-        setWrite('message')
-        setPanelError('')
-        try {
-          const answer = await gitAction('commit-message', { agent: sessionId, includeUnstaged })
-          if (answer?.ok === false) { setPanelError(String(answer.error ?? '生成提交说明失败')); return }
-          setMessage(answer.message)
-          setDraftedMessage(answer.message)
         } catch (failure) {
           setPanelError(String(failure?.message ?? failure))
         } finally {
@@ -6746,35 +6740,14 @@ function openQuickUrl(value) {
             jsxs('div', {
               className: 'dsse-git-field',
               children: [
-                jsxs('div', {
-                  className: 'dsse-git-rowline',
-                  children: [
-                    jsx('span', { children: '提交说明' }),
-                    jsx('span', { className: 'dsse-git-spacer' }),
-                    jsx('button', {
-                      type: 'button',
-                      className: 'dsse-git-ai',
-                      'data-busy': write === 'message' ? 'true' : 'false',
-                      disabled: busyWrite,
-                      title: '让模型先草拟一条提交说明',
-                      onClick: () => { void draftMessage() },
-                      children: write === 'message' ? '生成中…' : '✨ AI 生成',
-                    }),
-                  ],
-                }),
+                jsx('span', { children: '提交说明' }),
                 jsx('textarea', {
                   className: 'dsse-git-textarea',
                   disabled: busyWrite,
                   placeholder: '输入提交说明（留空则由 AI 生成）…',
                   'aria-label': '提交说明',
                   value: message,
-                  onChange: (event) => {
-                    const next = String(event?.target?.value ?? '')
-                    setMessage(next)
-                    // A hand edit retires the AI draft: the scope checkbox no longer
-                    // clears something the person wrote themselves.
-                    if (next !== draftedMessage) setDraftedMessage('')
-                  },
+                  onChange: (event) => { setMessage(String(event?.target?.value ?? '')) },
                 }),
               ],
             }),
@@ -6785,16 +6758,7 @@ function openQuickUrl(value) {
                   type: 'checkbox',
                   checked: includeUnstaged,
                   disabled: busyWrite,
-                  onChange: (event) => {
-                    const next = event?.target?.checked === true
-                    setIncludeUnstaged(next)
-                    // An AI draft describes the old scope; switching the scope
-                    // without clearing it would describe the wrong files.
-                    if (message !== '' && message === draftedMessage) {
-                      setMessage('')
-                      setDraftedMessage('')
-                    }
-                  },
+                  onChange: (event) => { setIncludeUnstaged(event?.target?.checked === true) },
                 }),
                 jsx('span', { children: '包含未暂存变更' }),
               ],
@@ -6850,7 +6814,6 @@ function openQuickUrl(value) {
                 onClick: () => {
                   setPanelError('')
                   setMessage('')
-                  setDraftedMessage('')
                   setTargetMode(detached === true ? 'new' : 'current')
                   setPanel({ kind: 'commit' })
                 },

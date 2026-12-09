@@ -397,6 +397,40 @@ async function initRepo(prefix) {
 }
 
 {
+  // A thinking model can spend a small budget on reasoning and answer with no
+  // body text. The draft retries once with room instead of telling the person
+  // to write the message themselves.
+  const budgets = []
+  let calls = 0
+  const llm = {
+    prepareCall: async (options) => {
+      budgets.push(options.maxTokens)
+      calls += 1
+      return {
+        config: { model: 'm' },
+        stream: () => (async function* () {
+          if (calls > 1) yield { type: 'text-delta', text: 'fix(git): 第二次才有正文' }
+          yield { type: 'finish', reason: { kind: 'max-tokens' } }
+        })(),
+      }
+    },
+  }
+  const engine = createGitActions({
+    execFile: async (file, args) => {
+      if (args.includes('status')) return { stdout: 'M  a.txt\n', stderr: '' }
+      if (args.includes('--cached')) return { stdout: 'diff\n', stderr: '' }
+      if (args[0] === 'diff') return { stdout: '', stderr: '' }
+      if (args[0] === 'log') return { stdout: '', stderr: '' }
+      return { stdout: '', stderr: '' }
+    },
+  })
+  const retried = await engine.generateCommitMessage({ cwd: '/r', llm, route: { provider: 'p', model: 'm' } })
+  equal('an empty first draft is retried', retried.ok, true)
+  equal('and the retry carries a larger budget', budgets.join(','), '400,800')
+  equal('and returns the second answer', retried.message, 'fix(git): 第二次才有正文')
+}
+
+{
   // A commit with push:true into a repository with no remote has to report the
   // half that happened: "failed" would invite a second commit.
   const responses = {

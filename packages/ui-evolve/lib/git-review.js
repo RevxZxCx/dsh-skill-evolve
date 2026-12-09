@@ -387,7 +387,10 @@ export class GitReview {
         signal: controller.signal,
         // The whole point: nothing is delivered back to the parent conversation.
         delivery: 'caller',
-        ...(provider.capabilities?.depthLimit === true ? { maxDepth: 0 } : {}),
+        // The child itself is depth 1, so a limit of 0 rejects the review before
+        // it exists ("subagent depth 1 exceeds max"). One allows exactly this
+        // child and still blocks any grandchild it might try to start.
+        ...(provider.capabilities?.depthLimit === true ? { maxDepth: 1 } : {}),
         ...(isFlatSpec ? baseTask : { request: baseTask }),
       })
       stopHooks()

@@ -47,7 +47,7 @@ export const GIT_ACTIONS_MAX_BUFFER = 1024 * 1024
 export const MAX_BRANCHES = 100
 
 /** The diff budget handed to the model for a commit message. */
-export const MAX_COMMIT_CONTEXT_CHARS = 12000
+export const MAX_COMMIT_CONTEXT_CHARS = 8000
 
 /** Files named in the commit-message context. */
 export const MAX_CONTEXT_FILES = 40
@@ -65,10 +65,10 @@ export const MAX_UNTRACKED_BYTES = 64 * 1024
 export const MAX_BRANCH_NAME = 200
 
 /** The model gets this many tokens for a commit message. */
-export const COMMIT_MESSAGE_MAX_TOKENS = 160
+export const COMMIT_MESSAGE_MAX_TOKENS = 400
 
 /** And this long. */
-export const COMMIT_MESSAGE_TIMEOUT_MS = 15000
+export const COMMIT_MESSAGE_TIMEOUT_MS = 60000
 
 /**
  * Branches that no ref may be named, taken from `git check-ref-format` rules.
@@ -721,25 +721,41 @@ export class GitActions {
     signal?.addEventListener('abort', forward, { once: true })
     const timer = setTimeout(() => { timedOut = true; controller.abort() }, COMMIT_MESSAGE_TIMEOUT_MS)
     try {
-      const call = await llm.prepareCall({ provider: route.provider, model: route.model, maxTokens: COMMIT_MESSAGE_MAX_TOKENS }, controller.signal)
       const prompt = buildCommitPrompt(context)
-      const options = {
-        ...call.config,
-        messages: [{
-          role: 'user',
-          content: [{ type: 'text', text: prompt }],
-          source: { kind: 'dsh-ui-evolve-git-commit' },
-        }],
-        purpose: 'ui-evolve-commit-message',
-        signal: controller.signal,
+      let finish
+      const attempt = async (maxTokens) => {
+        const call = await llm.prepareCall({ provider: route.provider, model: route.model, maxTokens }, controller.signal)
+        const options = {
+          ...call.config,
+          messages: [{
+            role: 'user',
+            content: [{ type: 'text', text: prompt }],
+            source: { kind: 'dsh-ui-evolve-git-commit' },
+          }],
+          purpose: 'ui-evolve-commit-message',
+          signal: controller.signal,
+        }
+        finish = undefined
+        let text = ''
+        for await (const chunk of call.stream(options)) {
+          controller.signal.throwIfAborted()
+          if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+          else if (chunk?.type === 'finish') finish = chunk.reason
+        }
+        return tidyCommitMessage(text)
       }
-      let text = ''
-      for await (const chunk of call.stream(options)) {
-        controller.signal.throwIfAborted()
-        if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+      let message = await attempt(COMMIT_MESSAGE_MAX_TOKENS)
+      if (message.length === 0 && controller.signal.aborted === false) {
+        // A thinking model can spend a small budget entirely on reasoning and
+        // emit no body text. One retry with room is cheaper than making the
+        // person write the message by hand, and it only happens on a failure.
+        this.log('git-actions: the first commit-message draft came back empty; retrying with a larger budget')
+        message = await attempt(COMMIT_MESSAGE_MAX_TOKENS * 2)
       }
-      const message = tidyCommitMessage(text)
-      if (message.length === 0) return { ok: false, code: 'LLM_FAILED', error: '模型没有返回提交说明。' }
+      if (message.length === 0) {
+        const why = /length|max[_-]?tokens|truncat/i.test(String(finish?.kind ?? '')) ? '（模型把预算用在推理上，没有输出正文）' : ''
+        return { ok: false, code: 'LLM_FAILED', error: `模型没有返回提交说明${why}。` }
+      }
       return { ok: true, message }
     } catch (error) {
       if (timedOut === true) return { ok: false, code: 'TIMEOUT', error: '生成提交说明超时。' }
