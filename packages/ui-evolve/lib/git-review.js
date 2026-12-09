@@ -3,14 +3,14 @@
  *
  * ## Why a subagent and not the main conversation
  *
- * The person clicking "审查变更" asked for a review of the working tree, not for
- * a review to arrive in the conversation that is paying attention to something
- * else. A review is a long, read-heavy turn whose whole output is about the
- * diff; pasting it into the main session spends that session's context on it
- * forever. So this module starts a **spawn** subagent — a fresh context that
- * does not inherit the parent's — delivers nothing back to the parent
- * (`delivery: 'caller'`), and lets the Host's own `subagentchat` view and this
- * plugin's existing `ActivityCard` show it beside the conversation.
+ * The person clicking "AI 自审" asked for a review of the working tree, not for a
+ * review to be read inside the conversation that is busy with something else. A
+ * review is a long, read-heavy turn whose whole output is about the diff. So this
+ * module starts a **spawn** subagent — a fresh context that does not inherit the
+ * parent's — and settles back into the leader only through the host's own
+ * settlement notice (`delivery: 'parent'`): a short summary plus the child's
+ * closing message. The `subagentchat` view and the plugin's `ActivityCard` can
+ * still show the full turn, but the leader is never navigated away.
  *
  * ## The rubric is an asset, not prose in this file
  *
@@ -41,7 +41,7 @@ import { readFileSync } from 'node:fs'
 export const REVIEW_TIMEOUT_MS = 180000
 
 /** The label every view and the activity card shows. */
-export const REVIEW_LABEL = '代码审查 (Codex)'
+export const REVIEW_LABEL = 'AI 自审'
 
 /** The short task, verbatim from `codex-rs`'s `worktree` request template. */
 export const SHORT_WORKTREE_REVIEW_PROMPT = 'Review the current code changes (staged, unstaged, and untracked files) and provide prioritized findings.'
@@ -385,8 +385,12 @@ export class GitReview {
         label: REVIEW_LABEL,
         childId,
         signal: controller.signal,
-        // The whole point: nothing is delivered back to the parent conversation.
-        delivery: 'caller',
+        // The host's own settlement notice is what brings the report back to the
+        // leader after the review ends: `delivery: 'parent'` makes the manager
+        // inject a `subagent-settled` message (summary + the child's closing
+        // text) into this conversation. `caller` would return the result only to
+        // the code that started it, which is why nothing ever came back before.
+        delivery: 'parent',
         // The child itself is depth 1, so a limit of 0 rejects the review before
         // it exists ("subagent depth 1 exceeds max"). One allows exactly this
         // child and still blocks any grandchild it might try to start.

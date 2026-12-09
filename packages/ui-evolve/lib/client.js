@@ -6255,42 +6255,24 @@ function openQuickUrl(value) {
       if ((Number(counts.untracked) || 0) > 0) parts.push(`新增 ${Number(counts.untracked)}`)
       const latest = commits[0]
 
-      // Point the right sidebar at a running review. The resource view is the
-      // first choice; a host whose sidebar refuses the resource still has the
-      // adopted conversation, so the fallback is a real second path rather than
-      // an `else` on the same condition.
-      const focusReview = (live) => {
-        let opened = false
-        if (typeof openResource === 'function' && typeof live?.uri === 'string') {
-          try {
-            openResource(live.uri, { kind: 'subagentchat', preferNewPane: true })
-            opened = true
-          } catch {
-            /* the sidebar refused this resource; try the conversation below */
-          }
-        }
-        if (opened === false && typeof openSession === 'function' && live?.address !== undefined && live?.address !== null) {
-          try { openSession(live.address) } catch { /* no adopted conversation either */ }
-        }
-      }
-
+      // Dispatch the review and stay where the person is. The child runs in the
+      // background and the host delivers its settlement to this conversation, so
+      // jumping into the subagent's view would take the leader out of its own
+      // conversation for no reason.
       const startReview = async () => {
         if (write !== '' || sessionId === '') return
         if (reviewLive !== null) {
-          // Already running: focus the view again rather than paying for a second
-          // child. The engine answers the same request idempotently.
-          focusReview(reviewLive)
+          say('该会话已有 AI 自审在运行')
           return
         }
         setWrite('review')
         setPanelError('')
         try {
           const answer = await gitAction('review', { agent: sessionId })
-          if (answer?.ok === false) { fail(String(answer.error ?? '无法启动审查')); return }
-          const live = { childId: answer.childId, uri: answer.uri, address: answer.address }
-          setReviewLive(live)
-          focusReview(live)
-          if (answer.alreadyRunning === true) say('该会话已有审查在运行，已为你打开')
+          if (answer?.ok === false) { fail(String(answer.error ?? '无法启动 AI 自审')); return }
+          setReviewLive({ childId: answer.childId, uri: answer.uri, address: answer.address })
+          if (panel !== null) setPanel(null)
+          say(answer.alreadyRunning === true ? '该会话已有 AI 自审在运行' : '已派发 AI 自审子代理，完成后会回到本对话')
         } catch (failure) {
           fail(String(failure?.message ?? failure))
         } finally {
@@ -6633,6 +6615,32 @@ function openQuickUrl(value) {
             ],
           })
         }
+        if (panel.kind === 'review') {
+          return jsx(GitDialog, {
+            title: 'AI 自审',
+            busy: busyWrite,
+            onClose: () => setPanel(null),
+            children: [
+              jsx('p', { className: 'dsse-git-hint', children: '即将启动一次性子代理进行代码审查。' }),
+              jsx('p', { className: 'dsse-git-hint', children: '审查会消耗模型 token，并且在后台静默进行；完成后结论会发回本对话。' }),
+              panelError === '' ? null : jsx('p', { className: 'dsse-git-error', children: panelError }),
+              jsxs('div', {
+                className: 'dsse-git-rowline',
+                style: { justifyContent: 'flex-end' },
+                children: [
+                  jsx('button', { type: 'button', className: 'dsse-git-ghost', disabled: busyWrite, onClick: () => setPanel(null), children: '取消' }),
+                  jsx('button', {
+                    type: 'button',
+                    className: 'dsse-git-primary',
+                    disabled: busyWrite,
+                    onClick: () => { void startReview() },
+                    children: write === 'review' ? '派发中…' : '确认并派发',
+                  }),
+                ],
+              }),
+            ],
+          })
+        }
         if (panel.kind === 'new') {
           const problem = newBranch === '' ? '' : branchNameProblem(newBranch)
           return jsx(GitDialog, {
@@ -6804,8 +6812,13 @@ function openQuickUrl(value) {
                 className: 'dsse-git-act',
                 'data-busy': write === 'review' ? 'true' : 'false',
                 disabled: busyWrite,
-                onClick: () => { void startReview() },
-                children: reviewLive === null && write !== 'review' ? '审查变更' : '审查中…',
+                title: '启动一次性子代理进行代码审查（消耗 token）',
+                onClick: () => {
+                  if (reviewLive !== null) { say('该会话已有 AI 自审在运行'); return }
+                  setPanelError('')
+                  setPanel({ kind: 'review' })
+                },
+                children: reviewLive === null && write !== 'review' ? 'AI 自审' : '审查中…',
               }),
               jsx('button', {
                 type: 'button',

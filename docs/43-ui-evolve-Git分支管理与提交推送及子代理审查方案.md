@@ -12,13 +12,13 @@
 
 1. **分支不可管理**：第二行分支名点击只能复制名称，无法查看本地/远端分支、检出切换或新建分支。
 2. **提交与推送抢占主对话**：点击“提交变更 / 推送”只是把指令写进对话输入框，迫使主模型在对话流里执行耗时的 Git 写操作，既打断对话上下文又缺少直觉化交互。
-3. **代码审查会污染主上下文**：点击“审查变更”会填入主对话草稿，把整套代码 diff 与审查过程塞进主会话上下文。
+3. **代码审查会污染主上下文**：点击“AI 自审”会填入主对话草稿，把整套代码 diff 与审查过程塞进主会话上下文。
 
 本次升级严格对齐 **Qoder 0.5.7 实证逆向产物**（`F:\dsh-plugin\_qoder_rev\gtd.js` / `assets\BkeoGa4m.js`）与 DSH 宿主真实能力，实现三项核心交互：**全过程零写入主对话、零污染主上下文**：
 
 1. **分支检出与新建（Qoder `UN1 / jC0 / $31 / vC0 / xC0`）**：点击分支名弹出搜索式分支浮层（本地 + 远端 + `+ 新建分支`），干净工作区直接 `switch`，脏工作区经确认弹窗走 `stash → switch → pop`，新建分支带实时 `yj()` 规则校验。
 2. **提交与推送弹窗（Qoder `WN1`）**：点击“提交或推送”弹出交互对话框——支持目标分支切换（当前 / 顺手新建）、提交说明（手写，或留空提交时自动生成）、`包含未暂存变更` 范围切换、以及 `推送` / `提交并推送` / `提交` 三按钮直达专用 Git 写路由。
-3. **独立只读子代理 Codex 审查（对标 `@deepseek-ai/dsh-subagent` + `docs/31` Codex Rubric）**：点击“审查变更”通过专用路由调用宿主 `ctx.subagents.startActivation({ provider: 'spawn', delivery: 'caller', ... })` 启动一次性只读子代理，挂载逐字节一致的 OpenAI Codex 官方 review rubric（`sha256: ec60e7f36a1d1c2679ce095c0205ecc56f7dd8fb57707a13ef362072390f219f`）与简体中文 Markdown 输出约束，并通过现有 `openResource('dsh-resource://subagentchat/session/...')` 在宿主右侧边栏自动打开实时审查视图，同时由现有 `ActivityCard` 自动跟踪运行状态。
+3. **独立只读子代理 Codex 审查（对标 `@deepseek-ai/dsh-subagent` + `docs/31` Codex Rubric）**：点击“AI 自审”通过专用路由调用宿主 `ctx.subagents.startActivation({ provider: 'spawn', delivery: 'parent', ... })` 启动一次性只读子代理，挂载逐字节一致的 OpenAI Codex 官方 review rubric（`sha256: ec60e7f36a1d1c2679ce095c0205ecc56f7dd8fb57707a13ef362072390f219f`）与简体中文 Markdown 输出约束；审查在后台静默进行，子代理结束时宿主以 settlement 通知把摘要与结论发回 leader，`ActivityCard` 同步跟踪运行状态，主对话不被跳转。
 
 ---
 
@@ -31,8 +31,9 @@
 | **D3** | **脏工作区切分支安全流**：检测到未提交变更时先弹「保存改动后检出分支？」二次确认，执行 `stash push -u → switch → stash pop`；远端分支检出为本地跟踪分支 | 若 `stash pop` 发生冲突，**保留 stash 条目**并返回 `STASH_RECOVERY_REQUIRED`，绝不丢改动 |
 | **D4** | **推送与安全边界**：无 upstream 时自动 `git push -u origin <branch>`；强制 `GIT_TERMINAL_PROMPT=0`、`shell: false`、本地 15s / 推送 30s 超时 | 明确映射 `NON_FAST_FORWARD`、`AUTH_REQUIRED`、`IDENTITY_MISSING`、`LOCK_CONTENTION` 等错误码 |
 | **D5** | **分支触发器与复制职责分离**：点击 Git 卡第二行分支名改打开分支切换浮层；原「复制分支名」收进浮层内当前分支行右侧次级图标按钮 | 保留一键复制能力且避免点击冲突（浮层外行用 flex 兄弟按钮，不做 button 套 button） |
-| **D6** | **审查按钮改由独立 `spawn` 子代理按 Codex 标准执行**：点击「审查变更」调用 `POST /api/ui-evolve/git/review`，启动只读隔离上下文子代理并自动打开右栏 `subagentchat` 视图 | 强制 `provider: 'spawn'` + `delivery: 'caller'` + `!provider.inheritsParentContext`，严禁把审查结果注入或回灌主对话 |
+| **D6** | **AI 自审改由独立 `spawn` 子代理执行**：按钮先弹二次确认（提示将启动一次性子代理并消耗 token），确认后调用 `POST /api/ui-evolve/git/review`，子代理后台静默审查 | 强制 `provider: 'spawn'` + `!provider.inheritsParentContext`；`delivery: 'parent'` 让宿主在结算时把摘要与结论发回 leader；派发成功只提示，不跳转右栏 |
 | **D7** | **移除提交弹窗里的 `✨ AI 生成` 按钮**（用户 2026-12-09 实机反馈「多余」）：提交说明只保留两种来路——自己写，或**留空点提交时自动生成** | 按钮与「留空自动生成」是同一件事的两个入口，去掉后少一步选择。`POST /git/commit-message` 路由保留（自动回退与后续集成可用），UI 不再直接触发。自动生成首答为空时用更大预算重试一次（首 400、重试 800 tokens），失败文案区分「预算被推理吃光」 |
+| **D8** | **按钮更名「AI 自审」，加二次确认与派发成功提示；审查在后台静默进行，完成时由宿主结算通知回到 leader**（用户 2026-12-09 实机反馈） | 审查是真实付费操作，单击即派发太轻；跳到子代理会话会打断 leader。子代理结束由宿主 `notifySettlement` 注入 `subagent-settled`（摘要 + 子代理收尾正文），无需自建回传通道；`ActivityCard` 继续跟踪状态 |
 
 ---
 
@@ -60,7 +61,7 @@
 | --- | --- |
 | `/panel` / SSE 体积 | 零增加（0 bytes） |
 | 后台常驻进程 / 轮询 | 0 个（全按需请求；审查状态复用已有 `ActivityTracker` 事件订阅） |
-| 付费 LLM 调用 | 仅在留空点提交（自动生成提交说明）或点击「审查变更」时发起；绝不在面板挂载/展开时预热 |
+| 付费 LLM 调用 | 仅在留空点提交（自动生成提交说明）或点击「AI 自审」时发起；绝不在面板挂载/展开时预热 |
 | Git 命令进程并发 | 按 `canonical repoRoot` 加串行互斥锁（`withRepoLock`），防止连点触发 `.git/index.lock` 竞争 |
 | `commit-message` 摘要预算 | diff 输入严格截断（上限 16 KiB / 160 行，按文件切片），防止大仓库 diff 撑爆模型请求 |
 
@@ -89,17 +90,15 @@
    - 若 `counts.dirty > 0`，点击非当前分支先弹出 `vC0` 确认框：「保存改动后检出分支？」，点「保存改动并检出」调用 `POST /api/ui-evolve/git/checkout`（`preserveChanges: true`）。
    - 新建分支弹窗支持输入即校验（复用前后端一致的 `validateBranchName`，对齐 Qoder `yj()` 规则），禁用提交无效或已存在的分支名。
 3. **提交或推送弹窗（Qoder `WN1`）**：
-   - **入口时机**：仅在 `dirty > 0`（左「审查变更」、右「提交或推送」）或干净但 `ahead > 0 && !unborn && !detached`（整宽「推送 N 个提交」）显示底部条，保持原有显隐纪律。
+   - **入口时机**：仅在 `dirty > 0`（左「AI 自审」、右「提交或推送」）或干净但 `ahead > 0 && !unborn && !detached`（整宽「推送 N 个提交」）显示底部条，保持原有显隐纪律。
    - **目标分支选择器**：默认选中 `当前分支 ✓`；当处于 detached HEAD 或 unborn 无分支时，自动切到 `+ 新建分支` 并显示醒目提示条。
    - **提交说明**（D7）：textarea 占位符「输入提交说明（留空则由 AI 生成）…」；**不提供**手动生成按钮。留空提交时由服务端 `generateCommitMessage` 自动生成；首答为空会以更大预算重试一次，仍失败则把原因显示在弹窗里，由用户改写后提交。
    - **底部三按钮**：左侧 Ghost「`推送`」（仅非 detached 且当前分支有效时可点），右侧次级「`提交并推送`」与主色「`提交`」。若「提交并推送」在本地提交成功后遇到推送失败，关闭弹窗前/后需明确 Toast「提交成功（`<sha>`），但推送失败：<原因>」，并刷新 Git 卡片展示最新 commit 与 `↑ahead`。
-4. **「审查变更」按钮与右栏 `subagentchat` 联动（D6）**：
-   - 状态机：`idle`（文案「审查变更」） → `launching` / `running`（`data-busy="true"`，文案「审查中…」，再次点击**不重复创建**，而是直接调用 `POST /api/ui-evolve/git/review` 或直接重新聚焦右栏已有 `subagentchat` 标签页）。
-   - 启动成功返回 `{ childId, parentSessionId, mode, uri }` 后，前端立即按 `ActivityCard` 同一路径在右侧边栏打开直播审查会话：
-     - 首选 `openResource(uri, { kind: 'subagentchat', preferNewPane: true })`；
-     - 若宿主不支持 `openResource` 则尝试 `openSession({ parentSessionId, childSessionId: childId, mode })`；
-     - 同步依靠现有 `ActivityCard` 订阅 `subagent/start`、`agent/assistant-stream`、`subagent/end` 自动更新该审查子代理的运行中 / 已完成卡片行。
-   - 通过 `ActivityCard` 列表或监听当前会话活动列表里的该 `childId` 终态，审查完成后按钮自动恢复为「审查变更」。
+4. **「AI 自审」按钮与后台子代理（D6/D8）**：
+   - 状态机：`idle`（文案「AI 自审」） → 点击后弹确认（「即将启动一次性子代理进行代码审查」，说明消耗 token 且后台进行） → 取消或「确认并派发」；确认后 `launching`（「派发中…」） → `running`（「审查中…」，再次点击只提示正在运行，不重复派发） → 子代理结算后恢复「AI 自审」。
+   - 派发成功：关闭确认框并提示「已派发 AI 自审子代理，完成后会回到本对话」；**不调用** `openResource` / `openSession`，leader 留在原对话。
+   - 完成回传：`delivery: 'parent'`，宿主在子代理结算时向 leader 注入 `subagent-settled`（摘要 + 收尾正文）；右栏 `subagentchat` 与 `ActivityCard` 仍可由用户自行打开查看全过程。
+   - 终态识别：`/activity` 连续三次查不到该 `childId` 才视为结束；行出现后按 `live` / `completed|stopped|failed` 判定。
 
 ---
 
@@ -202,7 +201,7 @@
 #### 5.3.3 启动前守卫与工具沙箱限制
 1. **并发去重（Per-parentSession Active Map）**：
    - 用 `activeReviews = new Map()`（`parentSessionId -> { childId, uri, address, startedAt, dispose }`）记录正在运行中的审查子代理。
-   - 用户再次点击「审查变更」且该会话已有运行中审查时：**不新建第二个子代理**，直接返回 `{ ok: true, alreadyRunning: true, childId, parentSessionId, mode: 'spawn', label: '代码审查 (Codex)', address, uri }`，让前端直接聚焦已有右栏视图！
+   - 用户再次点击「AI 自审」且该会话已有运行中审查时：**不新建第二个子代理**，直接返回 `{ ok: true, alreadyRunning: true, childId, parentSessionId, mode: 'spawn', label: '代码审查 (Codex)', address, uri }`，前端只提示「已有 AI 自审在运行」，不跳转。
 2. **变更检查**：在触发子代理前调用 `gitOverview.read(cwd, { force: true })`（或等效只读检查），若 `dirty === 0` 返回 `{ ok: false, code: 'NOTHING_TO_REVIEW', error: '当前工作区没有未提交的变更可供审查。' }`。
 3. **宿主 `subagents` 与 `spawn` Provider 强检验**：
    - 获取 `subagents = service('subagents')`、`agents = service('agents')`、`tools = service('tools')`。
@@ -229,7 +228,7 @@
        label: '代码审查 (Codex)',
        childId,
        signal: controller.signal,
-       delivery: 'caller', // 关键！不向父会话投递 settlement 消息，保证 0 占用主对话
+       delivery: 'parent', // 关键：宿主在结算时把摘要与结论发回 leader，主对话不被跳转
        ...(provider.capabilities?.depthLimit === true ? { maxDepth: 1 } : {}),
        ...(isFlatSpec ? baseTask : { request: baseTask }),
      })
@@ -260,7 +259,7 @@
        }
      }
      ```
-   - **关于 `ActivityTracker` 的兼容说明**：`subagents.startActivation` 在 `delivery: 'caller'` 时同样向根节点发射 `subagent/start` 与 `subagent/end`（详见 [`manager.ts`](file:///F:/DSH/resources/app/dsh/node_modules/@deepseek-ai/dsh-subagent/src/manager.ts#L917) 与 [`L1108-L1120`](file:///F:/DSH/resources/app/dsh/node_modules/@deepseek-ai/dsh-subagent/src/manager.ts#L1108-L1120)——`delivery === 'caller'` 仅跳过向父对话投递 `notifySettlement`，生命周期事件依然完整发出！）。因此现有 `ActivityTracker` 与 `ActivityCard` **零改动即可实时展示并打开本次 Codex 审查子代理**。唯一建议可补充核对：`lib/activity.js` 在 `onSubagentStart` 时若未从 `parent.session` catalog 找到名字（因外/caller 情况），会默认回退读取子代理自身 label 或截断 id——开发时顺手确认 `ActivityCard` 显示的标题可读性（可由 `git-review` 在子代理创建时设好 `label` / meta）。
+   - **关于 `ActivityTracker` 的兼容说明**：`subagents.startActivation` 在 `delivery: 'parent'` 时同样向根节点发射 `subagent/start` 与 `subagent/end`（详见 [`manager.ts`](file:///F:/DSH/resources/app/dsh/node_modules/@deepseek-ai/dsh-subagent/src/manager.ts#L917) 与 [`L1108-L1120`](file:///F:/DSH/resources/app/dsh/node_modules/@deepseek-ai/dsh-subagent/src/manager.ts#L1108-L1120)——`delivery === 'parent'` 会在结算时向父会话注入 `subagent-settled` 通知，生命周期事件同样完整发出。）。因此现有 `ActivityTracker` 与 `ActivityCard` **零改动即可实时展示并打开本次 Codex 审查子代理**。唯一建议可补充核对：`lib/activity.js` 在 `onSubagentStart` 时若未从 `parent.session` catalog 找到名字（因外/caller 情况），会默认回退读取子代理自身 label 或截断 id——开发时顺手确认 `ActivityCard` 显示的标题可读性（可由 `git-review` 在子代理创建时设好 `label` / meta）。
 
 ---
 
@@ -295,7 +294,7 @@
    - `package.json` `"files"` 加入 `"assets/**"`；
    - 实现 `git-review.js` 并在 [`test/git-review.test.mjs`](file:///f:/dsh-plugin/dsh-skill-evolve/) 验证：
      - **sha256 逐字节断言**（必须等于 `ec60e7f36a1d1c2679ce095c0205ecc56f7dd8fb57707a13ef362072390f219f`）；
-     - 必须传入 `delivery: 'caller'` 与 `provider: 'spawn'`，禁止 `inheritsParentContext: true`；
+     - 必须传入 `delivery: 'parent'` 与 `provider: 'spawn'`，禁止 `inheritsParentContext: true`；
      - 扁平（有 `rootOf`）与嵌套（无 `rootOf`）`startActivation` 双形状兼容；
      - 同会话并发点击只启动 1 个、返回 `alreadyRunning: true`；
      - 干净工作区返回 `NOTHING_TO_REVIEW` 且不触发 `startActivation`。
@@ -307,7 +306,7 @@
    - 必须覆盖以下**4 类核心行为不变量变异锚点**（可在现有 `scripts/mutate-git.mjs` 或新增 `scripts/mutate-git-actions.mjs` 落地）：
      1. **安全与注入边界**：`validateBranchName` 拒绝 `..` / `@{` / `-` / `.lock`、`shell: false`、`git commit -F -` 经 stdin 传 message、`cwd` 严禁读取请求体；
      2. **防数据丢失（状态机/竞态）**：脏工作区未传 `preserveChanges: true` 拒绝切换、`stash pop` 冲突返回 `STASH_RECOVERY_REQUIRED` 且不 drop stash、切换失败先回滚恢复现场、同仓库串行互斥锁；
-     3. **费用与上下文隔离闸门**：`/panel` 零新增请求/零字段、未点击生成绝不调 `llm.generate`、`git-review` 必须校验 `!provider.inheritsParentContext` 并传 `delivery: 'caller'`、并发审查去重；
+     3. **费用与上下文隔离闸门**：`/panel` 零新增请求/零字段、未点击生成绝不调 `llm.generate`、`git-review` 必须校验 `!provider.inheritsParentContext` 并传 `delivery: 'parent'`、并发审查去重；
      4. **分支与推送守门**：无 upstream 自动 `-u`、`GIT_TERMINAL_PROMPT=0`、commit 成功但 push 失败明确回传 `committed: true, pushed: false`。
 
 ---
@@ -323,7 +322,7 @@
 5. 重启 DSH 宿主后运行 `npm run probe:live`（remote-web-ui 配对浏览器；本机 `verify:live` 的 401 不作判据）+ 手工真机点击四项走查：
    - 点击分支名 → 搜分支/复制当前分支名/脏工作区切换确认并恢复改动/新建分支；
    - 点击「提交或推送」→ 切换「包含未暂存变更」+ 点「`✨ AI 生成`」+ 留空自动提交/提交并推送；
-   - 点击「审查变更」→ 右侧边栏自动弹出 `subagentchat` 展示 Codex 审查进度与结果，「代理与任务」同步追踪，主对话输入框与上下文保持 **0 变动**；
+   - 点击「AI 自审」→ 先弹二次确认；确认后子代理后台静默审查，主对话不跳转、输入框与上下文保持 **0 变动**；结束时 leader 收到 settlement 摘要与结论，「代理与任务」同步追踪；
    - 切换 DeepSeek 皮肤与 `220px` 窄栏 → SHA 保持清晰蓝色、弹层不被裁切。
 
 > **本仓库自宿主的操作前提**：本仓库既是插件源码、又是被测工作区，宿主按磁盘内容加载 `packages/ui-evolve/lib/client.js` 与 `lib/index.js`。用卡片把工作区分支切到**不含本特性**的分支后，监控列会失去 `Git` 栏目（那套 bundle 里没有三段器与 `/git/*`），这是预期而非缺陷；切回 `master` 并重启宿主即恢复（2026-12-09 实测：切到 `feat/ui-settings-review-redesign` 后 Git 消失，切回 `master` 重启后恢复，工作区与提交均无损失）。因此真机验证写操作必须停留在包含本特性的分支。

@@ -10281,18 +10281,30 @@ const gitOverviewPayload = {
   await settledSeat(instance, 'ghost', { sessionId: 'session-a', turn: 1, useInput: inputHook(), inputActions: actions })
   const withComposer = await instance.renderer.deepRender(instance.seat('cards'))
   // The footer now runs the actions instead of writing a prompt: a review is
-  // started as an isolated child, and the commit flow opens its own dialog.
+  // dispatched behind a confirmation (it costs tokens), and the commit flow
+  // opens its own dialog.
   const beforeReview = instance.calls.length
+  const openedBefore = instance.openedResources.length
   const footButtons = byClass(withComposer, 'dsse-git-act')
   check('a dirty tree offers review and commit', footButtons.length === 2, String(footButtons.length))
+  check('and the review button reads as a self-review', String(footButtons[0]?.props?.children) === 'AI 自审', String(footButtons[0]?.props?.children))
   footButtons[0]?.props?.onClick({ currentTarget: { dataset: {} } })
   await settle()
+  const confirm = await instance.renderer.deepRender(instance.seat('cards'))
+  check('the review asks before spending tokens', byClass(confirm, 'dsse-git-dialog').length === 1, textOf(confirm).slice(0, 160))
+  check('and says what it is about to start', textOf(confirm).includes('即将启动一次性子代理进行代码审查'), textOf(confirm).slice(0, 200))
+  check('and nothing is dispatched yet', instance.calls.slice(beforeReview).some((row) => String(row.url).includes('/git/review')) === false, JSON.stringify(instance.calls.slice(beforeReview).map((row) => row.url)))
+  const go = treeNodes(confirm).find((node) => node.props?.children === '确认并派发')
+  go?.props?.onClick({ currentTarget: { dataset: {} } })
+  await settle()
   const reviewCall = instance.calls.slice(beforeReview).find((row) => String(row.url).includes('/api/ui-evolve/git/review'))
-  check('审查变更 starts a review instead of seeding the composer', reviewCall !== undefined, JSON.stringify(instance.calls.slice(beforeReview).map((row) => row.url)))
+  check('confirming starts the review instead of seeding the composer', reviewCall !== undefined, JSON.stringify(instance.calls.slice(beforeReview).map((row) => row.url)))
   check('and names the session in the body', String(reviewCall?.init?.body ?? '').includes('session-a'), String(reviewCall?.init?.body))
   check('and never touches the composer', recorder.calls.length === 0, JSON.stringify(recorder.calls))
+  check('and never navigates away from the leader', instance.openedResources.length === openedBefore, JSON.stringify(instance.openedResources.slice(openedBefore)))
   const updated = await instance.renderer.deepRender(instance.seat('cards'))
   check('the button says it is running', textOf(updated).includes('审查中…'), textOf(updated).slice(0, 120))
+  check('and a dispatch confirmation is shown', textOf(updated).includes('已派发 AI 自审子代理'), textOf(updated).slice(-160))
 
   footButtons[1]?.props?.onClick({ currentTarget: { dataset: {} } })
   await settle()
@@ -10342,6 +10354,9 @@ const gitOverviewPayload = {
   await settle()
   const card = await instance.renderer.deepRender(instance.seat('cards'))
   byClass(card, 'dsse-git-act')[0]?.props?.onClick({ currentTarget: { dataset: {} } })
+  await settle()
+  const confirmCard = await instance.renderer.deepRender(instance.seat('cards'))
+  treeNodes(confirmCard).find((node) => node.props?.children === '确认并派发')?.props?.onClick({ currentTarget: { dataset: {} } })
   await settle()
   await instance.renderer.deepRender(instance.seat('cards'))
   const fire = (ms) => { for (const entry of instance.timers.filter((row) => row.cleared === false && row.ms === ms).slice(0, 1)) entry.fn() }
@@ -10413,36 +10428,12 @@ const gitOverviewPayload = {
   check('a search with no match says so', textOf(empty).includes('没有匹配的分支'), textOf(empty).slice(0, 200))
 }
 
-{
-  // A host whose sidebar refuses the review resource still has the adopted
-  // conversation. Writing the fallback as `else if` on the *resource* condition
-  // made it dead: the try block swallows the refusal and the else never runs.
-  const sessions = []
-  const instance = boot({
-    routes: {
-      ...topRoutes('git', quickPayload),
-      '/api/ui-evolve/git': () => ({ ok: true, data: gitOverviewPayload }),
-      '/api/ui-evolve/git/review': () => ({
-        ok: true,
-        data: { ok: true, alreadyRunning: false, childId: 'child-9', uri: 'dsh-resource://subagentchat/session/child-9?parent=session-a&mode=spawn', address: { parentSessionId: 'session-a', childSessionId: 'child-9', mode: 'spawn' } },
-      }),
-    },
-    sidebarThrows: true,
-    uiWorkspace: { openSession: (address) => sessions.push(address) },
-  })
-  instance.module.apply(instance.ctx)
-  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
-  await settle()
-  const card = await instance.renderer.deepRender(instance.seat('cards'))
-  firstByClass(card, 'dsse-git-act')?.props?.onClick({ currentTarget: { dataset: {} } })
-  await settle()
-  check('a refused review resource falls back to the conversation', sessions.length === 1 && sessions[0]?.childSessionId === 'child-9', JSON.stringify(sessions))
-}
 
 
 {
-  // A refusal raised from the footer has no dialog to render it. Without a line
-  // of its own the button simply stops spinning and nothing is explained.
+  // A refusal raised after confirming the dispatch stays in the dialog that is
+  // still open, with the engine's own sentence — the button must not just stop
+  // spinning.
   const routes = {
     ...topRoutes('git', quickPayload),
     '/api/ui-evolve/git': () => ({ ok: true, data: gitOverviewPayload }),
@@ -10455,8 +10446,12 @@ const gitOverviewPayload = {
   const tree = await instance.renderer.deepRender(instance.seat('cards'))
   firstByClass(tree, 'dsse-git-act')?.props?.onClick({ currentTarget: { dataset: {} } })
   await settle()
+  const confirm = await instance.renderer.deepRender(instance.seat('cards'))
+  treeNodes(confirm).find((node) => node.props?.children === '确认并派发')?.props?.onClick({ currentTarget: { dataset: {} } })
+  await settle()
   const after = await instance.renderer.deepRender(instance.seat('cards'))
-  check('a footer refusal is shown on the card', textOf(after).includes('NO-SPAWN-HERE'), textOf(after).slice(-200))
+  check('a refused dispatch is shown with the engine sentence', textOf(after).includes('NO-SPAWN-HERE'), textOf(after).slice(-200))
+  check('and the confirmation stays open for a retry', byClass(after, 'dsse-git-dialog').length === 1, textOf(after).slice(0, 120))
 }
 
 {

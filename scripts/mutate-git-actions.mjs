@@ -177,10 +177,18 @@ const mutations = [
   {
     file: review,
     suites: subagent,
-    label: 'the review is delivered into the parent conversation',
-    from: "        delivery: 'caller',",
-    to: "        delivery: 'parent',",
-    why: 'the whole feature exists so the review does not land in the conversation paying attention to something else',
+    label: 'the review result never reaches the leader',
+    from: "        delivery: 'parent',",
+    to: "        delivery: 'caller',",
+    why: 'the host only injects its settlement notice for parent delivery; caller delivery returns the result to the code that started it, so the leader would never hear the review finished',
+  },
+  {
+    file: client,
+    suites: view,
+    label: 'the self-review spends tokens on a single click',
+    from: "                  setPanel({ kind: 'review' })",
+    to: "                  void startReview()",
+    why: 'the review costs tokens; the confirmation is the only thing between a stray click and a paid subagent turn',
   },
   {
     file: review,

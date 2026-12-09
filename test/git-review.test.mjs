@@ -72,7 +72,7 @@ const RUBRIC_SHA256 = 'ec60e7f36a1d1c2679ce095c0205ecc56f7dd8fb57707a13ef3620723
   check('and carries the Simplified Chinese output contract', persona.includes('Simplified Chinese') && persona.includes('Do not output JSON'))
   check('and forbids writing the repository', persona.includes('Strictly stay read-only'))
   equal('the short task is the Codex worktree template', SHORT_WORKTREE_REVIEW_PROMPT, 'Review the current code changes (staged, unstaged, and untracked files) and provide prioritized findings.')
-  equal('the label names the reviewer', REVIEW_LABEL, '代码审查 (Codex)')
+  equal('the label names the reviewer', REVIEW_LABEL, 'AI 自审')
 }
 
 {
@@ -119,7 +119,7 @@ const cleanOverview = async () => ({ available: true, isRepo: true, counts: { di
   check('a review starts', answer.ok === true && answer.alreadyRunning === false, JSON.stringify(answer))
   equal('the answer carries the address', answer.address, { parentSessionId: 'p1', childSessionId: 'child-1', mode: 'spawn' })
   equal('and the uri', answer.uri, 'dsh-resource://subagentchat/session/child-1?parent=p1&mode=spawn')
-  equal('it uses the spawn provider and delivers to the caller', [calls[0].provider, calls[0].delivery], ['spawn', 'caller'])
+  equal('it uses the spawn provider and settles back to the parent', [calls[0].provider, calls[0].delivery], ['spawn', 'parent'])
   equal('the child id is the one it minted', calls[0].childId, 'child-1')
   equal('a depth-limited provider is allowed exactly one level', calls[0].maxDepth, 1)
   equal('the prompt is the short worktree task', calls[0].request.prompt[0].text, SHORT_WORKTREE_REVIEW_PROMPT)
