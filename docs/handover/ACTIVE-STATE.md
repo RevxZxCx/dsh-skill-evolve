@@ -5,9 +5,9 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-09-status-git-diff-view-and-brand-text.md`](./entries/2026-12-09-status-git-diff-view-and-brand-text.md)（2026-12-09）
-- **摘要**：Git 卡文件行改为打开宿主差异视图（含删除/二进制），并把 brand-text 误用清扫归零；真机复核通过
-- **记录基线**：gate:fast 6165 passed / 0 failed；perf-budget 0；mutate-git 54 锚点 0 逃逸；gate:mutate --changed 5 套 0 逃逸
+- **最近状态条目**：[`2026-12-09-status-plugin-served-from-worktree.md`](./entries/2026-12-09-status-plugin-served-from-worktree.md)（2026-12-09）
+- **摘要**：切分支后 Git 栏目消失：插件按工作区磁盘加载，切到不含本特性的分支即失去新 UI（非代码缺陷）
+- **记录基线**：master 5642ef7
 
 ## 2. 进行中任务（`docs/tasks/`）
 
@@ -25,6 +25,7 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-09 | status | S-20261209-plugin-served-from-worktree / verified | 切分支后 Git 栏目消失：插件按工作区磁盘加载，切到不含本特性的分支即失去新 UI（非代码缺陷） | [`2026-12-09-status-plugin-served-from-worktree.md`](./entries/2026-12-09-status-plugin-served-from-worktree.md) |
 | 2026-12-09 | status | S-20261209-git-diff-view-and-brand-text / verified | Git 卡文件行改为打开宿主差异视图（含删除/二进制），并把 brand-text 误用清扫归零；真机复核通过 | [`2026-12-09-status-git-diff-view-and-brand-text.md`](./entries/2026-12-09-status-git-diff-view-and-brand-text.md) |
 | 2026-12-09 | status | S-20261209-git-actions / implemented | Git 卡分支管理、提交推送与独立 Codex 审查子代理落地（docs/43 Stage 1–4） | [`2026-12-09-status-git-actions.md`](./entries/2026-12-09-status-git-actions.md) |
 | 2026-12-09 | review | R-20261209-git-diff-view-and-brand-text / closed | 差异视图与强调色修复独立审查：3 单元 0 findings / 全部 VERDICT correct | [`2026-12-09-review-git-diff-view-and-brand-text.md`](./entries/2026-12-09-review-git-diff-view-and-brand-text.md) |
@@ -39,7 +40,6 @@
 | 2026-12-08 | review | R-20261208-topcard-git-overview / closed | docs/42 顶栏 Git 工作区概览独立审查：首轮 1 P1 + 4 P2，delta 复核全部 fixed，0 新增 P0/P1 | [`2026-12-08-review-topcard-git-overview.md`](./entries/2026-12-08-review-topcard-git-overview.md) |
 | 2026-12-08 | review | R-20261208-activity-host-alignment / closed | docs/40 方案 B 独立审查：0 P0/P1、2 P2 修复，delta 复核 CONFIRMED | [`2026-12-08-review-activity-host-alignment.md`](./entries/2026-12-08-review-activity-host-alignment.md) |
 | 2026-12-08 | review | R-20261208-activity-bg-progress-fifo10 / closed | docs/41 整行背景进度与 FIFO=10 独立审查：0 findings / PASS | [`2026-12-08-review-activity-bg-progress-fifo10.md`](./entries/2026-12-08-review-activity-bg-progress-fifo10.md) |
-| 2026-12-08 | defect | DEF-20261208-git-card-acceptance / verified | 验收反馈 1 P0 + 4 P2：container-type 捕获 fixed 浮层、冷却答案清空快照、移动重命名丢计数、rebase 误报 merge、SSE 不联动 Git 卡 | [`2026-12-08-defect-git-card-acceptance.md`](./entries/2026-12-08-defect-git-card-acceptance.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
