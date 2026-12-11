@@ -197,7 +197,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 **配色与 Token**
 
 - 全部颜色走宿主 `--dsw-*` 并带兜底色。警告色 **必须** 用 `--dsw-alias-state-warn-primary`（宿主没有 `--dsw-alias-state-warning-primary`）；品牌 `--dsw-alias-state-business-primary`、成功 `--dsw-alias-state-success-primary`、错误 `--dsw-alias-state-error-primary`。
-- 轨道/进度条只用 `transform` / `width` / `opacity`；HTMLElement 上禁止 `innerHTML`，所有正文、思考片段、日志与工具芯片都是 JSX 文本节点。
+- 轨道/进度条只用 `transform` / `width` / `opacity`；HTMLElement 上禁止 `innerHTML`，子代理正文走零 `innerHTML` 的安全 DOM Markdown（JSX 节点），思考片段、日志与工具芯片为 JSX 文本节点。
 
 **交互与浮层**
 

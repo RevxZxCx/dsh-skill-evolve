@@ -229,8 +229,12 @@ added to the `/panel` payload or its revision counter.
   `sidebarRight.openResource`); clicking a job pins its preview. A running job
   can be stopped with `■`, then `■ 确认` within 2.5s, which calls
   `jobs.kill(sessionId, jobId)` or falls back to `POST /activity { op: "kill" }`.
-- **Text is text.** Every stream fragment and log line is a JSX text node; this
-  card never uses `innerHTML`.
+- **Text is text.** Subagent prose is rendered through the zero-`innerHTML` JSX
+  Markdown renderer (headings, lists, emphasis, inline/fenced code, quotes),
+  while reasoning, logs, and chips remain plain JSX text nodes; this card never
+  uses `innerHTML`. Cold-backfilled records whose real end time is unknown carry
+  `finishedAt: null` (sorted by `lastActivityAt`), and settled rows/footers omit
+  missing or `<1s` durations instead of showing a misleading `0s`.
 
 ## What the panel remembers
 
