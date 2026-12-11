@@ -12596,5 +12596,38 @@ const gitOverviewPayload = {
   check('and the refusal is shown to the reader', textOf(after).includes('服务端拒绝了这次写入'), textOf(after).slice(0, 240))
 }
 
+// An owned skill with no path rules must say so, not hide the row.
+{
+  const meta = {
+    name: 'qa-empty-paths', description: 'empty paths probe', owned: true,
+    stage: 'unverified', maturity: 'candidate', uses: 0, views: 0, patches: 0,
+    helpful: 0, harmful: 0, confidence: 0, pinned: false, demoted: false, locked: false,
+    paths: [], recentLedger: [],
+  }
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/panel'] = {
+    ok: true,
+    data: {
+      turn: 1, calls: 1, failed: 0, turnFiles: 0,
+      summary: { text: 'empty paths' }, pendingCandidates: 0,
+      skills: { available: true, skills: [{ name: 'qa-empty-paths', owned: true, lastUsed: 1 }] },
+      mcp: [], files: [], commands: [],
+    },
+  }
+  routes['/api/ui-evolve/skills'] = { ok: true, data: { available: true, skills: [meta] } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  let tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const pill = byClass(tree, 'dsse-pill').find((node) => textOf(node).includes('qa-empty-paths'))
+  pill?.props?.onClick?.({ currentTarget: { focus: () => {} } })
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const pop = firstByClass(tree, 'dsse-skill-pop')
+  check('an empty paths list is drawn as 路径触发：无', textOf(pop).includes('路径触发') && textOf(pop).includes('无'), textOf(pop).slice(0, 240))
+  check('an empty paths list draws no path chip container', byClass(pop, 'dsse-skill-pop-chips').length === 0, String(byClass(pop, 'dsse-skill-pop-chips').length))
+}
+
 report()
 process.exit(failed === 0 ? 0 : 1)

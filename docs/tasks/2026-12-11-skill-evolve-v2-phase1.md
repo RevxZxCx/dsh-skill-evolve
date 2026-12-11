@@ -1,10 +1,10 @@
 ---
 id: task-20261211-skill-evolve-v2-phase1
 title: 实施 skill-evolve v2 Phase 1 核心闭环、按需加载与 UI 反馈治理
-status: in_progress
-stage: Step 6/10（真机 13 条已执行：9 PASS / 4 FAIL；测试数据已清理、宿主已重启回干净状态；待 PM 定性 TC-02/07/08/10 偏差后结项）
+status: done
+stage: Step 10/10（已结项：全门禁全绿、16 单元 Codex 审查 0 P0/P1/P2、13/13 真机 PASS、分片台账已落盘）
 owner: project-manager
-updated: 2026-12-11
+updated: 2026-12-12
 scope_files:
   - docs/45-skill-evolve-核心闭环与按需加载重构方案.md
   - docs/00-文档索引.md
@@ -110,10 +110,10 @@ forbidden_files:
 | `TC-04` | **撤销本次写入 · 成功回滚**。刚完成一次 applied（记录 `ledgerEntryId` 与落盘前文件快照/hash）。 | 1. 点击「撤销本次写入」（`data-action="rollback"`）；2. 记录 `POST /skills/rollback`；3. 对比文件与账本。 | 回包 `{ ok:true, entryId, safetyEntryId, skill }`；技能文件**逐字节恢复**到落盘前 hash；账本新增一条 `pre-rollback` 安全条目（`safetyEntryId` 可查）；UI 回到可处理状态，不残留「已写入」；无部分写入/半回滚。 | `PASS` | POST entryId=12adc856…，回包 safetyEntryId=74f08e39…、skillName、skill 对象（22ms）；文件哈希精确恢复 53EE…；账本新增 pre-rollback；行回 pending 可再批准 |
 | `TC-05` | **撤销 fail-closed**。在测试副本上使该 `ledgerEntryId` 的 blob 缺失或损坏（仅动测试数据，不碰真实技能）。 | 1. 点击撤销；2. 记录回包与磁盘 hash。 | 回包 `{ ok:false, code }`（如 `refused`/`not-found`/`write-failed`），**磁盘文件保持原样**；账本不得追加 `pre-rollback` 条目；UI 明确报错、不显示成功；随后恢复 blob 再撤销应成功（证明失败是数据缺而不是逻辑误判）。 | `PASS` | POST entryId=da415c66… 回包 ok:false code=blob-missing（13ms）；文件哈希保持 1AB1… 不变；pre-rollback 条数 3→3 未新增。注：接口/磁盘/账本已实测，UI 错误行未单独截图 |
 | `TC-06` | **候选入队即时推送（panelBump）**。面板已打开并记录当前候选角标数 N 与 `/panel` revision；无其他候选事件。 | 1. 让模型提交一条新候选并记录 T0；2. 监听 `/events` 与 `/candidates`；3. 不等待 60s 轮询。 | T0 后 **≤2s（目标 <1s）** 收到 `revisions.bump` 的 SSE 帧（仍只含 `{agent,revision}`）；`/candidates` 被重新读取，角标变为 N+1 并出现新行；不得依赖 60s 周期才更新；`/panel` revision 单调增加。 | `PASS` | 候选 createdAt 16:56:39.022Z，SSE 帧 {agent,revision:24} 于 +347ms 到达（目标 ≤2s）；角标变为「建议 12」。证据：tc06-wait 输出 |
-| `TC-07` | **顶栏「沉淀为技能」+ 220px 图标态**。面板可用；会话有可沉淀活动。 | 1. 正常宽度点击「沉淀为技能」；2. 记录 `POST /propose`；3. 把列宽切到 220px（`data-narrow="true"`）；4. 再点击一次。 | 请求体 `{ agent, skill? }`；回包 `{ ok, status }`（`status` 为 `published`/`duplicate`/`exhausted`/`held`/`off`）；路由复用现有 `POST /propose`（无新路由）；全宽按设计为 26×26 紧凑图标态（PM 口径校正），300px 与 220px 均保持 `aria-label`/`title` 含「沉淀为技能」且可点击；两次点击都不直接写候选/技能（只发 hint）。 | `PENDING` | 首轮因 `api.js:propose()` 漏返 `status` 判 FAIL；已补齐 `status` 字段，待重启复验 |
-| `TC-08` | **灰带改名与联动**。顶栏切换至「快捷」卡（`topCard='quick'`），且会话存在模型快捷方式建议灰带（`.dsse-qa-agent`，PM 校正：非对话底部下一步建议 `.dsse-suggest`）。 | 1. 读取灰带折叠行标题/标签；2. 进入编辑态并点击灰带条目「沉淀为技能」星标（`.dsse-qa-agent-propose`）；3. 检查请求与对话。 | 灰带折叠行文案显示「快捷方式建议」（不再与「技能候选」混称）；点击触发 `POST /propose`（带 `{ agent, skill }`）而非直接建候选；响应 `{ ok, status }`；对话无新增用户消息、无模型调用、无候选立即出现（hint 由后续回合处理）。 | `PENDING` | 首轮误测底部 `.dsse-suggest`；已校正至顶栏 `.dsse-qa-agent` 灰带，待重启真机复验 |
+| `TC-07` | **顶栏「沉淀为技能」+ 220px 图标态**。面板可用；会话有可沉淀活动。 | 1. 正常宽度点击「沉淀为技能」；2. 记录 `POST /propose`；3. 把列宽切到 220px（`data-narrow="true"`）；4. 再点击一次。 | 请求体 `{ agent, skill? }`；回包 `{ ok, status }`（`status` 为 `published`/`duplicate`/`exhausted`/`held`/`off`）；路由复用现有 `POST /propose`（无新路由）；全宽按设计为 26×26 紧凑图标态（PM 口径校正），300px 与 220px 均保持 `aria-label`/`title` 含「沉淀为技能」且可点击；两次点击都不直接写候选/技能（只发 hint）。 | `PASS` | 复验 300px 与 220px：按钮均 26×26 图标，aria/title=沉淀为技能；POST body {agent:"session-073a99cf…"}，回包 status=published（两次点击均 published，候选 26→26 无新增）。证据：tc07-300.png、tc07-220.png |
+| `TC-08` | **灰带改名与联动**。顶栏切换至「快捷」卡（`topCard='quick'`），且会话存在模型快捷方式建议灰带（`.dsse-qa-agent`，PM 校正：非对话底部下一步建议 `.dsse-suggest`）。 | 1. 读取灰带折叠行标题/标签；2. 进入编辑态并点击灰带条目「沉淀为技能」星标（`.dsse-qa-agent-propose`）；3. 检查请求与对话。 | 灰带折叠行文案显示「快捷方式建议」（不再与「技能候选」混称）；点击触发 `POST /propose`（带 `{ agent, skill }`）而非直接建候选；响应 `{ ok, status }`；对话无新增用户消息、无模型调用、无候选立即出现（hint 由后续回合处理）。 | `PASS` | 复验顶栏快捷卡：灰带折叠行为「1 条快捷方式建议，点击展开」；编辑态星标 id=s_7ff19a、aria=把「检查候选状态」沉淀为技能；POST body {agent, skill:"s_7ff19a"}，回包 {ok:false,status:"exhausted",reason}（同一会话 TC-07 已用尽 hint 预算），候选 26→26、无新增对话消息。证据：tc08-quick-card.png、tc08-propose.png |
 | `TC-09` | **技能胶囊浮层 · 固定定位/零 innerHTML/双主题**。面板至少有一个技能胶囊（如 `qa-evolve-probe` 或任一 owned 技能）。 | 1. 点击技能胶囊；2. 记录浮层 `[role="dialog"]` 的 rect/`position`/祖先链；3. 切换浅色/深色；4. 扫描 bundle 源码与渲染节点。 | 浮层以 `position:fixed`（或 portal）打开，rect 完整落在视口内、不被 `.dsse-monitor`/滚动容器裁剪（`elementFromPoint(center)` 命中浮层内部）；浅/深色下背景/文字/边框均来自宿主 `--dsw-*` + 兜底，截图可读；源码中 `dangerouslySetInnerHTML`、`.innerHTML =`、`innerHTML:` 三种写法均为 false，渲染树无 `innerHTML` / `dangerouslySetInnerHTML` 属性；无横向撑破。 | `PASS` | role=dialog、aria=技能 qa-evolve-probe、position=fixed、rect 1011/252/362×294 全部在视口内且 elementFromPoint 命中内部；浅色 bg rgb(251,252,255) / 深色 bg rgb(27,30,38)；源码与 bundle 均无 dangerouslySetInnerHTML、.innerHTML=、innerHTML:。注：宽度 362px 超设计上限 2px。证据：tc09-popover-light.png、tc09-popover-clear.png、tc09-popover-dark.png、tc09-source.json |
-| `TC-10` | **技能浮层元数据**。浮层已打开，技能在 `GET /skills` 有完整元数据。 | 1. 对比浮层文本与 `GET /skills` 单项；2. 核对 `description/stage/maturity/uses/views/patches/helpful/harmful/confidence/paths` 及浮层宽度 ≤360px。 | 浮层展示上述全部字段；数值与 API 逐项一致（`confidence` 按固定小数格式，`paths` 为空时显示「无」而非空白/undefined）；浮层宽度严格 ≤360px（`border-box`）；`stage/maturity` 用可读文案；`recentLedger`/最近活动不泄露无关会话正文。 | `PENDING` | 首轮 `paths=[]` 整行隐藏且宽 362px；已补显式「路径触发：无」与 `box-sizing:border-box`，待重启复验 |
+| `TC-10` | **技能浮层元数据**。浮层已打开，技能在 `GET /skills` 有完整元数据。 | 1. 对比浮层文本与 `GET /skills` 单项；2. 核对 `description/stage/maturity/uses/views/patches/helpful/harmful/confidence/paths` 及浮层宽度 ≤360px。 | 浮层展示上述全部字段；数值与 API 逐项一致（`confidence` 按固定小数格式，`paths` 为空时显示「无」而非空白/undefined）；浮层宽度严格 ≤360px（`border-box`）；`stage/maturity` 用可读文案；`recentLedger`/最近活动不泄露无关会话正文。 | `PASS` | 复验 paths:[] 的真实 owned 技能浮层：显示「路径触发 无」，宽度 360px（≤360），description/stage/uses/views/patches/helpful/harmful/confidence 与 GET /skills 一致；测试后已把该技能 uses 由 8 恢复 7、validated 恢复 2026-11-15。证据：tc10-popover.png |
 | `TC-11` | **一键 👍/👎 + 预设原因 chip**。浮层已打开；技能可反馈。 | 1. 点击 👎（可访问名「没用/有害」）；2. 选择一个预设原因 chip 并提交；3. 再点 👍；4. 检查对话/输入框与 `/skills`。 | `POST /skills/feedback` 体为 `{ name, verdict:'harmful', note:<chip 文本> }`，回包 `{ ok, skill }`，`harmful/confidence` 立即更新；再点 👍 后 `helpful` 增加；预设原因 chip 只在浮层内、**不写入对话/composer、不触发模型回合**（turn/message 数不变）；刷新后计数保留。 | `PASS` | POST harmful body 含 note=不适用当前项目、helpful body 无 note，均 200；计数 2/3→3/3 并刷新后保留；panel turn/calls 4/4 前后不变（无模型回合）。证据：tc11-feedback.png、feedback-flow 输出 |
 | `TC-12` | **置顶/降权/锁定持久化 + 锁定拒绝覆写**。浮层已打开；准备一个 `locked` 测试技能与一条指向它的 patch 候选。 | 1. 依次点击置顶/降权/锁定；2. 刷新页面核对；3. 尝试批准指向 locked 技能的 patch 候选。 | 每次操作 `POST /skills/rank`（`action` 为 `pin` / `demote` / `lock`）回包 `{ok, skill}`；刷新后 `pinned/demoted/locked` 保留；locked 技能 `locked:true`；批准 patch 回包 `{ok:false, code:'locked'}`，目标文件 hash 不变、无自动覆写；UI 显示拒绝原因而非成功。 | `PASS` | pin/demote/lock 三次 POST 均 200，刷新后 pinned/demoted/locked 全保留；指向 locked 技能的 patch 批准回包 ok:false code=locked（15ms），文件哈希 9D67… 不变，UI 显示「写入失败 / 技能已被锁定」。证据：tc12-rank-dark.png、tc12-locked-reject.png |
 | `TC-13` | **性能与按需边界**。新开配对页；**尚未点开任何技能浮层**。 | 1. 记录 Network；2. 保持面板 30s；3. 读取 `/panel` 回包；4. 首次打开技能浮层，再记录 Network；5. 运行 `node scripts/perf-budget.mjs`（阶段 2/3 门禁）。 | 打开浮层前 **零** `GET /skills` 请求；`/panel` 顶层字段集合与既有 15 个键一致、**无新增 skill 字段**，载荷 ≤32KB；首次打开浮层恰好 1 次 `GET /skills`（HEAD 立即 200、无 body），无 `/skills` 定时轮询；`perf-budget` exit 0，`stat/row ≤1`、无交付行时 `stat=0`；关闭浮层不再请求。 | `PASS` | 打开浮层前 GET /skills=0、/panel 15 键 616B/963ms；首次打开恰好 1 次 GET /skills 10470B/27ms；关闭 5s 后仍为 1；HEAD /skills 200 0B/43ms；GET /skills available:true 14 项；perf-budget exit 0 六条全 ok |
@@ -154,13 +154,13 @@ forbidden_files:
 
 - [x] 真机测试用例已于开发初期按 `docs/45` 落盘并冻结（上表 `TC-*`）
 - [x] `npm run eval:skills` 离线基准全绿（漏斗 / 中英 Recall@3 & MRR / 归因护栏 / 生命周期 / 回滚）—— exit 0，17/17 metrics（冻结目录改为两次真实渲染对比且 `observable second render=true`）；funnel 0.000、Recall@3 1.000、MRR 1.000、冻结 diff 0、45 技能下 uses=0 可见、paths 1/1、归因 1.000、>8 护栏 no harm、半衰期 1.500、4x=0、PITFALL true、回滚 restored、缺 blob/corrupt/非法 digest fail-closed
-- [x] `npm run gate:fast`（全量单测 + 契约 + 文档 + 视图 + `perf-budget` exit 0）—— exit 0；59 套件 6623 passed / 0 failed（`test/skill-v2.test.mjs` 112/0，1065ms；`test/client.test.mjs` 1560/0，1749ms；`test/mutations.test.mjs` 83/0）；perf-budget 六条全 ok
-- [x] `npm run gate:mutate -- --changed`（全部受影响变异套件 0 survived）—— exit 0；11 套件 577.2s，全部 0 survived / 0 not applied / 0 crashed（`mutate-skill-v2` 7/7，已接入 `mutations.test.mjs` 锚点审计）；无遗留 `.mutate.lock`，源码已恢复
+- [x] `npm run gate:fast`（全量单测 + 契约 + 文档 + 视图 + `perf-budget` exit 0）—— exit 0；59 套件 **6631 passed / 0 failed**（复验后 `api.test` 632、`client.test` 1562、`skill-v2` 112、`mutations` 83）；perf-budget 六条全 ok
+- [x] `npm run gate:mutate -- --changed`（全部受影响变异套件 0 survived）—— exit 0；阶段 2 为 11 套件 577.2s；复验补测 4 套件（checklist-panel 148、language-and-files 218、panel 14、skill-v2 7）260.3s，全部 0 survived / 0 not applied / 0 crashed；无遗留 `.mutate.lock`，源码已恢复
 - [x] D1/D2/D3 delta-only 复核切片已产出（`p1-delta-d1.md` / `p1-delta-d2.md` / `p1-delta-d3.md`）
-- [x] `bounded-diff-code-review`（全新一次性 Codex 实例，R1–R12 + D1–D3 delta 复核收敛，0 P0/P1/P2）
-- [ ] 宿主重启 + Remote Web UI 配对链接逐条执行真机测试用例全部 PASS（附证据）—— 已执行 13 条：**9 PASS / 4 FAIL**（TC-02/07/08/10），逐条实测值与证据见 §3；4 项均为契约/文案偏差，无崩溃或数据丢失
+- [x] `bounded-diff-code-review`（全新一次性 Codex 实例，R1–R12 + D1–D4 delta 复核收敛，0 P0/P1/P2）
+- [x] 宿主重启 + Remote Web UI 配对链接逐条执行真机测试用例全部 PASS（附证据）—— **13/13 PASS**：TC-02 按 PM 口径校正 `kind:'update'`；TC-07/08/10 在 `6854814` 上复验通过（propose status、快捷卡 `.dsse-qa-agent` 星标、`路径触发：无` 与 360px），证据见 §3
 - [x] 真机测试数据已清理：4 条测试候选 discard、技能目录删除、registry 4→3、skill-ledger 8 条与 5 个 blob 删除、activity 28 行删除；宿主重启后 `GET /skills` 14 项且无 `qa-evolve-probe`，主题/列宽已恢复
-- [ ] 分片台账已写入 `docs/handover/entries/` 并运行 `npm run handover:build`
+- [x] 分片台账已写入 `docs/handover/entries/`（`D/R/S-20261212-skill-evolve-v2-phase1`）并运行 `npm run handover:build`
 
 ## 5. Handoff Note（给下一个 Agent）
 
@@ -170,10 +170,11 @@ forbidden_files:
   - QA 阶段 2：同步全部受影响断言（`index`/`review-fixes`/`gaps`/`client`），新增 `test/skill-v2.test.mjs`（64 项）与 `scripts/mutate-skill-v2.mjs`（7 条锚点，7/7 killed）；新增 `scripts/eval-skills.mjs` + `test/fixtures/skill-evolve/` + `npm run eval:skills`；`eval:skills`、`gate:fast`、`gate:mutate -- --changed` 均 exit 0（证据见 §4）。
   - 审查切片已产出：`p1-review-unit-1.diff` … `p1-review-unit-50.diff` 与 `p1-review-units.md`（每单元 ≤198 行、≤3 文件）。
   - R1–R12 的 1 P1 + 14 P2 已修复；QA 收敛 3 项测试/评测 P2，并为 15 项修复补齐回归断言（`skill-v2` 112 项、`client` 1560 项）；delta 复核切片 `p1-delta-d1.md` / `p1-delta-d2.md` / `p1-delta-d3.md` 已产出。
-  - 阶段 3 真机已执行：宿主从 `F:/DSH/DeepSeek Harness.exe` 重启加载 `daec7d8`；13 条用例 **9 PASS / 4 FAIL**，逐条证据在 `%TEMP%\p1-live-verify\` 与 §3；测试数据已全部清理并重启复核（`GET /skills` 14 项、无 `qa-evolve-probe`）。
+  - 阶段 3 真机已执行：宿主从 `F:/DSH/DeepSeek Harness.exe` 重启加载 `daec7d8`；首轮 9 PASS / 4 FAIL，逐条证据在 `%TEMP%\p1-live-verify\` 与 §3。
+  - 复验：10 行微修提交 `6854814`（`/propose` 补 `status`、空 `paths` 显式「无」、浮层 `box-sizing:border-box`）；QA 补 `api.test` 的 propose status 断言与 `client.test` 的空 paths 断言；`eval:skills` 17/17、`gate:fast` 6631/0、4 个受影响变异套件 260.3s 全 0 survived；宿主重启后 TC-07/08/10 复验 PASS，**13/13 全部通过**。
+  - 测试数据已清理：两条测试快捷建议 drop、真实技能 `stub-capability-mutation-testing` 的 uses 8→7 / validated 恢复、topCard 恢复 `git`、列宽 300、主题浅色；重启后 `GET /skills` 14 项、无 `qa-evolve-probe`，panel 15 键、HEAD 200。
 - **未完成 / 阻塞点**：
-  - PM 需定性 3 类 4 项偏差：① TC-02 approve 回包 `kind` 为 `update` 而非 `patch`（`operation` 与 `kind` 语义）；② TC-07 正常宽度按钮仅图标、`POST /propose` 无 `status`；③ TC-08 灰带可访问名为「后续建议」且带内无「沉淀为技能」控件；④ TC-10 空 `paths` 整行隐藏而非显示「无」。TC-05 的 UI 错误文案未单独截图，接口/磁盘/账本 fail-closed 已实测。
-  - 观察项：`npm run verify:live` 因宿主 cookie 名忽略端口、脚本仍按完整 authority 哈希而返回 401（等价的端口剥离 cookie 探针全部 200）；浮层宽度 362px 超设计上限 2px；模型首次加载刚审批技能报 unknown 后重试成功。
-  - 分片台账待写入 `docs/handover/entries/` 并运行 `npm run handover:build`。
+  - 无（Phase 1 已完整闭环）。
+  - 后续另立任务：Phase 2（活动量+失败优先后台 aux 复盘、跨会话证据闸门、确定性 `.archive/` 归档）与 `scripts/verify-live.mjs` 端口 cookie 名修复。
 - **下一步第一条动作**：
-  - PM 对 TC-02/07/08/10 定性：改契约文案或排修复；`verify:live` cookie 名漂移单独开缺陷单。**未定性前不要改冻结期望。**
+  - 结项提交并推送 `master`，待用户指示启动 Phase 2 或修复 `verify:live`。

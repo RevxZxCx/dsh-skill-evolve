@@ -2524,6 +2524,31 @@ function heldBodyOf(res) {
 }
 
 {
+  // The panel draws its receipt from `status`: a published hint and each refusal
+  // must be distinguishable without parsing prose, and the refusal must still
+  // carry a reason for the reader.
+  for (const status of ['published', 'off', 'held', 'duplicate', 'exhausted']) {
+    const res = await route(
+      { requestProposal: () => status },
+      fakeReq({ url: `${ROUTE_PREFIX}/propose`, method: 'POST', body: JSON.stringify({ agent: 'agent-9' }) }),
+    )
+    const data = bodyOf(res).data
+    const expectedOk = status === 'published'
+    check(
+      `propose reports status ${status} with ok=${expectedOk}`,
+      data?.status === status && data?.ok === expectedOk && (expectedOk || typeof data?.reason === 'string'),
+      JSON.stringify(data),
+    )
+  }
+  const missing = await route(
+    { requestProposal: () => undefined },
+    fakeReq({ url: `${ROUTE_PREFIX}/propose`, method: 'POST', body: JSON.stringify({ agent: 'agent-9' }) }),
+  )
+  const missingData = bodyOf(missing).data
+  check('a missing skill half keeps ok:false and a reason without inventing a status', missingData?.ok === false && typeof missingData?.reason === 'string' && missingData?.status === undefined, JSON.stringify(missingData))
+}
+
+{
   const res = await route(
     {},
     fakeReq({ url: `${ROUTE_PREFIX}/propose`, method: 'POST', body: 'not json' }),

@@ -7,6 +7,7 @@
 
 | 编号 | 日期 | 影响范围 | 决策 | 文件 |
 | --- | --- | --- | --- | --- |
+| D-20261212-skill-evolve-v2-phase1 | 2026-12-12 | core, skill-evolve, ui-evolve, scripts, docs | skill-evolve v2 重构架构决策：stage→replay 不可变审批、内容寻址账本回滚、冻结索引+路径规则+CJK 检索、事件级归因与 UI 人类反馈闭环 | [`2026-12-12-decision-skill-evolve-v2-phase1.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase1.md) |
 | D-20261211-pm-boundary-and-live-testcase-flow | 2026-12-11 | docs | 确立项目经理纯管理边界（不参与开发测试）并升级真机测试为「用例先行 + Remote Web UI 配对实机逐条验收」 | [`2026-12-11-decision-pm-boundary-and-live-testcase-flow.md`](./entries/2026-12-11-decision-pm-boundary-and-live-testcase-flow.md) |
 | D-20261211-multi-agent-orchestration | 2026-12-11 | docs | 建立多 Agent 编排团队（qoder-cn 后端 / hermes 前端 / claude 测试与 Codex 审查）并固化开源人格与协作流程 | [`2026-12-11-decision-multi-agent-orchestration.md`](./entries/2026-12-11-decision-multi-agent-orchestration.md) |
 | D-20261209-git-actions-d7-d8 | 2026-12-09 | ui-evolve, test, scripts, docs | Git 卡实机定稿两项交互裁决：移除 AI 草稿按钮（D7）与 AI 自审二次确认+静默结算回传（D8） | [`2026-12-09-decision-git-actions-d7-d8.md`](./entries/2026-12-09-decision-git-actions-d7-d8.md) |
