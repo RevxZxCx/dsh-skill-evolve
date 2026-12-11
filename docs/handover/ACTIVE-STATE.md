@@ -5,15 +5,14 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-09-status-plugin-served-from-worktree.md`](./entries/2026-12-09-status-plugin-served-from-worktree.md)（2026-12-09）
-- **摘要**：切分支后 Git 栏目消失：插件按工作区磁盘加载，切到不含本特性的分支即失去新 UI（非代码缺陷）
-- **记录基线**：master 5642ef7
+- **最近状态条目**：[`2026-12-11-status-activity-suggest-bugs-p3-verified.md`](./entries/2026-12-11-status-activity-suggest-bugs-p3-verified.md)（2026-12-11）
+- **摘要**：活动卡 Markdown/0s 耗时、建议胶囊 hover 修复与 7 项 P3 完成双门禁、8 单元 Codex 审查与 Remote Web UI 真机验收
+- **记录基线**：gate:fast 6486 passed / 0 failed；gate:mutate --changed 9 套 0 survived；master dd25283
 
 ## 2. 进行中任务（`docs/tasks/`）
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
-| [`2026-12-11-activity-suggest-bugs-and-p3.md`](../tasks/2026-12-11-activity-suggest-bugs-and-p3.md) | in_progress | Step 2/10 | project-manager | 修复活动卡 Markdown 渲染、重启冷回填 0s 耗时、建议胶囊 hover 闪烁，并清理 7 条遗留高价值 P3 |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
 
 ## 3. 待闭环真机验收 / 阻塞项
@@ -27,6 +26,9 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-11 | status | S-20261211-activity-suggest-bugs-p3-verified / done | 活动卡 Markdown/0s 耗时、建议胶囊 hover 修复与 7 项 P3 完成双门禁、8 单元 Codex 审查与 Remote Web UI 真机验收 | [`2026-12-11-status-activity-suggest-bugs-p3-verified.md`](./entries/2026-12-11-status-activity-suggest-bugs-p3-verified.md) |
+| 2026-12-11 | review | R-20261211-activity-suggest-bugs-p3 / closed | 活动卡 Markdown/0s 耗时、建议胶囊 hover 与 7 项 P3 独立审查：8 单元全正确（0 P0/P1/P2，1 条 P3 只记） | [`2026-12-11-review-activity-suggest-bugs-p3.md`](./entries/2026-12-11-review-activity-suggest-bugs-p3.md) |
+| 2026-12-11 | defect | DEF-20261211-activity-md-zero-duration-suggest-hover / verified | 活动卡子代理 Markdown 未渲染、重启冷回填显示 0s、建议胶囊 hover 闪烁及 7 项 P3 收口 | [`2026-12-11-defect-activity-md-zero-duration-suggest-hover.md`](./entries/2026-12-11-defect-activity-md-zero-duration-suggest-hover.md) |
 | 2026-12-11 | decision | D-20261211-pm-boundary-and-live-testcase-flow / active | 确立项目经理纯管理边界（不参与开发测试）并升级真机测试为「用例先行 + Remote Web UI 配对实机逐条验收」 | [`2026-12-11-decision-pm-boundary-and-live-testcase-flow.md`](./entries/2026-12-11-decision-pm-boundary-and-live-testcase-flow.md) |
 | 2026-12-11 | decision | D-20261211-multi-agent-orchestration / active | 建立多 Agent 编排团队（qoder-cn 后端 / hermes 前端 / claude 测试与 Codex 审查）并固化开源人格与协作流程 | [`2026-12-11-decision-multi-agent-orchestration.md`](./entries/2026-12-11-decision-multi-agent-orchestration.md) |
 | 2026-12-09 | status | S-20261209-plugin-served-from-worktree / verified | 切分支后 Git 栏目消失：插件按工作区磁盘加载，切到不含本特性的分支即失去新 UI（非代码缺陷） | [`2026-12-09-status-plugin-served-from-worktree.md`](./entries/2026-12-09-status-plugin-served-from-worktree.md) |
@@ -39,9 +41,6 @@
 | 2026-12-09 | review | R-20261209-git-actions / closed | docs/43 Stage 1–4 独立审查：8 单元，1 P1 + 12 P2 全修，7 条 P3 只记 | [`2026-12-09-review-git-actions.md`](./entries/2026-12-09-review-git-actions.md) |
 | 2026-12-09 | defect | DEF-20261209-git-monitor-column-vanished / fixed | 打开会话后监控列显示一秒即消失（React | [`2026-12-09-defect-git-monitor-column-vanished.md`](./entries/2026-12-09-defect-git-monitor-column-vanished.md) |
 | 2026-12-09 | defect | DEF-20261209-git-diff-view-and-brand-text / verified | Git 卡文件行只开纯文件预览（删除/二进制不可点）、提交 SHA 在真实皮肤下白字白底 | [`2026-12-09-defect-git-diff-view-and-brand-text.md`](./entries/2026-12-09-defect-git-diff-view-and-brand-text.md) |
-| 2026-12-09 | defect | DEF-20261209-git-actions-guard-audit / fixed | f289cbb 复审：P0 残留 setDraftNote、P1 工具限制整表被拒且超时不停止子代理，另有 6 条 P2 | [`2026-12-09-defect-git-actions-guard-audit.md`](./entries/2026-12-09-defect-git-actions-guard-audit.md) |
-| 2026-12-09 | decision | D-20261209-git-actions-d7-d8 / applied | Git 卡实机定稿两项交互裁决：移除 AI 草稿按钮（D7）与 AI 自审二次确认+静默结算回传（D8） | [`2026-12-09-decision-git-actions-d7-d8.md`](./entries/2026-12-09-decision-git-actions-d7-d8.md) |
-| 2026-12-08 | status | S-20261208-topcard-git-overview / done | 顶栏 Git 工作区概览实施完成并通过真机验收（总结/快捷/Git 三段互斥 + 按需只读 /git） | [`2026-12-08-status-topcard-git-overview.md`](./entries/2026-12-08-status-topcard-git-overview.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
