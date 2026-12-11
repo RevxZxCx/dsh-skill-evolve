@@ -5,15 +5,14 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-12-status-skill-evolve-v2-phase1.md`](./entries/2026-12-12-status-skill-evolve-v2-phase1.md)（2026-12-12）
-- **摘要**：skill-evolve v2 Phase 1 完工验收：全门禁全绿、eval:skills 17/17、16 次一次性 Codex 审查收敛、13/13 Remote Web UI 真机 PASS
-- **记录基线**：gate:fast 6631 passed / 0 failed；eval:skills 17/17；gate:mutate 11 套 + 复验 4 套 0 survived；TC-01..TC-13 13/13 PASS
+- **最近状态条目**：[`2026-12-12-status-skill-evolve-v2-phase2.md`](./entries/2026-12-12-status-skill-evolve-v2-phase2.md)（2026-12-12）
+- **摘要**：skill-evolve v2 Phase 2 完工验收：全门禁 6854/0、eval:skills 31/31、11 套变异 0 survived、10/10 真机 PASS（v2 重构全两阶段闭环）
+- **记录基线**：gate:fast 6854 passed / 0 failed；eval:skills 31/31；gate:mutate 11 套 0 survived（mutate-skill-v2 17/17）；TC-01..TC-10 10/10 PASS
 
 ## 2. 进行中任务（`docs/tasks/`）
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
-| [`2026-12-12-skill-evolve-v2-phase2.md`](../tasks/2026-12-12-skill-evolve-v2-phase2.md) | in_progress | Step 2/10（U1–U9 审查 2 P1 + 8 P2 已收敛；QA 2 项 P2 + 10 项回归完成；D1/D2 delta 切片已产出，待复核后进入阶段 3 真机） | project-manager | 实施 skill-evolve v2 Phase 2：活动量与失败优先复盘、跨会话证据闸门、确定性可恢复归档与 verify-live 修复 |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
 
 ## 3. 待闭环真机验收 / 阻塞项
@@ -27,8 +26,11 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-12 | status | S-20261212-skill-evolve-v2-phase2 / done | skill-evolve v2 Phase 2 完工验收：全门禁 6854/0、eval:skills 31/31、11 套变异 0 survived、10/10 真机 PASS（v2 重构全两阶段闭环） | [`2026-12-12-status-skill-evolve-v2-phase2.md`](./entries/2026-12-12-status-skill-evolve-v2-phase2.md) |
 | 2026-12-12 | status | S-20261212-skill-evolve-v2-phase1 / done | skill-evolve v2 Phase 1 完工验收：全门禁全绿、eval:skills 17/17、16 次一次性 Codex 审查收敛、13/13 Remote Web UI 真机 PASS | [`2026-12-12-status-skill-evolve-v2-phase1.md`](./entries/2026-12-12-status-skill-evolve-v2-phase1.md) |
+| 2026-12-12 | review | R-20261212-skill-evolve-v2-phase2 / closed | skill-evolve v2 Phase 2 独立一次性 Codex 审查（U1–U9 + delta D1–D2）：2 P1 / 10 P2 全修复收敛 | [`2026-12-12-review-skill-evolve-v2-phase2.md`](./entries/2026-12-12-review-skill-evolve-v2-phase2.md) |
 | 2026-12-12 | review | R-20261212-skill-evolve-v2-phase1 / closed | skill-evolve v2 Phase 1 独立一次性 Codex 审查（R1–R12 + delta D1–D4）：1 P1 / 17 P2 全修复收敛 | [`2026-12-12-review-skill-evolve-v2-phase1.md`](./entries/2026-12-12-review-skill-evolve-v2-phase1.md) |
+| 2026-12-12 | decision | D-20261212-skill-evolve-v2-phase2 / active | skill-evolve v2 Phase 2 架构落地：活动量与失败优先 aux 复盘、跨会话多帧 zstd 证据闸门、确定性可恢复 Curator 归档与 verify-live 修复 | [`2026-12-12-decision-skill-evolve-v2-phase2.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase2.md) |
 | 2026-12-12 | decision | D-20261212-skill-evolve-v2-phase1 / active | skill-evolve v2 重构架构决策：stage→replay 不可变审批、内容寻址账本回滚、冻结索引+路径规则+CJK 检索、事件级归因与 UI 人类反馈闭环 | [`2026-12-12-decision-skill-evolve-v2-phase1.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase1.md) |
 | 2026-12-11 | status | S-20261211-activity-suggest-bugs-p3-verified / done | 活动卡 Markdown/0s 耗时、建议胶囊 hover 修复与 7 项 P3 完成双门禁、8 单元 Codex 审查与 Remote Web UI 真机验收 | [`2026-12-11-status-activity-suggest-bugs-p3-verified.md`](./entries/2026-12-11-status-activity-suggest-bugs-p3-verified.md) |
 | 2026-12-11 | review | R-20261211-activity-suggest-bugs-p3 / closed | 活动卡 Markdown/0s 耗时、建议胶囊 hover 与 7 项 P3 独立审查：8 单元全正确（0 P0/P1/P2，1 条 P3 只记） | [`2026-12-11-review-activity-suggest-bugs-p3.md`](./entries/2026-12-11-review-activity-suggest-bugs-p3.md) |
@@ -39,9 +41,6 @@
 | 2026-12-09 | status | S-20261209-git-review-selfreview / implemented | 「AI 自审」：二次确认、后台静默、完成时由宿主 settlement 通知回到 leader（D8） | [`2026-12-09-status-git-review-selfreview.md`](./entries/2026-12-09-status-git-review-selfreview.md) |
 | 2026-12-09 | status | S-20261209-git-diff-view-and-brand-text / verified | Git 卡文件行改为打开宿主差异视图（含删除/二进制），并把 brand-text 误用清扫归零；真机复核通过 | [`2026-12-09-status-git-diff-view-and-brand-text.md`](./entries/2026-12-09-status-git-diff-view-and-brand-text.md) |
 | 2026-12-09 | status | S-20261209-git-actions / implemented | Git 卡分支管理、提交推送与独立 Codex 审查子代理落地（docs/43 Stage 1–4） | [`2026-12-09-status-git-actions.md`](./entries/2026-12-09-status-git-actions.md) |
-| 2026-12-09 | status | S-20261209-git-actions-wrapup / done | docs/43 Git 分支管理、提交推送与 AI 自审验收通过并完成文档收尾 | [`2026-12-09-status-git-actions-wrapup.md`](./entries/2026-12-09-status-git-actions-wrapup.md) |
-| 2026-12-09 | status | S-20261209-git-actions-live-hellojava / verified | hello-java 实机反馈：审查深度、移除 AI 按钮（D7）、提交说明可靠性与「审查中」按钮回弹 | [`2026-12-09-status-git-actions-live-hellojava.md`](./entries/2026-12-09-status-git-actions-live-hellojava.md) |
-| 2026-12-09 | review | R-20261209-git-diff-view-and-brand-text / closed | 差异视图与强调色修复独立审查：3 单元 0 findings / 全部 VERDICT correct | [`2026-12-09-review-git-diff-view-and-brand-text.md`](./entries/2026-12-09-review-git-diff-view-and-brand-text.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
