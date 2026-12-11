@@ -40,6 +40,16 @@
 const HUMAN_SOURCES = new Set(['user'])
 
 /**
+ * Tool iterations since the last reflection that make a checkpoint due on
+ * activity alone, without waiting for the human-turn cadence.
+ *
+ * A long single turn (a debugging loop, a migration) can do forty tool calls
+ * without one new human message; the turn cadence alone would never reflect
+ * on it. Ten iterations is enough work to have taught something.
+ */
+export const TOOL_ITERATION_NUDGE = 10
+
+/**
  * Track per-session turn counts and decide when a reflection is due.
  */
 export class ReflectionPacer {
@@ -55,7 +65,7 @@ export class ReflectionPacer {
     this.minToolCalls = options.minToolCalls
     this.maxPerSession = options.maxPerSession
     this.log = options.log ?? (() => {})
-    /** @type {Map<string, {turns: number, sinceReflection: number, toolCalls: number, reflected: number, lastAt: number}>} */
+    /** @type {Map<string, {turns: number, sinceReflection: number, toolCalls: number, reflected: number, lastAt: number, toolIterationsSinceReflection: number, turnToolErrors: number, recoveryPending: boolean, correctionPending: boolean, lastTurnKind: string}>} */
     this.state = new Map()
   }
 
@@ -63,12 +73,23 @@ export class ReflectionPacer {
    * Read (and lazily create) one session's counter.
    *
    * @param {string} sessionId - the session id.
-   * @returns {{turns: number, sinceReflection: number, toolCalls: number, reflected: number, lastAt: number}} the counter.
+   * @returns {{turns: number, sinceReflection: number, toolCalls: number, reflected: number, lastAt: number, toolIterationsSinceReflection: number, turnToolErrors: number, recoveryPending: boolean, correctionPending: boolean, lastTurnKind: string}} the counter.
    */
   counter(sessionId) {
     let counter = this.state.get(sessionId)
     if (counter === undefined) {
-      counter = { turns: 0, sinceReflection: 0, toolCalls: 0, reflected: 0, lastAt: 0 }
+      counter = {
+        turns: 0,
+        sinceReflection: 0,
+        toolCalls: 0,
+        reflected: 0,
+        lastAt: 0,
+        toolIterationsSinceReflection: 0,
+        turnToolErrors: 0,
+        recoveryPending: false,
+        correctionPending: false,
+        lastTurnKind: ''
+      }
       this.state.set(sessionId, counter)
     }
     return counter
@@ -100,16 +121,60 @@ export class ReflectionPacer {
     // every subsequent turn and the checkpoint becomes a metronome.
     counter.sinceReflection += 1
     counter.toolCalls = 0
+    counter.turnToolErrors = 0
+    // A person typing right after an interrupted turn is usually steering the
+    // model away from what it was doing — a correction, which is exactly the
+    // lesson worth reflecting on. Flag it so the next checkpoint fires early.
+    if (counter.lastTurnKind === 'aborted') counter.correctionPending = true
   }
 
   /**
    * Count one tool call inside the current turn.
    *
+   * Also advances the cross-turn activity counter, which the cadence reset in
+   * {@link countHumanMessage} deliberately does not touch: a long single turn
+   * must still be able to earn a checkpoint on work alone.
+   *
    * @param {string} sessionId - the session id.
    * @returns {void}
    */
   countToolCall(sessionId) {
-    this.counter(sessionId).toolCalls += 1
+    const counter = this.counter(sessionId)
+    counter.toolCalls += 1
+    counter.toolIterationsSinceReflection += 1
+  }
+
+  /**
+   * Count one failed tool result inside the current turn.
+   *
+   * Two or more failures in a turn make the next checkpoint a priority: the
+   * dead ends are the most valuable thing to write down, and waiting for the
+   * turn cadence would let them scroll out of the model's working set.
+   *
+   * @param {string} sessionId - the session id.
+   * @returns {void}
+   */
+  countToolError(sessionId) {
+    this.counter(sessionId).turnToolErrors += 1
+  }
+
+  /**
+   * Record how a turn ended, so recovery and correction can be recognised.
+   *
+   * A completed turn that follows a failed or aborted one is a recovery: the
+   * model found the way through, which is precisely the dead-end-plus-path
+   * shape a skill should capture.
+   *
+   * @param {string} sessionId - the session id.
+   * @param {string} kind - the turn's `reason.kind` (`completed`, `error`, `aborted`, …).
+   * @returns {void}
+   */
+  noteTurnEnd(sessionId, kind) {
+    const counter = this.counter(sessionId)
+    if (kind === 'completed') {
+      if (counter.lastTurnKind !== '' && counter.lastTurnKind !== 'completed') counter.recoveryPending = true
+    }
+    counter.lastTurnKind = kind
   }
 
   /**
@@ -127,12 +192,36 @@ export class ReflectionPacer {
    * @param {string} sessionId - the session id.
    * @param {object} [options] - evaluation options.
    * @param {boolean} [options.hasSubstance] - override the tool-call test.
+   * @param {boolean} [options.extended] - enable the activity and failure/correction triggers.
+   * @param {string} [options.turnKind] - how the turn being evaluated ended.
    * @returns {{due: boolean, reason: string, turns: number, toolCalls: number}} the decision.
    */
   evaluate(sessionId, options = {}) {
     const counter = this.counter(sessionId)
     if (counter.reflected >= this.maxPerSession) {
       return { due: false, reason: `reflection budget spent (${counter.reflected}/${this.maxPerSession})`, turns: counter.turns, toolCalls: counter.toolCalls }
+    }
+    // The extended triggers are opt-in so the plain cadence contract above stays
+    // exactly as documented for callers that only want the turn clock. The
+    // session wiring passes `extended: true`; every path below still answers to
+    // the same per-session budget checked first.
+    if (options.extended === true) {
+      if (counter.turnToolErrors >= 2) {
+        return { due: true, reason: `priority: ${counter.turnToolErrors} tool errors this turn`, turns: counter.turns, toolCalls: counter.toolCalls }
+      }
+      if (counter.recoveryPending === true) {
+        return { due: true, reason: 'priority: recovered after a failed or aborted turn', turns: counter.turns, toolCalls: counter.toolCalls }
+      }
+      if (counter.correctionPending === true) {
+        return { due: true, reason: 'priority: the person corrected an interrupted turn', turns: counter.turns, toolCalls: counter.toolCalls }
+      }
+      const turnKind = options.turnKind ?? 'completed'
+      if (turnKind === 'completed' && counter.toolIterationsSinceReflection >= TOOL_ITERATION_NUDGE) {
+        return { due: true, reason: `activity: ${counter.toolIterationsSinceReflection} tool iterations since the last reflection`, turns: counter.turns, toolCalls: counter.toolCalls }
+      }
+      if (turnKind !== 'completed') {
+        return { due: false, reason: `turn ended ${turnKind} without a priority signal`, turns: counter.turns, toolCalls: counter.toolCalls }
+      }
     }
     // Ration, do not spend. A fixed cadence spends the whole budget in the
     // first few turns of a long session: replaying a real 15-turn session with
@@ -162,6 +251,14 @@ export class ReflectionPacer {
     counter.reflected += 1
     counter.sinceReflection = 0
     counter.lastAt = Date.now()
+    // The activity and priority signals are spent with the checkpoint: leaving
+    // them set would make the very next turn end due again and turn the
+    // one-shot priority into a metronome.
+    counter.toolIterationsSinceReflection = 0
+    counter.turnToolErrors = 0
+    counter.recoveryPending = false
+    counter.correctionPending = false
+    counter.lastTurnKind = ''
   }
 
   /**
@@ -214,6 +311,15 @@ export function renderReflection(input) {
   lines.push('`skill_candidate_submit` with the lesson and at least one quote copied verbatim')
   lines.push('from this conversation as evidence. Record what failed, not just what worked: a named')
   lines.push('dead end is worth more to the next session than a description of the happy path.')
+  lines.push('')
+  lines.push('Quality rules for what you submit:')
+  lines.push('  - Write lessons, not narratives: an imperative rule plus the reason it exists,')
+  lines.push('    never a retelling of this session. No PR numbers, issue links or dates.')
+  lines.push('  - Never package an unresolved failure as a reliable workflow; name it as a dead end.')
+  lines.push('  - Beware negative assertions ("X never works") hardening into months of refusal:')
+  lines.push('    scope them to what was actually observed, and say what to try instead.')
+  lines.push('  - Read the current SKILL.md before revising a skill you own, and prefer operation')
+  lines.push('    "patch" with oldText/newText over a full rewrite for a small fix.')
   return lines.join('\n')
 }
 

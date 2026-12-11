@@ -27,15 +27,16 @@ it. Nothing resolves `@revxz/dsh-evolve-core` until that has run once.
 | --- | --- | --- |
 | `paths.js` | where state lives on disk (`dshHome`, `skillRoot`, `stateDir`) | both halves must agree on the location or the panel shows an empty queue forever |
 | `skillfile.js` | reading and writing `SKILL.md`, the `evolved-by` ownership marker, frontmatter parse/render, `paths:` rule parsing (`readPaths`) | the writer is in the detector and the reader is in the panel; a mismatch writes files nobody can read back |
-| `store.js` | the serialized read-modify-write store, the append-only ledger, `procedureSignature`, event-level feedback (`noteFeedback`, cap 200), views (`noteView`), pin/demote/lock (`markSkill`) | two processes appending to one queue is the bug this serialization exists to prevent |
+| `store.js` | the serialized read-modify-write store, the append-only ledger, `procedureSignature`, event-level feedback (`noteFeedback`, cap 200), views (`noteView`), pin/demote/lock (`markSkill`), curator sidecar state (`loadCuratorState`/`mutateCuratorState`: `lastRunAt` + `firstSeenBySkill`, atomic) | two processes appending to one queue is the bug this serialization exists to prevent |
 | `candidates.js` | the proposal queue, staleness rules, content digests | staleness is computed by the detector on submit and re-checked by the panel on approve |
 | `evidence.js` | the gate that decides whether a quote is real evidence | the same gate has to run for the CLI tool and the panel button, or one path accepts what the other rejects |
 | `lifecycle.js` | stage decisions (`unverified` → `active` → `stale` / `inverted`), per-event 90-day half-life decay (`decayedFeedback`), maturity ladder (`calculateMaturity`: candidate/established/proven/deprecated), confidence and the bounded feedback multiplier, implicit outcome scoring (`scoreImplicitOutcome`) | the ledger writes it and the panel displays it |
 | `skill-ledger.js` | the content-addressed skill ledger: JSONL entries plus sha256-named blobs, delta dedup, fail-closed `rollbackEntry` with a pre-rollback safety entry | approval replays an immutable payload and the undo path must restore exactly what was there; telemetry failure never gates a write |
+| `cross-session-evidence.js` | read-only, budget-capped corroboration scan of the host's session transcripts (`evaluateCrossSessionEvidence`, `extractEvidenceKeywords`, `MAX_SESSIONS_SCAN=30`): excludes the source session, ≤1 snippet/session, ≤20 total; streams `.zstd` frame-by-frame and `.jsonl` line-by-line (`StringDecoder`, giant lines signal-only) until one hit + outcome signal, bounded by 8 KB/file + 50 KB total for plain, 512 KB/session + 2 MB total compressed + 8 MB/session decompressed + 2 s wall clock for zstd; zstd probed at runtime so Node ≥ 20 loads (older runtimes skip `.zstd` deterministically); CJK 2-gram + Latin keywords, deterministic verdict (`strong`/`moderate`/`single-session`/`contradicted`/`unavailable`) | the submit path and the panel's candidate projection both read its output; computed once at submit, never on the `/panel` hot path, and advisory — it never blocks a submit |
 | `outcome.js` | the post-load observation window | it observes the same session events the detector subscribes to |
 | `skillcall.js` | the `/name` gesture pattern and `skill` tool argument parsing | one caller counts usage, the other displays it; two regexes would disagree on edge cases |
 
-Re-exported from `lib/index.js` as a single named barrel — 65 exports. Import
+Re-exported from `lib/index.js` as a single named barrel — 68 exports. Import
 from the package, not from a file path, so a module can be moved without
 rewriting callers.
 

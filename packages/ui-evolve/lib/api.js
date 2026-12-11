@@ -113,6 +113,9 @@ const SKILL_WRITE_ACTIONS = Object.freeze({
   feedback: 'recordSkillFeedback',
   rank: 'updateSkillRank',
   rollback: 'rollbackLedgerEntry',
+  archive: 'archiveSkill',
+  restore: 'restoreSkill',
+  'curator-run': 'runCurator',
 })
 
 /** What the skill routes say when the package that owns the catalog is absent. */
@@ -1394,7 +1397,17 @@ function createPanelApi(deps) {
           if (Array.isArray(rows) !== true) {
             return json(res, 200, { ok: true, data: { available: false, reason: SKILL_CATALOG_IS_ABSENT, skills: [] } })
           }
-          return json(res, 200, { ok: true, data: { available: true, skills: rows } })
+          // Phase 2 governance: the archived packages and the curator's idle
+          // status ride alongside the live catalog, on this on-demand route
+          // only — never on `/panel`. Both degrade to empty when the far side
+          // is an older build without the curator service. The halfDependency
+          // forwarder exists even when the far method does not, and then returns
+          // `undefined` (not a Promise) — so the call is wrapped, never `.catch`ed
+          // directly.
+          const archivedRows = await Promise.resolve().then(() => deps.listArchivedSkills?.()).catch(() => [])
+          const archived = Array.isArray(archivedRows) ? archivedRows : []
+          const curator = (await Promise.resolve().then(() => deps.curatorStatus?.()).catch(() => null)) ?? null
+          return json(res, 200, { ok: true, data: { available: true, skills: rows, archived, curator } })
         } catch (error) {
           deps.log?.(`panel api /skills: ${error?.message ?? error}`)
           return json(res, 200, { ok: true, data: { available: false, reason: `the skill catalog could not be read: ${error?.message ?? error}`, skills: [] } })
@@ -1407,7 +1420,9 @@ function createPanelApi(deps) {
       if (path.startsWith(`${ROUTE_PREFIX}/skills/`) === true) {
         if (headOnly === true) return json(res, 200, { ok: true, data: { probed: true } }, true)
         const action = path.slice(`${ROUTE_PREFIX}/skills/`.length)
-        const dependency = SKILL_WRITE_ACTIONS[action]
+        // `Object.hasOwn` rather than a bare index: `action` comes from the URL,
+        // so `__proto__` or `constructor` must not resolve to a prototype member.
+        const dependency = Object.hasOwn(SKILL_WRITE_ACTIONS, action) ? SKILL_WRITE_ACTIONS[action] : undefined
         if (dependency === undefined) {
           return json(res, 404, { ok: false, code: 'error.skills.action', error: `unknown skill action: ${action}` })
         }
@@ -1420,21 +1435,45 @@ function createPanelApi(deps) {
         if (typeof deps[dependency] !== 'function') {
           return json(res, 200, { ok: true, data: { ok: false, code: 'unavailable', error: SKILL_CATALOG_IS_ABSENT } })
         }
+        const curatorStatusOf = async () => (await Promise.resolve().then(() => deps.curatorStatus?.()).catch(() => null)) ?? null
         let answer
         try {
-          answer = action === 'feedback'
-            ? await deps.recordSkillFeedback({ name: body?.name, verdict: body?.verdict, note: body?.note, source: 'user' })
-            : action === 'rank'
-              ? await deps.updateSkillRank({ name: body?.name, action: body?.action })
-              : await deps.rollbackLedgerEntry(body?.entryId)
+          if (action === 'feedback') {
+            answer = await deps.recordSkillFeedback({ name: body?.name, verdict: body?.verdict, note: body?.note, source: 'user' })
+          } else if (action === 'rank') {
+            answer = await deps.updateSkillRank({ name: body?.name, action: body?.action })
+          } else if (action === 'rollback') {
+            answer = await deps.rollbackLedgerEntry(body?.entryId)
+          } else if (action === 'archive') {
+            answer = await deps.archiveSkill(body?.name, body?.reason)
+            if (answer?.ok === true) answer = { ...answer, curator: await curatorStatusOf() }
+          } else if (action === 'restore') {
+            answer = await deps.restoreSkill(body?.name)
+            if (answer?.ok === true) answer = { ...answer, curator: await curatorStatusOf() }
+          } else {
+            // curator-run: the service returns the sweep result without an `ok`;
+            // a completed sweep (even a dry run) is a successful request. An
+            // `undefined` result is the not-installed signal, not a success.
+            const result = await deps.runCurator({ dryRun: body?.dryRun === true })
+            answer = result === undefined
+              ? { ok: false, code: 'unavailable', error: SKILL_CATALOG_IS_ABSENT }
+              : { ok: true, ...result, curator: await curatorStatusOf() }
+          }
         } catch (error) {
           deps.log?.(`panel api skills ${action}: ${error?.message ?? error}`)
           answer = { ok: false, code: 'error.internal', error: String(error?.message ?? error) }
         }
         if (answer === undefined) answer = { ok: false, code: 'unavailable', error: SKILL_CATALOG_IS_ABSENT }
         // A successful write moves the badge or a card row, and this path
-        // touches no session event — same rule as the candidate decision.
-        if (answer?.ok === true && typeof deps.panelBump === 'function') deps.panelBump(agentId)
+        // touches no session event — same rule as the candidate decision. A
+        // dry-run preview changes nothing, and a real sweep that moved nothing
+        // is equally silent, so neither bumps the panel.
+        const isCuratorRun = action === 'curator-run'
+        const curatorChanged = isCuratorRun && answer?.dryRun !== true &&
+          ((answer?.movedToStale?.length ?? 0) > 0 || (answer?.archived?.length ?? 0) > 0)
+        if (answer?.ok === true && (!isCuratorRun || curatorChanged) && typeof deps.panelBump === 'function') {
+          deps.panelBump(agentId)
+        }
         return json(res, 200, { ok: true, data: answer })
       }
       // The subagent/job list. Its own route for the same reason the speed is:
@@ -1884,6 +1923,25 @@ async function readCandidates(deps) {
         finalAt: typeof row.finalAt === 'string' ? row.finalAt : undefined,
         error: typeof row.error === 'string' ? clampText(row.error, 300) : undefined,
         ledgerEntryId: typeof row.ledgerEntryId === 'string' ? row.ledgerEntryId : undefined,
+        // Phase 2 provenance: which channel proposed the row, and what the
+        // cross-session scan said at submit time. Passed through (bounded), not
+        // re-derived; a legacy row without a channel reads as the main session.
+        sourceKind: row.sourceKind === 'aux-review' || row.sourceKind === 'panel' ? row.sourceKind : 'foreground',
+        crossSessionEvidence: row.crossSessionEvidence === undefined || row.crossSessionEvidence === null ? undefined : {
+          checkedAt: typeof row.crossSessionEvidence.checkedAt === 'string' ? row.crossSessionEvidence.checkedAt : '',
+          sessionsScanned: Number(row.crossSessionEvidence.sessionsScanned ?? 0),
+          supportingSessions: Number(row.crossSessionEvidence.supportingSessions ?? 0),
+          contradictingSessions: Number(row.crossSessionEvidence.contradictingSessions ?? 0),
+          verdict: String(row.crossSessionEvidence.verdict ?? 'unavailable'),
+          suggestedInitialStage: row.crossSessionEvidence.suggestedInitialStage === 'active' ? 'active' : 'unverified',
+          snippets: Array.isArray(row.crossSessionEvidence.snippets)
+            ? row.crossSessionEvidence.snippets.slice(0, 20).map((snippet) => ({
+                sessionId: String(snippet?.sessionId ?? ''),
+                excerpt: clampText(snippet?.excerpt, 400),
+                outcome: String(snippet?.outcome ?? 'neutral'),
+              }))
+            : [],
+        },
       })),
     }
   } catch (error) {

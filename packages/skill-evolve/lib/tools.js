@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto'
 import { lanesFromEvents, normalize, runGate } from '@revxz/dsh-evolve-core'
 import { listOwnedSkills, readSkillFile, readState, renderSkillFile, SKILL_FILE, SKILL_NAME } from '@revxz/dsh-evolve-core'
 import { confidence, stateToFrontmatter } from '@revxz/dsh-evolve-core'
-import { contentDigest, describeStale, digest, isLive } from '@revxz/dsh-evolve-core'
+import { contentDigest, describeStale, digest, evaluateCrossSessionEvidence, isLive } from '@revxz/dsh-evolve-core'
 import { join } from 'node:path'
 import { renderResults, searchSkills } from './search.js'
 import {
@@ -306,7 +306,7 @@ export function createTools(deps) {
   const submit = {
     name: 'skill_candidate_submit',
     description:
-      'Propose a reusable skill distilled from THIS conversation. The submission is checked for real evidence and then queued for human approval; it does not write anything yet. Approval replays the exact queued payload to disk, so what you submit is what lands. Use it when you found a procedure worth repeating, especially when you hit a dead end and then found the working path. For a small fix to a skill you already own, prefer operation "patch" with oldText/newText over a full rewrite. Do not use it for one-off answers, and do not propose a skill that duplicates one already in the catalog.',
+      'Propose a reusable skill distilled from THIS conversation. The submission is checked for real evidence and then queued for human approval; it does not write anything yet. Approval replays the exact queued payload to disk, so what you submit is what lands. Use it when you found a procedure worth repeating, especially when you hit a dead end and then found the working path. For a small fix to a skill you already own, prefer operation "patch" with oldText/newText over a full rewrite, and read its current SKILL.md first — an unread full rewrite is rejected. Do not use it for one-off answers, and do not propose a skill that duplicates one already in the catalog.',
     parameters: submitParameters(),
     output: {
       schema: { type: 'object' },
@@ -482,7 +482,12 @@ export function createTools(deps) {
         try {
           finalBody = applyPatchedText(existing.body ?? '', oldText, newText)
         } catch (error) {
-          return { ok: false, code: 'patch-mismatch', error: error?.message ?? String(error) }
+          // A mismatched anchor usually means the model is patching from memory
+          // of an older version. Point it at the file it must read first.
+          const guidance = typeof deps.hasReadSkill === 'function' && deps.hasReadSkill(agent, name) !== true
+            ? ` Read the current SKILL.md at ${existing.path} first (load it with the skill tool), then anchor oldText against what is actually there.`
+            : ''
+          return { ok: false, code: 'patch-mismatch', error: `${error?.message ?? String(error)}${guidance}` }
         }
         if (finalBody.trim() !== body.trim()) {
           return {
@@ -495,6 +500,35 @@ export function createTools(deps) {
           return { ok: false, code: 'long-body', error: `The patched body is ${finalBody.length} characters; the limit is ${MAX_BODY_CHARS}.` }
         }
       }
+
+      // Read-before-write: a full rewrite of an owned skill this session has
+      // never read is a blind overwrite — the model is replacing bytes it has
+      // not seen, and whatever another session added since is silently lost.
+      // A session that authored the current bytes (its own approved submit or
+      // auto-write) counts as having read them; the approval-time staleness
+      // re-check still catches any base that moved afterwards. The guard is
+      // only armed when the wiring supplies the reader tracker, so a harness
+      // that injects minimal deps keeps the plain submit contract.
+      if (revision !== undefined && operation !== 'patch'
+        && typeof deps.hasReadSkill === 'function' && deps.hasReadSkill(agent, name) !== true) {
+        return {
+          ok: false,
+          code: 'read-first',
+          error: `Read the current SKILL.md for "${name}" before rewriting it: load it with the skill tool or read ${existing.path}, then resubmit. For a small fix, prefer operation "patch" with oldText/newText over a full rewrite.`
+        }
+      }
+
+      // Cross-session corroboration, computed once here and persisted on the
+      // row so approval can read it without rescanning. Advisory only: the
+      // scan never blocks or refuses a submit, and a failure leaves no record.
+      const crossSessionEvidence = await evaluateCrossSessionEvidence({
+        name,
+        description,
+        whenToUse: typeof args?.whenToUse === 'string' && args.whenToUse.trim().length > 0
+          ? args.whenToUse.trim()
+          : (revision === undefined ? undefined : existing.whenToUse),
+        sourceSession: sessionId
+      }).catch(() => undefined)
 
       const now = new Date().toISOString()
       const record = {
@@ -519,6 +553,11 @@ export function createTools(deps) {
         workspace: deps.workspaceFor(agent),
         createdAt: now,
         source: 'model',
+        // Which channel produced this proposal: the model's own initiative,
+        // the panel's propose button, or the background aux review. Persisted
+        // so the queue can show where a row came from after a refresh.
+        sourceKind: deps.sourceKindFor?.(agent) ?? 'foreground',
+        ...(crossSessionEvidence === undefined ? {} : { crossSessionEvidence }),
         // The approval state machine lives on the row, not in client memory:
         // a refresh must show the same stage the last writer left.
         stage: 'pending'
@@ -547,7 +586,7 @@ export function createTools(deps) {
         const state = revision === undefined
           ? {
               id: record.id,
-              stage: 'unverified',
+              stage: crossSessionEvidence?.suggestedInitialStage === 'active' ? 'active' : 'unverified',
               created: now,
               uses: 0,
               helpful: 0,
@@ -586,6 +625,9 @@ export function createTools(deps) {
             }
         const path = join(root, name, SKILL_FILE)
         await deps.writeSkill({ path, name, description: record.description, body: record.body, whenToUse: record.whenToUse, state: stateToFrontmatter(state) })
+        // The session just authored these exact bytes: a later revision in the
+        // same session starts from known content, not a blind overwrite.
+        deps.markSkillRead?.(agent, name)
         await deps.store.record({ at: now, actor: 'agent', action: revision === undefined ? 'create' : 'revise', skill: name, sessionId, evidence: record.evidence.length })
         deps.notifyChange?.()
         log(`tools: auto-wrote ${name} (${gate.survived.length} quotes, ${record.kind})`)

@@ -1067,6 +1067,27 @@ into the composer or the transcript), three governance switches (置顶 / 降权
 **撤销上次变更** for an owned skill with a ledger entry. `Esc` closes and returns
 focus to the pill that opened it; a click outside closes it too.
 
+**Archive it, and clean up (v2 Phase 2).** An owned, unlocked skill can be
+archived from the popover: **归档** arms into
+「确认归档（移入 .archive/，可恢复）」 and disarms by itself after 2.5s; confirming
+posts `POST /skills/archive { name }`, invalidates the `/skills` cache and re-reads,
+and says where the skill went. An external or locked skill gets a disabled button
+whose `title` says why, because neither is this plugin's to move. The
+技能与 MCP card head carries a **归档** entry (`data-action="open-archive"`,
+icon-only in a narrow column) that opens **技能归档与治理** — the only place that
+reads the governance half of `/skills`, and only when opened. That dialog shows
+the curator counts and the last sweep, offers a deterministic **预览清理（dry-run）**
+and a two-step **执行清理** (`POST /skills/curator-run`, no model call either way),
+and lists the archive box with a **恢复** button per row
+(`POST /skills/restore`, re-entrancy guarded, and a refused restore keeps its row).
+
+**Where a candidate came from, and whether it holds elsewhere (v2 Phase 2).** The
+review dialog tags each candidate with its source (自动复盘 / 主动沉淀 / 对话提炼)
+and leads the 证据 tab with a cross-session card: what the gate concluded
+(证实 / 相关 / 矛盾 / 仅当前会话 / 未检索到), how many historical sessions were
+scanned, and up to five excerpts with an outcome badge. Excerpts from other
+conversations are drawn as React text nodes like everything else in this file.
+
 **Terms.** The review entry's tooltip says 技能候选 and the shortcut strip says
 快捷方式建议, so "建议" no longer names two different things.
 

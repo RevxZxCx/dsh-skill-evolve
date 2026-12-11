@@ -1165,10 +1165,17 @@ try {
   const turnRoot = await makeTempRoot('skill-evolve-turn-')
   process.env.DSH_HOME = turnRoot
   const turnHost = fakeHost()
-  apply(turnHost.ctx, Config({ mode: 'suggest' }))
+  // One tool call per turn keeps the activity trigger (10 iterations) below its
+  // threshold, so this fixture tests the turn cadence alone; the activity path
+  // has its own fixture below.
+  apply(turnHost.ctx, Config({ mode: 'suggest', reflectionMinToolCalls: 1 }))
   const turnAgent = fakeAgent('session-turn', 'F:/p2')
   turnHost.agents.set(turnAgent.id, turnAgent)
   const turnHint = () => turnHost.contexts.get('skill-evolve:hint').text({ agent: turnAgent })
+  // The checkpoint handler awaits the aux gate before publishing the hint, so a
+  // synchronous assertion right after turn/end sees the pre-publish state. Four
+  // microtask turns are enough for the no-route path; no timers are involved.
+  const settleReflection = async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve() }
 
   /** Emit one human message plus `calls` tool calls. */
   const humanTurn = (calls) => {
@@ -1179,37 +1186,39 @@ try {
       turnHost.emit('session/event', turnAgent.session, toolCall('bash', `turn_${i}_${Math.random()}`))
     }
   }
-  const endTurn = (kind = 'completed') => {
+  const endTurn = async (kind = 'completed') => {
     turnHost.emit('session/event', turnAgent.session, {
       type: 'turn/end', seq: 2, time: Date.now(), data: { turn: 1, reason: { kind } }
     })
+    await settleReflection()
   }
 
   check('the turn hint starts empty', turnHint() === '')
 
-  // Host-injected messages must not advance the cadence.
+  // Host-injected messages must not advance the cadence. They carry no tool
+  // calls either: a runtime-context snapshot is not work, and letting it feed the
+  // activity counter would let host chatter trigger a reflection on its own.
   for (let i = 0; i < 6; i += 1) {
     turnHost.emit('session/event', turnAgent.session, {
       type: 'user/message', seq: 1, data: { source: { kind: 'runtime-context' } }
     })
-    turnHost.emit('session/event', turnAgent.session, toolCall('bash', `inj_${i}`))
   }
-  endTurn()
+  await endTurn()
   check('host-injected messages do not fire a reflection', turnHint() === '')
 
-  // One real turn with plenty of work: still under cadence 3.
-  humanTurn(5)
-  endTurn()
+  // One real turn with substance: still under cadence 3.
+  humanTurn(1)
+  await endTurn()
   check('one real turn is under the cadence', turnHint() === '')
 
   // An aborted turn is not a moment to ask what was learned.
-  humanTurn(5)
-  endTurn('aborted')
+  humanTurn(1)
+  await endTurn('aborted')
   check('an aborted turn does not fire a reflection', turnHint() === '')
 
   // Third real turn, completed, with substance.
-  humanTurn(5)
-  endTurn()
+  humanTurn(1)
+  await endTurn()
   check('the third real turn fires a reflection', turnHint().includes('[skill-evolve]'))
   check('the reflection asks the three questions', turnHint().includes('Did the person correct me'))
   check('the reflection is not the repetition hint', turnHint().includes('repeated in this conversation') === false)
@@ -1221,23 +1230,110 @@ try {
   // Cadence is measured from the last reflection, not from session start.
   // Cadence doubles after each reflection: 3 turns, then 6.
   for (let i = 0; i < 5; i += 1) {
-    humanTurn(5)
-    endTurn()
+    humanTurn(1)
+    await endTurn()
   }
   check('five turns are not enough for the second checkpoint', turnHint() === '')
-  humanTurn(5)
-  endTurn()
+  humanTurn(1)
+  await endTurn()
   check('six turns fire the second reflection', turnHint().includes('[skill-evolve]'))
   turnHost.emit('session/event', turnAgent.session, toolCall('skill_candidate_list', 'clear_turn2'))
 
   // The per-session budget is 2 by default, so twelve more turns fire nothing.
   for (let t = 0; t < 12; t += 1) {
-    humanTurn(5)
-    endTurn()
+    humanTurn(1)
+    await endTurn()
   }
   check('the reflection budget stops further checkpoints', turnHint() === '')
 
   await rm(turnRoot, { recursive: true, force: true })
+
+  // ---- activity and priority triggers --------------------------------------
+  //
+  // The cadence above is deliberately kept under ten iterations. These fixtures
+  // exercise the other half of the contract: a single long turn can become due on
+  // work alone, and failed or recovered turns are first-class material.
+  {
+    const root = await makeTempRoot('skill-evolve-activity-')
+    process.env.DSH_HOME = root
+    const host = fakeHost()
+    apply(host.ctx, Config({ mode: 'suggest', reflectionMinToolCalls: 1 }))
+    const agent = fakeAgent('session-activity', 'F:/p7')
+    host.agents.set(agent.id, agent)
+    const hint = () => host.contexts.get('skill-evolve:hint').text({ agent })
+    const human = () => host.emit('session/event', agent.session, {
+      type: 'user/message', seq: 1, time: Date.now(), data: { source: { kind: 'user' } }
+    })
+    const end = (kind = 'completed') => host.emit('session/event', agent.session, {
+      type: 'turn/end', seq: 2, time: Date.now(), data: { turn: 1, reason: { kind } }
+    })
+
+    human()
+    for (let i = 0; i < 10; i += 1) host.emit('session/event', agent.session, toolCall('bash', `act_${i}`))
+    end()
+    await settleReflection()
+    check('ten tool iterations trigger a reflection in one turn', hint().includes('[skill-evolve]'), hint().slice(0, 80))
+    // The success log names the turn and call counts; cadence 3 cannot explain a
+    // checkpoint on turn 1, so ten iterations are the only trigger that can.
+    check('the activity trigger fires on turn 1 with ten calls', host.logs.some((line) => line.includes('reflection offered for session-activity after 1 turns (10 tool calls)')), host.logs.slice(-3).join(' | '))
+    host.emit('session/event', agent.session, toolCall('skill_candidate_list', 'clear_activity'))
+
+    // A long but aborted turn is not a moment to ask what was learned, even when
+    // it did enough work to satisfy the activity count.
+    human()
+    for (let i = 0; i < 10; i += 1) host.emit('session/event', agent.session, toolCall('bash', `abort_${i}`))
+    end('aborted')
+    await settleReflection()
+    check('an aborted long turn does not fire on activity alone', hint() === '', hint().slice(0, 80))
+
+    await rm(root, { recursive: true, force: true })
+  }
+
+  {
+    const root = await makeTempRoot('skill-evolve-priority-')
+    process.env.DSH_HOME = root
+    const host = fakeHost()
+    apply(host.ctx, Config({ mode: 'suggest', reflectionMinToolCalls: 1 }))
+    const agent = fakeAgent('session-priority', 'F:/p8')
+    host.agents.set(agent.id, agent)
+    const hint = () => host.contexts.get('skill-evolve:hint').text({ agent })
+    const human = () => host.emit('session/event', agent.session, {
+      type: 'user/message', seq: 1, time: Date.now(), data: { source: { kind: 'user' } }
+    })
+    const call = (id) => host.emit('session/event', agent.session, toolCall('bash', id))
+    const fail = (id) => host.emit('session/event', agent.session, {
+      type: 'tool/result', seq: 3, time: Date.now(), data: { message: { isError: true, callId: id } }
+    })
+    const end = (kind = 'completed') => host.emit('session/event', agent.session, {
+      type: 'turn/end', seq: 4, time: Date.now(), data: { turn: 1, reason: { kind } }
+    })
+
+    // Two failed tools make the checkpoint a priority even with one human turn.
+    human()
+    call('fail_1'); fail('fail_1')
+    call('fail_2'); fail('fail_2')
+    end()
+    await settleReflection()
+    check('two tool errors trigger a priority reflection', hint().includes('[skill-evolve]'), hint().slice(0, 80))
+    check('the error priority fires on turn 1 with two calls', host.logs.some((line) => line.includes('reflection offered for session-priority after 1 turns (2 tool calls)')), host.logs.slice(-3).join(' | '))
+    host.emit('session/event', agent.session, toolCall('skill_candidate_list', 'clear_priority'))
+
+    // A completed turn after a failed one is a recovery, and recovery is the
+    // dead-end-plus-path shape worth capturing.
+    human()
+    call('recover_1')
+    end('error')
+    await settleReflection()
+    check('a failed turn alone does not fire', hint() === '', hint().slice(0, 80))
+    human()
+    call('recover_2')
+    end()
+    await settleReflection()
+    check('recovery after a failed turn triggers a priority reflection', hint().includes('[skill-evolve]'), hint().slice(0, 80))
+    check('the recovery priority fires before the doubled cadence', host.logs.some((line) => line.includes('reflection offered for session-priority after 3 turns')), host.logs.slice(-3).join(' | '))
+
+    await rm(root, { recursive: true, force: true })
+  }
 
   // ---- a reflection holds the channel ---------------------------------------
   //
@@ -1259,7 +1355,7 @@ try {
   const holdRoot = await makeTempRoot('skill-evolve-hold-')
   process.env.DSH_HOME = holdRoot
   const holdHost = fakeHost()
-  apply(holdHost.ctx, Config({ mode: 'suggest', reflectionHoldSteps: 8 }))
+  apply(holdHost.ctx, Config({ mode: 'suggest', reflectionHoldSteps: 8, reflectionMinToolCalls: 1 }))
   const holdAgent = fakeAgent('session-hold', 'F:/p3')
   holdHost.agents.set(holdAgent.id, holdAgent)
   const holdHint = () => holdHost.contexts.get('skill-evolve:hint').text({ agent: holdAgent })
@@ -1278,18 +1374,20 @@ try {
     }
   }
 
-  // Reach the first reflection (cadence 3, five calls per turn).
+  // Reach the first reflection (cadence 3, one call per turn keeps the
+  // activity trigger out of the picture).
   for (let t = 0; t < 3; t += 1) {
     holdHost.emit('session/event', holdAgent.session, {
       type: 'user/message', seq: 1, time: Date.now(), data: { source: { kind: 'user' } }
     })
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 1; i += 1) {
       holdHost.emit('session/event', holdAgent.session, toolCall('bash', `hold_${t}_${i}`))
     }
     holdHost.emit('session/event', holdAgent.session, {
       type: 'turn/end', seq: 2, time: Date.now(), data: { turn: t + 1, reason: { kind: 'completed' } }
     })
   }
+  await settleReflection()
   check('the hold fixture reaches a reflection', holdHint().includes('[skill-evolve]'))
 
   // Now a repeated procedure arrives while the reflection is still fresh.
@@ -1336,7 +1434,7 @@ try {
     const root = await makeTempRoot('skill-evolve-drop-')
     process.env.DSH_HOME = root
     const host = fakeHost()
-    apply(host.ctx, Config({ mode: 'suggest', reflectionHoldSteps: 8 }))
+    apply(host.ctx, Config({ mode: 'suggest', reflectionHoldSteps: 8, reflectionMinToolCalls: 1 }))
     const agent = fakeAgent('session-drop', 'F:/p4')
     host.agents.set(agent.id, agent)
     const text = () => host.contexts.get('skill-evolve:hint').text({ agent })
@@ -1348,11 +1446,12 @@ try {
       host.emit('session/event', agent.session, {
         type: 'user/message', seq: 1, time: Date.now(), data: { source: { kind: 'user' } }
       })
-      for (let i = 0; i < 5; i += 1) host.emit('session/event', agent.session, toolCall('bash', `drop_${t}_${i}`))
+      for (let i = 0; i < 1; i += 1) host.emit('session/event', agent.session, toolCall('bash', `drop_${t}_${i}`))
       host.emit('session/event', agent.session, {
         type: 'turn/end', seq: 2, time: Date.now(), data: { turn: t + 1, reason: { kind: 'completed' } }
       })
     }
+    await settleReflection()
     check('the drop fixture reaches a reflection', text().includes('[skill-evolve]'))
 
     for (const [index, name] of ['read', 'edit', 'grep', 'read', 'edit', 'grep'].entries()) {
@@ -1383,7 +1482,9 @@ try {
     const root = await makeTempRoot('skill-evolve-rehold-')
     process.env.DSH_HOME = root
     const host = fakeHost()
-    apply(host.ctx, Config({ mode: 'suggest', reflectionHoldSteps: 8 }))
+    // Zero tool calls per turn after the repeat keeps the detector from finding
+    // the same procedure again; the doubled cadence is then the only trigger.
+    apply(host.ctx, Config({ mode: 'suggest', reflectionHoldSteps: 8, reflectionMinToolCalls: 0 }))
     const agent = fakeAgent('session-rehold', 'F:/p5')
     host.agents.set(agent.id, agent)
     const text = () => host.contexts.get('skill-evolve:hint').text({ agent })
@@ -1397,7 +1498,8 @@ try {
       })
     }
 
-    turn(1, 5); turn(2, 5); turn(3, 5)
+    turn(1, 1); turn(2, 1); turn(3, 1)
+    await settleReflection()
     check('the first reflection publishes', host.logs.some((line) => line.includes('reflection offered')), host.logs.slice(-2).join(' | '))
 
     for (const [index, name] of ['read', 'edit', 'grep', 'read', 'edit', 'grep'].entries()) {
@@ -1407,7 +1509,10 @@ try {
 
     // Enough turns to pass the pacer's doubled back-off and fire a second
     // reflection, which takes the channel while the deferral is still pending.
-    for (let t = 4; t <= 10; t += 1) turn(t, 5)
+    for (let t = 4; t <= 10; t += 1) {
+      turn(t, 0)
+      await settleReflection()
+    }
     check('a second reflection publishes', host.logs.filter((line) => line.includes('reflection offered')).length === 2, host.logs.filter((line) => line.includes('reflection offered')).join(' | '))
 
     // Walk past the second hold. The stale deferral must not come back.
@@ -1439,7 +1544,7 @@ try {
     const root = await makeTempRoot('skill-evolve-keep-')
     process.env.DSH_HOME = root
     const host = fakeHost()
-    apply(host.ctx, Config({ mode: 'suggest', reflectionHoldSteps: 8 }))
+    apply(host.ctx, Config({ mode: 'suggest', reflectionHoldSteps: 8, reflectionMinToolCalls: 1 }))
     const agent = fakeAgent('session-keep', 'F:/p6')
     host.agents.set(agent.id, agent)
     const text = () => host.contexts.get('skill-evolve:hint').text({ agent })
@@ -1462,7 +1567,8 @@ try {
       host.emit('session/event', agent.session, { type: 'assistant/message', seq: 9, time: Date.now(), data: { turn: 1, step: 1 } })
     }
 
-    turn(1, 5); turn(2, 5); turn(3, 5)
+    turn(1, 1); turn(2, 1); turn(3, 1)
+    await settleReflection()
     check('the keep fixture reaches a reflection', host.logs.some((line) => line.includes('reflection offered')), host.logs.slice(-2).join(' | '))
 
     for (const [index, name] of ['read', 'edit', 'grep', 'read', 'edit', 'grep'].entries()) {
@@ -1472,7 +1578,8 @@ try {
 
     // Turn 4 ends well before the pacer's doubled back-off (6) is satisfied, so
     // nothing publishes and the deferral must survive.
-    turn(4, 5)
+    turn(4, 1)
+    await settleReflection()
     check('a turn that publishes nothing does not publish the deferral', host.logs.some((line) => line.includes('deferred hint published')) === false, host.logs.slice(-2).join(' | '))
 
     for (let i = 0; i < 8; i += 1) step()

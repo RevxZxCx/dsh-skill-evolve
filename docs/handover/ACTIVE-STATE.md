@@ -13,6 +13,7 @@
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
+| [`2026-12-12-skill-evolve-v2-phase2.md`](../tasks/2026-12-12-skill-evolve-v2-phase2.md) | in_progress | Step 2/10（U1–U9 审查 2 P1 + 8 P2 已收敛；QA 2 项 P2 + 10 项回归完成；D1/D2 delta 切片已产出，待复核后进入阶段 3 真机） | project-manager | 实施 skill-evolve v2 Phase 2：活动量与失败优先复盘、跨会话证据闸门、确定性可恢复归档与 verify-live 修复 |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
 
 ## 3. 待闭环真机验收 / 阻塞项

@@ -267,6 +267,14 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - **严格按需**：只有点开浮层才 `GET /api/ui-evolve/skills`，30s 客户端缓存，写操作后立即失效；**平时零请求，`/panel` 零新增字段**（`docs/28` §4 第 8 条）。
 - 内容：所有权徽标（自进化/外部）+ `stage` / `maturity` 徽标 + 描述 + `modelInvocable` + `paths` 触发胶囊 + `uses/views/patches`、`helpful/harmful`、`confidence`；底部 👍/👎（`aria-pressed` + `title`）、👎 展开 3 个预设原因 chip + 可选备注（**全部留在浮层内，不写输入框、不进对话流**）、置顶/降权/锁定三个治理开关（乐观更新 + 失败回滚，`POST /skills/rank`）、自有技能且 `recentLedger` 非空时的「撤销上次变更」（二次确认 → `POST /skills/rollback`）。`Esc` 关闭并把焦点还给触发胶囊，点击外部关闭。
 
+**技能自进化 v2 Phase 2 增量（`docs/45` §4.2 冻结契约）**
+
+- **候选来源徽标**：候选列表行与详情头部的 `.dsse-src-badge`（`aux-review`→「自动复盘」、`panel`→「主动沉淀」、`foreground`→「对话提炼」；字段缺失时不渲染）。只加文字与描边，不动行高。
+- **跨会话验证卡片**：详情「证据」页签顶部固定一张 `.dsse-xev`，先答「这条经验在别的会话里站不站得住」，再列当前会话引文（现有 `.dsse-ev-list` 结构不变）。`verdict` 五态文案固定：`strong`→「跨 N 个历史会话证实」、`moderate`→「发现 N 个相关历史会话」、`contradicted`→「发现 N 处历史矛盾（请谨慎审阅）」、`single-session`→「仅当前会话提炼」、`unavailable`/缺失→「未检索到其他历史会话」；`snippets` 最多 5 条，每条带 `outcome` 徽标 + 120 字符截断摘要。跨会话片段是**别人会话**的内容，同样禁止 `innerHTML`，一律 React 文本节点。
+- **技能浮层「归档」**：只对 `owned === true && locked !== true` 渲染可点按钮；外部技能或已锁定技能渲染禁用按钮并用 `title` 说明原因（外部技能不归本插件管理 / 已锁定需先解锁）。二次确认：文案「归档」→「确认归档（移入 .archive/，可恢复）」，**2.5s 自动复位**，确认后 `POST /skills/archive { name }`；成功后失效 `/skills` 缓存并重读（归档技能会离开活跃列表，必须以服务端为准），内联提示「已归档到 `.archive/`，可在归档箱恢复」。
+- **「技能与 MCP」卡头归档入口**：`.dsse-archive-open`（`data-action="open-archive"`，`title`/`aria-label` = 「已归档技能与清理治理」），与折叠开关并排放在 `.dsse-card-actions` 里；`data-narrow="true"` 时隐藏文字只留图标，保住 178px 净宽。**卡头本身不发任何请求**，只有点开弹窗才 `loadSkillsMeta({ force: true })`。
+- **「技能归档与治理」弹窗**：复用候选审核弹窗的 `Modal` 容器（`Esc` 关闭 + 焦点归还，祖先链零 containment）。顶部概览条画 Curator 计数（`active`/`stale`/`archived`/`pinned`/`locked`）与上次巡检时间（无则「尚未运行，首跑将延迟保护」）；治理操作栏是**纯确定性、零模型调用**的：「预览清理（dry-run）」→ `POST /skills/curator-run { dryRun: true }` 行内列出拟标陈旧 / 拟归档 / 受保护豁免，并明写「仅预览，未修改磁盘」；「执行清理」二次确认后 `{ dryRun: false }`，执行后失效缓存、重读列表并汇报本次归档数。已归档列表空态文案固定：「暂无已归档技能（仅本插件自进化技能在长期未用后移入 `.archive/`，手写/置顶/锁定技能永久豁免）」；每行 `name`/`description`/归档时间与原因/历史 `uses` + 「恢复」按钮（`pendingIds` 防重入 + `finally` 解锁，`POST /skills/restore { name }`；撞名等失败只显示后端错误文案，**不删行**）。
+
 ---
 
 ## 5 · 新增卡片部件的设计思路与落地模板

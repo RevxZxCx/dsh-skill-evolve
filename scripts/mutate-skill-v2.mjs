@@ -28,6 +28,10 @@ const TOOLS = path.join(repo, 'packages', 'skill-evolve', 'lib', 'tools.js')
 const CATALOG = path.join(repo, 'packages', 'skill-evolve', 'lib', 'catalog.js')
 const STORE = path.join(repo, 'packages', 'core', 'lib', 'store.js')
 const LEDGER = path.join(repo, 'packages', 'core', 'lib', 'skill-ledger.js')
+const XSESSION = path.join(repo, 'packages', 'core', 'lib', 'cross-session-evidence.js')
+const AUX = path.join(repo, 'packages', 'skill-evolve', 'lib', 'aux-review.js')
+const CURATOR = path.join(repo, 'packages', 'skill-evolve', 'lib', 'curator.js')
+const API = path.join(repo, 'packages', 'ui-evolve', 'lib', 'api.js')
 
 const MUTATIONS = [
   {
@@ -81,6 +85,77 @@ const MUTATIONS = [
     from: "  return [...pending, ...queue.filter((entry) => (entry.stage ?? 'pending') !== 'pending')]",
     to: '  return queue',
     suites: [SUITE]
+  },
+  // ---------------------------------------------------------------- Phase 2 --
+  {
+    name: 'the aux daily cap never closes',
+    file: AUX,
+    from: "    if (this.todayCount >= MAX_AUX_REVIEWS_PER_DAY) return 'daily-cap'",
+    to: "    if (false) return 'daily-cap'",
+    suites: ['test/aux-review.test.mjs']
+  },
+  {
+    name: 'the aux cooldown never holds',
+    file: AUX,
+    from: "    if (now - this.lastRunAt < AUX_REVIEW_COOLDOWN_MS) return 'cooldown'",
+    to: "    if (false) return 'cooldown'",
+    suites: ['test/aux-review.test.mjs']
+  },
+  {
+    name: 'the proposing session is scanned as evidence',
+    file: XSESSION,
+    from: "    if (candidate.sessionId === source || candidate.sessionId.replace(/^session-/, '') === sourceBare) continue",
+    to: '    if (false) continue',
+    suites: ['test/cross-session-evidence.test.mjs']
+  },
+  {
+    name: 'the scan ignores its session cap',
+    file: XSESSION,
+    from: '  for (const candidate of candidates.slice(0, MAX_SESSIONS_SCAN)) {',
+    to: '  for (const candidate of candidates) {',
+    suites: ['test/cross-session-evidence.test.mjs']
+  },
+  {
+    name: 'the curator sweeps on first install',
+    file: CURATOR,
+    from: "    if (nowMs - this.#lastRunAtMs < INTERVAL_MS) return { ran: false, reason: 'not-due' }",
+    to: "    if (false) return { ran: false, reason: 'not-due' }",
+    suites: ['test/curator.test.mjs']
+  },
+  {
+    name: 'a young zero-use skill loses its grace',
+    file: CURATOR,
+    from: "  if (uses === 0 && age < STALE_AFTER_DAYS) return { action: 'skip', reason: 'young' }",
+    to: "  if (false) return { action: 'skip', reason: 'young' }",
+    suites: ['test/curator.test.mjs']
+  },
+  {
+    name: 'a locked skill can be archived',
+    file: CURATOR,
+    from: '      if (row.locked === true) return { ok: false, code: \'locked\', error: `"${name}" is locked; unlock it before archiving` }',
+    to: '      if (false) return { ok: false, code: \'locked\', error: \'locked\' }',
+    suites: ['test/curator.test.mjs']
+  },
+  {
+    name: 'restore overwrites a live name',
+    file: CURATOR,
+    from: '      if (await exists(destDir)) return { ok: false, code: \'conflict\', error: `a live "${name}" already exists; refusing to overwrite it` }',
+    to: '      if (false) return { ok: false, code: \'conflict\', error: \'conflict\' }',
+    suites: ['test/curator.test.mjs']
+  },
+  {
+    name: 'a blind full rewrite is allowed',
+    file: TOOLS,
+    from: "      if (revision !== undefined && operation !== 'patch'\n        && typeof deps.hasReadSkill === 'function' && deps.hasReadSkill(agent, name) !== true) {",
+    to: '      if (false) {',
+    suites: ['test/aux-review.test.mjs']
+  },
+  {
+    name: 'the skill action resolves prototype members',
+    file: API,
+    from: '        const dependency = Object.hasOwn(SKILL_WRITE_ACTIONS, action) ? SKILL_WRITE_ACTIONS[action] : undefined',
+    to: '        const dependency = SKILL_WRITE_ACTIONS[action]',
+    suites: ['test/api.test.mjs']
   }
 ]
 
@@ -99,16 +174,20 @@ function run(suites) {
 }
 
 const originals = new Map()
-for (const file of [INDEX, TOOLS, CATALOG, STORE, LEDGER]) originals.set(file, readFileSync(file, 'utf8'))
+for (const file of [INDEX, TOOLS, CATALOG, STORE, LEDGER, XSESSION, AUX, CURATOR, API]) originals.set(file, readFileSync(file, 'utf8'))
 
 {
-  const baseline = run([SUITE])
+  // Every suite this script can kill must be green before the first mutation.
+  // A baseline that only ran skill-v2 would report a typo'd or already-red
+  // suite as KILLED on the first mutation and prove nothing about the others.
+  const suites = [...new Set(MUTATIONS.flatMap((mutation) => mutation.suites))]
+  const baseline = run(suites)
   if (!baseline.ok) {
-    console.error('BASELINE FAILED — the suite must pass before mutations mean anything')
+    console.error('BASELINE FAILED — the suites must pass before mutations mean anything')
     console.error(baseline.text.split('\n').filter((line) => line.includes('FAIL')).slice(0, 10).join('\n'))
     process.exit(1)
   }
-  console.log('baseline: skill-v2 suite passes')
+  console.log(`baseline: ${suites.length} suites pass (${suites.join(', ')})`)
 }
 
 let killed = 0

@@ -51,6 +51,11 @@ export { appendLedger, procedureSignature, Store } from './store.js'
 
 export { SkillLedger } from './skill-ledger.js'
 
+// Cross-session corroboration for a proposal: a read-only, budget-capped scan
+// of the host's transcripts. Lives here (not in skill-evolve) because the
+// panel's candidate projection and the submit path both read its output.
+export { evaluateCrossSessionEvidence, extractEvidenceKeywords, MAX_SESSIONS_SCAN } from './cross-session-evidence.js'
+
 // The host's own rule for what counts as "a skill was loaded". Shared rather
 // than copied: the detector counts these loads and the panel lists them, and two
 // copies of the parse would eventually disagree about the same event.

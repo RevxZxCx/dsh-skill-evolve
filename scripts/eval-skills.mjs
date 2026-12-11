@@ -26,15 +26,34 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   SkillLedger,
+  Store,
   decayedFeedback,
   effectiveScore,
   evaluateStaleness,
   invertBody,
+  renderSkillFile,
   scoreImplicitOutcome,
 } from '../packages/core/lib/index.js'
+import { evaluateCrossSessionEvidence } from '../packages/core/lib/cross-session-evidence.js'
 import { terms, searchSkills } from '../packages/skill-evolve/lib/search.js'
 import { catalogEntriesKey, shrinkCatalog } from '../packages/skill-evolve/lib/catalog.js'
 import { matchPathRules, touchedPathsOf } from '../packages/skill-evolve/lib/path-rules.js'
+import { ReflectionPacer } from '../packages/skill-evolve/lib/reflection.js'
+import {
+  AUX_REVIEW_COOLDOWN_MS,
+  AUX_REVIEW_TIMEOUT_MS,
+  AuxReviewer,
+  MAX_AUX_INPUT_CHARS,
+  MAX_AUX_REVIEWS_PER_DAY,
+  digestHistory,
+} from '../packages/skill-evolve/lib/aux-review.js'
+import {
+  ARCHIVE_AFTER_DAYS,
+  CURATOR_INTERVAL_HOURS,
+  Curator,
+  STALE_AFTER_DAYS,
+  decideCuratorAction,
+} from '../packages/skill-evolve/lib/curator.js'
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)))
 const FIXTURES = join(repo, 'test', 'fixtures', 'skill-evolve')
@@ -57,6 +76,7 @@ const queries = await fixture('queries.json')
 const funnel = await fixture('funnel.json')
 const outcomes = await fixture('outcomes.json')
 const paths = await fixture('paths.json')
+const phase2 = await fixture('phase2.json')
 
 const skills = [
   ...corpus.targets.map((skill) => ({ ...skill, source: 'user' })),
@@ -278,6 +298,130 @@ const skillsService = {
     }
     const untouched = (await readFile(file, 'utf8')) === 'four\n' && code === 'blob-missing'
     metric('ledger fail-closed on missing blob', code, '= blob-missing', untouched)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
+// 11 ------------------------------------------- Phase 2 triggers + aux gates --
+{
+  const pacer = new ReflectionPacer({ cadence: 100, minToolCalls: 1, maxPerSession: 2 })
+  pacer.countHumanMessage('eval')
+  for (let index = 0; index < phase2.trigger.toolIterations; index += 1) pacer.countToolCall('eval')
+  pacer.noteTurnEnd('eval', 'completed')
+  const activity = pacer.evaluate('eval', { extended: true, turnKind: 'completed' })
+  metric('activity trigger at ten tool iterations', activity.due === true && activity.reason.includes('tool iterations'), '= true', activity.due, activity.reason)
+
+  const failedPacer = new ReflectionPacer({ cadence: 100, minToolCalls: 1, maxPerSession: 2 })
+  failedPacer.countHumanMessage('eval')
+  failedPacer.countToolCall('eval')
+  for (let index = 0; index < phase2.trigger.toolErrors; index += 1) failedPacer.countToolError('eval')
+  failedPacer.noteTurnEnd('eval', 'completed')
+  const priority = failedPacer.evaluate('eval', { extended: true, turnKind: 'completed' })
+  metric('failure priority at two tool errors', priority.due === true && priority.reason.includes('tool errors'), '= true', priority.due, priority.reason)
+
+  const gates = MAX_AUX_REVIEWS_PER_DAY === phase2.aux.dailyCap
+    && AUX_REVIEW_COOLDOWN_MS === 600_000
+    && AUX_REVIEW_TIMEOUT_MS === 20_000
+    && MAX_AUX_INPUT_CHARS === phase2.aux.maxInputChars
+  metric('aux hard-gate constants', gates, '= true', gates)
+  const reviewer = new AuxReviewer({
+    config: { mode: 'suggest' }, store: null, service: () => undefined,
+    eventsFor: () => [], sessionIdFor: () => 'eval', workspaceFor: () => '',
+    skillRootFor: () => '', now: () => NOW.getTime(), log: () => {},
+  })
+  reviewer.gate()
+  reviewer.todayCount = phase2.aux.dailyCap
+  const daily = reviewer.gate()
+  reviewer.todayCount = 0
+  reviewer.lastRunAt = NOW.getTime() - 1
+  const cooled = reviewer.gate()
+  metric('aux daily cap and cooldown close', daily === 'daily-cap' && cooled === 'cooldown', '= daily-cap / cooldown', daily === 'daily-cap' && cooled === 'cooldown', `${daily} / ${cooled}`)
+  const longEvents = Array.from({ length: 30 }, (_, index) => ({
+    type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: `message ${index} ${'z'.repeat(800)}` }] },
+  }))
+  const bounded = digestHistory(longEvents).length <= MAX_AUX_INPUT_CHARS
+  metric('aux history input is bounded', bounded, '≤ 12000', bounded)
+}
+
+// 12 ----------------------------------------- cross-session evidence gate --
+{
+  const strongDir = await mkdtemp(join(tmpdir(), 'eval-xs-strong-'))
+  const contradictedDir = await mkdtemp(join(tmpdir(), 'eval-xs-contra-'))
+  const line = (id, text, kind = 'completed') => [
+    { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text }] } },
+    { type: 'turn/end', data: { reason: { kind } } },
+  ].map((event) => JSON.stringify(event)).join('\n')
+  const proposal = { name: 'pdf-tools', description: 'pdf table extraction' }
+  try {
+    const [a, b, c] = phase2.crossSessions
+    await writeFile(join(strongDir, `${a.id}.jsonl`), line(a.id, a.text, a.kind), 'utf8')
+    await writeFile(join(strongDir, `${b.id}.jsonl`), line(b.id, b.text, b.kind), 'utf8')
+    await writeFile(join(contradictedDir, `${b.id}.jsonl`), line(b.id, b.text, b.kind), 'utf8')
+    await writeFile(join(contradictedDir, `${c.id}.jsonl`), line(c.id, c.text, c.kind), 'utf8')
+    const strong = await evaluateCrossSessionEvidence({ ...proposal, sourceSession: 'session-source', sessionsDir: strongDir, now: NOW })
+    const contradicted = await evaluateCrossSessionEvidence({ ...proposal, sourceSession: 'session-source', sessionsDir: contradictedDir, now: NOW })
+    const missing = await evaluateCrossSessionEvidence({ ...proposal, sourceSession: 'session-source', sessionsDir: join(tmpdir(), 'eval-xs-missing-xyz'), now: NOW })
+    metric('cross-session verdict strong', strong.verdict === 'strong' && strong.supportingSessions === 2, '= strong', strong.verdict === 'strong', `${strong.supportingSessions} support`)
+    metric('cross-session verdict contradicted', contradicted.verdict === 'contradicted', '= contradicted', contradicted.verdict === 'contradicted', `${contradicted.contradictingSessions} contradict`)
+    metric('cross-session verdict unavailable', missing.verdict === 'unavailable', '= unavailable', missing.verdict === 'unavailable')
+    const excluded = strong.snippets.every((row) => row.sessionId !== 'session-source')
+    metric('cross-session source exclusion', excluded, '= true', excluded)
+  } finally {
+    await rm(strongDir, { recursive: true, force: true })
+    await rm(contradictedDir, { recursive: true, force: true })
+  }
+}
+
+// 13 ---------------------------------------------- curator thresholds + auto --
+{
+  let accurate = true
+  for (const row of phase2.curator) {
+    const age = new Date(NOW.getTime() - row.ageDays * DAY_MS).toISOString()
+    const decision = decideCuratorAction({
+      state: { uses: row.uses, created: age, ...(row.lastActivity === true ? { lastActivityAt: age } : {}) },
+      firstSeenAt: age,
+      now: NOW,
+    })
+    if (decision.action !== row.expect && decision.reason !== row.expect) accurate = false
+  }
+  metric('curator decision matrix', accurate, '= fixture', accurate)
+  metric('curator interval is 168h', CURATOR_INTERVAL_HOURS === 168, '= 168', CURATOR_INTERVAL_HOURS === 168, `${STALE_AFTER_DAYS}/${ARCHIVE_AFTER_DAYS}d`)
+
+  const root = await mkdtemp(join(tmpdir(), 'eval-curator-'))
+  const skillRoot = join(root, 'skills')
+  await mkdir(skillRoot, { recursive: true })
+  const store = new Store({ root })
+  const ledger = new SkillLedger({ root })
+  const writeSkill = async (input) => {
+    await mkdir(dirname(input.path), { recursive: true })
+    await writeFile(input.path, renderSkillFile({ name: input.name, description: input.description, body: input.body, state: input.state }), 'utf8')
+  }
+  const clock = { now: NOW.getTime() }
+  const curator = new Curator({ store, skillLedger: ledger, skillRoot, writeSkill, now: () => new Date(clock.now) })
+  try {
+    await curator.init()
+    const firstRun = await curator.maybeRunAuto()
+    metric('curator first install does not sweep', firstRun.ran === false && firstRun.reason === 'not-due', '= not-due', firstRun.ran === false, firstRun.reason)
+    const old = new Date(NOW.getTime() - 31 * DAY_MS).toISOString()
+    for (const [name, locked] of [['old-eval', false], ['old-locked', true]]) {
+      await mkdir(join(skillRoot, name), { recursive: true })
+      await writeFile(join(skillRoot, name, 'SKILL.md'), renderSkillFile({
+        name, description: `${name} description`, body: 'Body.',
+        state: { 'evolved-stage': 'active', 'evolved-created': old, 'evolved-uses': 0 },
+      }), 'utf8')
+      await store.mutateRegistry(async (registry) => {
+        registry[name] = { name, stage: 'active', created: old, uses: 0, ...(locked ? { locked: true } : {}) }
+        return { registry, result: undefined }
+      })
+    }
+    const sweep = await curator.run({ dryRun: true })
+    metric('curator archives the old and skips the locked', sweep.archived.includes('old-eval') && sweep.skipped.some((row) => row.name === 'old-locked' && row.reason === 'locked'), '= true', sweep.archived.includes('old-eval'), JSON.stringify(sweep.skipped))
+    const real = await curator.archive('old-eval', 'eval')
+    await mkdir(join(skillRoot, 'old-eval'), { recursive: true })
+    await writeFile(join(skillRoot, 'old-eval', 'SKILL.md'), 'live collision\n', 'utf8')
+    const collision = await curator.restore('old-eval')
+    metric('curator restore refuses a live collision', real.ok === true && collision.ok === false && collision.code === 'conflict', '= conflict', collision.code === 'conflict', JSON.stringify(collision))
   } finally {
     await rm(root, { recursive: true, force: true })
   }

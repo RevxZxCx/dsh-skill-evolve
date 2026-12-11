@@ -2085,6 +2085,55 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
 .dsse-qa-agent-propose:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-1px}
 .dsse-qa-agent-propose:disabled{opacity:.55;cursor:default}
 
+/* ---- skill-evolve v2 Phase 2: source badges, cross-session card, archive ---- */
+.dsse-src-badge{display:inline-flex;align-items:center;padding:0 5px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:10px;line-height:1.6;white-space:nowrap}
+.dsse-src-badge[data-kind="aux-review"]{color:var(--dsw-alias-state-business-primary,#2f4bd8);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 32%,transparent)}
+.dsse-src-badge[data-kind="panel"]{color:var(--dsw-alias-label-secondary,#5b6270)}
+
+.dsse-xev{margin:0 0 10px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));border-radius:8px;background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-xev-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dsse-xev-title{font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-xev-verdict{font-size:11px;font-weight:500;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-xev-verdict[data-tone="ok"]{color:var(--dsw-alias-state-success-primary,#1f7a4d)}
+.dsse-xev-verdict[data-tone="danger"]{color:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-xev-verdict[data-tone="muted"]{color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-xev-meta{margin:4px 0 0;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-xev-list{display:grid;gap:4px;margin-top:6px}
+.dsse-xev-item{display:flex;align-items:flex-start;gap:6px;min-width:0}
+.dsse-xev-outcome{flex:0 0 auto;padding:0 5px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:10px;line-height:1.6;white-space:nowrap}
+.dsse-xev-outcome[data-outcome="contradicted"],.dsse-xev-outcome[data-outcome="harmful"]{color:var(--dsw-alias-state-error-primary,#c8322b);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 32%,transparent)}
+.dsse-xev-outcome[data-outcome="supported"],.dsse-xev-outcome[data-outcome="helpful"]{color:var(--dsw-alias-state-success-primary,#1f7a4d);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary,#1f7a4d) 32%,transparent)}
+.dsse-xev-quote{min-width:0;font-size:10.5px;line-height:1.5;color:var(--dsw-alias-label-secondary,#5b6270);overflow-wrap:anywhere}
+
+.dsse-card-actions{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}
+.dsse-archive-open{display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:10.5px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),border-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-archive-open svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-archive-open:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-archive-open:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
+.dsse-monitor[data-narrow="true"] .dsse-archive-label{display:none}
+.dsse-monitor[data-narrow="true"] .dsse-archive-open{padding:0 4px}
+
+.dsse-arch-dialog{width:min(560px,calc(100vw - 32px));max-height:min(520px,calc(100vh - 32px))}
+.dsse-arch{display:flex;flex-direction:column;gap:10px;min-height:0;overflow-y:auto;padding:12px 14px}
+.dsse-arch-overview{display:flex;flex-direction:column;gap:4px}
+.dsse-arch-counts{display:flex;flex-wrap:wrap;gap:6px}
+.dsse-arch-count{padding:1px 7px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-secondary,#5b6270);font-size:10.5px;white-space:nowrap}
+.dsse-arch-meta{margin:0;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-arch-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dsse-arch-hint{font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-arch-preview{padding:8px 10px;border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));border-radius:8px;background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-arch-preview-title{margin:0 0 4px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-arch-preview-line{margin:0;font-size:11px;line-height:1.55;color:var(--dsw-alias-label-primary,#0f1115);overflow-wrap:anywhere}
+.dsse-arch-empty{margin:0;font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-arch-list{display:grid;gap:6px}
+.dsse-arch-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff)}
+.dsse-arch-row-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dsse-arch-name{font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-arch-desc{font-size:10.5px;color:var(--dsw-alias-label-secondary,#5b6270);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-arch-sub{font-size:10px;color:var(--dsw-alias-label-tertiary,#8b92a1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-arch-msg{margin:0;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-arch-msg[data-tone="error"]{color:var(--dsw-alias-state-error-primary,#c8322b)}
+
 `
     let typographyObserver = null
     let typographyContent = null
@@ -8053,6 +8102,7 @@ function openQuickUrl(value) {
                     // a larger box, which is the noise this redesign removes.
                     jsx('span', { className: 'dsse-dot', 'data-kind': dotKind, 'aria-hidden': 'true' }),
                     jsx('span', { className: 'dsse-candidate-name', title: String(row.name), children: row.name }),
+                    sourceKindLabel(row.sourceKind) === '' ? null : jsx('span', { className: 'dsse-src-badge', 'data-kind': String(row.sourceKind), children: sourceKindLabel(row.sourceKind) }),
                     formatShortAge(row.createdAt) === '' ? null : jsx('span', { className: 'dsse-cand-age', children: formatShortAge(row.createdAt) }),
                   ],
                 }),
@@ -8064,6 +8114,83 @@ function openQuickUrl(value) {
             }),
           }),
         }, `cand:${row.id}:${row.name}`)
+      })
+    }
+
+    /**
+     * Where a candidate came from, in the panel's own words.
+     *
+     * @param {unknown} kind - `foreground` / `aux-review` / `panel`.
+     * @returns {string} the label, or '' when the payload carries no source.
+     */
+    function sourceKindLabel(kind) {
+      if (kind === 'aux-review') return '自动复盘'
+      if (kind === 'panel') return '主动沉淀'
+      if (kind === 'foreground') return '对话提炼'
+      return ''
+    }
+
+    /**
+     * One line for what the cross-session evidence gate concluded.
+     *
+     * @param {any} evidence - the `crossSessionEvidence` object.
+     * @returns {{ text: string, tone: 'ok' | 'danger' | 'muted' }} the line.
+     */
+    function crossSessionVerdict(evidence) {
+      const verdict = typeof evidence?.verdict === 'string' ? evidence.verdict : 'unavailable'
+      const supporting = Number.isFinite(evidence?.supportingSessions) ? evidence.supportingSessions : 0
+      const contradicting = Number.isFinite(evidence?.contradictingSessions) ? evidence.contradictingSessions : 0
+      if (verdict === 'strong') return { text: `跨 ${supporting} 个历史会话证实`, tone: 'ok' }
+      if (verdict === 'moderate') return { text: `发现 ${supporting} 个相关历史会话`, tone: 'ok' }
+      if (verdict === 'contradicted') return { text: `发现 ${contradicting} 处历史矛盾（请谨慎审阅）`, tone: 'danger' }
+      if (verdict === 'single-session') return { text: '仅当前会话提炼', tone: 'muted' }
+      return { text: '未检索到其他历史会话', tone: 'muted' }
+    }
+
+    /**
+     * The cross-session verification card that leads the evidence tab.
+     *
+     * Every node is an element with text children; the excerpts are truncated
+     * here rather than trusted, because they come from other conversations.
+     *
+     * @param {any} evidence - the `crossSessionEvidence` object, if any.
+     * @returns {object} the element.
+     */
+    function crossSessionCard(evidence) {
+      const line = crossSessionVerdict(evidence)
+      const snippets = Array.isArray(evidence?.snippets) ? evidence.snippets.slice(0, 5) : []
+      const scanned = Number.isFinite(evidence?.sessionsScanned) ? evidence.sessionsScanned : 0
+      return jsxs('div', {
+        className: 'dsse-xev',
+        children: [
+          jsxs('div', {
+            className: 'dsse-xev-head',
+            children: [
+              jsx('span', { className: 'dsse-xev-title', children: '跨会话验证' }),
+              jsx('span', { className: 'dsse-xev-verdict', 'data-tone': line.tone, children: line.text }),
+            ],
+          }),
+          scanned > 0
+            ? jsx('p', { className: 'dsse-xev-meta', children: `已扫描 ${scanned} 个历史会话` })
+            : null,
+          snippets.length === 0
+            ? null
+            : jsx('div', {
+                className: 'dsse-xev-list',
+                children: snippets.map((entry, index) => {
+                  const excerpt = String(entry?.excerpt ?? '')
+                  const text = excerpt.length > 120 ? `${excerpt.slice(0, 120)}…` : excerpt
+                  const outcome = typeof entry?.outcome === 'string' && entry.outcome !== '' ? entry.outcome : ''
+                  return jsxs('div', {
+                    className: 'dsse-xev-item',
+                    children: [
+                      outcome === '' ? null : jsx('span', { className: 'dsse-xev-outcome', 'data-outcome': outcome, children: outcome }),
+                      jsx('span', { className: 'dsse-xev-quote', children: text }),
+                    ],
+                  }, `xev:${index}`)
+                }),
+              }),
+        ],
       })
     }
 
@@ -8223,21 +8350,27 @@ function openQuickUrl(value) {
         : null
 
       const body = docTab === 'evidence'
-        ? jsx('div', {
+        ? jsxs('div', {
             className: 'dsse-ev-list',
-            children: evidence.length === 0
-              ? jsx('p', { className: 'dsse-empty', children: '没有记录证据。' })
-              : evidence.map((entry, index) => {
-                  const label = ({ user: '用户原话', tool: '工具输出', action: '操作记录', self: '模型自述' })[entry?.class] ?? String(entry?.class ?? '证据')
-                  return jsxs('div', {
-                    className: 'dsse-ev',
-                    'data-cls': String(entry?.class ?? 'tool'),
-                    children: [
-                      jsx('div', { className: 'dsse-ev-src', children: label }),
-                      jsx('blockquote', { className: 'dsse-ev-quote', children: String(entry?.quote ?? '') }),
-                    ],
-                  }, `ev:${row.id}:${index}`)
-                }),
+            children: [
+              // The cross-session gate answers "does this hold outside the
+              // conversation it came from", which is a different question from
+              // the current session's quotes below it.
+              crossSessionCard(row.crossSessionEvidence),
+              evidence.length === 0
+                ? jsx('p', { className: 'dsse-empty', children: '没有记录证据。' }, 'no-evidence')
+                : evidence.map((entry, index) => {
+                    const label = ({ user: '用户原话', tool: '工具输出', action: '操作记录', self: '模型自述' })[entry?.class] ?? String(entry?.class ?? '证据')
+                    return jsxs('div', {
+                      className: 'dsse-ev',
+                      'data-cls': String(entry?.class ?? 'tool'),
+                      children: [
+                        jsx('div', { className: 'dsse-ev-src', children: label }),
+                        jsx('blockquote', { className: 'dsse-ev-quote', children: String(entry?.quote ?? '') }),
+                      ],
+                    }, `ev:${row.id}:${index}`)
+                  }),
+            ],
           })
         : docTab === 'diff'
           ? renderDiff(diff)
@@ -8270,6 +8403,7 @@ function openQuickUrl(value) {
                 className: 'dsse-doc-meta',
                 children: [
                   jsx('span', { children: `${kindText}${age === '' ? '' : ` · ${age} 前`}` }),
+                  sourceKindLabel(row.sourceKind) === '' ? null : jsx('span', { className: 'dsse-src-badge', 'data-kind': String(row.sourceKind), children: sourceKindLabel(row.sourceKind) }),
                   row.stale === undefined ? null : jsx('span', { className: 'dsse-doc-state', 'data-tone': 'danger', children: '不可批准' }),
                   stage === 'applied' ? jsx('span', { className: 'dsse-doc-state', 'data-tone': 'ok', children: candidateStageLabel(stage) }) : null,
                   stage === 'failed' ? jsx('span', { className: 'dsse-doc-state', 'data-tone': 'danger', children: candidateStageLabel(stage) }) : null,
@@ -8622,30 +8756,44 @@ function openQuickUrl(value) {
      * The lifecycle view is fetched when a person opens a skill, never on a
      * timer and never from `/panel`: an idle panel pays nothing for it.
      */
-    let skillsMetaCache = { at: 0, skills: null }
+    let skillsMetaCache = { at: 0, skills: null, archived: [], curator: null }
 
     /** Drop the cache, so the next open reads the server again. */
     function invalidateSkillsMeta() {
-      skillsMetaCache = { at: 0, skills: null }
+      skillsMetaCache = { at: 0, skills: null, archived: [], curator: null }
     }
 
     /**
      * Read the lifecycle view, from cache when it is still fresh.
      *
+     * `archived` and `curator` ride along with the same answer: the archive
+     * dialog needs them, and asking for them separately would be a second route
+     * for the same read.
+     *
      * @param {string} sessionId - the conversation to read for.
-     * @returns {Promise<{ available: boolean, skills: object[] }>} the view.
+     * @param {object} [options] - read options.
+     * @param {boolean} [options.force] - skip the cache; the governance view has to be current.
+     * @returns {Promise<{ available: boolean, skills: object[], archived: object[], curator: object | null }>} the view.
      */
-    async function loadSkillsMeta(sessionId) {
+    async function loadSkillsMeta(sessionId, options) {
+      const force = options?.force === true
       const now = Date.now()
-      if (skillsMetaCache.skills !== null && now - skillsMetaCache.at < SKILLS_META_TTL_MS) {
-        return { available: true, skills: skillsMetaCache.skills }
+      if (force === false && skillsMetaCache.skills !== null && now - skillsMetaCache.at < SKILLS_META_TTL_MS) {
+        return {
+          available: true,
+          skills: skillsMetaCache.skills,
+          archived: skillsMetaCache.archived,
+          curator: skillsMetaCache.curator,
+        }
       }
       const query = typeof sessionId === 'string' && sessionId !== '' ? `?agent=${encodeURIComponent(sessionId)}` : ''
       const answer = await call(`/skills${query}`)
-      if (answer?.available === false) return { available: false, skills: [] }
+      if (answer?.available === false) return { available: false, skills: [], archived: [], curator: null }
       const list = Array.isArray(answer?.skills) ? answer.skills : []
-      skillsMetaCache = { at: now, skills: list }
-      return { available: true, skills: list }
+      const archived = Array.isArray(answer?.archived) ? answer.archived : []
+      const curator = answer?.curator !== null && typeof answer?.curator === 'object' ? answer.curator : null
+      skillsMetaCache = { at: now, skills: list, archived, curator }
+      return { available: true, skills: list, archived, curator }
     }
 
     /**
@@ -8674,6 +8822,10 @@ function openQuickUrl(value) {
       const [note, setNote] = React.useState('')
       const [writing, setWriting] = React.useState(false)
       const [armedRollback, setArmedRollback] = React.useState(false)
+      // Archiving is destructive enough to need a second click, and cheap enough
+      // that the armed state must not linger: it resets by itself after 2.5s.
+      const [armedArchive, setArmedArchive] = React.useState(false)
+      const archiveTimer = React.useRef(null)
       const [pos, setPos] = React.useState({ left: 12, top: 12, width: 320 })
       const boxRef = React.useRef(null)
 
@@ -8713,6 +8865,10 @@ function openQuickUrl(value) {
 
       React.useEffect(() => { void read() }, [read])
 
+      React.useEffect(() => () => {
+        if (archiveTimer.current !== null) clearTimeout(archiveTimer.current)
+      }, [])
+
       // Escape closes and hands focus back to the pill that opened this.
       React.useEffect(() => {
         const onKey = (event) => {
@@ -8745,6 +8901,10 @@ function openQuickUrl(value) {
           skillsMetaCache = {
             at: skillsMetaCache.at,
             skills: skillsMetaCache.skills.map((row) => row?.name === name ? next : row),
+            // The governance half of the answer belongs to the same read and
+            // must survive a row-level patch.
+            archived: skillsMetaCache.archived,
+            curator: skillsMetaCache.curator,
           }
         }
         if (typeof props?.onChanged === 'function') props.onChanged()
@@ -8836,6 +8996,43 @@ function openQuickUrl(value) {
             await read()
           }
           setMessage({ text: '已撤销上次变更', tone: 'ok' })
+          if (typeof props?.onChanged === 'function') props.onChanged()
+        } catch (thrown) {
+          setMessage({ text: String(thrown?.message ?? thrown), tone: 'error' })
+        } finally {
+          setWriting(false)
+        }
+      }
+
+      /**
+       * Move an owned, unlocked skill into `.archive/`.
+       *
+       * Recoverable by design, so the answer says where it went and how to get
+       * it back; the archive dialog is the other half of that sentence.
+       *
+       * @returns {Promise<void>} resolves when the answer has been drawn.
+       */
+      const archive = async () => {
+        if (writing === true) return
+        setWriting(true)
+        setMessage(null)
+        try {
+          const query = sessionId === '' ? '' : `?agent=${encodeURIComponent(sessionId)}`
+          const outcome = await call(`/skills/archive${query}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name }),
+          })
+          if (outcome?.ok === false) {
+            setMessage({ text: String(outcome.error ?? '没能归档'), tone: 'error' })
+            return
+          }
+          invalidateSkillsMeta()
+          setArmedArchive(false)
+          // Re-read: an archived skill leaves the live list, so the popover has
+          // to learn that from the server rather than guess which row is gone.
+          await read()
+          setMessage({ text: '已归档到 .archive/，可在归档箱恢复', tone: 'ok' })
           if (typeof props?.onChanged === 'function') props.onChanged()
         } catch (thrown) {
           setMessage({ text: String(thrown?.message ?? thrown), tone: 'error' })
@@ -9038,6 +9235,44 @@ function openQuickUrl(value) {
                         children: armedRollback === true ? '确认撤销？' : '撤销上次变更',
                       }, 'rollback')
                     : null,
+                  // Archive is for this plugin's own, unlocked skills only: an
+                  // external skill is not ours to move, and a locked one is
+                  // locked precisely so nothing rewrites it.
+                  meta?.owned === true && meta?.locked !== true
+                    ? jsx('button', {
+                        className: 'dsse-skill-pop-btn',
+                        type: 'button',
+                        'data-action': 'archive',
+                        'data-tone': 'danger',
+                        'aria-pressed': armedArchive === true ? 'true' : 'false',
+                        title: '移入 .archive/，可恢复',
+                        disabled: writing === true,
+                        onClick: () => {
+                          if (armedArchive === false) {
+                            setArmedArchive(true)
+                            if (archiveTimer.current !== null) clearTimeout(archiveTimer.current)
+                            archiveTimer.current = setTimeout(() => {
+                              archiveTimer.current = null
+                              setArmedArchive(false)
+                            }, 2500)
+                            return
+                          }
+                          if (archiveTimer.current !== null) {
+                            clearTimeout(archiveTimer.current)
+                            archiveTimer.current = null
+                          }
+                          void archive()
+                        },
+                        children: armedArchive === true ? '确认归档（移入 .archive/，可恢复）' : '归档',
+                      }, 'archive')
+                    : jsx('button', {
+                        className: 'dsse-skill-pop-btn',
+                        type: 'button',
+                        'data-action': 'archive',
+                        disabled: true,
+                        title: meta?.owned !== true ? '外部技能不归本插件管理，不能归档' : '已锁定：解锁后才能归档',
+                        children: '归档',
+                      }, 'archive'),
                 ],
               })
             : null,
@@ -9047,6 +9282,292 @@ function openQuickUrl(value) {
             ? null
             : jsx('p', { className: 'dsse-skill-pop-msg', 'data-tone': message.tone, role: 'status', children: message.text }, 'msg'),
         ],
+      })
+    }
+
+    /**
+     * The archive box and the deterministic curator, in one dialog.
+     *
+     * Nothing here is fetched until the dialog is opened, and the governance
+     * actions are pure bookkeeping — no model call, so nothing in this dialog can
+     * cost anything.
+     *
+     * @param {object} props - props.
+     * @param {string} props.sessionId - the conversation to read for.
+     * @param {() => void} props.onClose - closes the dialog.
+     * @param {() => void} [props.onChanged] - tells the column to redraw.
+     * @returns {object} the element.
+     */
+    function ArchiveDialog(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const query = sessionId === '' ? '' : `?agent=${encodeURIComponent(sessionId)}`
+      const [status, setStatus] = React.useState('loading')
+      const [archived, setArchived] = React.useState([])
+      const [curator, setCurator] = React.useState(null)
+      const [preview, setPreview] = React.useState(null)
+      const [message, setMessage] = React.useState(null)
+      const [running, setRunning] = React.useState(false)
+      const [armedRun, setArmedRun] = React.useState(false)
+      const [pendingIds, setPendingIds] = React.useState(() => new Set())
+      const runTimer = React.useRef(null)
+      // `Modal` re-arms its key listener whenever `onClose` changes identity, and
+      // its cleanup hands focus back to whatever was focused before the dialog
+      // opened. A fresh arrow on every render would therefore pull focus out of
+      // the dialog on each state update, so the close handler is stable and the
+      // caller's function is read through a ref.
+      const closeRef = React.useRef(props?.onClose)
+      closeRef.current = props?.onClose
+      const handleClose = React.useCallback(() => { closeRef.current?.() }, [])
+
+      const read = React.useCallback(async () => {
+        setStatus('loading')
+        try {
+          // Forced: the governance half of the answer must be current, and this
+          // dialog is the only place that asks for it.
+          const view = await loadSkillsMeta(sessionId, { force: true })
+          if (view.available === false) {
+            setStatus('unavailable')
+            return
+          }
+          setArchived(view.archived)
+          setCurator(view.curator)
+          setStatus('ready')
+        } catch (thrown) {
+          setMessage({ text: String(thrown?.message ?? thrown), tone: 'error' })
+          setStatus('error')
+        }
+      }, [sessionId])
+
+      React.useEffect(() => { void read() }, [read])
+
+      React.useEffect(() => () => {
+        if (runTimer.current !== null) clearTimeout(runTimer.current)
+      }, [])
+
+      const nameOf = (entry) => {
+        if (typeof entry === 'string') return entry
+        if (entry !== null && typeof entry === 'object') {
+          const value = entry.name ?? entry.skill
+          if (typeof value === 'string') return value
+        }
+        return ''
+      }
+
+      const listOf = (value) => (Array.isArray(value) ? value : [])
+
+      const runCurator = async (dryRun) => {
+        if (running === true) return
+        setRunning(true)
+        setMessage(null)
+        try {
+          const outcome = await call(`/skills/curator-run${query}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ dryRun }),
+          })
+          if (outcome?.ok === false) {
+            setMessage({ text: String(outcome.error ?? '没能执行'), tone: 'error' })
+            return
+          }
+          if (dryRun === true) {
+            setPreview({
+              movedToStale: listOf(outcome?.movedToStale),
+              archived: listOf(outcome?.archived),
+              skipped: listOf(outcome?.skipped),
+            })
+            setMessage({ text: '仅预览，未修改磁盘', tone: 'ok' })
+          } else {
+            setPreview(null)
+            setArmedRun(false)
+            invalidateSkillsMeta()
+            await read()
+            const moved = listOf(outcome?.archived).length
+            setMessage({ text: `已执行清理：本次归档 ${moved} 个技能`, tone: 'ok' })
+          }
+          if (typeof props?.onChanged === 'function') props.onChanged()
+        } catch (thrown) {
+          setMessage({ text: String(thrown?.message ?? thrown), tone: 'error' })
+        } finally {
+          setRunning(false)
+        }
+      }
+
+      const restore = async (name) => {
+        if (pendingIds.has(name) === true) return
+        setPendingIds((previous) => {
+          const next = new Set(previous)
+          next.add(name)
+          return next
+        })
+        setMessage(null)
+        try {
+          const outcome = await call(`/skills/restore${query}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name }),
+          })
+          if (outcome?.ok === false) {
+            // A refused restore (a name collision, most often) keeps its row:
+            // the skill is still in the box.
+            setMessage({ text: String(outcome.error ?? '没能恢复'), tone: 'error' })
+            return
+          }
+          invalidateSkillsMeta()
+          await read()
+          setMessage({ text: `已恢复「${name}」`, tone: 'ok' })
+          if (typeof props?.onChanged === 'function') props.onChanged()
+        } catch (thrown) {
+          setMessage({ text: String(thrown?.message ?? thrown), tone: 'error' })
+        } finally {
+          setPendingIds((previous) => {
+            if (previous.has(name) === false) return previous
+            const next = new Set(previous)
+            next.delete(name)
+            return next
+          })
+        }
+      }
+
+      const counts = curator?.counts !== null && typeof curator?.counts === 'object' ? curator.counts : {}
+      const countOf = (key) => (Number.isFinite(counts[key]) ? String(counts[key]) : '0')
+      const lastRunAt = typeof curator?.lastRunAt === 'string' ? curator.lastRunAt : ''
+      const anyPending = pendingIds.size > 0
+
+      const overview = jsxs('div', {
+        className: 'dsse-arch-overview',
+        children: [
+          jsxs('div', {
+            className: 'dsse-arch-counts',
+            children: [
+              jsx('span', { className: 'dsse-arch-count', children: `活跃 ${countOf('active')}` }, 'active'),
+              jsx('span', { className: 'dsse-arch-count', children: `陈旧 ${countOf('stale')}` }, 'stale'),
+              jsx('span', { className: 'dsse-arch-count', children: `已归档 ${countOf('archived')}` }, 'archived'),
+              jsx('span', { className: 'dsse-arch-count', children: `置顶 ${countOf('pinned')}` }, 'pinned'),
+              jsx('span', { className: 'dsse-arch-count', children: `锁定 ${countOf('locked')}` }, 'locked'),
+            ],
+          }),
+          jsx('p', {
+            className: 'dsse-arch-meta',
+            children: lastRunAt === '' ? '尚未运行，首跑将延迟保护' : `上次自动巡检：${lastRunAt}`,
+          }),
+        ],
+      })
+
+      const actions = jsxs('div', {
+        className: 'dsse-arch-actions',
+        children: [
+          jsx('button', {
+            className: 'dsse-btn dsse-btn-ghost',
+            type: 'button',
+            'data-action': 'curator-preview',
+            disabled: running === true || status !== 'ready',
+            onClick: () => { void runCurator(true) },
+            children: '预览清理（dry-run）',
+          }),
+          jsx('button', {
+            className: 'dsse-btn dsse-btn-ghost',
+            type: 'button',
+            'data-action': 'curator-run',
+            'data-confirm': armedRun === true ? 'true' : 'false',
+            disabled: running === true || status !== 'ready',
+            onClick: () => {
+              if (armedRun === false) {
+                setArmedRun(true)
+                if (runTimer.current !== null) clearTimeout(runTimer.current)
+                runTimer.current = setTimeout(() => {
+                  runTimer.current = null
+                  setArmedRun(false)
+                }, 2500)
+                return
+              }
+              if (runTimer.current !== null) {
+                clearTimeout(runTimer.current)
+                runTimer.current = null
+              }
+              void runCurator(false)
+            },
+            children: armedRun === true ? '确认执行清理？' : '执行清理',
+          }),
+          jsx('span', { className: 'dsse-arch-hint', children: '确定性清理，零模型调用' }),
+        ],
+      })
+
+      const previewBlock = preview === null
+        ? null
+        : jsxs('div', {
+            className: 'dsse-arch-preview',
+            children: [
+              jsx('p', { className: 'dsse-arch-preview-title', children: '预览结果（仅预览，未修改磁盘）' }),
+              jsx('p', { className: 'dsse-arch-preview-line', children: `拟标陈旧：${preview.movedToStale.map(nameOf).filter((entry) => entry !== '').join('、') || '无'}` }),
+              jsx('p', { className: 'dsse-arch-preview-line', children: `拟归档：${preview.archived.map(nameOf).filter((entry) => entry !== '').join('、') || '无'}` }),
+              jsx('p', { className: 'dsse-arch-preview-line', children: `受保护豁免：${preview.skipped.map(nameOf).filter((entry) => entry !== '').join('、') || '无'}` }),
+            ],
+          })
+
+      const list = status === 'loading'
+        ? jsx('p', { className: 'dsse-arch-empty', children: '正在读取归档箱…' })
+        : status === 'unavailable'
+          ? jsx('p', { className: 'dsse-arch-empty', children: '这个宿主没有技能归档数据。' })
+          : status === 'error'
+            ? jsx('p', { className: 'dsse-arch-empty', children: '读取失败，可以关掉再打开。' })
+            : archived.length === 0
+              ? jsx('p', {
+                  className: 'dsse-arch-empty',
+                  children: '暂无已归档技能（仅本插件自进化技能在长期未用后移入 .archive/，手写/置顶/锁定技能永久豁免）',
+                })
+              : jsx('div', {
+                  className: 'dsse-arch-list',
+                  children: archived.map((row, index) => {
+                    const name = typeof row?.name === 'string' ? row.name : ''
+                    const description = typeof row?.description === 'string' ? row.description : ''
+                    const reason = typeof row?.reason === 'string' ? row.reason : ''
+                    const when = typeof row?.archivedAt === 'string' ? row.archivedAt : ''
+                    const uses = Number.isFinite(row?.uses) ? String(row.uses) : '0'
+                    return jsxs('div', {
+                      className: 'dsse-arch-row',
+                      children: [
+                        jsxs('div', {
+                          className: 'dsse-arch-row-main',
+                          children: [
+                            jsx('span', { className: 'dsse-arch-name', title: name, children: name }, 'name'),
+                            jsx('span', { className: 'dsse-arch-desc', children: description }, 'desc'),
+                            jsx('span', {
+                              className: 'dsse-arch-sub',
+                              children: `${when === '' ? '归档时间未知' : when} · 历史使用 ${uses}${reason === '' ? '' : ` · ${reason}`}`,
+                            }, 'sub'),
+                          ],
+                        }),
+                        jsx('button', {
+                          className: 'dsse-btn dsse-btn-ghost',
+                          type: 'button',
+                          'data-action': 'restore',
+                          'data-name': name,
+                          disabled: anyPending === true,
+                          onClick: () => { void restore(name) },
+                          children: pendingIds.has(name) === true ? '恢复中…' : '恢复',
+                        }, 'restore'),
+                      ],
+                    }, `arch:${name}:${index}`)
+                  }),
+                })
+
+      return jsx(Modal, {
+        id: 'dsse-archive-dialog',
+        className: 'dsse-arch-dialog',
+        title: '技能归档与治理',
+        onClose: handleClose,
+        children: jsxs('div', {
+          className: 'dsse-arch',
+          children: [
+            overview,
+            actions,
+            previewBlock,
+            list,
+            message === null
+              ? null
+              : jsx('p', { className: 'dsse-arch-msg', 'data-tone': message.tone, role: 'status', children: message.text }, 'msg'),
+          ],
+        }),
       })
     }
 
@@ -9111,6 +9632,9 @@ function openQuickUrl(value) {
       // Nothing is fetched until one is opened: the lifecycle view is never part
       // of `/panel`, so an idle column pays nothing for it.
       const [skillOpen, setSkillOpen] = React.useState(null)
+      // The archive dialog. Opening it is the only thing that reads the
+      // governance half of `/skills`; the card itself never fetches.
+      const [archiveOpen, setArchiveOpen] = React.useState(false)
       const [, bumpSkillMeta] = React.useState(0)
       const [pendingTopCard, setPendingTopCard] = React.useState(undefined)
       const [refreshSpin, setRefreshSpin] = React.useState(false)
@@ -10960,6 +11484,14 @@ function openQuickUrl(value) {
                 onClose: () => setSkillOpen(null),
                 onChanged: () => bumpSkillMeta((value) => value + 1),
               }),
+          archiveOpen === false
+            ? null
+            : jsx(ArchiveDialog, {
+                key: 'archive',
+                sessionId: liveSessionId() || bridge.sessionId,
+                onClose: () => setArchiveOpen(false),
+                onChanged: () => bumpSkillMeta((value) => value + 1),
+              }),
           showActivity === false
             ? null
             : (() => {
@@ -10969,19 +11501,48 @@ function openQuickUrl(value) {
                   title: '技能与 MCP',
                   meta: `${skills.length} 技能 · ${mcp.length} 服务`,
                   flush: true,
-                  headAction: skillsFoldable === false
-                    ? undefined
-                    : jsxs('button', {
+                  headAction: jsxs('span', {
+                    className: 'dsse-card-actions',
+                    children: [
+                      // The archive box and the deterministic curator. Opening it
+                      // is the only thing that reads `/skills` here: the card
+                      // itself never fetches, so an idle column pays nothing.
+                      jsx('button', {
+                        className: 'dsse-archive-open',
                         type: 'button',
-                        className: 'dsse-head-toggle',
-                        'aria-expanded': skillsOpen === true,
-                        title: skillsOpen === true ? '收起技能与服务' : `展开全部 ${activity.length} 项`,
-                        onClick: () => setSkillsOpen((open) => !open),
+                        'data-action': 'open-archive',
+                        title: '已归档技能与清理治理',
+                        'aria-label': '已归档技能与清理治理',
+                        onClick: () => setArchiveOpen(true),
                         children: [
-                          jsx('span', { children: skillsOpen === true ? '收起' : `展开全部 (${activity.length})` }),
-                          jsx(Icon, { name: 'chevron', up: skillsOpen === true }),
+                          jsxs('svg', {
+                            className: 'dsse-icon',
+                            viewBox: '0 0 24 24',
+                            'aria-hidden': 'true',
+                            children: [
+                              jsx('path', { d: 'M3 7h18v4H3z', key: 'lid' }),
+                              jsx('path', { d: 'M5 11v9h14v-9', key: 'body' }),
+                              jsx('path', { d: 'M10 15h4', key: 'grip' }),
+                            ],
+                          }, 'icon'),
+                          jsx('span', { className: 'dsse-archive-label', children: '归档' }, 'label'),
                         ],
-                      }),
+                      }, 'open-archive'),
+                      skillsFoldable === false
+                        ? null
+                        : jsxs('button', {
+                            type: 'button',
+                            className: 'dsse-head-toggle',
+                            'aria-expanded': skillsOpen === true,
+                            title: skillsOpen === true ? '收起技能与服务' : `展开全部 ${activity.length} 项`,
+                            onClick: () => setSkillsOpen((open) => !open),
+                            children: [
+                              jsx('span', { children: skillsOpen === true ? '收起' : `展开全部 (${activity.length})` }, 'label'),
+                              jsx(Icon, { name: 'chevron', up: skillsOpen === true }, 'chevron'),
+                            ],
+                          }, 'toggle'),
+                    ],
+                  }),
                   children: [
                     skillStageCounts === null
                       ? null

@@ -626,6 +626,51 @@ function statePath(root, name) {
   check('the finalized legacy row writes its body', (await readFile(second.skillPath, 'utf8')).includes('legacy'))
 }
 
+// -------------------------- archive/restore with a recursive empty live tree --
+{
+  const root = await makeRoot('skill-v2-archive-restore-')
+  const { host, agent, skillPath } = await runPlugin(root, 'alpha\n')
+  const service = host.ctx.get('skillEvolve')
+  const skillDir = join(root, 'skills', 'qa-evolve-probe')
+  await mkdir(join(skillDir, 'references', 'deep', 'empty'), { recursive: true })
+  const archived = await service.archiveSkill('qa-evolve-probe', 'test')
+  check('the service archives an owned skill', archived.ok === true && typeof archived.ledgerEntryId === 'string', JSON.stringify(archived))
+  const restored = await service.restoreSkill('qa-evolve-probe')
+  check('the service restores it', restored.ok === true && typeof restored.ledgerEntryId === 'string', JSON.stringify(restored))
+  check('restore brought the nested tree back', await readdir(join(skillDir, 'references', 'deep', 'empty')).then(() => true).catch(() => false))
+  const undone = await service.rollbackLedgerEntry(restored.ledgerEntryId)
+  check('undoing the restore succeeds', undone.ok === true, JSON.stringify(undone).slice(0, 200))
+  check('the emptied live tree is pruned recursively', await readdir(skillDir).then(() => false).catch(() => true))
+  const again = await service.restoreSkill('qa-evolve-probe')
+  check('the same skill can be restored again without conflict', again.ok === true, JSON.stringify(again).slice(0, 200))
+  check('the restored file exists again', (await readFile(skillPath, 'utf8')).includes('alpha'))
+}
+
+// ------------------------------- archive then recreate must clear archived --
+{
+  const root = await makeRoot('skill-v2-archive-recreate-')
+  const { host, agent, skillPath } = await runPlugin(root, 'alpha\n')
+  const service = host.ctx.get('skillEvolve')
+  const archived = await service.archiveSkill('qa-evolve-probe', 'test')
+  check('the first skill is archived before recreation', archived.ok === true)
+  const hidden = await service.listSkillsMeta()
+  check('an archived skill is hidden from the live catalog', hidden.some((row) => row.name === 'qa-evolve-probe') === false, JSON.stringify(hidden.map((row) => row.name)))
+  const submit = host.tools.get('skill_candidate_submit')
+  const created = await submit.execute({
+    name: 'qa-evolve-probe', description: 'A disposable probe skill.', body: 'reborn\n',
+    evidence: [{ class: 'user', quote: 'Use the guarded path for this step.' }]
+  }, { agent })
+  check('a same-name create can be queued after archiving', created.ok === true && created.kind === 'create', JSON.stringify(created).slice(0, 200))
+  const approved = await service.approveCandidate('qa-evolve-probe', agent)
+  check('the recreated skill is approved', approved.ok === true, JSON.stringify(approved).slice(0, 200))
+  check('the recreated file exists', (await readFile(skillPath, 'utf8')).includes('reborn'))
+  const visible = await service.listSkillsMeta()
+  check('the recreated skill is visible again', visible.some((row) => row.name === 'qa-evolve-probe') === true, JSON.stringify(visible.map((row) => row.name)))
+  const registry = await service.listSkillsMeta()
+  const row = registry.find((entry) => entry.name === 'qa-evolve-probe')
+  check('the archived flags are cleared on the live row', row?.archived !== true, JSON.stringify(row).slice(0, 200))
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed > 0) {
   for (const failure of failures) console.error(`  FAIL ${failure}`)

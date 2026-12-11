@@ -120,10 +120,42 @@
   - `POST /skills/rollback`：`{ entryId }`。
 
 ### 涉及注册点（`docs/27` §7 同步清单）
-- `registration:routes`：新增 `skills` 一行（说明 4 个子动作）。
+- `registration:routes`：新增 `skills` 一行（Phase 1 4 个动作；Phase 2 同族扩展 `POST /skills/archive`、`POST /skills/restore`、`POST /skills/curator-run`，顶级路由数不变）。
 - `registration:bump-sites`：现有 `panelBump` 扩展订阅 `skillEvolve.onChange`（总 `revisions.bump` 处数或说明按代码实数同步 `test/registration.test.mjs`）。
 - `registration:tools`：`skill_candidate_submit` schema 扩展 `operation`/`oldText`/`newText`（工具名数量不变，同步 `test/index.test.mjs` clone 校验）。
-- 其余（宿主槽位、宿主事件名、配置键数量、命令列表、bundle id、`STATE_VERSION=4`）：Phase 1 **均保持不变**。
+- 其余（宿主槽位、宿主事件名、配置键数量、命令列表、bundle id、`STATE_VERSION=4`）：Phase 1 与 Phase 2 **均保持不变**。
+
+---
+
+## 4.2 · Phase 2 冻结接口契约与工程护栏
+
+### 1. 活动量 + 失败/纠正一等优先触发 & 轻量 aux 后台复盘（`packages/skill-evolve`）
+- **触发升级（`reflection.js` + `index.js`）**：
+  - 保留人类回合节奏，新增 **活动量计数**（每 `10` 次工具迭代到期）与 **失败/纠正一等优先**（取消跳过 `reason.kind !== 'completed'`，回合内 `toolErrors >= 2`、失败后恢复或打断后纠正优先触发复盘，受会话总预算与冷却约束）。
+  - 提取提示词升级为 Hermes 三件套（记教训不记流水账、未解决失败绝不包装成工作流、警惕否定性断言硬化、patch 优先），并实施 `read-before-write` 校验。
+- **轻量 aux 复盘四道费用闸门（`packages/skill-evolve/lib/aux-review.js`）**：
+  - 仅在 `turn/end` 满足触发条件且存在可用 `llm` 路由时异步运行；**prepared 配置原样派发**（严禁改动 `callConfigEquals` 比对字段）；
+  - 硬闸门：`MAX_AUX_REVIEWS_PER_DAY = 12`、`AUX_REVIEW_COOLDOWN_MS = 10 * 60 * 1000`、`AUX_REVIEW_TIMEOUT_MS = 20_000`、`AUX_REVIEW_FAILURE_COOLDOWN_MS = 60_000`；输入历史采用尾 24 条消息逐字 + 前文摘要（总输入 ≤ `12_000` 字符）；
+  - aux 仅输出候选建议（`sourceKind: 'aux-review'`），须过证据门落入 `candidates.json` 待人审并触发 `panelBump`；无路由/超额/冷却时自动零费用降级到主会话 hint。
+
+### 2. 跨独立历史会话证据闸门（`packages/core/lib/cross-session-evidence.js`）
+- 只读扫描本机历史会话持久化记录（排除提案来源会话 `sourceSession`，上限最近 30 个会话、每会话至多 1 片段、总计 ≤ 20 条、单次读取 ≤ 50 KB），复用 CJK 2-gram + Latin 关键词匹配历史文本与结果信号；
+- 输出 `crossSessionEvidence: { checkedAt, sessionsScanned, supportingSessions, contradictingSessions, snippets, verdict ('strong'|'moderate'|'single-session'|'contradicted'|'unavailable'), suggestedInitialStage ('active'|'unverified') }`；
+- 历史目录不可读时确定性降级 `unavailable`，绝不阻塞提交流程，绝不进 `/panel` 热路径。
+
+### 3. 确定性 Curator 可恢复归档（`packages/skill-evolve/lib/curator.js`）
+- **纯确定性、零 LLM 成本**（LLM umbrella 整合保持默认 OFF）；
+- 周期性空闲检查：首次安装仅锚定 `lastRunAt`（首跑延迟一整个 `168h` 周期，不装完即归档）；
+- **五道护栏**：仅管本插件自进化技能（`evolved-by` 标记）、`pinned`/`locked` 永久豁免、零使用宽限（未满 `14d` 绝不标 stale 或归档）、移入 `<skillRoot>/.archive/<name>/` 保持完整包且必经 `SkillLedger` 记账、恢复拒撞名；支持纯只读 `dryRun()` 预览。
+
+### 4. Phase 2 跨包与 HTTP 增量契约（全部复用既有 `/skills` 与 `/candidates` 路由）
+- `skillEvolve` 服务新增：`listArchivedSkills()`、`archiveSkill(name, reason?)`、`restoreSkill(name)`、`curatorStatus()`、`runCurator({ dryRun })`。
+- `GET /api/ui-evolve/skills`：在 `{ available, skills }` 同级增返 `archived: Array<{ name, description, archivedAt, reason, uses, lastActivityAt }>` 与 `curator: { lastRunAt, nextRunAt, counts, preview }`（仍仅按需请求，`/panel` 零新增字段）。
+- `POST /api/ui-evolve/skills/archive`：`{ name, reason? }` → `{ ok, archived, ledgerEntryId, curator }`。
+- `POST /api/ui-evolve/skills/restore`：`{ name }` → `{ ok, restored, ledgerEntryId, curator }`。
+- `POST /api/ui-evolve/skills/curator-run`：`{ dryRun?: boolean }` → `{ ok, dryRun, movedToStale, archived, skipped, curator }`。
+- `GET /api/ui-evolve/candidates`：每项增透传 `sourceKind ('foreground'|'aux-review'|'panel')` 与 `crossSessionEvidence`。
+- 顺修 `scripts/verify-live.mjs`：默认对 cookie 名做端口剥离（匹配当前宿主），保留 `--port-in-cookie` 兼容旧宿主。
 
 ---
 

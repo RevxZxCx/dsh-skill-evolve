@@ -153,6 +153,7 @@ export class Store {
     this.candidatesPath = join(this.root, 'candidates.json')
     this.registryPath = join(this.root, 'registry.json')
     this.ledgerPath = join(this.root, 'ledger.jsonl')
+    this.curatorStatePath = join(this.root, 'curator-state.json')
     /**
      * Bumped on every write to the candidate file.
      *
@@ -567,6 +568,51 @@ export class Store {
         skill: input.name
       })
       return updated
+    })
+  }
+
+  /**
+   * Load the curator's sidecar state.
+   *
+   * Two fields, both load-bearing for the deterministic archive sweep:
+   * `lastRunAt` anchors the 168-hour idle interval (and the first-install
+   * delay), and `firstSeenBySkill` gives a zero-use skill an age basis when its
+   * frontmatter carries no `created` stamp. An absent or corrupt file degrades
+   * to the empty shape, never an exception — the curator must stay invisible
+   * when its state is unreadable.
+   *
+   * @returns {Promise<{lastRunAt: string, firstSeenBySkill: Record<string, string>}>} the state.
+   */
+  async loadCuratorState() {
+    const value = await readJson(this.curatorStatePath)
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return { lastRunAt: '', firstSeenBySkill: {} }
+    }
+    const firstSeen = value.firstSeenBySkill
+    return {
+      lastRunAt: typeof value.lastRunAt === 'string' ? value.lastRunAt : '',
+      firstSeenBySkill: typeof firstSeen === 'object' && firstSeen !== null && !Array.isArray(firstSeen)
+        ? /** @type {Record<string, string>} */ (firstSeen)
+        : {}
+    }
+  }
+
+  /**
+   * Read, transform and write the curator state as one atomic step.
+   *
+   * Serialised with the queue and registry so a sweep that anchors `firstSeen`
+   * cannot race an approval that creates the same skill.
+   *
+   * @template T
+   * @param {(state: {lastRunAt: string, firstSeenBySkill: Record<string, string>}) => Promise<{state?: {lastRunAt: string, firstSeenBySkill: Record<string, string>}, result: T}>} transform - receives the current state; return new contents plus the caller's result.
+   * @returns {Promise<T>} the caller's result.
+   */
+  async mutateCuratorState(transform) {
+    return this.serialize(async () => {
+      const current = await this.loadCuratorState()
+      const outcome = await transform(current)
+      if (outcome.state !== undefined) await writeJson(this.curatorStatePath, outcome.state)
+      return outcome.result
     })
   }
 }

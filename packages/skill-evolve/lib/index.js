@@ -33,6 +33,8 @@ import { createTools, applyPatchedText } from './tools.js'
 import { createCommands } from './commands.js'
 import { HintChannel, renderHint, renderHintPointer } from './hint.js'
 import { ReflectionPacer, renderReflection, renderReflectionPointer } from './reflection.js'
+import { AuxReviewer } from './aux-review.js'
+import { Curator } from './curator.js'
 import { catalogEntriesKey, findCatalogMessages, shrinkCatalog } from './catalog.js'
 import { matchPathRules, touchedPathsOf } from './path-rules.js'
 import { fetchMarketBundle, isValidMarketId } from './market.js'
@@ -44,6 +46,7 @@ import {
   decideStage,
   describeStale,
   dshHome,
+  evaluateCrossSessionEvidence,
   evaluateStaleness,
   findByName,
   invertBody,
@@ -215,6 +218,77 @@ export function apply(ctx, config) {
     log
   })
   const triggers = new Set(config.triggers)
+
+  /**
+   * Skills whose current bytes each session has actually seen.
+   *
+   * Feeds the read-before-write guard on full rewrites: a skill loaded with
+   * the skill tool, read from disk with a file-read tool, preloaded by the aux
+   * review, or authored by this session's own approved write counts as read.
+   * Bounded by the library size per session and dropped at disposal.
+   *
+   * @type {Map<string, Set<string>>}
+   */
+  const readSkillsByAgent = new Map()
+
+  /**
+   * Sessions where the panel's propose button published a hint.
+   *
+   * The next submit in that session is attributed `sourceKind: 'panel'` and
+   * consumes the mark; a model submitting on its own initiative stays
+   * `'foreground'`.
+   *
+   * @type {Map<string, string>}
+   */
+  const panelRequested = new Map()
+
+  /**
+   * Record that a session has seen a skill's current bytes.
+   *
+   * @param {string} agentId - the session.
+   * @param {string} name - the skill name.
+   * @returns {void}
+   */
+  function markSkillRead(agentId, name) {
+    if (typeof agentId !== 'string' || agentId.length === 0) return
+    if (typeof name !== 'string' || name.length === 0) return
+    let seen = readSkillsByAgent.get(agentId)
+    if (seen === undefined) {
+      seen = new Set()
+      readSkillsByAgent.set(agentId, seen)
+    }
+    seen.add(name)
+  }
+
+  const aux = new AuxReviewer({
+    config,
+    store,
+    service,
+    eventsFor,
+    sessionIdFor,
+    workspaceFor,
+    skillRootFor: rootFor,
+    notifyChange: emitChange,
+    markSkillRead,
+    log
+  })
+
+  // The deterministic curator shares the store and the undo ledger. Its idle
+  // gate is anchored at construction (first install defers a full cycle) and
+  // reconciled with persisted state by `init`; the reconciliation is
+  // fire-and-forget because a turn ending before it lands still sees the
+  // construction anchor and stays not-due.
+  const curator = new Curator({
+    store,
+    skillLedger,
+    skillRoot: rootFor(undefined),
+    writeSkill,
+    invalidatePathRules,
+    emitChange,
+    log
+  })
+  void curator.init().catch((error) => log(`curator: init failed: ${error?.message ?? error}`))
+
   /** @type {Map<string, ReturnType<typeof createDetector>>} */
   const detectors = new Map()
   /**
@@ -802,6 +876,9 @@ export function apply(ctx, config) {
     // enabled: whether a turn did enough to be worth reflecting on is a
     // separate question from which trigger notices it.
     if (event?.type === 'tool/call') pacer.countToolCall(agentId)
+    // Failures are first-class reflection material: two failed tools in one
+    // turn make the next checkpoint a priority instead of waiting for cadence.
+    if (event?.type === 'tool/result' && event?.data?.message?.isError === true) pacer.countToolError(agentId)
 
     if (!triggers.has('repeat')) return
     const type = event?.type
@@ -883,7 +960,7 @@ export function apply(ctx, config) {
   // snapshot (`runtime-context`), and an approval receipt (`user-approval`).
   // Only the first is a turn. Counting the others would make every step look
   // like a new conversation and fire the checkpoint continuously.
-  ctx.on('session/event', safe('reflection', (session, event) => {
+  ctx.on('session/event', safe('reflection', async (session, event) => {
     if (config.mode === 'off') return
     if (!triggers.has('turn')) return
     const agentId = session?.id
@@ -896,15 +973,30 @@ export function apply(ctx, config) {
       return
     }
     if (event?.type !== 'turn/end') return
-    // A turn that was interrupted or failed is not a moment the model is
-    // thinking clearly about what it learned.
-    if (event?.data?.reason?.kind !== 'completed') return
+    // Failed and aborted turns are no longer skipped outright: a turn with
+    // two tool errors, a recovery after a failure, or a correction after an
+    // interruption is exactly the material worth reflecting on. The pacer
+    // decides which endings carry a priority signal.
+    const turnKind = typeof event?.data?.reason?.kind === 'string' ? event.data.reason.kind : 'completed'
+    pacer.noteTurnEnd(agentId, turnKind)
 
-    const decision = pacer.evaluate(agentId)
+    const decision = pacer.evaluate(agentId, { extended: true, turnKind })
     if (!decision.due) {
       log(`reflection skipped for ${agentId}: ${decision.reason}`)
       return
     }
+
+    // The background review gets the checkpoint first when a route and the
+    // cost gates allow it; every refusal falls back to the zero-cost session
+    // hint below, which is the pre-existing behaviour.
+    const auxOutcome = await aux.maybeRun({ agentId, agent })
+    if (auxOutcome.ran === true) {
+      pacer.markReflected(agentId)
+      deferred.delete(agentId)
+      log(`aux review consumed the checkpoint for ${agentId}: ${auxOutcome.reason}`)
+      return
+    }
+    log(`aux review declined for ${agentId} (${auxOutcome.reason}); offering the session hint`)
 
     // The detector's findings ride along as supporting evidence rather than as
     // the trigger: "you repeated these three steps" is a much stronger prompt
@@ -936,6 +1028,15 @@ export function apply(ctx, config) {
     }
   }))
 
+  // The curator's idle gate rides turn-end too, but it is an O(1) in-memory
+  // timestamp compare: almost every turn returns here without touching disk.
+  // Fire-and-forget so a due sweep never blocks the session's next step.
+  ctx.on('session/event', safe('curator', (session, event) => {
+    if (config.mode === 'off') return
+    if (event?.type !== 'turn/end') return
+    void curator.maybeRunAuto()
+  }))
+
   ctx.on('agent/disposed', safe('disposal', ({ agent }) => {
     const agentId = sessionIdFor(agent)
     if (agentId.length > 0) {
@@ -944,6 +1045,8 @@ export function apply(ctx, config) {
       deferred.delete(agentId)
       pacer.forget(agentId)
       usedInSession.delete(agentId)
+      readSkillsByAgent.delete(agentId)
+      panelRequested.delete(agentId)
       activatedPaths.delete(agentId)
       pathNotes.delete(agentId)
       lastSkillUse.delete(agentId)
@@ -1071,6 +1174,39 @@ export function apply(ctx, config) {
     // them here would systematically under-count exactly the delegated work
     // that makes a procedure worth codifying in the first place.
     return countUse({ name: skillName, agent, agentId: typeof agentId === 'string' ? agentId : undefined })
+  }))
+
+  // Track which skills' bytes each session has actually seen, for the
+  // read-before-write guard on full rewrites. Two signals: the skill tool
+  // (the host loads the SKILL.md into the conversation) and a file-read tool
+  // whose argument names a SKILL.md. The substring probe keeps the parse off
+  // the hot path: only arguments that mention the file are JSON-parsed.
+  ctx.on('session/event', safe('skill reads', (session, event) => {
+    if (event?.type !== 'tool/call') return
+    const agentId = session?.id
+    if (typeof agentId !== 'string' || agentId.length === 0) return
+    if (event?.data?.name === 'skill') {
+      const skillName = readSkillArgument(event?.data?.arguments)
+      if (typeof skillName === 'string' && skillName.length > 0) markSkillRead(agentId, skillName)
+      return
+    }
+    const args = event?.data?.arguments
+    if (typeof args !== 'string' || args.includes(SKILL_FILE) === false) return
+    let parsed
+    try {
+      parsed = JSON.parse(args)
+    } catch {
+      return
+    }
+    const path = typeof parsed?.path === 'string' ? parsed.path
+      : typeof parsed?.file_path === 'string' ? parsed.file_path
+      : typeof parsed?.filePath === 'string' ? parsed.filePath
+      : ''
+    const normalized = path.split('\\').join('/')
+    if (normalized.endsWith(`/${SKILL_FILE}`) === false) return
+    const segments = normalized.split('/')
+    const skillName = segments[segments.length - 2]
+    if (typeof skillName === 'string' && skillName.length > 0) markSkillRead(agentId, skillName)
   }))
 
   // Feed the post-load observation windows.
@@ -2029,7 +2165,10 @@ export function apply(ctx, config) {
         }
       : {
           id: candidate.id,
-          stage: 'unverified',
+          // A creation may start `active` only when the cross-session scan
+          // found two independent supporting sessions and no contradiction;
+          // every other verdict keeps the normal use-based promotion path.
+          stage: candidate.crossSessionEvidence?.suggestedInitialStage === 'active' ? 'active' : 'unverified',
           created: candidate.createdAt,
           uses: 0,
           helpful: 0,
@@ -2084,7 +2223,7 @@ export function apply(ctx, config) {
       // on every revision.
       const known = current[candidate.name] ?? {}
       const revised = candidate.kind === 'update' ? 1 : 0
-      current[candidate.name] = {
+      const next = {
         ...known,
         name: candidate.name,
         stage: state.stage,
@@ -2097,6 +2236,12 @@ export function apply(ctx, config) {
         patchGeneration: Number(known.patchGeneration ?? 0) + revised,
         lastActivityAt: now
       }
+      // An approved write makes the skill live again: a leftover archive flag
+      // (archived X, then approved a new X) would hide it from listSkillsMeta.
+      delete next.archived
+      delete next.archivedAt
+      delete next.archiveReason
+      current[candidate.name] = next
       return { registry: current, result: undefined }
     })
     await settle('applied', { ledgerEntryId, error: undefined })
@@ -2108,6 +2253,9 @@ export function apply(ctx, config) {
       sessionId: candidate.sessionId
     })
     log(`approve: wrote ${path} (${candidate.kind}${candidate.operation === 'patch' ? ', patch replay' : ''})`)
+    // The approving session has now seen these exact bytes (it approved the
+    // payload that was replayed), so a same-session revision is not blind.
+    markSkillRead(sessionIdFor(input.agent), candidate.name)
     emitChange()
     return { ok: true, applied: true, path, kind: candidate.kind, ledgerEntryId }
   }
@@ -2222,6 +2370,19 @@ export function apply(ctx, config) {
     // market served the second time.
     takeApprovedBundle,
     notifyChange: emitChange,
+    // Read-before-write: the guard only arms when these are wired, so a
+    // harness injecting minimal deps keeps the plain submit contract.
+    hasReadSkill: (agent, name) => readSkillsByAgent.get(sessionIdFor(agent))?.has(name) === true,
+    markSkillRead: (agent, name) => markSkillRead(sessionIdFor(agent), name),
+    // The panel's propose button marks the session; the next submit consumes
+    // the mark and is attributed to the panel rather than the model's own
+    // initiative.
+    sourceKindFor: (agent) => {
+      const id = sessionIdFor(agent)
+      if (panelRequested.has(id) === false) return 'foreground'
+      panelRequested.delete(id)
+      return 'panel'
+    },
     log
   })
 
@@ -2411,7 +2572,11 @@ export function apply(ctx, config) {
         approvedAt: candidate.approvedAt,
         finalAt: candidate.finalAt,
         error: candidate.error,
-        ledgerEntryId: candidate.ledgerEntryId
+        ledgerEntryId: candidate.ledgerEntryId,
+        // Phase 2 provenance: which channel proposed the row, and what the
+        // cross-session scan said at submit time. Passed through read-only.
+        sourceKind: candidate.sourceKind,
+        crossSessionEvidence: candidate.crossSessionEvidence
       }))
     },
 
@@ -2519,7 +2684,7 @@ export function apply(ctx, config) {
      */
     requestProposal(agentId, skillName) {
       if (config.mode === 'off') return 'off'
-      return hints.publish({
+      const outcome = hints.publish({
         agentId,
         signature: `panel:${skillName ?? 'any'}`,
         steps: [],
@@ -2533,6 +2698,12 @@ export function apply(ctx, config) {
         pointer: undefined,
         kind: 'repeat'
       })
+      // A published panel hint makes the next submit in this session a panel
+      // proposal; the mark is consumed by `sourceKindFor` at submit time.
+      if (outcome === 'published' && typeof agentId === 'string' && agentId.length > 0) {
+        panelRequested.set(agentId, skillName ?? '')
+      }
+      return outcome
     },
 
     /**
@@ -2564,6 +2735,10 @@ export function apply(ctx, config) {
       }
       const rows = []
       for (const [name, info] of names) {
+        // An archived package lives under `.archive/` and is not a live skill;
+        // the host catalog may still name it until its next rescan, so the
+        // registry's archive flag is the authority here.
+        if (registry[name]?.archived === true) continue
         const meta = await skillMeta(name, { registry, now, description: info.description, invocation: info.invocation })
         if (meta !== undefined) rows.push(meta)
       }
@@ -2679,11 +2854,89 @@ export function apply(ctx, config) {
           })
           return changed ? { candidates: next, result: undefined } : { result: undefined }
         })
+        // An archive/restore entry moves a whole package; the file-level undo
+        // restores the bytes but leaves the registry's archive flag and an empty
+        // `.archive/<name>/` directory behind. Reconcile both so the skill reads
+        // as live (undoing an archive) or archived (undoing a restore) again.
+        if (entry.action === 'archive' || entry.action === 'restore') {
+          const archivedNow = entry.action === 'restore'
+          await store.mutateRegistryWithin(async (current) => {
+            const known = current[entry.skill]
+            if (known === undefined) return { result: undefined }
+            const next = { ...known }
+            if (archivedNow) {
+              next.archived = true
+              next.archivedAt = entry.at
+              next.archiveReason = 'restored by ledger rollback'
+            } else {
+              delete next.archived
+              delete next.archivedAt
+              delete next.archiveReason
+            }
+            current[entry.skill] = next
+            return { registry: current, result: undefined }
+          })
+          await curator.pruneEmptyArchiveDirs()
+          // Undoing a restore empties the live directory file by file; prune the
+          // empty shell too, or the next restore of that name hits `conflict`.
+          if (entry.action === 'restore') await curator.pruneEmptySkillDir(entry.skill)
+        }
         invalidatePathRules()
         emitChange()
         const meta = await skillMeta(result.skill)
         return { ok: true, entryId: result.entryId, safetyEntryId: result.safetyEntryId, skillName: result.skill, skill: meta ?? null }
       })
+    },
+
+    /**
+     * The archived packages, for the governance dialog.
+     *
+     * @returns {Promise<Array<object>>} one row per archived skill.
+     */
+    async listArchivedSkills() {
+      return curator.listArchived()
+    },
+
+    /**
+     * Archive one owned skill (manual path: ignores the age grace, keeps the
+     * owned / pinned / locked guardrails).
+     *
+     * @param {string} name - the skill name.
+     * @param {string} [reason] - human-readable cause.
+     * @returns {Promise<object>} `{ ok, archived, name, ledgerEntryId }` or `{ ok: false, code, error }`.
+     */
+    async archiveSkill(name, reason) {
+      return curator.archive(name, typeof reason === 'string' && reason.length > 0 ? reason.slice(0, 500) : undefined, 'user')
+    },
+
+    /**
+     * Restore one archived skill, refusing a live name collision.
+     *
+     * @param {string} name - the skill name.
+     * @returns {Promise<object>} `{ ok, restored, name, ledgerEntryId }` or `{ ok: false, code, error }`.
+     */
+    async restoreSkill(name) {
+      return curator.restore(name)
+    },
+
+    /**
+     * The curator's interval anchor, counts and read-only next-sweep preview.
+     *
+     * @returns {Promise<{lastRunAt: string, nextRunAt: string, counts: object, preview: object}>} the status.
+     */
+    async curatorStatus() {
+      return curator.status()
+    },
+
+    /**
+     * Run the idle sweep on demand. `dryRun` previews without changing anything;
+     * a real run bypasses the first-install delay (a person asked for it now).
+     *
+     * @param {object} [options] - `{ dryRun?: boolean }`.
+     * @returns {Promise<object>} `{ dryRun, movedToStale, archived, skipped, counts }`.
+     */
+    async runCurator(options = {}) {
+      return curator.run({ dryRun: options?.dryRun === true })
     }
   })
 

@@ -1,0 +1,16 @@
+{
+  "trigger": { "toolIterations": 10, "toolErrors": 2 },
+  "aux": { "dailyCap": 12, "tailMessages": 24, "maxInputChars": 12000 },
+  "crossSessions": [
+    { "id": "session-a", "text": "The pdf-tools table extraction worked well.", "kind": "completed" },
+    { "id": "session-b", "text": "pdf-tools extracted the table again.", "kind": "completed" },
+    { "id": "session-c", "text": "pdf-tools broke the table extraction.", "kind": "error" }
+  ],
+  "curator": [
+    { "uses": 0, "ageDays": 2, "expect": "young" },
+    { "uses": 0, "ageDays": 14, "expect": "stale" },
+    { "uses": 0, "ageDays": 30, "expect": "archive" },
+    { "uses": 1, "ageDays": 15, "lastActivity": true, "expect": "stale" },
+    { "uses": 1, "ageDays": 3, "lastActivity": true, "expect": "fresh" }
+  ]
+}

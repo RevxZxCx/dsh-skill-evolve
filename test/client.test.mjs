@@ -12629,5 +12629,209 @@ const gitOverviewPayload = {
   check('an empty paths list draws no path chip container', byClass(pop, 'dsse-skill-pop-chips').length === 0, String(byClass(pop, 'dsse-skill-pop-chips').length))
 }
 
+// ---------------------------------------------------------------------------
+// Phase 2: candidate provenance, cross-session evidence, archive governance
+// ---------------------------------------------------------------------------
+
+{
+  const rows = [
+    {
+      id: 'a', name: 'aux-strong', description: 'aux', kind: 'create', body: 'B',
+      sourceKind: 'aux-review',
+      crossSessionEvidence: {
+        checkedAt: '2026-12-12T00:00:00Z', sessionsScanned: 3, supportingSessions: 2, contradictingSessions: 0,
+        verdict: 'strong', suggestedInitialStage: 'active',
+        snippets: Array.from({ length: 8 }, (_, index) => ({ sessionId: `s-${index}`, excerpt: `${index} ${'x'.repeat(300)}`, outcome: 'success' })),
+      },
+    },
+    {
+      id: 'b', name: 'panel-contradicted', description: 'panel', kind: 'create', body: 'B',
+      sourceKind: 'panel',
+      crossSessionEvidence: {
+        checkedAt: '2026-12-12T00:00:00Z', sessionsScanned: 2, supportingSessions: 1, contradictingSessions: 1,
+        verdict: 'contradicted', suggestedInitialStage: 'unverified', snippets: [],
+      },
+    },
+    {
+      id: 'c', name: 'foreground-only', description: 'fg', kind: 'create', body: 'B',
+      sourceKind: 'foreground',
+      crossSessionEvidence: {
+        checkedAt: '2026-12-12T00:00:00Z', sessionsScanned: 1, supportingSessions: 0, contradictingSessions: 0,
+        verdict: 'single-session', suggestedInitialStage: 'unverified', snippets: [],
+      },
+    },
+  ]
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/candidates'] = { ok: true, data: { candidates: rows } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const tree = await openReview(instance)
+  const badges = byClass(tree, 'dsse-src-badge').map((node) => ({ kind: node.props?.['data-kind'], text: textOf(node).trim() }))
+  check('three source badges render with stable labels', badges.some((row) => row.kind === 'aux-review' && row.text === '自动复盘') && badges.some((row) => row.kind === 'panel' && row.text === '主动沉淀') && badges.some((row) => row.kind === 'foreground' && row.text === '对话提炼'), JSON.stringify(badges))
+
+  byTab(tree, 'evidence')?.props?.onClick?.()
+  const evidenceTree = await instance.renderer.deepRender(instance.seat('cards'))
+  const verdict = firstByClass(evidenceTree, 'dsse-xev-verdict')
+  check('the evidence tab draws the cross-session verdict', verdict !== undefined && textOf(verdict).includes('跨 2 个历史会话证实') && verdict.props?.['data-tone'] === 'ok', textOf(verdict))
+  const snippets = byClass(evidenceTree, 'dsse-xev-item')
+  check('only five snippets are drawn', snippets.length === 5, String(snippets.length))
+  check('each excerpt is truncated before drawing', snippets.every((node) => textOf(node).length <= 130), JSON.stringify(snippets.map((node) => textOf(node).length)))
+
+  byClass(evidenceTree, 'dsse-candidate')[1]?.props?.onClick?.()
+  const contradictedTree = await instance.renderer.deepRender(instance.seat('cards'))
+  const contradictedVerdict = firstByClass(contradictedTree, 'dsse-xev-verdict')
+  check('a contradicted verdict is shown in the danger tone', textOf(contradictedVerdict).includes('历史矛盾') && contradictedVerdict?.props?.['data-tone'] === 'danger', textOf(contradictedVerdict))
+  check('the source code keeps no innerHTML path', readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8').includes('dangerouslySetInnerHTML') === false)
+}
+
+// ---------------------------------------------------------- skill archive --
+{
+  const meta = {
+    name: 'qa-archive-probe', description: 'archive probe', owned: true,
+    stage: 'active', maturity: 'established', uses: 2, views: 0, patches: 0,
+    helpful: 0, harmful: 0, confidence: 1, pinned: false, demoted: false, locked: false,
+    paths: [], recentLedger: [],
+  }
+  const posts = []
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/panel'] = {
+    ok: true,
+    data: {
+      turn: 1, calls: 1, failed: 0, turnFiles: 0,
+      summary: { text: 'archive' }, pendingCandidates: 0,
+      skills: { available: true, skills: [{ name: 'qa-archive-probe', owned: true, lastUsed: 1 }] },
+      mcp: [], files: [], commands: [],
+    },
+  }
+  routes['/api/ui-evolve/skills'] = { ok: true, data: { available: true, skills: [meta], archived: [], curator: null } }
+  routes['/api/ui-evolve/skills/archive'] = (init) => {
+    posts.push(JSON.parse(String(init?.body ?? '{}')))
+    return { ok: true, data: { ok: true, archived: 'qa-archive-probe', ledgerEntryId: 'led-arch' } }
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  let tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const pill = byClass(tree, 'dsse-pill').find((node) => textOf(node).includes('qa-archive-probe'))
+  pill?.props?.onClick?.({ currentTarget: { focus: () => {} } })
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const archive = byAction(tree, 'archive')
+  check('an owned unlocked skill offers archive', archive !== undefined && archive.props?.disabled !== true, JSON.stringify(archive?.props?.disabled))
+  archive?.props?.onClick?.()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('archive arms before writing', textOf(byAction(tree, 'archive')).includes('确认归档') && posts.length === 0, textOf(byAction(tree, 'archive')))
+  const armTimer = instance.timers.filter((row) => row.ms === 2500 && row.cleared === false)
+  check('archive arms for 2.5s', armTimer.length === 1, String(armTimer.length))
+  for (const timer of armTimer) timer.fn()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('archive disarms on its own', textOf(byAction(tree, 'archive')) === '归档', textOf(byAction(tree, 'archive')))
+  byAction(tree, 'archive')?.props?.onClick?.()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  byAction(tree, 'archive')?.props?.onClick?.()
+  await settle()
+  check('the confirmed archive posts the name', posts.length === 1 && posts[0].name === 'qa-archive-probe', JSON.stringify(posts))
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('the archive receipt says where it went', textOf(tree).includes('已归档到 .archive/'), textOf(tree).slice(0, 240))
+}
+
+{
+  for (const [label, meta, title] of [
+    ['locked', { name: 'qa-locked', description: 'locked', owned: true, locked: true, paths: [], recentLedger: [] }, '已锁定'],
+    ['external', { name: 'qa-external', description: 'external', owned: false, locked: false, paths: [], recentLedger: [] }, '外部技能'],
+  ]) {
+    const routes = panelRoutes()
+    routes['/api/ui-evolve/panel'] = {
+      ok: true,
+      data: { turn: 1, calls: 1, failed: 0, turnFiles: 0, summary: { text: 'x' }, pendingCandidates: 0, skills: { available: true, skills: [{ name: meta.name, owned: meta.owned, lastUsed: 1 }] }, mcp: [], files: [], commands: [] },
+    }
+    routes['/api/ui-evolve/skills'] = { ok: true, data: { available: true, skills: [meta], archived: [], curator: null } }
+    const instance = boot({ routes })
+    instance.module.apply(instance.ctx)
+    pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+    await settle()
+    let tree = await instance.renderer.deepRender(instance.seat('cards'))
+    byClass(tree, 'dsse-pill').find((node) => textOf(node).includes(meta.name))?.props?.onClick?.({ currentTarget: { focus: () => {} } })
+    await settle()
+    tree = await instance.renderer.deepRender(instance.seat('cards'))
+    const archive = byAction(tree, 'archive')
+    check(`the ${label} skill cannot archive`, archive?.props?.disabled === true && String(archive?.props?.title).includes(title), JSON.stringify(archive?.props))
+  }
+}
+
+// ------------------------------------------------------ archive governance --
+{
+  const meta = {
+    name: 'qa-governed', description: 'governed', owned: true, stage: 'active', maturity: 'established',
+    uses: 3, views: 0, patches: 0, helpful: 0, harmful: 0, confidence: 1,
+    pinned: false, demoted: false, locked: false, paths: [], recentLedger: [],
+  }
+  const archived = [{ name: 'qa-old', description: 'old skill', archivedAt: '2026-12-01T00:00:00Z', reason: 'curator: idle', uses: 4, lastActivityAt: '2026-11-01T00:00:00Z' }]
+  let skillsReads = 0
+  const posts = []
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/panel'] = {
+    ok: true,
+    data: { turn: 1, calls: 1, failed: 0, turnFiles: 0, summary: { text: 'governance' }, pendingCandidates: 0, skills: { available: true, skills: [{ name: 'qa-governed', owned: true, lastUsed: 1 }] }, mcp: [], files: [], commands: [] },
+  }
+  routes['/api/ui-evolve/skills/curator-run'] = (init) => {
+    posts.push(JSON.parse(String(init?.body ?? '{}')))
+    return { ok: true, data: { ok: true, dryRun: true, movedToStale: ['qa-idle'], archived: ['qa-old'], skipped: [{ name: 'qa-locked', reason: 'locked' }], counts: { scanned: 3, stale: 1, archived: 1, skipped: 1 } } }
+  }
+  routes['/api/ui-evolve/skills/restore'] = () => ({ ok: true, data: { ok: false, code: 'conflict', error: 'a live name already exists' } })
+  routes['/api/ui-evolve/skills'] = () => {
+    skillsReads += 1
+    return { ok: true, data: {
+      available: true, skills: [meta], archived,
+      curator: { lastRunAt: '2026-12-01T00:00:00Z', nextRunAt: '2026-12-08T00:00:00Z', counts: { active: 1, stale: 1, archived: 1, pinned: 0, locked: 1 }, preview: { movedToStale: ['qa-idle'], archived: ['qa-old'], skipped: [] } },
+    } }
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  let tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('the idle column reads no /skills', skillsReads === 0, String(skillsReads))
+  const opener = byAction(tree, 'open-archive')
+  check('the skills card offers the archive entry', opener?.props?.['aria-label']?.includes('归档'), JSON.stringify(opener?.props))
+  const keydownsBeforeOpen = instance.listeners.filter((row) => row.type === 'keydown').length
+  opener?.props?.onClick?.()
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('opening the box reads /skills exactly once', skillsReads === 1, String(skillsReads))
+  const dialog = firstByClass(tree, 'dsse-arch-dialog')
+  check('the governance dialog renders', dialog !== undefined && textOf(dialog).includes('技能归档与治理'), textOf(dialog).slice(0, 160))
+  check('the archived row is listed with its reason', textOf(dialog).includes('qa-old') && textOf(dialog).includes('curator: idle'), textOf(dialog).slice(0, 300))
+  check('curator counts are drawn', textOf(dialog).includes('已归档 1') && textOf(dialog).includes('锁定 1'), textOf(dialog).slice(0, 300))
+
+  byAction(tree, 'curator-preview')?.props?.onClick?.()
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('dry-run sends only dryRun:true', posts.length === 1 && posts[0].dryRun === true && Object.keys(posts[0]).length === 1, JSON.stringify(posts))
+  check('dry-run says the disk was not touched', textOf(tree).includes('仅预览，未修改磁盘') && textOf(tree).includes('拟归档'), textOf(tree).slice(0, 300))
+
+  const restore = byAction(tree, 'restore')
+  restore?.props?.onClick?.()
+  restore?.props?.onClick?.()
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('a refused restore keeps its row', textOf(tree).includes('qa-old') && textOf(tree).includes('a live name already exists'), textOf(tree).slice(0, 300))
+
+  const keydown = instance.listeners.find((row) => row.type === 'keydown')
+  keydown?.handler({ key: 'Escape', preventDefault() {} })
+  const closeTimer = instance.timers.filter((row) => row.ms === 180 && row.cleared === false)
+  for (const timer of closeTimer) timer.fn()
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('Escape closes the governance dialog', firstByClass(tree, 'dsse-arch-dialog') === undefined)
+  instance.renderer.unmount()
+  check('unmounting removes the modal listener', instance.listeners.length === 0, JSON.stringify(instance.listeners.map((row) => row.type)))
+  // The harness cannot model the browser's focus owner across an unmount (the
+  // rendered node objects are not DOM nodes), so the restoration itself is
+  // pinned at the Modal seam: the cleanup calls the element captured on open.
+  check('the dialog cleanup returns focus to its opener', readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8').includes('previous?.focus?.()'))
+}
+
 report()
 process.exit(failed === 0 ? 0 : 1)

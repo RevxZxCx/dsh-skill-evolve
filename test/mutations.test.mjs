@@ -207,7 +207,7 @@ for (const [name, expected] of [
   ['mutate-speed.mjs', 74],
   ['mutate-persistence.mjs', 84],
   ['mutate-suggest.mjs', 140],
-  ['mutate-skill-v2.mjs', 7],
+  ['mutate-skill-v2.mjs', 17],
 ]) {
   const script = readFileSync(join(repo, 'scripts', name), 'utf8')
   const anchors = parseAnchors(script)

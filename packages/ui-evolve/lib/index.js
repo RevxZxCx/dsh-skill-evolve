@@ -1872,6 +1872,21 @@ export function apply(ctx, config, options) {
       /** Roll one ledger entry back, fail-closed. Returns the safety entry id. */
       rollbackLedgerEntry: halfDependency('rollbackLedgerEntry'),
 
+      /** The archived packages, for the governance dialog. */
+      listArchivedSkills: halfDependency('listArchivedSkills'),
+
+      /** Archive one owned skill (manual path). Returns `{ ok, archived, ledgerEntryId }`. */
+      archiveSkill: halfDependency('archiveSkill'),
+
+      /** Restore one archived skill, refusing a name collision. */
+      restoreSkill: halfDependency('restoreSkill'),
+
+      /** The curator's interval anchor, counts and read-only preview. */
+      curatorStatus: halfDependency('curatorStatus'),
+
+      /** Run the idle sweep on demand; `{ dryRun }` previews without changing anything. */
+      runCurator: halfDependency('runCurator'),
+
       /**
        * The routes a summary may be built with.
        *

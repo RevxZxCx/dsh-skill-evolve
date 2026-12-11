@@ -536,6 +536,42 @@ reflection 3 → after 3 + 6 + 12 = 21 turns   (only reachable if the cap allows
 
 That is rationing, not throttling. The cap is what ultimately bounds the noise; the backoff is what makes the cap land in useful places.
 
+### Phase 2: activity and failure triggers, background review, cross-session evidence, curator
+
+The turn cadence above is kept, but three signals now reach a checkpoint earlier
+(all still bounded by `maxReflectionsPerSession`):
+
+- **Activity** — every 10 tool iterations since the last reflection
+  (`TOOL_ITERATION_NUDGE`) makes a completed turn due, so one long turn is not
+  missed just because it is a single human turn.
+- **Failure / correction first-class** — a turn with ≥2 tool errors, a recovery
+  after a failed/aborted turn, or a correction after an interruption is due
+  regardless of `reason.kind`. The old `reason.kind !== 'completed'` blind spot
+  is gone: the turns that taught the most were exactly the ones it skipped.
+
+When a checkpoint is due, `aux-review.js` gets it first: a background model call
+that may queue **at most one** `create` proposal through the same evidence gate,
+tagged `sourceKind:'aux-review'`. It is fenced by hard module constants — daily
+cap 12, cooldown 10 min, timeout 20 s, failure cooldown 60 s, input ≤12 KB (tail
+24 messages verbatim, earlier compressed) — and dispatches the host's `prepared`
+call config **unchanged**. With no route, an exhausted gate, or a failure it
+degrades at zero cost to the existing main-session hint.
+
+`cross-session-evidence.js` (in core) scans the host's other session transcripts
+at submit time and persists an advisory verdict on the candidate; a `strong`
+verdict (≥2 supporters, no contradiction) lets an approved `create` start
+`active`. It never blocks a submit and never runs on the `/panel` hot path.
+
+`curator.js` is the deterministic, zero-LLM retirement sweep: owned skills idle
+14 days are marked `stale`, idle 30 days are moved to `<skillRoot>/.archive/`
+through the `SkillLedger` so a single-entry rollback restores them. Five
+guardrails fence it — owned only, pinned/locked permanently exempt, zero-use
+grace (a skill younger than 14 days with no uses is never touched), full-package
+ledger-backed move with symlink refusal, and restore refusing a name collision.
+The first install only anchors `lastRunAt` and defers a whole 168-hour cycle;
+`maybeRunAuto()` on turn-end is an O(1) in-memory timestamp compare, so almost
+every turn costs zero disk IO. `runCurator({dryRun:true})` previews read-only.
+
 ### What counts as a human turn
 
 The host writes four different kinds of `user/message` into a session, and only one of them is a person:
@@ -622,10 +658,17 @@ The panel (`@revxz/dsh-ui-evolve`) reaches this package through `ctx.provide('sk
 | `updateSkillRank({name, action})` | `pin / unpin / demote / undemote / lock / unlock`; returns `{ok, skill}` or `{ok: false, code, error}`. |
 | `rollbackLedgerEntry(entryId)` | Fail-closed undo of one ledgered write, inside the store write lock; resets the settled queue row to pending. Returns `{ok, entryId, safetyEntryId, skillName, skill}` (`skill` is the latest meta row, or `null` when the undo deleted the skill) or `{ok: false, code, error}`. |
 | `approveCandidate(name, agent, id?)` | Direct replay; resolves to `{ok, applied: true, kind, path, ledgerEntryId}` or a coded refusal. |
+| `listArchivedSkills()` | The archived packages: `{name, description, archivedAt, reason, uses, lastActivityAt}` per row, read from `.archive/` plus the registry. |
+| `archiveSkill(name, reason?)` | Manual archive of one owned skill (ignores the age grace, keeps owned/pinned/locked). Moves the whole package to `.archive/<name>/` through the `SkillLedger` (`action:'archive'`). Returns `{ok, archived, name, ledgerEntryId}` or `{ok: false, code, error}` (`not-found` / `not-owned` / `locked` / `pinned` / `conflict` / `refused`). |
+| `restoreSkill(name)` | Moves an archived package back, refusing a live name collision (`code:'conflict'`), ledgered as `action:'restore'`. Returns `{ok, restored, name, ledgerEntryId}` or a coded refusal. |
+| `curatorStatus()` | `{lastRunAt, nextRunAt, counts, preview}` — the idle-interval anchor, the next due time, headline counts and a read-only preview of the next sweep. |
+| `runCurator({dryRun?})` | Runs the deterministic idle sweep on demand; `dryRun` previews without changing anything. Returns `{dryRun, movedToStale, archived, skipped, counts}`. A real run bypasses the first-install delay. |
 
 `listCandidates` rows carry the stage→replay fields: `stage` (`pending` /
 `applied` / `failed`), `operation`, `digest`, `previewDiff`, `approvedAt`,
-`finalAt`, `error`, `ledgerEntryId`, plus the staleness annotation.
+`finalAt`, `error`, `ledgerEntryId`, plus the staleness annotation and the
+Phase 2 provenance fields `sourceKind` (`foreground` / `aux-review` / `panel`)
+and `crossSessionEvidence` (the submit-time corroboration verdict).
 
 ---
 

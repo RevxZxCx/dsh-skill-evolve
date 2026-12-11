@@ -116,9 +116,10 @@ export const MUTATION_ROUTES = [
   {
     script: 'scripts/mutate-skill-v2.mjs',
     triggers: [
-      /^packages\/core\/lib\/(lifecycle|store|skill-ledger)\.js$/,
-      /^packages\/skill-evolve\/lib\/(index|tools|catalog|search|path-rules)\.js$/,
-      /^test\/skill-v2\.test\.mjs$/,
+      /^packages\/core\/lib\/(lifecycle|store|skill-ledger|cross-session-evidence)\.js$/,
+      /^packages\/skill-evolve\/lib\/(index|tools|catalog|search|path-rules|aux-review|curator)\.js$/,
+      /^packages\/ui-evolve\/lib\/api\.js$/,
+      /^test\/(skill-v2|curator|cross-session-evidence|aux-review|api)\.test\.mjs$/,
       /^scripts\/mutate-skill-v2\.mjs$/,
     ],
   },

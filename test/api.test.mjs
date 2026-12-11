@@ -3579,6 +3579,121 @@ async function quickPost(depsObject, body, url = `${ROUTE_PREFIX}/quick-actions?
   check('and starts nothing', asked.length === 0, JSON.stringify(asked))
 }
 
+// ---------------------------------------------------------------------------
+// Phase 2: the archive family on /skills and the candidate provenance fields
+// ---------------------------------------------------------------------------
+{
+  const archived = [{ name: 'old-one', description: 'old', archivedAt: '2026-12-01T00:00:00Z', reason: 'idle', uses: 3, lastActivityAt: '2026-11-01T00:00:00Z' }]
+  const curator = { lastRunAt: '2026-12-01T00:00:00Z', nextRunAt: '2026-12-08T00:00:00Z', counts: { archived: 1 }, preview: { movedToStale: [], archived: [], skipped: [] } }
+  const read = await route({
+    listSkillsMeta: async () => [{ name: 'live-one' }],
+    listArchivedSkills: async () => archived,
+    curatorStatus: async () => curator,
+  }, fakeReq({ url: `${ROUTE_PREFIX}/skills` }))
+  const data = bodyOf(read)?.data
+  check('GET /skills carries the live rows', data.available === true && data.skills.length === 1, JSON.stringify(data))
+  check('GET /skills carries the archive box', data.archived?.length === 1 && data.archived[0].name === 'old-one', JSON.stringify(data.archived))
+  check('GET /skills carries the curator status', data.curator?.nextRunAt === curator.nextRunAt, JSON.stringify(data.curator))
+}
+
+{
+  const bumps = []
+  const response = await route({
+    archiveSkill: async (name) => ({ ok: true, archived: name, ledgerEntryId: 'led-1' }),
+    curatorStatus: async () => ({ lastRunAt: 'x' }),
+    panelBump: (agent) => bumps.push(agent),
+  }, fakeReq({ url: `${ROUTE_PREFIX}/skills/archive`, method: 'POST', body: JSON.stringify({ name: 'old-one', reason: 'manual' }) }))
+  const data = bodyOf(response)?.data
+  check('archive returns the ledger entry', data.ok === true && data.archived === 'old-one' && data.ledgerEntryId === 'led-1', JSON.stringify(data))
+  check('archive appends the curator view', data.curator?.lastRunAt === 'x', JSON.stringify(data))
+  check('a successful archive bumps the panel', bumps.length === 1, String(bumps.length))
+}
+
+{
+  const bumps = []
+  const restored = await route({
+    restoreSkill: async (name) => ({ ok: true, restored: name, ledgerEntryId: 'led-2' }),
+    curatorStatus: async () => ({ lastRunAt: 'x' }),
+    panelBump: () => bumps.push(1),
+  }, fakeReq({ url: `${ROUTE_PREFIX}/skills/restore`, method: 'POST', body: JSON.stringify({ name: 'old-one' }) }))
+  const data = bodyOf(restored)?.data
+  check('restore returns the ledger entry', data.ok === true && data.restored === 'old-one' && data.ledgerEntryId === 'led-2', JSON.stringify(data))
+  check('a successful restore bumps the panel', bumps.length === 1)
+}
+
+{
+  const bumps = []
+  const asked = []
+  const dry = await route({
+    runCurator: async (input) => { asked.push(input); return { dryRun: true, movedToStale: ['a'], archived: ['b'], skipped: [], counts: { scanned: 2, stale: 1, archived: 1, skipped: 0 } } },
+    curatorStatus: async () => ({}),
+    panelBump: () => bumps.push(1),
+  }, fakeReq({ url: `${ROUTE_PREFIX}/skills/curator-run`, method: 'POST', body: JSON.stringify({ dryRun: true }) }))
+  const dryData = bodyOf(dry)?.data
+  check('curator-run passes dryRun through', asked[0]?.dryRun === true, JSON.stringify(asked))
+  check('a dry run reports what it would move', dryData.ok === true && dryData.dryRun === true && dryData.archived[0] === 'b', JSON.stringify(dryData))
+  check('a dry run never bumps the panel', bumps.length === 0)
+
+  const real = await route({
+    runCurator: async () => ({ dryRun: false, movedToStale: [], archived: ['b'], skipped: [], counts: {} }),
+    curatorStatus: async () => ({}),
+    panelBump: () => bumps.push(1),
+  }, fakeReq({ url: `${ROUTE_PREFIX}/skills/curator-run`, method: 'POST', body: JSON.stringify({ dryRun: false }) }))
+  check('a real sweep that archived something bumps once', bodyOf(real)?.data?.archived?.[0] === 'b' && bumps.length === 1, String(bumps.length))
+}
+
+{
+  for (const action of ['__proto__', 'constructor', 'toString']) {
+    const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/skills/${action}`, method: 'POST', body: '{}' }))
+    check(`${action} is not a skill action`, res.statusCode === 404, String(res.statusCode))
+  }
+}
+
+{
+  const rows = [{
+    id: 'a', name: 'pdf-tools', kind: 'create', description: 'pdf', body: 'B',
+    sourceKind: 'aux-review',
+    crossSessionEvidence: {
+      checkedAt: '2026-12-12T00:00:00Z', sessionsScanned: 3, supportingSessions: 2, contradictingSessions: 0,
+      verdict: 'strong', suggestedInitialStage: 'active',
+      snippets: Array.from({ length: 25 }, (_, index) => ({ sessionId: `s-${index}`, excerpt: 'x'.repeat(500), outcome: 'success' })),
+    },
+  }, { id: 'b', name: 'legacy', kind: 'create', description: 'legacy', body: 'B' }]
+  const payload = await readCandidates(deps({ listCandidates: async () => rows }))
+  const first = payload.candidates[0]
+  check('the candidate keeps its source kind', first.sourceKind === 'aux-review', String(first.sourceKind))
+  check('legacy rows default to the foreground source', payload.candidates[1].sourceKind === 'foreground', String(payload.candidates[1].sourceKind))
+  check('the evidence verdict is passed through', first.crossSessionEvidence.verdict === 'strong' && first.crossSessionEvidence.suggestedInitialStage === 'active', JSON.stringify(first.crossSessionEvidence))
+  check('evidence snippets are capped at twenty', first.crossSessionEvidence.snippets.length === 20, String(first.crossSessionEvidence.snippets.length))
+  check('each snippet excerpt is bounded', first.crossSessionEvidence.snippets.every((snippet) => snippet.excerpt.length <= 401))
+  check('a legacy row has no fabricated evidence', payload.candidates[1].crossSessionEvidence === undefined)
+}
+
+{
+  // A half dependency that returns undefined (an older remote) or throws
+  // synchronously must not take the live skill list down with it.
+  const res = await route({
+    listSkillsMeta: async () => [{ name: 'live-one' }],
+    listArchivedSkills: () => undefined,
+    curatorStatus: () => { throw new Error('curator is not wired') },
+  }, fakeReq({ url: `${ROUTE_PREFIX}/skills` }))
+  const data = bodyOf(res)?.data
+  check('a missing archive half degrades to an empty list', Array.isArray(data.archived) && data.archived.length === 0, JSON.stringify(data.archived))
+  check('a throwing curator half degrades to null', data.curator === null, JSON.stringify(data.curator))
+  check('the live skills survive both failures', data.available === true && data.skills.length === 1, JSON.stringify(data.skills))
+}
+
+{
+  const bumps = []
+  const res = await route({
+    runCurator: () => undefined,
+    curatorStatus: async () => ({}),
+    panelBump: () => bumps.push(1),
+  }, fakeReq({ url: `${ROUTE_PREFIX}/skills/curator-run`, method: 'POST', body: JSON.stringify({ dryRun: true }) }))
+  const data = bodyOf(res)?.data
+  check('an undefined curator result is unavailable, not success', data?.ok === false && data?.code === 'unavailable', JSON.stringify(data))
+  check('an unavailable curator run never bumps', bumps.length === 0)
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed > 0) {
