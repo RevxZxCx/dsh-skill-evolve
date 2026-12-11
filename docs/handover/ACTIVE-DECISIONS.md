@@ -7,6 +7,8 @@
 
 | 编号 | 日期 | 影响范围 | 决策 | 文件 |
 | --- | --- | --- | --- | --- |
+| D-20261211-pm-boundary-and-live-testcase-flow | 2026-12-11 | docs | 确立项目经理纯管理边界（不参与开发测试）并升级真机测试为「用例先行 + Remote Web UI 配对实机逐条验收」 | [`2026-12-11-decision-pm-boundary-and-live-testcase-flow.md`](./entries/2026-12-11-decision-pm-boundary-and-live-testcase-flow.md) |
+| D-20261211-multi-agent-orchestration | 2026-12-11 | docs | 建立多 Agent 编排团队（qoder-cn 后端 / hermes 前端 / claude 测试与 Codex 审查）并固化开源人格与协作流程 | [`2026-12-11-decision-multi-agent-orchestration.md`](./entries/2026-12-11-decision-multi-agent-orchestration.md) |
 | D-20261209-git-actions-d7-d8 | 2026-12-09 | ui-evolve, test, scripts, docs | Git 卡实机定稿两项交互裁决：移除 AI 草稿按钮（D7）与 AI 自审二次确认+静默结算回传（D8） | [`2026-12-09-decision-git-actions-d7-d8.md`](./entries/2026-12-09-decision-git-actions-d7-d8.md) |
 | D-20261207-workflow-guards | 2026-12-07 | scripts, test, docs | 流程优化三项护栏：审查并发≤3、禁空转轮询与防死锁变异互斥锁 | [`2026-12-07-decision-workflow-guards.md`](./entries/2026-12-07-decision-workflow-guards.md) |
 | D-20261207-mutation-speed-budget | 2026-12-07 | ui-evolve, scripts, test, docs | 缩短持久化测试防抖、启用变异首败短路并增设单套件耗时预算与变异准入标准 | [`2026-12-07-decision-mutation-speed-budget.md`](./entries/2026-12-07-decision-mutation-speed-budget.md) |

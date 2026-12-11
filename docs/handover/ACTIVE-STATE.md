@@ -26,6 +26,8 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-11 | decision | D-20261211-pm-boundary-and-live-testcase-flow / active | 确立项目经理纯管理边界（不参与开发测试）并升级真机测试为「用例先行 + Remote Web UI 配对实机逐条验收」 | [`2026-12-11-decision-pm-boundary-and-live-testcase-flow.md`](./entries/2026-12-11-decision-pm-boundary-and-live-testcase-flow.md) |
+| 2026-12-11 | decision | D-20261211-multi-agent-orchestration / active | 建立多 Agent 编排团队（qoder-cn 后端 / hermes 前端 / claude 测试与 Codex 审查）并固化开源人格与协作流程 | [`2026-12-11-decision-multi-agent-orchestration.md`](./entries/2026-12-11-decision-multi-agent-orchestration.md) |
 | 2026-12-09 | status | S-20261209-plugin-served-from-worktree / verified | 切分支后 Git 栏目消失：插件按工作区磁盘加载，切到不含本特性的分支即失去新 UI（非代码缺陷） | [`2026-12-09-status-plugin-served-from-worktree.md`](./entries/2026-12-09-status-plugin-served-from-worktree.md) |
 | 2026-12-09 | status | S-20261209-git-review-selfreview / implemented | 「AI 自审」：二次确认、后台静默、完成时由宿主 settlement 通知回到 leader（D8） | [`2026-12-09-status-git-review-selfreview.md`](./entries/2026-12-09-status-git-review-selfreview.md) |
 | 2026-12-09 | status | S-20261209-git-diff-view-and-brand-text / verified | Git 卡文件行改为打开宿主差异视图（含删除/二进制），并把 brand-text 误用清扫归零；真机复核通过 | [`2026-12-09-status-git-diff-view-and-brand-text.md`](./entries/2026-12-09-status-git-diff-view-and-brand-text.md) |
@@ -39,8 +41,6 @@
 | 2026-12-09 | defect | DEF-20261209-git-actions-guard-audit / fixed | f289cbb 复审：P0 残留 setDraftNote、P1 工具限制整表被拒且超时不停止子代理，另有 6 条 P2 | [`2026-12-09-defect-git-actions-guard-audit.md`](./entries/2026-12-09-defect-git-actions-guard-audit.md) |
 | 2026-12-09 | decision | D-20261209-git-actions-d7-d8 / applied | Git 卡实机定稿两项交互裁决：移除 AI 草稿按钮（D7）与 AI 自审二次确认+静默结算回传（D8） | [`2026-12-09-decision-git-actions-d7-d8.md`](./entries/2026-12-09-decision-git-actions-d7-d8.md) |
 | 2026-12-08 | status | S-20261208-topcard-git-overview / done | 顶栏 Git 工作区概览实施完成并通过真机验收（总结/快捷/Git 三段互斥 + 按需只读 /git） | [`2026-12-08-status-topcard-git-overview.md`](./entries/2026-12-08-status-topcard-git-overview.md) |
-| 2026-12-08 | status | S-20261208-activity-progress-v2-wrapup / done | docs/39 后台进度扩展与活动卡常驻二轮验收与文档收尾 | [`2026-12-08-status-activity-progress-v2-wrapup.md`](./entries/2026-12-08-status-activity-progress-v2-wrapup.md) |
-| 2026-12-08 | status | S-20261208-activity-host-alignment / verified | 活动卡前台/后台准入对齐宿主 JobListAction：removed 即删、显式后台免防抖、冷回填按标记过滤 | [`2026-12-08-status-activity-host-alignment.md`](./entries/2026-12-08-status-activity-host-alignment.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
