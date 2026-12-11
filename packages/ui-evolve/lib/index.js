@@ -413,6 +413,20 @@ export function apply(ctx, config, options) {
   const revisions = new Revisions({ onError: (error, agentId) => log('stream listener failed for', agentId, '-', error?.message ?? error) })
 
   /**
+   * Record a change that happened outside any session's event stream.
+   *
+   * One named writer so the panel api and the skill-half subscription below
+   * share the single `revisions.bump` site instead of growing a second one:
+   * candidate decisions and skill-ledger writes both move `pendingCandidates`
+   * without touching a session, and both must wake a waiting panel.
+   *
+   * @param {string} agentId - the session.
+   */
+  function panelBump(agentId) {
+    revisions.bump(agentId)
+  }
+
+  /**
    * What the panel remembers about each conversation.
    *
    * Three accumulators used to live here as process-wide containers: the MCP
@@ -1579,9 +1593,7 @@ export function apply(ctx, config, options) {
        * still goes through this class rather than a counter of its own: one
        * writer, one number, one thing to reason about when a frame is late.
        */
-      panelBump(agentId) {
-        revisions.bump(agentId)
-      },
+      panelBump,
 
       /**
        * MCP tool names this session called.
@@ -1816,9 +1828,9 @@ export function apply(ctx, config, options) {
       /**
        * Approve one candidate by id, then by name.
        *
-       * Delegated whole: the confirm handshake, the evidence gate and the
-       * digest check all live behind that call, and a second implementation here
-       * would be a second set of rules for the same file.
+       * Delegated whole: the immutable-payload replay, the evidence gate and the
+       * staleness check all live behind that call, and a second implementation
+       * here would be a second set of rules for the same file.
        */
       approveCandidate: halfDependency('approveCandidate'),
 
@@ -1841,6 +1853,24 @@ export function apply(ctx, config, options) {
        * used to add to every refresh of every open panel.
        */
       pendingCandidates: halfDependency('pendingCandidates'),
+
+      /**
+       * The managed-skill catalog with lifecycle metadata, for the skills card.
+       *
+       * Same pass-through rule as the queue: the far side merges the registry,
+       * the frontmatter and the ledger, so a second derivation here would be a
+       * second opinion about what stage a skill is in.
+       */
+      listSkillsMeta: halfDependency('listSkillsMeta'),
+
+      /** Record a person's verdict on one skill. Object arg, per the service contract. */
+      recordSkillFeedback: halfDependency('recordSkillFeedback'),
+
+      /** Pin/demote/lock one skill. Object arg, per the service contract. */
+      updateSkillRank: halfDependency('updateSkillRank'),
+
+      /** Roll one ledger entry back, fail-closed. Returns the safety entry id. */
+      rollbackLedgerEntry: halfDependency('rollbackLedgerEntry'),
 
       /**
        * The routes a summary may be built with.
@@ -1918,6 +1948,29 @@ export function apply(ctx, config, options) {
     jobCtx.effect(
       () => () => { detach() },
       'ui-evolve: activity jobs'
+    )
+  })
+
+  // The skill half announces its own writes (queue appends, approvals,
+  // feedback, rank changes, rollbacks). None of those touch a session event,
+  // so without this subscription a second tab would keep the old badge until
+  // the minute clock. Injected rather than read once at apply: cordis may
+  // activate skill-evolve after this plugin, and the child context is what
+  // makes the subscription appear then — and disappear when it unloads.
+  ctx.inject(['skillEvolve'], (skillCtx) => {
+    const half = skillCtx.skillEvolve
+    if (half === undefined || half === null || typeof half.onChange !== 'function') return
+    skillCtx.effect(
+      () => {
+        const detach = half.onChange(() => {
+          // The change is process-wide (one queue file, one registry), so every
+          // session with a counter is told. Bumping an existing key cannot grow
+          // the map being iterated.
+          for (const agentId of revisions.sessions.keys()) panelBump(agentId)
+        })
+        return () => { if (typeof detach === 'function') detach() }
+      },
+      'ui-evolve: skill change bump'
     )
   })
 

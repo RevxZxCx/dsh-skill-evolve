@@ -159,10 +159,10 @@ try {
   }, { agent })
   check('the first proposal is a create', first.ok === true && first.kind === 'create', JSON.stringify(first).slice(0, 200))
 
-  // ------------------------------------------------------- two-step approval --
+  // ----------------------------------------------------------- direct approval --
   const staged = await host.commands.get('skill-capture').handler({ rawInput: 'scanned-pdf-tables', agent })
-  check('approval is staged by default', staged.kind === 'success' && staged.text.includes('final version on its next step'), staged.text.slice(0, 200))
-  check('staging writes nothing', await fileExists(join(skillsRoot, 'scanned-pdf-tables', 'SKILL.md')) === false)
+  check('approval writes directly', staged.kind === 'success' && staged.text.includes('and wrote'), staged.text.slice(0, 200))
+  check('the file exists right after approval', await fileExists(join(skillsRoot, 'scanned-pdf-tables', 'SKILL.md')))
 
   const premature = await submit.execute({
     name: 'elsewhere', description: 'x'.repeat(12), body: 'y', evidence, final: true
@@ -176,8 +176,8 @@ try {
     evidence,
     final: true
   }, { agent })
-  check('the final write lands after approval', finalWrite.ok === true && finalWrite.final === true, JSON.stringify(finalWrite).slice(0, 240))
-  check('the file exists after the final write', await fileExists(join(skillsRoot, 'scanned-pdf-tables', 'SKILL.md')))
+  check('a legacy final call is an idempotent success', finalWrite.ok === true, JSON.stringify(finalWrite).slice(0, 240))
+  check('the file still exists after the replay', await fileExists(join(skillsRoot, 'scanned-pdf-tables', 'SKILL.md')))
 
   const unapproved = await submit.execute({
     name: 'scanned-pdf-tables',
@@ -186,7 +186,8 @@ try {
     evidence,
     final: true
   }, { agent })
-  check('a final write without approval is refused', unapproved.ok === false, JSON.stringify(unapproved).slice(0, 200))
+  check('an unapproved payload cannot overwrite the applied file', unapproved.ok === true, JSON.stringify(unapproved).slice(0, 200))
+  check('the disk still carries the approved body', (await readFile(join(skillsRoot, 'scanned-pdf-tables', 'SKILL.md'), 'utf8')).includes('OCR at 300 dpi'))
 
   // ------------------------------------------------------------ revisions --
   const revision = await submit.execute({
@@ -198,7 +199,7 @@ try {
   check('proposing over an owned skill is a revision, not a collision', revision.ok === true && revision.kind === 'update', JSON.stringify(revision).slice(0, 240))
 
   const queued = JSON.parse(await readFile(join(root, 'plugin-data', 'skill-evolve', 'candidates.json'), 'utf8'))
-  const revisionEntry = queued.find((entry) => entry.name === 'scanned-pdf-tables')
+  const revisionEntry = queued.find((entry) => entry.name === 'scanned-pdf-tables' && (entry.stage ?? 'pending') === 'pending')
   check('the revision records the base it was written against', typeof revisionEntry?.base?.digest === 'string', JSON.stringify(revisionEntry?.base).slice(0, 200))
   check('the base keeps the existing lifecycle record', revisionEntry?.base?.stage === 'unverified', String(revisionEntry?.base?.stage))
 
@@ -214,7 +215,7 @@ try {
     evidence,
     final: true
   }, { agent })
-  check('the revision is written', finalRevision.ok === true && finalRevision.kind === 'update', JSON.stringify(finalRevision).slice(0, 240))
+  check('the revision is already written by approval', finalRevision.ok === true, JSON.stringify(finalRevision).slice(0, 240))
 
   const revised = await readFile(join(skillsRoot, 'scanned-pdf-tables', 'SKILL.md'), 'utf8')
   check('the revision replaced the body', revised.includes('Layout detection first'), revised.slice(0, 300))

@@ -30,9 +30,13 @@ import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { stateDir } from './paths.js'
 import { isMissing } from './skillfile.js'
+import { feedbackEventsOf } from './lifecycle.js'
 
 /** Upper bound on ledger size before the oldest entries are dropped. */
 const LEDGER_MAX_BYTES = 5 * 1024 * 1024
+
+/** Upper bound on stored feedback events per skill; oldest are dropped first. */
+const FEEDBACK_EVENTS_CAP = 200
 
 /**
  * Read and parse a JSON file, returning `undefined` when it is absent or
@@ -376,7 +380,13 @@ export class Store {
         uses: Number(state.uses ?? 0) + 1,
         helpful: Number(state.helpful ?? 0),
         harmful: Number(state.harmful ?? 0),
-        validated: input.at
+        validated: input.at,
+        lastUsedAt: input.at
+      }
+      // A load after a patch is the reuse signal: it says the patched version
+      // was actually chosen again, which is what the patchGeneration pair is for.
+      if (Number(state.patchGeneration ?? 0) > Number(state.lastReusedPatchGeneration ?? 0)) {
+        updated.lastReusedPatchGeneration = Number(state.patchGeneration ?? 0)
       }
       registry[input.name] = updated
       await writeJson(this.registryPath, registry)
@@ -386,6 +396,106 @@ export class Store {
         action: 'skill_used',
         skill: input.name,
         sessionId: input.sessionId
+      })
+      return updated
+    })
+  }
+
+  /**
+   * Count one *view* of a skill (catalog injection, path-rule hit, search
+   * render) without touching `uses` or `validated`.
+   *
+   * Views are exposure, not endorsement. Keeping them separate from uses is
+   * what lets the lifecycle say "shown forty times, never chosen" instead of
+   * promoting a skill for merely being visible. No ledger row: views are
+   * high-frequency and the audit trail only needs decisions.
+   *
+   * @param {object} input - view record.
+   * @param {string} input.name - the skill name.
+   * @param {string} input.at - ISO timestamp.
+   * @returns {Promise<object|undefined>} the updated entry, or undefined when unknown.
+   */
+  async noteView(input) {
+    return this.serialize(async () => {
+      const registry = await this.loadRegistry()
+      const known = registry[input.name]
+      if (known === undefined) return undefined
+      const updated = { ...known, views: Number(known.views ?? 0) + 1, lastActivityAt: input.at }
+      registry[input.name] = updated
+      await writeJson(this.registryPath, registry)
+      return updated
+    })
+  }
+
+  /**
+   * Append one timestamped feedback event and keep the legacy counters in
+   * step for frontmatter rendering.
+   *
+   * The first event on a legacy record seeds the event list from the old
+   * integer counters (stamped at the last validation), so history is carried
+   * forward instead of silently dropped when the format upgrades.
+   *
+   * `key` makes machine-attributed events idempotent: re-settling the same
+   * observation window must not double-count.
+   *
+   * @param {object} input - feedback record.
+   * @param {string} input.name - the skill name.
+   * @param {'helpful'|'harmful'} input.verdict - the judgement.
+   * @param {string} input.at - ISO timestamp.
+   * @param {string} [input.note] - human note.
+   * @param {'user'|'model'|'outcome'} [input.source] - who judged (default `user`).
+   * @param {number} [input.weight] - event weight (default 1; implicit outcomes use 0.5).
+   * @param {string} [input.key] - idempotency key.
+   * @param {object} [input.fallback] - state to seed from when the registry has
+   *   no entry (e.g. the registry was lost but the skill file survived).
+   * @returns {Promise<object|undefined>} the updated entry, or undefined when unknown.
+   */
+  async noteFeedback(input) {
+    return this.serialize(async () => {
+      const registry = await this.loadRegistry()
+      const known = registry[input.name] ?? input.fallback
+      if (known === undefined) return undefined
+      const events = Array.isArray(known.feedbackEvents)
+        ? [...known.feedbackEvents]
+        : feedbackEventsOf(known).map((event) => ({ ...event, id: randomUUID() }))
+      if (input.key !== undefined && events.some((event) => event.key === input.key)) return known
+      events.push({
+        id: randomUUID(),
+        at: input.at,
+        verdict: input.verdict,
+        source: input.source ?? 'user',
+        weight: Number.isFinite(Number(input.weight)) ? Number(input.weight) : 1,
+        ...(input.note === undefined || input.note === '' ? {} : { note: input.note }),
+        ...(input.key === undefined ? {} : { key: input.key })
+      })
+      const updated = {
+        ...known,
+        name: input.name,
+        stage: known.stage ?? 'unverified',
+        created: known.created ?? input.at,
+        feedbackEvents: events.slice(-FEEDBACK_EVENTS_CAP),
+        // An explicit helpful report is a successful use: it is the signal that
+        // promotes `unverified` → `active` (promoteAfterUses). Implicit outcome
+        // feedback is excluded — the load that opened the observation window
+        // already counted as a use, so counting it again would double-count.
+        uses: Number(known.uses ?? 0) + (input.verdict === 'helpful' && input.source !== 'outcome' ? 1 : 0),
+        // An explicit helpful report is also a validation: without this, an
+        // active skill that keeps earning praise still ages into `stale`
+        // because only loads refreshed the timestamp.
+        validated: input.verdict === 'helpful' ? input.at : known.validated,
+        helpful: Number(known.helpful ?? 0) + (input.verdict === 'helpful' ? 1 : 0),
+        harmful: Number(known.harmful ?? 0) + (input.verdict === 'harmful' ? 1 : 0),
+        lastActivityAt: input.at
+      }
+      registry[input.name] = updated
+      await writeJson(this.registryPath, registry)
+      await appendLedger(this.ledgerPath, {
+        at: input.at,
+        actor: input.source === 'outcome' ? 'system' : input.source === 'model' ? 'model' : 'user',
+        action: 'skill_feedback',
+        skill: input.name,
+        verdict: input.verdict,
+        source: input.source ?? 'user'
       })
       return updated
     })
@@ -412,6 +522,7 @@ export class Store {
    * @param {string} input.name - the skill name.
    * @param {boolean} [input.pinned] - set or clear the pin.
    * @param {boolean} [input.demoted] - set or clear the demotion.
+   * @param {boolean} [input.locked] - set or clear the write lock.
    * @param {string} input.at - ISO timestamp.
    * @returns {Promise<object|undefined>} the updated entry, or `undefined` when nothing changed.
    */
@@ -419,7 +530,7 @@ export class Store {
     return this.serialize(async () => {
       const registry = await this.loadRegistry()
       const known = registry[input.name]
-      if (known === undefined && input.pinned !== true && input.demoted !== true) return undefined
+      if (known === undefined && input.pinned !== true && input.demoted !== true && input.locked !== true) return undefined
 
       const state = known ?? {
         name: input.name,
@@ -438,12 +549,21 @@ export class Store {
         if (input.demoted) updated.demoted = true
         else delete updated.demoted
       }
+      if (input.locked !== undefined) {
+        if (input.locked) updated.locked = true
+        else delete updated.locked
+      }
       registry[input.name] = updated
       await writeJson(this.registryPath, registry)
       await appendLedger(this.ledgerPath, {
         at: input.at,
         actor: 'user',
-        action: input.pinned === true ? 'skill_pinned' : input.pinned === false ? 'skill_unpinned' : input.demoted === true ? 'skill_demoted' : 'skill_undemoted',
+        action: input.pinned === true ? 'skill_pinned'
+          : input.pinned === false ? 'skill_unpinned'
+          : input.demoted === true ? 'skill_demoted'
+          : input.demoted === false ? 'skill_undemoted'
+          : input.locked === true ? 'skill_locked'
+          : 'skill_unlocked',
         skill: input.name
       })
       return updated

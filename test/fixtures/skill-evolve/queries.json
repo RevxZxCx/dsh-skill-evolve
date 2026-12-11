@@ -1,0 +1,12 @@
+[
+  { "query": "表格提取", "expect": "eval-01-table-extract" },
+  { "query": "日志轮转", "expect": "eval-02-log-rotate-zh" },
+  { "query": "邮件归档", "expect": "eval-03-mail-archive" },
+  { "query": "图片压缩", "expect": "eval-04-image-compress-zh" },
+  { "query": "依赖升级", "expect": "eval-05-dependency-upgrade-zh" },
+  { "query": "kubernetes rollout", "expect": "eval-06-kubernetes-rollout" },
+  { "query": "database migration", "expect": "eval-07-database-migration" },
+  { "query": "log rotation", "expect": "eval-08-log-rotation-en" },
+  { "query": "image compression", "expect": "eval-09-image-compression-en" },
+  { "query": "dependency upgrade", "expect": "eval-10-dependency-upgrade-en" }
+]

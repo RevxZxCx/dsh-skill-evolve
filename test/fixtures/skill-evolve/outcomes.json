@@ -1,0 +1,16 @@
+{
+  "attribution": [
+    { "result": "no-error" },
+    { "result": "no-error" },
+    { "result": "no-error" },
+    { "result": "no-error" },
+    { "result": "no-error" },
+    { "result": "errors" },
+    { "result": "errors" },
+    { "result": "errors" },
+    { "result": "errors" },
+    { "result": "errors" }
+  ],
+  "guard": { "result": "errors", "skillsUsedCount": 9 },
+  "retried": { "result": "retried" }
+}

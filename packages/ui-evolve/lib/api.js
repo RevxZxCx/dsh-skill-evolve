@@ -104,6 +104,21 @@ const DEPS_FOR_GIT_ACTION = Object.freeze({
 const THE_SKILL_HALF_IS_ABSENT = 'the skill half is not installed, so the candidate queue is not available here'
 
 /**
+ * The skill-card writes, on `/skills/*`, and the dependency behind each.
+ *
+ * Same rule as the git actions: the route validates nothing the service already
+ * validates, and the mapping is the whole declaration of what a POST may reach.
+ */
+const SKILL_WRITE_ACTIONS = Object.freeze({
+  feedback: 'recordSkillFeedback',
+  rank: 'updateSkillRank',
+  rollback: 'rollbackLedgerEntry',
+})
+
+/** What the skill routes say when the package that owns the catalog is absent. */
+const SKILL_CATALOG_IS_ABSENT = 'the skill half is not installed, so skill management is not available here'
+
+/**
  * How long a long poll stays open, and how often it looks.
  *
  * The wait has to outlast the gap between two replies — a person reads one
@@ -1126,6 +1141,10 @@ function describeMcp(seen, recency) {
  *   whichever row `findByName` prefers, which is not always the one on screen.
  * @param {(name: string, id?: string) => Promise<object>} [deps.discardCandidate] - discard one candidate.
  *   Same id-then-name rule as `approveCandidate`.
+ * @param {() => Promise<Array<object>>} [deps.listSkillsMeta] - managed skills with lifecycle metadata.
+ * @param {(input: {name: string, verdict: string, note?: string, source?: string}) => Promise<object>} [deps.recordSkillFeedback] - record a verdict.
+ * @param {(input: {name: string, action: string}) => Promise<object>} [deps.updateSkillRank] - pin/demote/lock one skill.
+ * @param {(entryId: string) => Promise<object>} [deps.rollbackLedgerEntry] - roll one ledger entry back.
  * @param {any} [deps.sessionState] - the persisted per-session state, read when memory has nothing.
  * @param {(req: import('node:http').IncomingMessage) => number | undefined} [deps.admission] -
  *   the host's own answer for "may this request be served": an HTTP status to
@@ -1349,6 +1368,73 @@ function createPanelApi(deps) {
         const answer = action === 'branches'
           ? await deps.gitBranches(owner, url.searchParams.get('q') ?? '')
           : await deps[dependency](owner, body)
+        return json(res, 200, { ok: true, data: answer })
+      }
+      // The managed-skill catalog. Its own route for the same reason the queue
+      // has one: it changes on feedback and lifecycle writes, not on the turn
+      // clock, and folding it into `/panel` would put a per-skill ledger read
+      // on every poll of every open panel.
+      if (path === `${ROUTE_PREFIX}/skills`) {
+        if (req.method !== 'GET' && headOnly !== true) {
+          return json(res, 405, { ok: false, code: 'error.method.unsupported', error: `${req.method} is not supported on a read` })
+        }
+        // A probe learns only that the route exists; the listing behind it
+        // reads files, and a HEAD has no body to fill.
+        if (headOnly === true) {
+          return json(res, 200, { ok: true, data: { available: typeof deps.listSkillsMeta === 'function', skills: [] } }, true)
+        }
+        if (typeof deps.listSkillsMeta !== 'function') {
+          return json(res, 200, { ok: true, data: { available: false, reason: 'the skill catalog is not wired up', skills: [] } })
+        }
+        try {
+          const rows = await deps.listSkillsMeta()
+          // `undefined` means the package that owns the catalog is not
+          // installed — a different fact from "no skills yet", and the card
+          // has a distinct state for it.
+          if (Array.isArray(rows) !== true) {
+            return json(res, 200, { ok: true, data: { available: false, reason: SKILL_CATALOG_IS_ABSENT, skills: [] } })
+          }
+          return json(res, 200, { ok: true, data: { available: true, skills: rows } })
+        } catch (error) {
+          deps.log?.(`panel api /skills: ${error?.message ?? error}`)
+          return json(res, 200, { ok: true, data: { available: false, reason: `the skill catalog could not be read: ${error?.message ?? error}`, skills: [] } })
+        }
+      }
+      // The skill card's writes: a verdict, a rank change, a ledger rollback.
+      // Same shape as the git actions — a refusal is data (`{ ok: false, code,
+      // error }`) so the card can show the reason, and every validation rule
+      // lives behind the service call, not here.
+      if (path.startsWith(`${ROUTE_PREFIX}/skills/`) === true) {
+        if (headOnly === true) return json(res, 200, { ok: true, data: { probed: true } }, true)
+        const action = path.slice(`${ROUTE_PREFIX}/skills/`.length)
+        const dependency = SKILL_WRITE_ACTIONS[action]
+        if (dependency === undefined) {
+          return json(res, 404, { ok: false, code: 'error.skills.action', error: `unknown skill action: ${action}` })
+        }
+        if (req.method !== 'POST') {
+          return json(res, 405, { ok: false, code: 'error.method.unsupported', error: `${req.method} is not supported for ${action}` })
+        }
+        const read = await readJsonBody(req)
+        if (read.ok === false) return json(res, read.status, { ok: false, code: read.code, error: read.error })
+        const body = read.value ?? {}
+        if (typeof deps[dependency] !== 'function') {
+          return json(res, 200, { ok: true, data: { ok: false, code: 'unavailable', error: SKILL_CATALOG_IS_ABSENT } })
+        }
+        let answer
+        try {
+          answer = action === 'feedback'
+            ? await deps.recordSkillFeedback({ name: body?.name, verdict: body?.verdict, note: body?.note, source: 'user' })
+            : action === 'rank'
+              ? await deps.updateSkillRank({ name: body?.name, action: body?.action })
+              : await deps.rollbackLedgerEntry(body?.entryId)
+        } catch (error) {
+          deps.log?.(`panel api skills ${action}: ${error?.message ?? error}`)
+          answer = { ok: false, code: 'error.internal', error: String(error?.message ?? error) }
+        }
+        if (answer === undefined) answer = { ok: false, code: 'unavailable', error: SKILL_CATALOG_IS_ABSENT }
+        // A successful write moves the badge or a card row, and this path
+        // touches no session event — same rule as the candidate decision.
+        if (answer?.ok === true && typeof deps.panelBump === 'function') deps.panelBump(agentId)
         return json(res, 200, { ok: true, data: answer })
       }
       // The subagent/job list. Its own route for the same reason the speed is:
@@ -1788,6 +1874,16 @@ async function readCandidates(deps) {
               quote: clampText(entry?.quote, 300),
             }))
           : [],
+        // Stage→replay fields, passed through rather than re-derived: the far
+        // side owns what "applied" means and which ledger entry undoes it.
+        stage: row.stage === 'applied' || row.stage === 'failed' ? row.stage : 'pending',
+        operation: row.operation === 'patch' ? 'patch' : 'create',
+        digest: typeof row.digest === 'string' ? row.digest : undefined,
+        previewDiff: typeof row.previewDiff === 'string' ? clampText(row.previewDiff, 8000) : undefined,
+        approvedAt: typeof row.approvedAt === 'string' ? row.approvedAt : undefined,
+        finalAt: typeof row.finalAt === 'string' ? row.finalAt : undefined,
+        error: typeof row.error === 'string' ? clampText(row.error, 300) : undefined,
+        ledgerEntryId: typeof row.ledgerEntryId === 'string' ? row.ledgerEntryId : undefined,
       })),
     }
   } catch (error) {
@@ -1800,8 +1896,8 @@ async function readCandidates(deps) {
  * Approve or discard one candidate by name.
  *
  * Both paths delegate to the functions the slash commands already use, so the
- * evidence gate and the confirm handshake are not re-implemented here. A route
- * that wrote the file itself would be a second way in that skips both.
+ * evidence gate and the immutable-payload replay are not re-implemented here. A
+ * route that wrote the file itself would be a second way in that skips both.
  *
  * @param {object} deps - the API dependencies.
  * @param {any} body - `{ name, action, id? }`. `action` is `"approve"` or `"discard"`;

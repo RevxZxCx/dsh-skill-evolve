@@ -29,33 +29,37 @@ import { dirname, join } from 'node:path'
 import { Config } from './config.js'
 import { createDetector, renderSteps } from './signal.js'
 import { stepsFor } from './command.js'
-import { createTools } from './tools.js'
+import { createTools, applyPatchedText } from './tools.js'
 import { createCommands } from './commands.js'
 import { HintChannel, renderHint, renderHintPointer } from './hint.js'
 import { ReflectionPacer, renderReflection, renderReflectionPointer } from './reflection.js'
-import { findCatalogMessages, shrinkCatalog } from './catalog.js'
+import { catalogEntriesKey, findCatalogMessages, shrinkCatalog } from './catalog.js'
+import { matchPathRules, touchedPathsOf } from './path-rules.js'
 import { fetchMarketBundle, isValidMarketId } from './market.js'
 import {
   annotateQueue,
-  confidence,
-  contentDigest,
+  calculateMaturity,
+  computeConfidence,
+  decayedFeedback,
   decideStage,
   describeStale,
   dshHome,
   evaluateStaleness,
   findByName,
   invertBody,
-  isLive,
   listOwnedSkills,
   OWNER_MARKER,
   OutcomeStore,
   parseFrontmatter,
+  readPaths,
   readSkillArgument,
   readSkillFile,
   readState,
   renderSkillFile,
+  scoreImplicitOutcome,
   SKILL_FILE,
   SKILL_NAME,
+  SkillLedger,
   skillRoot,
   stateToFrontmatter,
   Store
@@ -104,6 +108,25 @@ function byIdThenName(queue, id, name) {
     return queue.find((entry) => entry.id === id)
   }
   return findByName(queue, name)
+}
+
+/**
+ * Order the queue so a name resolves to the row a person means to act on.
+ *
+ * Settled rows (applied/failed) stay in the queue for the panel's undo, and an
+ * applied row carries no stale verdict — so `findByName`'s "first live match"
+ * would pick an already-written create row ahead of the pending revision behind
+ * it, and approving would idempotently no-op while the revision waits forever.
+ * Pending rows are the live claim on a name; settled rows only answer when no
+ * pending row exists (for preview or discard of history).
+ *
+ * @param {Array<object>} queue - the annotated candidate queue.
+ * @returns {Array<object>} the same rows, pending first, order otherwise kept.
+ */
+function pendingFirst(queue) {
+  const pending = queue.filter((entry) => (entry.stage ?? 'pending') === 'pending')
+  if (pending.length === queue.length) return queue
+  return [...pending, ...queue.filter((entry) => (entry.stage ?? 'pending') !== 'pending')]
 }
 
 /**
@@ -157,6 +180,27 @@ export function apply(ctx, config) {
   }
 
   const store = new Store({ log })
+  const skillLedger = new SkillLedger({ root: store.root, log })
+
+  /**
+   * Change subscribers (the ui half's `panelBump` rides here).
+   *
+   * A listener that throws loses its own notification, never the write that
+   * fired it: the queue/registry is already durable by the time this runs.
+   *
+   * @type {Set<() => void>}
+   */
+  const changeListeners = new Set()
+  function emitChange() {
+    for (const listener of changeListeners) {
+      try {
+        listener()
+      } catch (error) {
+        log(`change listener: ignored ${error?.message ?? error}`)
+      }
+    }
+  }
+
   const hints = new HintChannel({
     maxHintsPerSession: config.maxHintsPerSession,
     shrinkAfterSteps: config.hintShrinkAfterSteps,
@@ -207,6 +251,103 @@ export function apply(ctx, config) {
    * window closes on turn boundaries rather than on a timer.
    */
   const outcomes = new OutcomeStore()
+
+  /**
+   * Path-rule index: skill name → glob patterns, for skills that declare
+   * `paths:`. Built lazily off the hot path (plugin load or the first tool
+   * event), invalidated by any write that could change a skill's frontmatter.
+   *
+   * @type {Map<string, string[]> | undefined}
+   */
+  let pathRuleIndex
+  let pathRulesDirty = true
+  /**
+   * Monotonic invalidation counter. A rebuild that spans an invalidation must
+   * not cache its result: the generation it started from is already known to
+   * be one write old.
+   */
+  let pathRulesGen = 0
+
+  /** Mark the path-rule index stale; the next read rebuilds it. */
+  function invalidatePathRules() {
+    pathRulesGen += 1
+    pathRulesDirty = true
+  }
+
+  /**
+   * Skills already injected by a path rule, per session. Once per session per
+   * skill is the whole dedup contract: repeated file operations must not
+   * re-inject, and the Set is dropped when the agent is disposed.
+   *
+   * @type {Map<string, Set<string>>}
+   */
+  const activatedPaths = new Map()
+
+  /**
+   * Path-rule injection text per session, cleared after the next assistant
+   * message so it rides exactly one prompt assembly.
+   *
+   * @type {Map<string, string>}
+   */
+  const pathNotes = new Map()
+
+  /**
+   * The most recent skill load per session, waiting for its turn to complete.
+   * @type {Map<string, {at: number, name: string}>}
+   */
+  const lastSkillUse = new Map()
+
+  /**
+   * Completed skill turns waiting for the person's next message (1h window).
+   * @type {Map<string, {at: number, skill: string}>}
+   */
+  const followupWatch = new Map()
+
+  /** How long after a completed skill turn a user message counts as followup. */
+  const FOLLOWUP_WINDOW_MS = 60 * 60 * 1000
+
+  /**
+   * Per-session frozen catalog rewrites: while the entry list (and the
+   * path-rule exclude set) is unchanged, the rewritten bytes are reused
+   * verbatim so the prefix cache survives every step of the session.
+   *
+   * @type {Map<string, {key: string, rewrites: Map<object, object>}>}
+   */
+  const frozenCatalogs = new Map()
+
+  /** Settled (applied/failed) candidate rows kept for undo before pruning. */
+  const SETTLED_ROWS_CAP = 20
+
+  /**
+   * Read the path-rule index, rebuilding it only when a write dirtied it.
+   *
+   * @returns {Promise<Map<string, string[]>>} skill name → patterns.
+   */
+  async function pathRules() {
+    if (!pathRulesDirty && pathRuleIndex !== undefined) return pathRuleIndex
+    const gen = pathRulesGen
+    const index = new Map()
+    const owned = await listOwnedSkills(rootFor(undefined))
+    for (const skill of owned) {
+      try {
+        const parsed = await readSkillFile(skill.path)
+        const rules = readPaths(parsed.data)
+        if (rules.length > 0) index.set(skill.name, rules)
+      } catch {
+        // An unreadable file contributes no rules; it must not break matching.
+      }
+    }
+    // Only cache when no invalidation landed during the rebuild; otherwise
+    // stay dirty so the next read rescans instead of trusting this snapshot.
+    if (gen === pathRulesGen) {
+      pathRuleIndex = index
+      pathRulesDirty = false
+    }
+    return index
+  }
+  // Build once at load so the first pre-step already knows which skills are
+  // path-triggered — without doing any disk work inside the step itself.
+  void pathRules().catch(() => {})
 
 
   /**
@@ -519,8 +660,12 @@ export function apply(ctx, config) {
     // queue itself, so computing them outside and then writing would overwrite
     // a candidate another session appended in between.
     const annotatedQueue = await store.mutateCandidates(async (raw) => {
+      // Settled rows (applied/failed) are history, not proposals: annotating
+      // them would mark an applied row stale because its skill now exists,
+      // and churn verdicts on rows nobody can act on anymore.
+      const pending = raw.filter((entry) => (entry.stage ?? 'pending') === 'pending')
       const annotated = await annotateQueue({
-        candidates: raw,
+        candidates: pending,
         options: {
           now: new Date(),
           ttlDays: config.candidateTtlDays,
@@ -533,9 +678,11 @@ export function apply(ctx, config) {
           listSessions: config.verifyCandidateSource ? listSessionsOnce : undefined
         }
       })
+      const byId = new Map(annotated.candidates.map((entry) => [entry.id, entry]))
+      const merged = raw.map((entry) => byId.get(entry.id) ?? entry)
       return {
-        candidates: annotated.changed ? annotated.candidates : undefined,
-        result: annotated.candidates
+        candidates: annotated.changed ? merged : undefined,
+        result: merged
       }
     })
     // Only cached when nothing wrote underneath it: a mutation inside this
@@ -564,8 +711,13 @@ export function apply(ctx, config) {
         minWindow: config.minWindow,
         repeatWindowMax: config.repeatWindowMax,
         // The plugin's own tools must never feed the detector: forging a skill
-        // is not a procedure worth forging a skill about.
-        ignoreTool: (toolName) => toolName.startsWith('skill_candidate') || toolName === 'skill_feedback'
+        // is not a procedure worth forging a skill about. Search and market
+        // calls are the plugin's surface too — counting them let a browsing
+        // session "detect" a procedure made entirely of its own plumbing.
+        ignoreTool: (toolName) => toolName.startsWith('skill_candidate') ||
+          toolName === 'skill_feedback' ||
+          toolName === 'skill_search' ||
+          toolName.startsWith('skill_market_')
       })
       detectors.set(agentId, detector)
     }
@@ -589,6 +741,23 @@ export function apply(ctx, config) {
         }
       }),
     'skill-evolve hint context'
+  )
+
+  // Path-rule injections ride their own context slot, keyed by agent like the
+  // hint. The text lives for exactly one prompt assembly: the clearing
+  // handler below drops it on the next assistant message.
+  ctx.effect(
+    () =>
+      ctx.systemPrompt.context({
+        name: 'skill-evolve:paths',
+        order: 122,
+        required: false,
+        text: (assembly) => {
+          const agentId = assembly?.agent?.id
+          return typeof agentId === 'string' ? (pathNotes.get(agentId) ?? '') : ''
+        }
+      }),
+    'skill-evolve paths context'
   )
 
   // ------------------------------------------------------------- detection --
@@ -775,6 +944,11 @@ export function apply(ctx, config) {
       deferred.delete(agentId)
       pacer.forget(agentId)
       usedInSession.delete(agentId)
+      activatedPaths.delete(agentId)
+      pathNotes.delete(agentId)
+      lastSkillUse.delete(agentId)
+      followupWatch.delete(agentId)
+      frozenCatalogs.delete(agentId)
       // An open window at disposal describes an observation that was cut short,
       // not a result. Writing it would put rows in the ledger whose counts
       // depend on when the person closed the window.
@@ -914,6 +1088,109 @@ export function apply(ctx, config) {
     if (closed.length > 0) return recordOutcome(closed[0])
   }))
 
+  // ---------------------------------------------------------- path rules --
+  //
+  // OpenHands-style `paths:` triggers: when a tool touches a file matching a
+  // skill's globs, inject that skill once for the session. Matching itself is
+  // pure memory work (cached compiled regexes against an in-memory index);
+  // the only disk touches happen on the *first* activation of a skill, which
+  // is bounded by the library size per session, not by event count.
+  ctx.on('session/event', safe('path rules', (session, event) => {
+    if (event?.type !== 'tool/call' && event?.type !== 'tool/result') return
+    const agentId = session?.id
+    if (typeof agentId !== 'string' || agentId.length === 0) return
+    const agent = service('agents')?.get?.(agentId)
+    const touched = touchedPathsOf(event, workspaceFor(agent))
+    if (touched.length === 0) return
+    return activatePathSkills(agentId, touched)
+  }))
+
+  /**
+   * Activate every path-rule skill the touched files match, once per session.
+   *
+   * @param {string} agentId - the session.
+   * @param {string[]} touched - workspace-relative POSIX paths.
+   * @returns {Promise<void>}
+   */
+  async function activatePathSkills(agentId, touched) {
+    const rules = await pathRules()
+    if (rules.size === 0) return
+    const seen = activatedPaths.get(agentId) ?? new Set()
+    const newly = []
+    for (const [name, patterns] of rules) {
+      if (seen.has(name)) continue
+      if (touched.some((path) => matchPathRules(patterns, path))) {
+        seen.add(name)
+        newly.push(name)
+      }
+    }
+    activatedPaths.set(agentId, seen)
+    if (newly.length === 0) return
+
+    const at = new Date().toISOString()
+    const lines = []
+    for (const name of newly) {
+      const parsed = await readSkillFile(join(rootFor(undefined), name, SKILL_FILE)).catch(() => undefined)
+      const description = String(parsed?.data?.description ?? '')
+      lines.push(`- \`${name}\`${description.length > 0 ? `: ${description}` : ''}`)
+      await store.noteView({ name, at }).catch(() => undefined)
+    }
+    const note = [
+      'Files this session touched match the `paths:` rules of these skills:',
+      ...lines,
+      'Load one with the `skill` tool if it fits the task at hand.'
+    ].join('\n')
+    const existing = pathNotes.get(agentId)
+    pathNotes.set(agentId, existing === undefined ? note : `${existing}\n${lines.join('\n')}`)
+    log(`paths: activated ${newly.join(', ')} for ${agentId}`)
+  }
+
+  // The injection rides exactly one prompt assembly: the next assistant
+  // message means the model has read it, and keeping it longer would re-pay
+  // for text every step.
+  ctx.on('session/event', safe('paths clear', (session, event) => {
+    if (event?.type !== 'assistant/message') return
+    const agentId = session?.id
+    if (typeof agentId === 'string') pathNotes.delete(agentId)
+  }))
+
+  // ------------------------------------------------------------ followup --
+  //
+  // The person's next message after a completed skill turn is the cheapest
+  // quality signal available: "no, use pdftotext instead" is a correction no
+  // mechanical outcome can see. It is captured as a ledger row only — no
+  // automatic verdict, because a followup is not necessarily a complaint.
+  ctx.on('session/event', safe('followup', (session, event) => {
+    const agentId = session?.id
+    if (typeof agentId !== 'string' || agentId.length === 0) return
+
+    if (event?.type === 'turn/end' && event?.data?.reason?.kind === 'completed') {
+      const use = lastSkillUse.get(agentId)
+      lastSkillUse.delete(agentId)
+      if (use !== undefined && Date.now() - use.at <= FOLLOWUP_WINDOW_MS) {
+        followupWatch.set(agentId, { at: Date.now(), skill: use.name })
+      }
+      return
+    }
+    if (event?.type !== 'user/message' || event?.data?.source?.kind !== 'user') return
+    const watch = followupWatch.get(agentId)
+    if (watch === undefined) return
+    followupWatch.delete(agentId)
+    if (Date.now() - watch.at > FOLLOWUP_WINDOW_MS) return
+    const text = Array.isArray(event?.data?.content)
+      ? event.data.content.filter((block) => block?.type === 'text').map((block) => String(block.text ?? '')).join(' ')
+      : ''
+    if (text.trim().length === 0) return
+    return store.record({
+      at: new Date().toISOString(),
+      actor: 'user',
+      action: 'followup',
+      skill: watch.skill,
+      sessionId: agentId,
+      evidence: text.slice(0, 500)
+    })
+  }))
+
   // ------------------------------------------------------------- catalog --
   //
   // Shorten the skill catalog the host publishes each step.
@@ -966,8 +1243,24 @@ export function apply(ctx, config) {
 
         const agent = payload?.agent
         const agentId = sessionIdFor(agent)
+        // Path-rule skills are injected on file touches, so they do not spend
+        // catalog slots. Read the cached index only — building it here would
+        // put disk reads on the step's critical path.
+        const exclude = new Set((pathRuleIndex ?? new Map()).keys())
+        const key = `${catalogs.map(catalogEntriesKey).join('\u0000')}\u0001${[...exclude].sort().join(',')}`
+
+        // Session freeze: while the library and the exclude set are unchanged,
+        // reuse the first frame's rewritten bytes verbatim. Counter drift and
+        // session loads must not reshape the catalog mid-session — that is
+        // what breaks the prefix cache the shrink exists to protect.
+        const frozen = frozenCatalogs.get(agentId)
+        if (frozen !== undefined && frozen.key === key && catalogs.every((catalog) => frozen.rewrites.has(catalog))) {
+          const replaced = messages.map((message) => frozen.rewrites.get(message) ?? message)
+          return { ...decision, messages: replaced }
+        }
+
         const registry = await registryForCatalog()
-        const shrunk = new Map()
+        const rewrites = new Map()
         const totals = { entries: 0, namesOnly: false, before: 0, after: 0 }
         for (const catalog of catalogs) {
           const outcome = shrinkCatalog({
@@ -978,11 +1271,12 @@ export function apply(ctx, config) {
               shrinkChars: config.catalogShrinkChars,
               frequentUses: config.catalogFrequentUses,
               fullListBelow: config.catalogFullListBelow,
-              sessionAware: config.catalogSessionAware
+              sessionAware: config.catalogSessionAware,
+              exclude
             }
           })
+          rewrites.set(catalog, outcome === undefined ? catalog : outcome.message)
           if (outcome === undefined) continue
-          shrunk.set(catalog, outcome.message)
           // Summed, not assigned: a session can carry more than one catalog
           // message, and reporting only the last one's entry count would make the
           // log line describe a catalog that is not the one the model sees.
@@ -991,9 +1285,10 @@ export function apply(ctx, config) {
           totals.before += outcome.stats.before
           totals.after += outcome.stats.after
         }
-        if (shrunk.size === 0) return decision
+        frozenCatalogs.set(agentId, { key, rewrites })
+        if (totals.entries === 0) return decision
 
-        const replaced = messages.map((message) => shrunk.get(message) ?? message)
+        const replaced = messages.map((message) => rewrites.get(message) ?? message)
         if (totals.before > totals.after) {
           const { entries, namesOnly, before, after } = totals
           log(`catalog: ${entries} skill(s)${namesOnly ? ' (names only)' : ''}, ${before} → ${after} chars`)
@@ -1155,6 +1450,7 @@ export function apply(ctx, config) {
    * @param {string} input.description - routing description.
    * @param {string} input.body - instructions.
    * @param {string} [input.whenToUse] - optional routing hint.
+   * @param {string[]} [input.paths] - gitignore-style globs for path-triggered loading.
    * @param {Record<string, string|number>} input.state - lifecycle fields.
    * @returns {Promise<void>}
    */
@@ -1164,6 +1460,7 @@ export function apply(ctx, config) {
       description: input.description,
       whenToUse: input.whenToUse,
       body: input.body,
+      paths: input.paths,
       state: input.state
     })
     await mkdir(dirname(input.path), { recursive: true })
@@ -1256,6 +1553,7 @@ export function apply(ctx, config) {
       const names = usedInSession.get(input.agentId) ?? new Set()
       names.add(input.name)
       usedInSession.set(input.agentId, names)
+      lastSkillUse.set(input.agentId, { at: Date.now(), name: input.name })
     }
     const root = rootFor(input.agent)
     const path = join(root, input.name, SKILL_FILE)
@@ -1334,6 +1632,36 @@ export function apply(ctx, config) {
       failedTools: record.failedTools,
       openedAt: record.openedAt
     })
+
+    // Read the result back into the lifecycle. The ledger row alone was the
+    // old dead end: written, never read, so a skill that broke every turn
+    // still promoted on load count. The grading guards (blast radius, harm
+    // override margin) live in `scoreImplicitOutcome`; the idempotency key
+    // makes re-settling the same window a no-op.
+    const root = rootFor(undefined)
+    const parsed = await readSkillFile(join(root, record.skill, SKILL_FILE)).catch(() => undefined)
+    if (parsed === undefined || !parsed.owned) return
+    const registry = await store.loadRegistry().catch(() => ({}))
+    const graded = scoreImplicitOutcome(record.outcome, {
+      skillsUsedCount: usedInSession.get(record.sessionId)?.size ?? 1,
+      record: registry[record.skill],
+      now: new Date()
+    })
+    if (graded === undefined) return
+    const updated = await store.noteFeedback({
+      name: record.skill,
+      verdict: graded.verdict,
+      at: record.closedAt,
+      note: graded.reason,
+      source: 'outcome',
+      weight: graded.weight,
+      key: `outcome:${record.sessionId}:${record.openedAt}`,
+      fallback: readState(parsed.data)
+    })
+    if (updated === undefined) return
+    const decided = await applyLifecycle({ name: record.skill, root, parsed, state: updated })
+    if (decided.changed) log(`outcome: ${record.skill} → ${decided.stage} after ${record.outcome}`)
+    emitChange()
   }
 
   /**
@@ -1364,15 +1692,41 @@ export function apply(ctx, config) {
         ...input.state,
         uses: Math.max(Number(live.uses ?? 0), Number(input.state.uses ?? 0)),
         helpful: Math.max(Number(live.helpful ?? 0), Number(input.state.helpful ?? 0)),
-        harmful: Math.max(Number(live.harmful ?? 0), Number(input.state.harmful ?? 0))
+        harmful: Math.max(Number(live.harmful ?? 0), Number(input.state.harmful ?? 0)),
+        feedbackEvents: live.feedbackEvents ?? input.state.feedbackEvents
       }
+      const now = new Date()
+      const locked = live.locked === true
 
+      // Inversion is decided on *decayed* evidence, not raw counts: a single
+      // ancient harmful report must not condemn a skill forever, and a pinned
+      // or locked skill is a person's explicit decision that no automatic
+      // judgement may overrule. The legacy raw-count inversion in `decideStage`
+      // is disabled here (Infinity) so exactly one code path owns the trigger.
+      const decayed = decayedFeedback(state, now)
+      const shouldInvert = !locked && live.pinned !== true &&
+        decayed.harmful >= config.invertAfterHarmful &&
+        decayed.harmful > decayed.helpful * 2
       const decision = decideStage({
         state,
         promoteAfterUses: config.promoteAfterUses,
-        invertAfterHarmful: config.invertAfterHarmful,
-        staleAfterDays: config.staleAfterDays
+        invertAfterHarmful: Number.POSITIVE_INFINITY,
+        staleAfterDays: config.staleAfterDays,
+        now
       })
+      let stage = decision.stage
+      let changed = decision.changed
+      let reason = decision.reason
+      if (shouldInvert && stage !== 'inverted') {
+        stage = 'inverted'
+        changed = true
+        reason = `decayed harmful ${decayed.harmful.toFixed(2)} reached ${config.invertAfterHarmful} and more than doubles decayed helpful ${decayed.helpful.toFixed(2)}`
+      }
+      if (locked) {
+        stage = String(state.stage ?? 'unverified')
+        changed = false
+        reason = 'locked skills keep their stage'
+      }
       // The caller's state is the lifecycle counters, which do not include the
       // identity fields. Rebuilding the frontmatter from it alone would blank
       // `evolved-id` and `evolved-evidence` on every rewrite, so the file's own
@@ -1384,7 +1738,7 @@ export function apply(ctx, config) {
         id: state.id ?? onFile.id,
         created: state.created ?? onFile.created,
         evidence: state.evidence ?? onFile.evidence,
-        stage: decision.stage
+        stage
       }
       // The file is the durable copy of the counters: if `registry.json` is lost,
       // this is what the next load rebuilds from. Writing it only when the stage
@@ -1396,12 +1750,24 @@ export function apply(ctx, config) {
         onFile.helpful !== Number(next.helpful ?? 0) ||
         onFile.harmful !== Number(next.harmful ?? 0) ||
         onFile.validated !== String(next.validated ?? '')
-      if (!decision.changed && !countersMoved) return { stage: decision.stage, changed: false }
+      if (!changed && !countersMoved) return { stage, changed: false }
 
       const path = join(input.root, input.name, SKILL_FILE)
-      const body = decision.stage === 'inverted'
+      const body = stage === 'inverted'
         ? invertBody({ name: input.name, originalBody: input.parsed.body, harmful: Number(next.harmful ?? 0) })
         : input.parsed.body
+      // An inversion rewrites the body, so it must be undoable: capture the
+      // bytes on both sides into the content-addressed ledger. Telemetry, not
+      // a gate — a ledger failure loses the undo, never the rewrite.
+      const recordInversion = changed && stage === 'inverted'
+      let ledgerBefore = []
+      if (recordInversion) {
+        try {
+          ledgerBefore = await skillLedger.snapshot(input.root, [path])
+        } catch (error) {
+          log(`ledger: could not capture ${input.name} before inversion: ${error?.message ?? error}`)
+        }
+      }
       try {
         await writeSkill({
           path,
@@ -1409,22 +1775,34 @@ export function apply(ctx, config) {
           description: input.parsed.data.description ?? input.name,
           whenToUse: input.parsed.data['when-to-use'],
           body,
+          paths: readPaths(input.parsed.data),
           state: stateToFrontmatter(next)
         })
       } catch (error) {
         log(`lifecycle: failed to rewrite ${input.name}: ${error?.message ?? error}`)
         return { stage: state.stage ?? 'unverified', changed: false }
       }
+      if (recordInversion) {
+        try {
+          const after = await skillLedger.snapshot(input.root, [path])
+          await skillLedger.append({ actor: 'system', action: 'invert', skill: input.name, reason, before: ledgerBefore, after })
+        } catch (error) {
+          log(`ledger: could not record inversion of ${input.name}: ${error?.message ?? error}`)
+        }
+        invalidatePathRules()
+      }
       // The registry is the read path for every other surface, so a stage that
       // only reached the file would be reported as the old one by `/skill-stats`
       // until something else happened to rewrite it. Spread the live row so
       // flags this write does not own (`pinned`/`demoted`) survive it.
+      // `deprecated` is expressed by the maturity field in ranking and display;
+      // it must never forge the user's manual `demoted` flag.
       await store.mutateRegistryWithin(async (current) => {
         const known = current[input.name] ?? {}
         current[input.name] = {
           ...known,
           name: input.name,
-          stage: decision.stage,
+          stage,
           created: next.created,
           uses: Number(next.uses ?? 0),
           helpful: Number(next.helpful ?? 0),
@@ -1433,32 +1811,29 @@ export function apply(ctx, config) {
         }
         return { registry: current, result: undefined }
       })
-      if (decision.changed) {
-        log(`lifecycle: ${input.name} → ${decision.stage} (${decision.reason})`)
+      if (changed) {
+        log(`lifecycle: ${input.name} → ${stage} (${reason})`)
         await store.recordWithin({
           at: new Date().toISOString(),
           actor: 'curator',
-          action: decision.stage,
+          action: stage,
           skill: input.name,
-          evidence: decision.reason
+          evidence: reason
         })
       }
-      return { stage: decision.stage, changed: decision.changed }
+      return { stage, changed }
     })
   }
 
   /**
    * Move one candidate out of the queue and into the skill root.
    *
-   * Two approval shapes are supported, and the difference is not cosmetic:
-   *
-   * - `direct` writes the file now. One step, and the body that lands on disk
-   *   is the one the model wrote in a session that has since ended.
-   * - `confirm` (the default) stages the candidate as approved and hands the
-   *   model the body to re-read against the current catalog before it writes
-   *   the final file on its next step. This is Qoder's behaviour; its docs are
-   *   explicit that "task creation does not mean the Skill has already
-   *   changed."
+   * Approval is `stage → replay`: the person approved an immutable payload
+   * (body, or an anchored patch plus its preview diff), and this function
+   * replays exactly that payload against the current disk. There is no second
+   * model step — the old `confirm` handshake staged rows that nothing ever
+   * finalised, and 60% of them expired. `config.approvalMode` is accepted for
+   * compatibility but no longer changes the flow.
    *
    * A revision carries its base forward: the lifecycle record survives an edit,
    * because resetting uses and harmful counts on every change would erase the
@@ -1467,14 +1842,31 @@ export function apply(ctx, config) {
    * @param {object} input - approval input.
    * @param {object} input.candidate - the queued candidate.
    * @param {any} [input.agent] - the approving agent.
-   * @returns {Promise<{ok: boolean, path?: string, staged?: boolean, error?: string}>} the outcome.
+   * @returns {Promise<{ok: boolean, applied?: boolean, path?: string, kind?: string, ledgerEntryId?: string, code?: string, error?: string}>} the outcome.
    */
   async function approve(input) {
     const candidate = input.candidate
     const now = new Date().toISOString()
 
+    // Approving an already-applied row is a no-op success: the panel can
+    // retry after a dropped response without writing the file twice.
+    if (candidate.stage === 'applied') {
+      return {
+        ok: true,
+        applied: true,
+        kind: candidate.kind,
+        path: join(rootFor(input.agent), candidate.name, SKILL_FILE),
+        ledgerEntryId: candidate.ledgerEntryId
+      }
+    }
+
     if (candidate.stale !== undefined && candidate.stale !== null) {
-      return { ok: false, error: `this candidate is ${describeStale(candidate.stale)}; regenerate it before approving` }
+      return { ok: false, code: 'stale', error: `this candidate is ${describeStale(candidate.stale)}; regenerate it before approving` }
+    }
+
+    const registry = await store.loadRegistry().catch(() => ({}))
+    if (registry[candidate.name]?.locked === true) {
+      return { ok: false, code: 'locked', error: `"${candidate.name}" is locked; unlock it before approving a write` }
     }
 
     // The verdict above came from `loadQueue`, which may have been served from
@@ -1490,63 +1882,25 @@ export function apply(ctx, config) {
     // a refusal: `probeSkill` throws for every read failure other than "absent",
     // precisely so this catch can turn an unreadable catalog into "could not
     // verify" instead of into a green light over a file that may be there.
-    let fresh
-    try {
-      fresh = await evaluateStaleness(candidate, {
-        now: new Date(),
-        ttlDays: config.candidateTtlDays,
-        lookup: probeSkill,
-        sessionExists: config.verifyCandidateSource ? sessionExists : undefined
-      })
-    } catch (error) {
-      return {
-        ok: false,
-        error: `could not verify "${candidate.name}" before writing it: ${error?.message ?? error}`
-      }
+    const verdict = await probeBeforeWrite(candidate)
+    if (verdict.conflict !== undefined) {
+      return { ok: false, code: 'conflict', error: verdict.conflict }
     }
-    if (fresh !== undefined) {
-      return { ok: false, error: `this candidate is ${describeStale(fresh)}; regenerate it before approving` }
-    }
-
-    if (config.approvalMode === 'confirm') {
-      // Staging must report whether it actually staged something: claiming
-      // success for a candidate that is no longer in the queue leaves the user
-      // waiting for a final step that can never happen.
-      //
-      // `approvedDigest` records *what* was approved, not just that something
-      // was. The confirm flow exists so the model can write a better final
-      // draft with the session in front of it, so a changed draft is expected
-      // — but a change nobody looked at is not an approval, and without this
-      // digest there is nothing to tell the two apart.
-      const digest = contentDigest(candidate)
-      const staged = await store.mutateCandidates(async (queue) => {
-        const index = queue.findIndex((entry) => entry.id === candidate.id)
-        if (index === -1) return { result: false }
-        const next = queue.slice()
-        next[index] = { ...next[index], approvedAt: now, awaitingFinal: true, approvedDigest: digest }
-        return { candidates: next, result: true }
-      })
-      if (!staged) {
-        return { ok: false, error: `"${candidate.name}" is no longer in the candidate queue; it may have been approved or discarded already` }
-      }
-      await store.record({ at: now, actor: 'user', action: 'approve-staged', skill: candidate.name, sessionId: candidate.sessionId })
-      log(`approve: staged ${candidate.name} for final confirmation`)
-      return { ok: true, staged: true }
+    if (verdict.stale !== undefined) {
+      return { ok: false, code: 'stale', error: `this candidate is ${describeStale(verdict.stale)}; regenerate it before approving` }
     }
 
     return writeApproved({ candidate, agent: input.agent, now })
   }
 
   /**
-   * Write a candidate that has been approved, either straight away in `direct`
-   * mode or as the second half of `confirm`.
+   * Write a candidate that has been approved, replaying its immutable payload.
    *
    * @param {object} input - write input.
    * @param {object} input.candidate - the approved candidate.
    * @param {any} [input.agent] - the approving agent.
    * @param {string} input.now - ISO timestamp.
-   * @param {(value: any) => any} [input.transform] - adjusts the candidate before writing.
-   * @returns {Promise<{ok: boolean, path?: string, kind?: string, error?: string}>} the outcome.
+   * @returns {Promise<{ok: boolean, applied?: boolean, path?: string, kind?: string, ledgerEntryId?: string, code?: string, error?: string}>} the outcome.
    */
   async function writeApproved(input) {
     return store.serialize(() => writeApprovedWithin(input))
@@ -1556,17 +1910,101 @@ export function apply(ctx, config) {
    * The body of {@link writeApproved}, called with the lock already held.
    *
    * @param {object} input - write input.
-   * @returns {Promise<{ok: boolean, path?: string, kind?: string, error?: string}>} the outcome.
+   * @returns {Promise<{ok: boolean, applied?: boolean, path?: string, kind?: string, ledgerEntryId?: string, code?: string, error?: string}>} the outcome.
    */
   async function writeApprovedWithin(input) {
-    const candidate = input.transform === undefined ? input.candidate : input.transform(input.candidate)
+    const candidate = input.candidate
+    // Re-read the row under the lock: two approvals can both pass the outer
+    // `stage === 'applied'` check before either writes. The second one must
+    // succeed idempotently here — replaying the patch again would run against
+    // the file the first just wrote, fail the trim-equality check, and mark a
+    // successful row `failed` with a duplicate ledger entry.
+    const queue = await store.loadCandidates()
+    const currentRow = queue.find((entry) => entry.id === candidate.id)
+    if (currentRow?.stage === 'applied') {
+      return {
+        ok: true,
+        applied: true,
+        alreadyApplied: true,
+        kind: currentRow.kind,
+        path: join(rootFor(input.agent), currentRow.name, SKILL_FILE),
+        ledgerEntryId: currentRow.ledgerEntryId
+      }
+    }
     // The registry read is inside the critical section because the counters it
     // supplies are written back below; reading it outside would let a feedback
     // collected in between be overwritten with the older number.
     const registry = await store.loadRegistry()
-    const previous = candidate.kind === 'update' ? (registry[candidate.name] ?? {}) : {}
+    const liveRow = registry[candidate.name] ?? {}
+    if (liveRow.locked === true) {
+      return { ok: false, code: 'locked', error: `"${candidate.name}" is locked; unlock it before approving a write` }
+    }
+    const previous = candidate.kind === 'update' ? liveRow : {}
     const base = candidate.base ?? {}
     const now = input.now
+    const root = rootFor(input.agent)
+    const path = join(root, candidate.name, SKILL_FILE)
+
+    /**
+     * Mark the queue row settled instead of deleting it: the panel's state
+     * machine and the undo button read `stage`/`finalAt`/`ledgerEntryId` from
+     * the row, and a filtered-out row would leave the UI guessing.
+     *
+     * @param {'applied'|'failed'} stage - the settlement.
+     * @param {object} extra - fields to merge onto the row.
+     * @returns {Promise<void>}
+     */
+    const settle = async (stage, extra) => {
+      await store.mutateCandidatesWithin(async (current) => {
+        const index = current.findIndex((entry) => entry.id === candidate.id)
+        if (index === -1) return { result: undefined }
+        const next = current.slice()
+        next[index] = { ...next[index], stage, approvedAt: next[index].approvedAt ?? now, finalAt: now, ...extra }
+        // Keep the newest settled rows for undo; older history lives in the
+        // ledger, not in the queue file every read annotates.
+        const settled = next.filter((entry) => (entry.stage ?? 'pending') !== 'pending')
+        if (settled.length <= SETTLED_ROWS_CAP) return { candidates: next, result: undefined }
+        const drop = new Set(settled.slice(0, settled.length - SETTLED_ROWS_CAP).map((entry) => entry.id))
+        return { candidates: next.filter((entry) => !drop.has(entry.id)), result: undefined }
+      })
+    }
+
+    // Patch replay: run the approved anchor against the *current* file with
+    // the same matcher the preview used, and refuse when the result no longer
+    // equals the approved text. Preview === Replay is the contract; a file
+    // that drifted since approval must go back for another look, not take a
+    // patch nobody saw the effect of.
+    let body = candidate.body
+    const existing = await readSkillFile(path).catch(() => undefined)
+    if (candidate.operation === 'patch') {
+      if (existing === undefined) {
+        const error = `the base file for "${candidate.name}" is missing or unreadable; the approved patch has nothing to apply to`
+        await settle('failed', { error })
+        return { ok: false, code: 'patch-mismatch', error }
+      }
+      if (!existing.owned) {
+        const error = `refusing to patch ${path}: it was not written by this plugin`
+        await settle('failed', { error })
+        return { ok: false, code: 'refused', error }
+      }
+      let replayed
+      try {
+        replayed = applyPatchedText(existing.body, candidate.oldText, candidate.newText)
+      } catch (error) {
+        const message = `the approved patch no longer applies to "${candidate.name}": ${error?.message ?? error}`
+        await settle('failed', { error: message })
+        return { ok: false, code: 'patch-mismatch', error: message }
+      }
+      if (replayed.trim() !== String(candidate.body ?? '').trim()) {
+        const error = `"${candidate.name}" changed since approval; replaying the approved patch no longer produces the approved text. Submit it again.`
+        await settle('failed', { error })
+        return { ok: false, code: 'patch-mismatch', error }
+      }
+      body = replayed
+    }
+    // A revision that does not restate `paths:` keeps the file's own rules;
+    // dropping them here would silently disarm a path-triggered skill.
+    const paths = Array.isArray(candidate.paths) ? candidate.paths : (existing === undefined ? undefined : readPaths(existing.data))
 
     const state = candidate.kind === 'update'
       ? {
@@ -1600,41 +2038,68 @@ export function apply(ctx, config) {
           evidence: candidate.evidence.map((entry) => entry.quote).join(' | ').slice(0, 500)
         }
 
-    const path = join(rootFor(input.agent), candidate.name, SKILL_FILE)
+    // Content-addressed capture on both sides of the write. Telemetry, not a
+    // gate: a ledger failure loses the undo entry, never the approved write.
+    let ledgerBefore = []
+    try {
+      ledgerBefore = await skillLedger.snapshot(root, [path])
+    } catch (error) {
+      log(`ledger: could not capture ${candidate.name} before write: ${error?.message ?? error}`)
+    }
     try {
       await writeSkill({
         path,
         name: candidate.name,
         description: candidate.description,
         whenToUse: candidate.whenToUse,
-        body: candidate.body,
+        body,
+        paths,
         state: stateToFrontmatter(state)
       })
     } catch (error) {
-      return { ok: false, error: error?.message ?? String(error) }
+      const message = error?.message ?? String(error)
+      await settle('failed', { error: message })
+      return { ok: false, code: 'write-failed', error: message }
     }
+    let ledgerEntryId
+    try {
+      const after = await skillLedger.snapshot(root, [path])
+      const entry = await skillLedger.append({
+        actor: candidate.kind === 'update' ? 'model' : 'user',
+        action: candidate.operation === 'patch' ? 'patch' : candidate.kind === 'update' ? 'revise' : 'create',
+        skill: candidate.name,
+        before: ledgerBefore,
+        after
+      })
+      ledgerEntryId = entry.id
+    } catch (error) {
+      log(`ledger: could not record write of ${candidate.name}: ${error?.message ?? error}`)
+    }
+    invalidatePathRules()
 
     await store.mutateRegistryWithin(async (current) => {
       // Spread the existing row so flags this write does not own survive it.
       // The literal object that used to be here listed seven fields and so
       // silently erased `pinned` / `demoted` — a person's only manual signal —
       // on every revision.
+      const known = current[candidate.name] ?? {}
+      const revised = candidate.kind === 'update' ? 1 : 0
       current[candidate.name] = {
-        ...(current[candidate.name] ?? {}),
+        ...known,
         name: candidate.name,
         stage: state.stage,
         created: state.created,
         uses: state.uses,
         helpful: state.helpful,
         harmful: state.harmful,
-        validated: now
+        validated: now,
+        patches: Number(known.patches ?? 0) + revised,
+        patchGeneration: Number(known.patchGeneration ?? 0) + revised,
+        lastActivityAt: now
       }
       return { registry: current, result: undefined }
     })
-    await store.mutateCandidatesWithin(async (current) => ({
-      candidates: current.filter((entry) => entry.id !== candidate.id),
-      result: undefined
-    }))
+    await settle('applied', { ledgerEntryId, error: undefined })
     await store.recordWithin({
       at: now,
       actor: candidate.kind === 'update' ? 'agent' : 'user',
@@ -1642,146 +2107,94 @@ export function apply(ctx, config) {
       skill: candidate.name,
       sessionId: candidate.sessionId
     })
-    log(`approve: wrote ${path} (${candidate.kind})`)
-    return { ok: true, path, kind: candidate.kind }
+    log(`approve: wrote ${path} (${candidate.kind}${candidate.operation === 'patch' ? ', patch replay' : ''})`)
+    emitChange()
+    return { ok: true, applied: true, path, kind: candidate.kind, ledgerEntryId }
   }
 
   /**
-   * Write the final version of a staged candidate.
+   * Compatibility shim for the old two-phase `final: true` call.
    *
-   * Called from the model's next step, after approval. The evidence gate is
-   * NOT re-run here: it ran when the skill was proposed, and its verdict is
-   * stored on the candidate (`verifiedAt` / `verifiedInSession`). Re-running it
-   * would test the approving session, which is usually a different session and
-   * has none of the quotes — every cross-session approval would be rejected.
-   * What IS re-checked is the base: a person approved a draft, and an edit made
-   * between proposal and approval must still be noticed rather than overwritten.
+   * Approval now writes directly, so there is no final step to perform. What
+   * this still answers:
+   *
+   * - an already-applied row → idempotent success (a retried call must not
+   *   write twice);
+   * - a legacy `awaitingFinal` row staged by an older version → replay the
+   *   *stored approved payload*, ignoring whatever text the model sent now:
+   *   the person approved those bytes, not a fresh draft;
+   * - a pending, unapproved row → refusal, because `final: true` from the
+   *   model was never an approval.
    *
    * @param {object} input - finalisation input.
    * @param {string} input.name - the skill name.
-   * @param {string} input.description - the final description.
-   * @param {string} input.body - the final body.
-   * @param {string} [input.whenToUse] - optional routing hint.
    * @param {any} [input.agent] - the writing agent.
    * @returns {Promise<object>} the outcome.
    */
   async function finalize(input) {
-    // The whole of finalize is one critical section: it reads the queue,
-    // decides whether the approval still covers this text, and writes the
-    // skill. Split across separate locks, two callers both see
-    // `awaitingFinal === true`, both pass the digest check, and both write —
-    // the queue filter only makes the second one fail to remove its entry,
-    // which is after the file has already been overwritten.
-    return store.serialize(() => finalizeWithin(input))
+    return store.serialize(async () => {
+      const queue = await store.loadCandidates()
+      const rows = queue.filter((entry) => entry.name === input.name)
+      const row = rows.find((entry) => entry.awaitingFinal === true) ??
+        rows.find((entry) => (entry.stage ?? 'pending') === 'pending') ??
+        rows.find((entry) => entry.stage === 'applied')
+      if (row === undefined) {
+        return { ok: false, code: 'not-pending', error: `"${input.name}" is not in the candidate queue. Submit it with skill_candidate_submit first.` }
+      }
+      if (row.stage === 'applied') {
+        return {
+          ok: true,
+          applied: true,
+          alreadyApplied: true,
+          path: join(rootFor(input.agent), row.name, SKILL_FILE),
+          kind: row.kind,
+          ledgerEntryId: row.ledgerEntryId,
+          survived: row.evidence?.length ?? 0
+        }
+      }
+      if (row.awaitingFinal !== true) {
+        return { ok: false, code: 'not-approved', error: `"${input.name}" has not been approved yet. Approval writes it directly; ask the user to approve it in the panel or with /skill-capture ${input.name}.` }
+      }
+      // A legacy staged row's on-disk `stale` field is a verdict from whenever
+      // the queue was last drawn — the file may have been hand-edited or the
+      // TTL may have expired since. Re-probe before writing, fail-closed.
+      const verdict = await probeBeforeWrite(row)
+      if (verdict.conflict !== undefined) {
+        return { ok: false, code: 'conflict', error: verdict.conflict }
+      }
+      if (verdict.stale !== undefined) {
+        return { ok: false, code: 'stale', error: `"${input.name}" went stale after approval: ${describeStale(verdict.stale)}. Submit it again.` }
+      }
+      const result = await writeApprovedWithin({ candidate: row, agent: input.agent, now: new Date().toISOString() })
+      if (result.ok === false) return { ok: false, code: result.code ?? 'write-failed', error: result.error }
+      return { ok: true, applied: true, path: result.path, kind: result.kind, ledgerEntryId: result.ledgerEntryId, survived: row.evidence?.length ?? 0 }
+    })
   }
 
   /**
-   * The body of {@link finalize}, called with the lock already held.
+   * One fresh staleness probe immediately before a write.
    *
-   * @param {object} input - finalisation input.
-   * @returns {Promise<object>} the outcome.
+   * Shared by `approve` and the legacy `finalize` path: the cached verdict is
+   * fine for drawing a dialog and not fine for writing a file. A probe that
+   * throws is not an answer — an unreadable catalog becomes a refusal, never
+   * a green light over a file that may be there.
+   *
+   * @param {object} candidate - the row about to be written.
+   * @returns {Promise<{stale?: object, conflict?: string}>} the fresh verdict, or a refusal reason.
    */
-  async function finalizeWithin(input) {
-    // Recompute the staleness verdicts here rather than trusting the ones on
-    // disk. `store.loadCandidates()` returns the snapshot exactly as the last
-    // writer left it, and `isLive` below only asks whether a `stale` field is
-    // present — so a candidate that went stale *after* it was approved (the
-    // file it revises was edited, or it aged past the TTL) would look live and
-    // be written over somebody else's change.
-    //
-    // `annotateQueue` runs inside `mutateCandidatesWithin`, not through
-    // `loadQueue()`: `loadQueue` takes the mutation lock itself, and the whole
-    // of `finalize` already holds it, so calling it here would wait on a queue
-    // that cannot drain until this function returns.
-    const queue = await store.mutateCandidatesWithin(async (raw) => {
-      const annotated = await annotateQueue({
-        candidates: raw,
-        options: {
-          now: new Date(),
-          ttlDays: config.candidateTtlDays,
-          lookup: probeSkill,
-          sessionExists: config.verifyCandidateSource ? sessionExists : undefined,
-          listSessions: config.verifyCandidateSource ? listSessionsOnce : undefined
-        }
+  async function probeBeforeWrite(candidate) {
+    let fresh
+    try {
+      fresh = await evaluateStaleness(candidate, {
+        now: new Date(),
+        ttlDays: config.candidateTtlDays,
+        lookup: probeSkill,
+        sessionExists: config.verifyCandidateSource ? sessionExists : undefined
       })
-      return {
-        candidates: annotated.changed ? annotated.candidates : undefined,
-        result: annotated.candidates
-      }
-    })
-    const candidate = findByName(queue, input.name)
-    if (candidate === undefined) {
-      return { ok: false, code: 'not-pending', error: `"${input.name}" is not in the candidate queue. Submit it with skill_candidate_submit first.` }
+    } catch (error) {
+      return { conflict: `could not verify "${candidate.name}" before writing it: ${error?.message ?? error}` }
     }
-    if (candidate.awaitingFinal !== true) {
-      return { ok: false, code: 'not-approved', error: `"${input.name}" has not been approved yet. Ask the user to approve it with /skill-capture ${input.name}.` }
-    }
-    if (!isLive(candidate)) {
-      return { ok: false, code: 'stale', error: `"${input.name}" went stale after approval: ${describeStale(candidate.stale)}. Submit it again.` }
-    }
-
-    // Approval covers a specific draft. The confirm flow lets the model improve
-    // that draft with the session in front of it, so a difference is expected —
-    // what is not allowed is publishing the difference under the old yes. When
-    // the text moved, the candidate goes back for one more look with the new
-    // text in it, and this call reports that rather than writing.
-    const finalised = {
-      name: candidate.name,
-      description: input.description,
-      body: input.body,
-      whenToUse: input.whenToUse ?? candidate.whenToUse
-    }
-    const approvedDigest = typeof candidate.approvedDigest === 'string' ? candidate.approvedDigest : undefined
-    const finalDigest = contentDigest(finalised)
-    if (approvedDigest !== undefined && approvedDigest !== finalDigest) {
-      const requeued = await store.mutateCandidatesWithin(async (queue) => {
-        const index = queue.findIndex((entry) => entry.id === candidate.id)
-        if (index === -1) return { result: false }
-        const next = queue.slice()
-        next[index] = {
-          ...next[index],
-          description: finalised.description,
-          body: finalised.body,
-          whenToUse: finalised.whenToUse,
-          awaitingFinal: false,
-          approvedAt: undefined,
-          approvedDigest: undefined
-        }
-        return { candidates: next, result: true }
-      })
-      if (!requeued) {
-        return { ok: false, code: 'not-pending', error: `"${input.name}" left the queue while its final draft was being checked. Nothing was written.` }
-      }
-      await store.recordWithin({ at: new Date().toISOString(), actor: 'agent', action: 'reapproval-required', skill: candidate.name, sessionId: candidate.sessionId })
-      log(`finalize: ${candidate.name} changed since approval; staged the new text for another look`)
-      return {
-        ok: false,
-        code: 'changed-since-approval',
-        error: [
-          'The draft changed after it was approved, so nobody has seen this version yet and nothing was written.',
-          `The queue now holds the new text under "${candidate.name}".`,
-          'Ask the user to approve it again once they have read the description and body above.'
-        ].join(' ')
-      }
-    }
-
-    const result = await writeApprovedWithin({
-      candidate,
-      agent: input.agent,
-      now: new Date().toISOString(),
-      transform: (entry) => ({
-        ...entry,
-        description: input.description,
-        body: input.body,
-        whenToUse: input.whenToUse ?? entry.whenToUse
-      })
-    })
-    if (result.ok === false) return { ok: false, code: 'write-failed', error: result.error }
-    // Report the count the candidate was *accepted* with. The finalise path
-    // cannot re-verify evidence — those quotes belong to the session that
-    // produced them, not to this one — so what it can honestly say is how many
-    // verified quotes came with the draft a person approved.
-    return { ok: true, path: result.path, kind: result.kind, survived: candidate.evidence?.length ?? 0 }
+    return fresh === undefined ? {} : { stale: fresh }
   }
 
   /**
@@ -1808,6 +2221,7 @@ export function apply(ctx, config) {
     // approved. Re-fetching here would make the approval apply to whatever the
     // market served the second time.
     takeApprovedBundle,
+    notifyChange: emitChange,
     log
   })
 
@@ -1821,36 +2235,37 @@ export function apply(ctx, config) {
     store,
     loadQueue,
     approve,
-    rank: async (skillName, change) => store.markSkill({
-      name: skillName,
-      pinned: change.pinned,
-      demoted: change.demoted,
-      at: new Date().toISOString()
-    }),
+    rank: async (skillName, change) => {
+      const registry = await store.loadRegistry()
+      if (registry[skillName]?.locked === true && change.locked === undefined) {
+        throw new Error(`"${skillName}" is locked; unlock it before changing its rank`)
+      }
+      const updated = await store.markSkill({
+        name: skillName,
+        pinned: change.pinned,
+        demoted: change.demoted,
+        locked: change.locked,
+        at: new Date().toISOString()
+      })
+      emitChange()
+      return updated
+    },
     feedback: async (skillName, verdict, note) => {
       const root = rootFor(undefined)
       const path = join(root, skillName, SKILL_FILE)
       const parsed = await readSkillFile(path)
       if (!parsed.owned) throw new Error(`"${skillName}" was not written by this plugin`)
       const now = new Date().toISOString()
-      const next = await store.mutateRegistry(async (registry) => {
-        const state = registry[skillName] ?? {}
-        const updated = {
-          ...state,
-          name: skillName,
-          stage: state.stage ?? 'unverified',
-          created: state.created ?? parsed.data['evolved-created'] ?? now,
-          uses: Number(state.uses ?? 0) + (verdict === 'helpful' ? 1 : 0),
-          helpful: Number(state.helpful ?? 0) + (verdict === 'helpful' ? 1 : 0),
-          harmful: Number(state.harmful ?? 0) + (verdict === 'harmful' ? 1 : 0),
-          validated: now,
-          note: note.length > 0 ? note.slice(0, 500) : state.note
-        }
-        registry[skillName] = updated
-        return { registry, result: updated }
+      const next = await store.noteFeedback({
+        name: skillName,
+        verdict,
+        at: now,
+        note: note.length > 0 ? note.slice(0, 500) : undefined,
+        source: 'user',
+        fallback: readState(parsed.data)
       })
-      await store.record({ at: now, actor: 'user', action: verdict, skill: skillName, evidence: note })
       const decided = await applyLifecycle({ name: skillName, root, parsed, state: next })
+      emitChange()
       return { ok: true, stage: decided.stage }
     },
     stats: async () => {
@@ -1865,7 +2280,7 @@ export function apply(ctx, config) {
           stage: state.stage ?? 'unverified',
           uses: Number(state.uses ?? 0),
           harmful: Number(state.harmful ?? 0),
-          confidence: confidence(state)
+          confidence: computeConfidence(state)
         })
       }
       return rows.sort((a, b) => b.confidence - a.confidence)
@@ -1876,22 +2291,89 @@ export function apply(ctx, config) {
   // ------------------------------------------------------------- service --
   //
   // The panel lives in `@revxz/dsh-ui-evolve` now, and this is the seam between
-  // them: six queue functions, published under a name the panel reads with
-  // `ctx.get`. Deliberately a service rather than an import — the panel must
-  // install and render without this plugin, and a compile-time dependency would
-  // make that impossible.
+  // them: queue functions plus the on-demand skill lifecycle surface, published
+  // under a name the panel reads with `ctx.get`. Deliberately a service rather
+  // than an import — the panel must install and render without this plugin, and
+  // a compile-time dependency would make that impossible.
   //
   // Every entry here delegates to the same function the tools and the slash
   // commands use. A second implementation behind the panel would be a second set
-  // of rules for one file: `approve` alone carries the confirm handshake, the
-  // evidence gate and the digest check, and none of them would survive being
-  // re-derived.
+  // of rules for one file: `approve` alone carries the ownership fence, the
+  // staleness re-check and the patch replay, and none of them would survive
+  // being re-derived.
   //
   // Nothing here decides anything. Each call goes through `loadQueue`, which
   // recomputes the verdicts whenever the candidate file changed — a slash
   // command, another session and the panel all write that same file, and the
   // cache is keyed on seeing those writes, not on the clock alone.
+
+  /**
+   * One skill's lifecycle view, for the panel's on-demand `/skills` surface.
+   *
+   * @param {string} name - the skill name.
+   * @param {object} [context] - shared reads when listing many skills.
+   * @param {Record<string, object>} [context.registry] - preloaded registry.
+   * @param {Date} [context.now] - reference time.
+   * @param {string} [context.description] - fallback description when the file is unreadable.
+   * @param {object} [context.invocation] - the host's invocation policy for this skill.
+   * @returns {Promise<object|undefined>} the meta row, or undefined when unknown.
+   */
+  async function skillMeta(name, context = {}) {
+    const parsed = await readSkillFile(join(rootFor(undefined), name, SKILL_FILE)).catch(() => undefined)
+    if (parsed === undefined && context.description === undefined) return undefined
+    const registry = context.registry ?? await store.loadRegistry().catch(() => ({}))
+    const state = { ...(parsed === undefined ? {} : readState(parsed.data)), ...(registry[name] ?? {}) }
+    const now = context.now ?? new Date()
+    const recent = await skillLedger.listEntries({ skill: name, limit: 5 }).catch(() => [])
+    return {
+      name,
+      description: parsed === undefined ? String(context.description ?? '') : String(parsed.data.description ?? ''),
+      modelInvocable: context.invocation?.modelInvocable !== false,
+      owned: parsed?.owned === true,
+      stage: String(state.stage ?? 'unverified'),
+      maturity: calculateMaturity(state, now),
+      uses: Number(state.uses ?? 0),
+      views: Number(state.views ?? 0),
+      patches: Number(state.patches ?? 0),
+      helpful: Number(state.helpful ?? 0),
+      harmful: Number(state.harmful ?? 0),
+      confidence: computeConfidence(state, now),
+      pinned: state.pinned === true,
+      demoted: state.demoted === true,
+      locked: state.locked === true,
+      lastUsedAt: typeof state.lastUsedAt === 'string' ? state.lastUsedAt : '',
+      lastActivityAt: typeof state.lastActivityAt === 'string' ? state.lastActivityAt : '',
+      paths: parsed === undefined ? [] : readPaths(parsed.data),
+      recentLedger: recent.map((entry) => ({ id: entry.id, at: entry.at, action: entry.action, actor: entry.actor }))
+    }
+  }
+
+  /** Rank actions the panel and commands may ask for. */
+  const RANK_ACTIONS = {
+    pin: { pinned: true },
+    unpin: { pinned: false },
+    demote: { demoted: true },
+    undemote: { demoted: false },
+    lock: { locked: true },
+    unlock: { locked: false }
+  }
+
   ctx.provide('skillEvolve', {
+    /**
+     * Subscribe to queue/skill changes; returns the unsubscribe function.
+     *
+     * The ui half drives its `panelBump` from this so a submit, approval,
+     * feedback or rollback reaches the panel without waiting for its poll.
+     *
+     * @param {() => void} listener - called after every durable change.
+     * @returns {() => void} dispose.
+     */
+    onChange(listener) {
+      if (typeof listener !== 'function') return () => {}
+      changeListeners.add(listener)
+      return () => changeListeners.delete(listener)
+    },
+
     /**
      * The queue, annotated, for the panel's candidate dialog.
      *
@@ -1920,7 +2402,16 @@ export function apply(ctx, config) {
         // empty. Nothing here reads or rewrites it.
         createdAt: candidate.createdAt,
         evidence: Array.isArray(candidate.evidence) ? candidate.evidence.slice() : candidate.evidence,
-        stale: candidate.stale === undefined || candidate.stale === null ? candidate.stale : { ...candidate.stale }
+        stale: candidate.stale === undefined || candidate.stale === null ? candidate.stale : { ...candidate.stale },
+        staleReason: candidate.stale === undefined || candidate.stale === null ? undefined : describeStale(candidate.stale),
+        stage: candidate.stage ?? 'pending',
+        operation: candidate.operation ?? 'create',
+        digest: candidate.digest,
+        previewDiff: candidate.previewDiff,
+        approvedAt: candidate.approvedAt,
+        finalAt: candidate.finalAt,
+        error: candidate.error,
+        ledgerEntryId: candidate.ledgerEntryId
       }))
     },
 
@@ -1934,7 +2425,10 @@ export function apply(ctx, config) {
      */
     async pendingCandidates() {
       const queue = await loadQueue()
-      return queue.filter((candidate) => candidate.stale === undefined || candidate.stale === null).length
+      return queue.filter((candidate) =>
+        (candidate.stage ?? 'pending') === 'pending' &&
+        (candidate.stale === undefined || candidate.stale === null)
+      ).length
     },
 
     /**
@@ -1945,21 +2439,21 @@ export function apply(ctx, config) {
      * pointed at a specific row would approve a candidate the person never saw.
      *
      * @param {string} name - the row's name, as a fallback.
-     * @param {any} [agent] - the approving agent, for the confirm handshake.
+     * @param {any} [agent] - the approving agent.
      * @param {string} [id] - the row's id, when the card had one.
-     * @returns {Promise<object>} `{ ok, staged?, kind?, path?, code?, error? }`.
+     * @returns {Promise<object>} `{ ok, applied?, kind?, path?, ledgerEntryId?, code?, error? }`.
      */
     async approveCandidate(name, agent, id) {
       const queue = await loadQueue()
-      const candidate = byIdThenName(queue, id, name)
+      const candidate = byIdThenName(pendingFirst(queue), id, name)
       if (candidate === undefined) {
         return { ok: false, code: 'not-found', error: `"${name || id || 'that candidate'}" is no longer in the candidate queue` }
       }
       const result = await approve({ candidate, agent })
       if (result.ok === false) {
-        return { ...result, code: result.staged === undefined ? 'refused' : undefined }
+        return { ok: false, code: result.code ?? 'refused', error: result.error }
       }
-      return { ok: true, staged: result.staged === true, kind: result.kind, path: result.path }
+      return { ok: true, applied: true, kind: result.kind, path: result.path, ledgerEntryId: result.ledgerEntryId }
     },
 
     /**
@@ -1975,7 +2469,7 @@ export function apply(ctx, config) {
      */
     async discardCandidate(name, id) {
       const queue = await loadQueue()
-      const candidate = byIdThenName(queue, id, name)
+      const candidate = byIdThenName(pendingFirst(queue), id, name)
       if (candidate === undefined) {
         return { ok: false, code: 'not-found', error: `"${name || id || 'that candidate'}" is no longer in the candidate queue` }
       }
@@ -1988,6 +2482,7 @@ export function apply(ctx, config) {
       }
       await store.record({ at: new Date().toISOString(), actor: 'user', action: 'discard', skill: candidate.name })
       log(`discard: dropped ${candidate.name}`)
+      emitChange()
       return { ok: true }
     },
 
@@ -2037,6 +2532,157 @@ export function apply(ctx, config) {
         ].join(' '),
         pointer: undefined,
         kind: 'repeat'
+      })
+    },
+
+    /**
+     * The full lifecycle view, on demand (the panel's `/skills` route).
+     *
+     * Union of the host catalog and the owned skill root: external skills
+     * appear with `owned: false` so the panel can render them, but only owned
+     * files contribute frontmatter state. Never called from `/panel`.
+     *
+     * @returns {Promise<Array<object>>} one meta row per skill.
+     */
+    async listSkillsMeta() {
+      const registry = await store.loadRegistry().catch(() => ({}))
+      const now = new Date()
+      /** @type {Map<string, {description?: string, invocation?: object}>} */
+      const names = new Map()
+      try {
+        const snapshot = await service('skills')?.snapshot?.({})
+        for (const skill of Array.isArray(snapshot?.skills) ? snapshot.skills : []) {
+          if (typeof skill?.name === 'string') {
+            names.set(skill.name, { description: skill.description, invocation: skill.invocation })
+          }
+        }
+      } catch {
+        // A host without a skills service still lists the owned root.
+      }
+      for (const skill of await listOwnedSkills(rootFor(undefined))) {
+        if (!names.has(skill.name)) names.set(skill.name, {})
+      }
+      const rows = []
+      for (const [name, info] of names) {
+        const meta = await skillMeta(name, { registry, now, description: info.description, invocation: info.invocation })
+        if (meta !== undefined) rows.push(meta)
+      }
+      return rows.sort((left, right) => left.name.localeCompare(right.name))
+    },
+
+    /**
+     * Record one event-level feedback verdict and re-run the lifecycle.
+     *
+     * @param {object} input - `{ name, verdict, note?, source? }`.
+     * @returns {Promise<object>} `{ ok, skill }` or `{ ok: false, code, error }`.
+     */
+    async recordSkillFeedback(input) {
+      const name = String(input?.name ?? '')
+      const verdict = input?.verdict
+      if (name.length === 0 || (verdict !== 'helpful' && verdict !== 'harmful')) {
+        return { ok: false, code: 'refused', error: 'feedback needs a skill name and a verdict of "helpful" or "harmful"' }
+      }
+      const root = rootFor(undefined)
+      const parsed = await readSkillFile(join(root, name, SKILL_FILE)).catch(() => undefined)
+      const registry = await store.loadRegistry().catch(() => ({}))
+      if (parsed === undefined && registry[name] === undefined) {
+        return { ok: false, code: 'not-found', error: `"${name}" is not a known skill` }
+      }
+      const now = new Date().toISOString()
+      const next = await store.noteFeedback({
+        name,
+        verdict,
+        at: now,
+        note: typeof input?.note === 'string' && input.note.length > 0 ? input.note.slice(0, 500) : undefined,
+        source: input?.source === 'model' || input?.source === 'outcome' ? input.source : 'user',
+        fallback: parsed === undefined ? { name, stage: 'unverified', created: now } : readState(parsed.data)
+      })
+      if (next === undefined) {
+        return { ok: false, code: 'not-found', error: `"${name}" is not a known skill` }
+      }
+      // Feedback on an external skill is registry-only: the file is not ours
+      // to rewrite, so no lifecycle rewrite runs for it.
+      if (parsed !== undefined && parsed.owned) {
+        await applyLifecycle({ name, root, parsed, state: next })
+      }
+      emitChange()
+      return { ok: true, skill: await skillMeta(name) }
+    },
+
+    /**
+     * Set or clear a manual ranking flag (`pin/unpin/demote/undemote/lock/unlock`).
+     *
+     * @param {object} input - `{ name, action }`.
+     * @returns {Promise<object>} `{ ok, skill }` or `{ ok: false, code, error }`.
+     */
+    async updateSkillRank(input) {
+      const name = String(input?.name ?? '')
+      const action = String(input?.action ?? '')
+      const change = RANK_ACTIONS[action]
+      if (name.length === 0 || change === undefined) {
+        return { ok: false, code: 'refused', error: `rank needs a skill name and one of: ${Object.keys(RANK_ACTIONS).join(', ')}` }
+      }
+      const registry = await store.loadRegistry().catch(() => ({}))
+      if (registry[name]?.locked === true && change.locked === undefined) {
+        return { ok: false, code: 'locked', error: `"${name}" is locked; unlock it before changing its rank` }
+      }
+      const updated = await store.markSkill({ name, ...change, at: new Date().toISOString() })
+      if (updated === undefined) {
+        return { ok: false, code: 'not-found', error: `"${name}" is not a known skill` }
+      }
+      emitChange()
+      return { ok: true, skill: await skillMeta(name) }
+    },
+
+    /**
+     * Fail-closed single-entry rollback of a skill write.
+     *
+     * Runs inside the store's write lock so it cannot race an approval, and
+     * resets the queue row the entry settled: after an undo the candidate is
+     * pending again, approvable, and the panel no longer shows "already
+     * written" against a file that is gone.
+     *
+     * @param {string} entryId - the skill-ledger entry to revert.
+     * @returns {Promise<object>} `{ ok, entryId, safetyEntryId, skillName, skill }` or `{ ok: false, code, error }`.
+     *   `skill` is the latest meta row, or null when the rollback deleted the
+     *   skill (undoing a create).
+     */
+    async rollbackLedgerEntry(entryId) {
+      if (typeof entryId !== 'string' || entryId.length === 0) {
+        return { ok: false, code: 'refused', error: 'rollback needs an entryId' }
+      }
+      return store.serialize(async () => {
+        const entry = await skillLedger.entryById(entryId).catch(() => undefined)
+        if (entry === undefined) {
+          return { ok: false, code: 'not-found', error: `ledger entry ${entryId} not found` }
+        }
+        const registry = await store.loadRegistry().catch(() => ({}))
+        if (registry[entry.skill]?.locked === true) {
+          return { ok: false, code: 'locked', error: `"${entry.skill}" is locked; unlock it before rolling back` }
+        }
+        let result
+        try {
+          result = await skillLedger.rollbackEntry(entryId, { skillRoot: rootFor(undefined) })
+        } catch (error) {
+          return { ok: false, code: error?.code ?? 'refused', error: error?.message ?? String(error) }
+        }
+        await store.mutateCandidatesWithin(async (current) => {
+          let changed = false
+          const next = current.map((row) => {
+            if (row.ledgerEntryId !== entryId || row.stage !== 'applied') return row
+            changed = true
+            const reset = { ...row, stage: 'pending' }
+            delete reset.finalAt
+            delete reset.ledgerEntryId
+            delete reset.approvedAt
+            return reset
+          })
+          return changed ? { candidates: next, result: undefined } : { result: undefined }
+        })
+        invalidatePathRules()
+        emitChange()
+        const meta = await skillMeta(result.skill)
+        return { ok: true, entryId: result.entryId, safetyEntryId: result.safetyEntryId, skillName: result.skill, skill: meta ?? null }
       })
     }
   })

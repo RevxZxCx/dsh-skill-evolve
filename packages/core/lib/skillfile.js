@@ -129,6 +129,7 @@ function quote(value) {
  * @param {string} record.description - routing description.
  * @param {string} record.body - markdown instructions.
  * @param {string} [record.whenToUse] - optional extra routing hint.
+ * @param {string[]} [record.paths] - gitignore-style globs for path-triggered loading.
  * @param {Record<string, string|number>} [record.state] - ownership and lifecycle fields.
  * @returns {string} the file contents.
  */
@@ -148,6 +149,12 @@ export function renderSkillFile(record) {
   ]
   if (typeof record.whenToUse === 'string' && record.whenToUse.trim().length > 0) {
     lines.push(['when-to-use', record.whenToUse])
+  }
+  const paths = readPaths({ paths: Array.isArray(record.paths) ? JSON.stringify(record.paths) : undefined })
+  if (paths.length > 0) {
+    // A JSON array inside a JSON-quoted scalar: still one flat YAML string,
+    // so the regex parser round-trips it without a YAML library.
+    lines.push(['paths', JSON.stringify(paths)])
   }
   lines.push([MARKER_KEY, OWNER_MARKER])
   for (const [key, value] of Object.entries(record.state ?? {})) {
@@ -177,6 +184,29 @@ export async function readSkillFile(path) {
     data: parsed.data,
     body: parsed.body,
     raw
+  }
+}
+
+/**
+ * Read the `paths` glob list from parsed frontmatter.
+ *
+ * The field is stored as a JSON array inside a quoted scalar (see
+ * {@link renderSkillFile}). Anything unparsable, non-array, or non-string
+ * yields `[]` — a malformed paths field must degrade to "no path rules",
+ * never to a broken skill.
+ *
+ * @param {Record<string, string|undefined>} data - parsed frontmatter.
+ * @returns {string[]} the glob patterns, possibly empty.
+ */
+export function readPaths(data) {
+  const raw = data.paths
+  if (typeof raw !== 'string' || raw.trim().startsWith('[') === false) return []
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item) => typeof item === 'string' && item.trim().length > 0)
+  } catch {
+    return []
   }
 }
 

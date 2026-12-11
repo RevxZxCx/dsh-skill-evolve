@@ -1,0 +1,11 @@
+{
+  "workspace": "F:/eval",
+  "skill": "eval-06-kubernetes-rollout",
+  "rules": ["src/**/*.ts"],
+  "events": [
+    { "type": "tool/call", "data": { "arguments": { "file_path": "F:/eval/src/a.ts" } } },
+    { "type": "tool/call", "data": { "arguments": { "file_path": "F:/eval/src/b.ts" } } },
+    { "type": "tool/call", "data": { "arguments": { "file_path": "F:/eval/docs/readme.md" } } },
+    { "type": "tool/call", "data": { "arguments": { "file_path": "src/c.ts", "path": "src/c.ts" } } }
+  ]
+}

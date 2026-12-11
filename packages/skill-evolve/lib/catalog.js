@@ -110,6 +110,23 @@ export function findCatalogMessages(messages) {
 }
 
 /**
+ * A stable identity for a catalog's entry list.
+ *
+ * The session freeze is keyed on this: while the library's names and
+ * descriptions are unchanged, the rewritten text must be byte-identical
+ * between steps, or the prefix cache the freeze exists to protect is broken.
+ * Mirrors the host's own republish digest (`[name, description]` pairs).
+ *
+ * @param {object} message - a catalog message.
+ * @returns {string} the key; '' when the message carries no entries.
+ */
+export function catalogEntriesKey(message) {
+  const entries = message?.source?.entries
+  if (!Array.isArray(entries)) return ''
+  return JSON.stringify(entries.map((entry) => [String(entry?.name ?? ''), String(entry?.description ?? '')]))
+}
+
+/**
  * Locate the first catalog message inside a pre-step message list.
  *
  * @param {Array<object>} messages - the pre-step message list.
@@ -215,6 +232,7 @@ export function sortRows(rows) {
  * @param {number} input.options.frequentUses - use count that earns a full line.
  * @param {number} input.options.fullListBelow - list names only at or above this size; `0` disables.
  * @param {boolean} input.options.sessionAware - whether tier 3 is active.
+ * @param {Set<string>} [input.options.exclude] - names hidden from the rendered list (path-rule skills).
  * @returns {{message: object, stats: object}|undefined} rewritten message and stats.
  */
 export function shrinkCatalog(input) {
@@ -228,7 +246,16 @@ export function shrinkCatalog(input) {
   const fullListBelow = Number(options?.fullListBelow ?? 0)
   const namesOnly = Number.isFinite(fullListBelow) && fullListBelow > 0 && entries.length >= fullListBelow
 
-  const rows = entries.map((entry) => {
+  // Skills with `paths:` rules are injected when a matching file is touched;
+  // they do not spend a catalog slot waiting for that moment. Only the
+  // rendered lines are filtered — `source.entries` stays byte-identical, and
+  // the size threshold above still counts the whole library.
+  const exclude = options?.exclude instanceof Set ? options.exclude : undefined
+  const visible = exclude === undefined
+    ? entries
+    : entries.filter((entry) => !exclude.has(String(entry?.name ?? '')))
+
+  const rows = visible.map((entry) => {
     const name = String(entry?.name ?? '')
     const described = describeEntry({ entry, registry, sessionUsed, options })
     // `raw` is carried only to answer "did this line lose text?" below. It is

@@ -22,6 +22,8 @@
  * easier to explain when it returns nothing.
  */
 
+import { feedbackMultiplier } from '@revxz/dsh-evolve-core'
+
 /** Fields are searched in this order of authority, so a name hit outranks a body hit. */
 const FIELD_WEIGHTS = { name: 10, whenToUse: 4, description: 3, content: 1 }
 
@@ -38,18 +40,48 @@ const CONTENT_SCAN_LIMIT = 4000
 const DEFAULT_LOAD_BODIES = 20
 
 /**
+ * CJK runs: Han (incl. extension A and compatibility), kana, and Hangul.
+ * These scripts do not put spaces between words, so a whitespace/punctuation
+ * splitter hands back one giant "term" that only ever matches verbatim.
+ */
+const CJK_RUN = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]+/u
+
+/**
  * Split a query into lowercase search terms.
  *
- * Every term is kept, including short ones: "pdf" is three characters and is
- * the entire query. Nothing is stemmed, because a stemmer that turns "triage"
+ * Latin/digit runs are kept whole: "pdf" is three characters and is the
+ * entire query. Nothing is stemmed, because a stemmer that turns "triage"
  * into "triag" is a source of silent misses with no upside at this scale.
+ *
+ * CJK runs get both the whole segment and its 2-grams: the whole segment
+ * makes an exact phrase match rank first, and the bigrams let a query still
+ * find a skill that phrases the same idea with different word boundaries —
+ * the Chinese equivalent of matching "form fill" against "fill forms".
  *
  * @param {string} query - raw user or model input.
  * @returns {string[]} unique lowercase terms, in first-seen order.
  */
 export function terms(query) {
   const text = String(query ?? '').toLowerCase()
-  const found = text.split(/[^\p{L}\p{N}]+/u).filter((term) => term.length > 0)
+  const found = []
+  for (const token of text.split(/[^\p{L}\p{N}]+/u)) {
+    if (token.length === 0) continue
+    // A token can mix scripts ("pdf表格"); split it into script runs so the
+    // Latin part keeps lexical matching and the CJK part gets bigrams.
+    for (const match of token.matchAll(/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]+|[^\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]+/gu)) {
+      const run = match[0]
+      if (CJK_RUN.test(run)) {
+        if (run.length >= 2) {
+          found.push(run)
+          for (let index = 0; index + 2 <= run.length; index += 1) found.push(run.slice(index, index + 2))
+        } else {
+          found.push(run)
+        }
+      } else {
+        found.push(run)
+      }
+    }
+  }
   return [...new Set(found)]
 }
 
@@ -149,6 +181,7 @@ function countCovered(haystacks, needles) {
  * @param {number} [input.limit] - maximum results; defaults to 5.
  * @param {number} [input.loadBodies] - how many bodies to load for scoring; defaults to 20.
  * @param {(name: string) => Promise<object|undefined>} [input.load] - overrides body loading.
+ * @param {Record<string, object>} [input.feedback] - registry rows, for the bounded tiebreak.
  * @returns {Promise<{query: string, terms: string[], total: number, results: object[]}>}
  */
 export async function searchSkills(input) {
@@ -210,9 +243,25 @@ export async function searchSkills(input) {
     row.matched = [...new Set([...row.matched, ...withBody.matched])]
   }
 
+  // Relevance decides the order; feedback only breaks ties. The multiplier is
+  // bounded to [0.9, 1.1] and applied AFTER the relevance comparison, so a
+  // well-liked skill can never outrank a more relevant one — it only wins
+  // among equally relevant candidates. Scores are compared at fixed precision
+  // so float noise does not hide real ties.
+  const feedback = input.feedback ?? {}
+  const multiplierFor = (name) => {
+    const record = feedback[name]
+    return record === undefined ? 1 : feedbackMultiplier(record)
+  }
   const results = scored
     .filter((row) => row.score > 0)
-    .sort((left, right) => right.score - left.score || String(left.skill.name).localeCompare(String(right.skill.name)))
+    .sort((left, right) => {
+      const byScore = right.score.toFixed(6).localeCompare(left.score.toFixed(6))
+      if (byScore !== 0) return right.score - left.score
+      const byFeedback = multiplierFor(right.skill.name) - multiplierFor(left.skill.name)
+      if (byFeedback !== 0) return byFeedback
+      return String(left.skill.name).localeCompare(String(right.skill.name))
+    })
     .slice(0, limit)
     .map((row) => ({
       name: String(row.skill.name ?? ''),

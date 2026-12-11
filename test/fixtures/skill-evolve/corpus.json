@@ -1,0 +1,59 @@
+{
+  "fillerCount": 35,
+  "filler": {
+    "description": "A generic maintenance workflow for routine repository chores.",
+    "whenToUse": "Use for everyday repository upkeep that is not about a specific format."
+  },
+  "targets": [
+    {
+      "name": "eval-01-table-extract",
+      "description": "表格提取：从 PDF 表格中提取行列数据。",
+      "whenToUse": "当用户需要从扫描件里取出表格内容时。"
+    },
+    {
+      "name": "eval-02-log-rotate-zh",
+      "description": "日志轮转：按天切分并清理过期日志。",
+      "whenToUse": "当磁盘被过大的日志文件占满时。"
+    },
+    {
+      "name": "eval-03-mail-archive",
+      "description": "邮件归档：把历史邮件按项目归档。",
+      "whenToUse": "当收件箱需要按项目整理时。"
+    },
+    {
+      "name": "eval-04-image-compress-zh",
+      "description": "图片压缩：批量压缩图片体积。",
+      "whenToUse": "当图片资源过大影响加载时。"
+    },
+    {
+      "name": "eval-05-dependency-upgrade-zh",
+      "description": "依赖升级：检查并升级项目依赖。",
+      "whenToUse": "当依赖版本落后或出现安全公告时。"
+    },
+    {
+      "name": "eval-06-kubernetes-rollout",
+      "description": "kubernetes rollout: restart a deployment and watch the rollout.",
+      "whenToUse": "when a deployment needs a controlled restart."
+    },
+    {
+      "name": "eval-07-database-migration",
+      "description": "database migration: apply schema migrations safely.",
+      "whenToUse": "when a schema change must reach production."
+    },
+    {
+      "name": "eval-08-log-rotation-en",
+      "description": "log rotation: split and prune old log files.",
+      "whenToUse": "when log files grow without bound."
+    },
+    {
+      "name": "eval-09-image-compression-en",
+      "description": "image compression: shrink images in bulk.",
+      "whenToUse": "when image assets make pages load slowly."
+    },
+    {
+      "name": "eval-10-dependency-upgrade-en",
+      "description": "dependency upgrade: check and upgrade project packages.",
+      "whenToUse": "when packages fall behind or an advisory lands."
+    }
+  ]
+}

@@ -244,6 +244,29 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - **AI 自审要二次确认、后台进行、结论回 leader**（docs/43 D6/D8）：按钮文案「AI 自审」；点击先弹确认（「即将启动一次性子代理进行代码审查」，说明消耗 token），确认后派发并提示「已派发 AI 自审子代理，完成后会回到本对话」。**不打开** `subagentchat`、不切会话，leader 留在原对话；子代理结束由宿主 `delivery:'parent'` 的 settlement 通知把摘要与结论发回本对话。
 - **审查运行期只读 `/activity`**：派发后到结算之间，每 `2.5s` 读一次活动列表找 `childId`。**连续三次查不到**才视为结束（目录列出有延迟，第一次为空不代表已结束）；行出现后按 `live`/`completed|stopped|failed` 判定，终态立刻停表。**不轮询 `/git`**，卡片自身的 15s 兜底轮询不受影响。
 
+### 4.8 技能自进化 v2 交互（docs/45 Phase 1 落地）
+
+**术语去重与主动沉淀**
+
+- 顶栏候选入口的 `title` 是「技能候选」，`aria-label` 是「建议 技能候选」——**必须包含可见文字**（WCAG label-in-name），所以名字以「建议」开头而不是替换它。灰带折叠行改为「N 条快捷方式建议，点击展开」，两处不再同名。
+- 「沉淀为技能」是**仅图标**按钮 `.dsse-top-propose`（26×26，`title="将当前对话沉淀为技能"` + `aria-label`）：220px 档顶卡净宽只有 178px，**不得**为它加文字。调用 `POST /api/ui-evolve/propose { agent }`——路由只往下一步塞 hint，**前端绝不自己造候选**。
+- 反馈是内联 `.dsse-propose-note`（绝对定位、`pointer-events:none`、2.4s 自动消失），按 `status` 映射：`published`→「已请模型提炼技能」、`duplicate` / `exhausted` / `held` / `off` 各自一句中文；**不弹窗、不阻塞**。灰带编辑态的 `.dsse-qa-agent-propose` 传 `{ agent, skill: <shortcut id 或 label> }`，把快捷方式升级成技能。
+
+**无黑洞的 Diff 审批状态机**
+
+- 状态只有四个：`pending → applying（本地在途）→ applied / failed`。**删除**客户端内存的 `staged` 与「等待定稿」文案：一切以服务端持久化的 `stage` 为准，刷新/换页后一致。
+- 动作防竞态抄 Qoder：行在请求发出时进 `pendingIds`（**Set**，不是单个 id），`finally` 里无条件移除；任何失败都不会留下永久转圈。
+- 详情页签 `规程 | Diff | 证据`（`data-tab`）；`previewDiff` 非空或 `operation === 'patch'` 时 Diff 页签高亮。diff 用 `.dsse-diff-line[data-kind="add|del|hunk|ctx"]`，新增/删除行用 `color-mix` + `--dsw-alias-state-success-primary` / `--dsw-alias-state-error-primary`（带兜底色），**零 `innerHTML`**。
+- 四态动作：`pending`→「批准落盘」+「忽略」；`applying`→「写入中…」禁用；`applied`→「已落盘」徽标 + 「撤销本次写入」（`POST /skills/rollback { entryId }`）+「存为快捷方式」（`POST /quick-actions` `op:add`）；`failed`→后端规范错误码（`not-found`/`stale`/`locked`/`patch-mismatch`/`conflict`/`refused`/`write-failed`）映射成一句话 + 「重试」。前端**不自己编错误码**。
+- `pending` 计数只统计 `stage === 'pending'` 且非 stale 的行，与服务端 `pendingCandidates` 对齐；`applied` / `failed` 行留在列表里（要能撤销与重试），但不再算待批。
+
+**技能胶囊生命周期浮层**
+
+- 技能胶囊由静态 `div` 改为 `button`（`.dsse-pill[data-clickable="true"]`，`aria-expanded` + focus-visible 描边）；MCP 胶囊保持不可点。卡头 `.dsse-skill-counts` 只画**已经读过**的生命周期分布，`.dsse-monitor[data-narrow="true"]` 下隐藏。
+- 浮层 `SkillPopover` 复用活动卡的 `.dsse-act-popover` 几何（`position:fixed`、260–360px、列左侧、视口夹取），并**显式 `animation-fill-mode:backwards`**。**祖先链禁止 `container-type`/`transform`/`filter`/`will-change`**（无 portal）。
+- **严格按需**：只有点开浮层才 `GET /api/ui-evolve/skills`，30s 客户端缓存，写操作后立即失效；**平时零请求，`/panel` 零新增字段**（`docs/28` §4 第 8 条）。
+- 内容：所有权徽标（自进化/外部）+ `stage` / `maturity` 徽标 + 描述 + `modelInvocable` + `paths` 触发胶囊 + `uses/views/patches`、`helpful/harmful`、`confidence`；底部 👍/👎（`aria-pressed` + `title`）、👎 展开 3 个预设原因 chip + 可选备注（**全部留在浮层内，不写输入框、不进对话流**）、置顶/降权/锁定三个治理开关（乐观更新 + 失败回滚，`POST /skills/rank`）、自有技能且 `recentLedger` 非空时的「撤销上次变更」（二次确认 → `POST /skills/rollback`）。`Esc` 关闭并把焦点还给触发胶囊，点击外部关闭。
+
 ---
 
 ## 5 · 新增卡片部件的设计思路与落地模板

@@ -1,0 +1,20 @@
+{
+  "pending": [
+    { "name": "funnel-01", "kind": "create", "ageDays": 0 },
+    { "name": "funnel-02", "kind": "create", "ageDays": 1 },
+    { "name": "funnel-03", "kind": "create", "ageDays": 1 },
+    { "name": "funnel-04", "kind": "create", "ageDays": 2 },
+    { "name": "funnel-05", "kind": "create", "ageDays": 2 },
+    { "name": "funnel-06", "kind": "create", "ageDays": 3 },
+    { "name": "funnel-07", "kind": "create", "ageDays": 4 },
+    { "name": "funnel-08", "kind": "create", "ageDays": 5 },
+    { "name": "funnel-09", "kind": "create", "ageDays": 5 },
+    { "name": "funnel-10", "kind": "create", "ageDays": 6 },
+    { "name": "funnel-11", "kind": "create", "ageDays": 7 },
+    { "name": "funnel-12", "kind": "create", "ageDays": 7 }
+  ],
+  "settled": [
+    { "name": "funnel-applied-old", "kind": "create", "ageDays": 40, "stage": "applied" },
+    { "name": "funnel-failed-old", "kind": "create", "ageDays": 55, "stage": "failed" }
+  ]
+}

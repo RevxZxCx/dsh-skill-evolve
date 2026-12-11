@@ -1035,14 +1035,18 @@ try {
   check('preview returns the body without writing', preview.kind === 'success' && preview.text.includes('Run OCR at 300 dpi'))
   check('preview wrote nothing', await fileExists(join(skillsRoot, 'scanned-pdf-tables', 'SKILL.md')) === false)
 
-  // The default approval mode is a two-step handshake: the human's yes is
-  // recorded here, and the model writes the final body on its next step so it
-  // can re-read the catalog first. Nothing lands in the skill directory yet.
+  // Approval is stage -> replay: the person's yes writes the immutable payload
+  // directly and answers with a ledger entry. There is no second model step.
   const approved = await host.commands.get('skill-capture').handler({ rawInput: 'scanned-pdf-tables', agent })
   check('approval succeeds', approved.kind === 'success', JSON.stringify(approved).slice(0, 200))
-  check('approval stages rather than writes', approved.text.includes('final version on its next step'), approved.text.slice(0, 200))
-  check('nothing is written by approval alone', await fileExists(join(skillsRoot, 'scanned-pdf-tables', 'SKILL.md')) === false)
-  check('the queue still holds it until the final write', (await host.commands.get('skill-review').handler({ rawInput: '', agent })).text.includes('APPROVED'))
+  check('approval writes directly', approved.text.includes('and wrote'), approved.text.slice(0, 240))
+  check('approval reports the undo entry', /Undo if needed: ledger entry/.test(approved.text), approved.text.slice(0, 240))
+  check('the skill file exists right after approval', await fileExists(join(skillsRoot, 'scanned-pdf-tables', 'SKILL.md')) === true)
+  check(
+    'the settled row stays visible for undo',
+    (await host.commands.get('skill-review').handler({ rawInput: '', agent })).text.includes('settled candidate'),
+    (await host.commands.get('skill-review').handler({ rawInput: '', agent })).text.slice(0, 240)
+  )
 
   const finalWrite = await host.tools.get('skill_candidate_submit').execute({
     name: 'scanned-pdf-tables',
@@ -1051,15 +1055,14 @@ try {
     evidence: goodEvidence,
     final: true
   }, { agent })
-  check('the final write succeeds once approved', finalWrite.ok === true, JSON.stringify(finalWrite).slice(0, 240))
-  check('the final write reports the file it wrote', finalWrite.final === true && typeof finalWrite.path === 'string')
+  check('a legacy final call is an idempotent success once applied', finalWrite.ok === true, JSON.stringify(finalWrite).slice(0, 240))
+  check('the idempotent replay reports the file it wrote', typeof finalWrite.path === 'string')
 
   const written = await readFile(join(skillsRoot, 'scanned-pdf-tables', 'SKILL.md'), 'utf8')
   check('the skill file exists', written.includes('name: "scanned-pdf-tables"'), written.slice(0, 120))
   check('the file carries the ownership marker', written.includes('dsh-skill-evolve'), written.slice(0, 200))
   check('the file records stage unverified', written.includes('"unverified"'))
   check('the file records zero uses', written.includes('evolved-uses: "0"'))
-  check('the queue was drained', (await host.commands.get('skill-review').handler({ rawInput: '', agent })).text.includes('No skill candidates'))
 
   // ---- ownership fence -----------------------------------------------------
   await mkdir(join(skillsRoot, 'hand-written'), { recursive: true })
@@ -1083,15 +1086,18 @@ try {
   check('three helpful reports promote to active', promotedState?.[1] === 'active', promotedState?.[1])
   check('uses accumulated in the file', promoted.includes('evolved-uses: "3"'), promoted.match(/evolved-uses.*/)?.[0])
 
-  for (let index = 0; index < 3; index += 1) {
+  // Inversion needs more than a raw harmful count now: the decayed harmful
+  // evidence must also more than double the decayed helpful evidence (docs/45
+  // freezes the PITFALL threshold). Three helpful need >6 harmful.
+  for (let index = 0; index < 7; index += 1) {
     await feedbackTool.execute({ name: 'scanned-pdf-tables', verdict: 'harmful', note: 'the OCR dpi was wrong for this file' }, { agent })
   }
   const inverted = await readFile(join(skillsRoot, 'scanned-pdf-tables', 'SKILL.md'), 'utf8')
   const invertedState = inverted.match(/evolved-stage: "([a-z]+)"/)
-  check('three harmful reports invert the skill', invertedState?.[1] === 'inverted', invertedState?.[1])
+  check('seven harmful against three helpful invert the skill', invertedState?.[1] === 'inverted', invertedState?.[1])
   check('the inverted file opens with a warning', inverted.includes('PITFALL'), inverted.slice(0, 200))
   check('the inverted file keeps the original instructions', inverted.includes('Run OCR at 300 dpi'))
-  check('the inverted file states the harmful count', inverted.includes('3 times'))
+  check('the inverted file states the harmful count', inverted.includes('7 times'))
 
   // The skill stays inverted, so every further harmful report calls
   // `invertBody` again on an already-inverted body. That used to nest another
@@ -1105,7 +1111,7 @@ try {
     (reinverted.match(/PITFALL/g) ?? []).length === 1, String((reinverted.match(/PITFALL/g) ?? []).length))
   check('repeated harmful reports keep one copy of the instructions',
     (reinverted.match(/Run OCR at 300 dpi/g) ?? []).length === 1, String((reinverted.match(/Run OCR at 300 dpi/g) ?? []).length))
-  check('the warning count follows the latest report', reinverted.includes('5 times'), reinverted.split('\n')[2])
+  check('the warning count follows the latest report', reinverted.includes('9 times'), reinverted.split('\n')[2])
 
   // Every feedback report rewrote the same file. A `FileHandle` keeps its
   // offset after a read and `truncate(0)` does not rewind it, so writing the
@@ -1883,14 +1889,14 @@ try {
   const textAfter = afterSessionUse.messages[0].content[0].text
 
   check(
-    'a skill loaded this session keeps its full description in the catalog',
-    textAfter.length > textBefore.length,
+    'a same-session load leaves the frozen catalog byte-identical',
+    textAfter === textBefore,
     `${textBefore.length} → ${textAfter.length}`
   )
   check(
-    'the session-loaded skill is not truncated',
-    textAfter.includes('L'.repeat(50)),
-    'session tier did not reach shrinkCatalog'
+    'the freeze key excludes session use, so the catalog does not grow on load',
+    textAfter.includes('L'.repeat(50)) === textBefore.includes('L'.repeat(50)),
+    'session use changed the frozen text'
   )
   check(
     'the never-loaded skill is still truncated',
@@ -2742,42 +2748,37 @@ try {
   const approved = await host.commands.get('skill-capture').handler({ rawInput: 'zip-then-list', agent })
   check('edited-after-approval setup: approval staged it', approved.kind === 'success', JSON.stringify(approved).slice(0, 200))
 
-  // Same name, different procedure: this is the draft nobody approved.
+  // Same name, different procedure, sent through the legacy `final: true`
+  // shim: the row is already applied, so the call is an idempotent replay of
+  // the approved payload. The unapproved text must never reach the disk.
   const changed = await submit.execute({
     name: 'zip-then-list',
     description: 'Archive a build and prove the archive is complete.',
     body: '1. Run tar -czf build.tgz ./dist\n2. Email the tarball to the team',
     final: true
   }, { agent })
-  check('a draft changed after approval is not published', changed.ok === false && changed.code === 'changed-since-approval', JSON.stringify(changed).slice(0, 300))
+  check('a final call on an applied row is an idempotent success', changed.ok === true, JSON.stringify(changed).slice(0, 300))
   check('the unapproved text did not reach the skill directory',
-    (await fileExists(join(editRoot, 'skills', 'zip-then-list', 'SKILL.md'))) === false)
-  check('the refusal explains that nobody has seen this version',
-    /nobody has seen this version/.test(changed.error ?? ''), String(changed.error))
+    (await readFile(join(editRoot, 'skills', 'zip-then-list', 'SKILL.md'), 'utf8')).includes('tar -czf') === false)
+  check('the approved body is still on disk', (await readFile(join(editRoot, 'skills', 'zip-then-list', 'SKILL.md'), 'utf8')).includes('7z a build.7z'))
 
-  // The queue must now hold the *new* text, otherwise re-approving would
-  // re-approve the old body and the change would be lost in the other direction.
-  const relisted = await host.tools.get('skill_candidate_list').execute({}, { agent })
-  check('the new text is back in the queue for another look', relisted.text.includes('zip-then-list'), relisted.text.slice(0, 300))
   const queueFile = JSON.parse(await readFile(join(editRoot, 'plugin-data', 'skill-evolve', 'candidates.json'), 'utf8'))
   const entry = queueFile.find((item) => item.name === 'zip-then-list')
-  check('the queued entry now carries the changed body', String(entry?.body ?? '').includes('tar -czf'), String(entry?.body).slice(0, 120))
-  check('the queued entry is no longer flagged as approved', entry?.awaitingFinal !== true)
-  check('the stale approval digest was cleared', entry?.approvedDigest === undefined)
+  check('the queued row stays applied for undo', entry?.stage === 'applied' && typeof entry?.ledgerEntryId === 'string', JSON.stringify(entry).slice(0, 200))
 
-  // Approving again and sending the *same* text must work: the check binds
-  // content, it does not forbid the confirm flow.
-  const reapproved = await host.commands.get('skill-capture').handler({ rawInput: 'zip-then-list', agent })
-  check('re-approval of the new text succeeds', reapproved.kind === 'success', JSON.stringify(reapproved).slice(0, 200))
-  const written = await submit.execute({
+  // A real change goes through a new pending submission and its own approval;
+  // the pending row must win over the settled row with the same name.
+  const revision = await submit.execute({
     name: 'zip-then-list',
     description: 'Archive a build and prove the archive is complete.',
     body: '1. Run tar -czf build.tgz ./dist\n2. Email the tarball to the team',
-    final: true
+    evidence: [{ class: 'user', quote: 'Always verify the archive lists every file before you report success.' }]
   }, { agent })
-  check('the re-approved text is published', written.ok === true, JSON.stringify(written).slice(0, 240))
+  check('a new submission after an applied row is queued as a revision', revision.ok === true && revision.autoWritten === false, JSON.stringify(revision).slice(0, 240))
+  const reapproved = await host.commands.get('skill-capture').handler({ rawInput: 'zip-then-list', agent })
+  check('approving the pending revision succeeds', reapproved.kind === 'success', JSON.stringify(reapproved).slice(0, 200))
   const onDisk = await readFile(join(editRoot, 'skills', 'zip-then-list', 'SKILL.md'), 'utf8')
-  check('what landed is what was approved the second time', onDisk.includes('tar -czf'), onDisk.slice(0, 200))
+  check('what landed is the newly approved revision', onDisk.includes('tar -czf'), onDisk.slice(0, 200))
 }
 
 // A revision is proposed from a snapshot, then the world moves on: the skill
@@ -2825,7 +2826,7 @@ try {
   }, { agent })
   check('revision setup: the revision was accepted', proposal.ok === true, JSON.stringify(proposal).slice(0, 200))
   const snapshot = JSON.parse(await readFile(join(reviseRoot, 'plugin-data', 'skill-evolve', 'candidates.json'), 'utf8'))
-    .find((item) => item.name === 'soffice-first')
+    .find((item) => item.name === 'soffice-first' && (item.stage ?? 'pending') === 'pending')
   check('the revision recorded the counters it saw', Number(snapshot?.base?.uses) === 2, JSON.stringify(snapshot?.base))
 
   // A third use arrives after the proposal was written: 3 reaches the

@@ -7,6 +7,7 @@
  * - `paths.js`     where state lives on disk
  * - `skillfile.js` reading and writing a `SKILL.md`, and the ownership marker
  * - `store.js`     the serialized read-modify-write store and the ledger
+ * - `skill-ledger.js` content-addressed write audit with fail-closed rollback
  * - `candidates.js` the proposal queue and its staleness rules
  * - `evidence.js`  the gate that decides whether a quote is real evidence
  * - `lifecycle.js` stage decisions (`unverified` → `active` → `stale`/`inverted`)
@@ -38,6 +39,7 @@ export {
   listOwnedSkills,
   OWNER_MARKER,
   parseFrontmatter,
+  readPaths,
   readSkillFile,
   readState,
   renderSkillFile,
@@ -46,6 +48,8 @@ export {
 } from './skillfile.js'
 
 export { appendLedger, procedureSignature, Store } from './store.js'
+
+export { SkillLedger } from './skill-ledger.js'
 
 // The host's own rule for what counts as "a skill was loaded". Shared rather
 // than copied: the detector counts these loads and the panel lists them, and two
@@ -84,11 +88,21 @@ export {
 
 export {
   ageInDays,
+  AUTO_GRADE_BLAST_RADIUS,
+  calculateMaturity,
+  computeConfidence,
   confidence,
+  decayedFeedback,
   decideStage,
+  effectiveScore,
+  feedbackEventsOf,
+  feedbackMultiplier,
   HALF_LIFE_DAYS,
+  HARM_OVERRIDE_MARGIN,
   HARMFUL_WEIGHT,
   invertBody,
+  MATURITY_MULTIPLIERS,
+  scoreImplicitOutcome,
   STAGES,
   stateToFrontmatter,
   summarize,

@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto'
 import { lanesFromEvents, normalize, runGate } from '@revxz/dsh-evolve-core'
 import { listOwnedSkills, readSkillFile, readState, renderSkillFile, SKILL_FILE, SKILL_NAME } from '@revxz/dsh-evolve-core'
 import { confidence, stateToFrontmatter } from '@revxz/dsh-evolve-core'
-import { describeStale, digest, isLive } from '@revxz/dsh-evolve-core'
+import { contentDigest, describeStale, digest, isLive } from '@revxz/dsh-evolve-core'
 import { join } from 'node:path'
 import { renderResults, searchSkills } from './search.js'
 import {
@@ -37,6 +37,140 @@ const MAX_BODY_CHARS = 24_000
 
 /** Maximum description size; it rides in the system prompt, so it is expensive. */
 const MAX_DESCRIPTION_CHARS = 280
+
+/**
+ * Minimum evidence quote length. Must stay equal to `MIN_QUOTE_LENGTH` in
+ * core/evidence.js — the schema text used to promise 12 while the gate
+ * accepted 8, so the model was told a stricter rule than the one enforced.
+ */
+const MIN_QUOTE_CHARS = 8
+
+/** Cap on preview diff length stored on a candidate, in characters. */
+const MAX_PREVIEW_CHARS = 8000
+
+/**
+ * Locate `oldText` inside `body`, exactly or by unique whitespace-normalized
+ * match, and return the original-text span it covers.
+ *
+ * This is the one matcher for both the submit-time preview and the
+ * approve-time replay: a preview computed with different matching rules than
+ * the write would be a picture of a different edit. Exact match wins; only
+ * when it is absent does whitespace folding get a say, and only when the
+ * folded needle occurs exactly once — an ambiguous anchor is a refusal, not
+ * a coin flip.
+ *
+ * @param {string} body - the current file body.
+ * @param {string} oldText - the anchored text to replace.
+ * @returns {{start: number, end: number}} span in the original body.
+ * @throws {Error} code `patch-mismatch` when absent or ambiguous.
+ */
+export function locatePatch(body, oldText) {
+  const text = String(body ?? '')
+  const needle = String(oldText ?? '')
+  if (needle.trim().length === 0) {
+    throw Object.assign(new Error('oldText is empty; a patch needs a non-empty anchor'), { code: 'patch-mismatch' })
+  }
+  const first = text.indexOf(needle)
+  if (first !== -1) {
+    if (text.indexOf(needle, first + 1) !== -1) {
+      throw Object.assign(new Error('oldText matches more than once in the current body; make the anchor unique'), { code: 'patch-mismatch' })
+    }
+    return { start: first, end: first + needle.length }
+  }
+
+  // Whitespace-folded fallback, with an index map back to the original text so
+  // the splice happens on the real bytes, not on the folded copy.
+  let folded = ''
+  const map = []
+  let pendingSpace = false
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (/\s/u.test(char)) {
+      pendingSpace = folded.length > 0
+      continue
+    }
+    if (pendingSpace) {
+      folded += ' '
+      map.push(index)
+    }
+    folded += char
+    map.push(index)
+    pendingSpace = false
+  }
+  const foldedNeedle = needle.trim().split(/\s+/u).join(' ')
+  const at = folded.indexOf(foldedNeedle)
+  if (at === -1) {
+    throw Object.assign(new Error('oldText was not found in the current body, even ignoring whitespace; the file changed since the proposal'), { code: 'patch-mismatch' })
+  }
+  if (folded.indexOf(foldedNeedle, at + 1) !== -1) {
+    throw Object.assign(new Error('oldText matches more than once (ignoring whitespace); make the anchor unique'), { code: 'patch-mismatch' })
+  }
+  const start = map[at]
+  const end = map[at + foldedNeedle.length - 1] + 1
+  return { start, end }
+}
+
+/**
+ * Apply an anchored patch and return the new full body.
+ *
+ * @param {string} body - current body.
+ * @param {string} oldText - anchor.
+ * @param {string} newText - replacement.
+ * @returns {string} the patched body.
+ * @throws {Error} code `patch-mismatch` on no-match or ambiguity.
+ */
+export function applyPatchedText(body, oldText, newText) {
+  const { start, end } = locatePatch(body, oldText)
+  return String(body).slice(0, start) + String(newText ?? '') + String(body).slice(end)
+}
+
+/**
+ * Render a unified-style preview diff for a candidate.
+ *
+ * One code path for creations, full rewrites and anchored patches: trim the
+ * common prefix/suffix lines, keep three lines of context around the changed
+ * middle. For a patch the caller passes the body produced by
+ * {@link applyPatchedText}, so the diff shows exactly the lines the replay
+ * will touch — preview and commit share the matcher by construction.
+ * Bounded by {@link MAX_PREVIEW_CHARS}: the diff rides in `candidates.json`
+ * and in every panel payload.
+ *
+ * @param {object} input - diff input.
+ * @param {string} input.name - skill name (for the file headers).
+ * @param {string} input.before - current body ('' for a creation).
+ * @param {string} input.after - the body that would land.
+ * @returns {string} the preview diff text.
+ */
+export function renderPreviewDiff(input) {
+  const beforeLines = String(input.before ?? '').split('\n')
+  const afterLines = String(input.after ?? '').split('\n')
+  let head = 0
+  while (head < beforeLines.length && head < afterLines.length && beforeLines[head] === afterLines[head]) head += 1
+  let tail = 0
+  while (
+    tail < beforeLines.length - head && tail < afterLines.length - head &&
+    beforeLines[beforeLines.length - 1 - tail] === afterLines[afterLines.length - 1 - tail]
+  ) tail += 1
+
+  const context = 3
+  const from = Math.max(0, head - context)
+  const removedTo = beforeLines.length - tail
+  const addedTo = afterLines.length - tail
+  const to = Math.min(removedTo + context, beforeLines.length)
+  const addedEnd = Math.min(addedTo + context, afterLines.length)
+
+  const lines = [
+    `--- a/${input.name}/SKILL.md`,
+    `+++ b/${input.name}/SKILL.md`,
+    `@@ -${from + 1},${to - from} +${from + 1},${addedEnd - from} @@`,
+    ...beforeLines.slice(from, head).map((line) => ` ${line}`),
+    ...beforeLines.slice(head, removedTo).map((line) => `-${line}`),
+    ...afterLines.slice(head, addedTo).map((line) => `+${line}`),
+    ...beforeLines.slice(removedTo, to).map((line) => ` ${line}`)
+  ]
+  const text = lines.join('\n')
+  return text.length <= MAX_PREVIEW_CHARS ? text : `${text.slice(0, MAX_PREVIEW_CHARS - 20)}\n…(diff truncated)`
+}
 
 /**
  * Build the `parameters` schema shared by the submit tool.
@@ -61,11 +195,24 @@ function submitParameters() {
       },
       body: {
         type: 'string',
-        description: 'The instructions, in markdown. Lead with the procedure and name the dead ends explicitly. Under 24000 characters.'
+        description: 'The instructions, in markdown. Lead with the procedure and name the dead ends explicitly. Under 24000 characters. For operation "patch", send the FULL body as it should read after the patch (oldText replaced by newText); it is cross-checked against the anchor.'
+      },
+      operation: {
+        type: 'string',
+        enum: ['create', 'patch'],
+        description: 'How this candidate changes the library. "create" (default) writes the body as the whole skill — also use it for full rewrites of a skill you own. "patch" replaces one anchored span of an existing skill you own; prefer it for small fixes, and send oldText/newText with it.'
+      },
+      oldText: {
+        type: 'string',
+        description: 'Required for operation "patch": the exact span to replace, copied from the current skill body. Must match exactly once (a unique whitespace-normalized match is accepted as a fallback).'
+      },
+      newText: {
+        type: 'string',
+        description: 'Required for operation "patch": the replacement text for oldText.'
       },
       final: {
         type: 'boolean',
-        description: 'Set this when writing the final version of a candidate a human already approved. It writes the skill instead of queueing it again, and requires the candidate to be in the approved state.'
+        description: 'Legacy compatibility. Approval now writes the queued draft directly, so a separate final write is no longer needed; calling this on an already-applied candidate reports success without writing again.'
       },
       evidence: {
         type: 'array',
@@ -81,7 +228,7 @@ function submitParameters() {
             },
             quote: {
               type: 'string',
-              description: 'Exact text from this session. At least 12 characters, copied character for character.'
+              description: `Exact text from this session. At least ${MIN_QUOTE_CHARS} characters, copied character for character.`
             },
             note: {
               type: 'string',
@@ -159,7 +306,7 @@ export function createTools(deps) {
   const submit = {
     name: 'skill_candidate_submit',
     description:
-      'Propose a reusable skill distilled from THIS conversation. The submission is checked for real evidence and then queued for human approval; it does not write anything yet. Use it when you found a procedure worth repeating, especially when you hit a dead end and then found the working path. Do not use it for one-off answers, and do not propose a skill that duplicates one already in the catalog.',
+      'Propose a reusable skill distilled from THIS conversation. The submission is checked for real evidence and then queued for human approval; it does not write anything yet. Approval replays the exact queued payload to disk, so what you submit is what lands. Use it when you found a procedure worth repeating, especially when you hit a dead end and then found the working path. For a small fix to a skill you already own, prefer operation "patch" with oldText/newText over a full rewrite. Do not use it for one-off answers, and do not propose a skill that duplicates one already in the catalog.',
     parameters: submitParameters(),
     output: {
       schema: { type: 'object' },
@@ -315,14 +462,51 @@ export function createTools(deps) {
             evidence: existing.evidence
           }
 
+      // Anchored patch: the payload is oldText/newText against the current
+      // body, and the full body stored on the record is the matcher's output —
+      // not the model's paraphrase of it. The same matcher runs again at
+      // approval, so what the preview shows is what the replay writes.
+      const operation = args?.operation === 'patch' ? 'patch' : 'create'
+      let finalBody = body
+      let oldText
+      let newText
+      if (operation === 'patch') {
+        oldText = typeof args?.oldText === 'string' ? args.oldText : ''
+        newText = typeof args?.newText === 'string' ? args.newText : ''
+        if (existing === undefined) {
+          return { ok: false, code: 'patch-no-base', error: `operation "patch" needs an existing skill named "${name}" to anchor against; none was found. Use operation "create" for a new skill.` }
+        }
+        if (oldText.trim().length === 0 || newText.length === 0) {
+          return { ok: false, code: 'patch-mismatch', error: 'operation "patch" requires both oldText (the span to replace) and newText (the replacement).' }
+        }
+        try {
+          finalBody = applyPatchedText(existing.body ?? '', oldText, newText)
+        } catch (error) {
+          return { ok: false, code: 'patch-mismatch', error: error?.message ?? String(error) }
+        }
+        if (finalBody.trim() !== body.trim()) {
+          return {
+            ok: false,
+            code: 'patch-mismatch',
+            error: 'The body argument does not equal the current skill body with oldText replaced by newText. Send the full patched body, or fix the anchor — the preview must show exactly what will be written.'
+          }
+        }
+        if (finalBody.length > MAX_BODY_CHARS) {
+          return { ok: false, code: 'long-body', error: `The patched body is ${finalBody.length} characters; the limit is ${MAX_BODY_CHARS}.` }
+        }
+      }
+
       const now = new Date().toISOString()
       const record = {
         id: randomUUID(),
         name,
         kind: revision === undefined ? 'create' : 'update',
+        operation,
         description,
-        whenToUse: typeof args?.whenToUse === 'string' && args.whenToUse.trim().length > 0 ? args.whenToUse.trim() : undefined,
-        body,
+        whenToUse: typeof args?.whenToUse === 'string' && args.whenToUse.trim().length > 0
+          ? args.whenToUse.trim()
+          : (revision === undefined ? undefined : existing.whenToUse),
+        body: finalBody,
         evidence: gate.survived,
         droppedEvidence: gate.dropped,
         sessionId,
@@ -334,8 +518,17 @@ export function createTools(deps) {
         // human reading the queue can see which session to go and look in.
         workspace: deps.workspaceFor(agent),
         createdAt: now,
-        source: 'model'
+        source: 'model',
+        // The approval state machine lives on the row, not in client memory:
+        // a refresh must show the same stage the last writer left.
+        stage: 'pending'
       }
+      if (operation === 'patch') {
+        record.oldText = oldText
+        record.newText = newText
+      }
+      record.digest = contentDigest(record)
+      record.previewDiff = renderPreviewDiff({ name, before: existing?.body ?? '', after: finalBody })
       if (revision !== undefined) {
         // Record what the revision was written against. If that base moves or
         // disappears before somebody approves, the revision is stale and must
@@ -394,6 +587,7 @@ export function createTools(deps) {
         const path = join(root, name, SKILL_FILE)
         await deps.writeSkill({ path, name, description: record.description, body: record.body, whenToUse: record.whenToUse, state: stateToFrontmatter(state) })
         await deps.store.record({ at: now, actor: 'agent', action: revision === undefined ? 'create' : 'revise', skill: name, sessionId, evidence: record.evidence.length })
+        deps.notifyChange?.()
         log(`tools: auto-wrote ${name} (${gate.survived.length} quotes, ${record.kind})`)
         return { ok: true, name, path, survived: gate.survived.length, autoWritten: true, kind: record.kind }
       }
@@ -405,7 +599,9 @@ export function createTools(deps) {
       const appended = await deps.store.mutateCandidates(async (queue) => {
         // A stale candidate with this name must not block a fresh submission:
         // the whole reason it went stale is that it no longer describes reality.
-        const blocking = queue.find((entry) => entry.name === name && isLive(entry))
+        // Applied/failed rows are history kept for the panel's undo, not live
+        // claims on the name — only pending rows block.
+        const blocking = queue.find((entry) => entry.name === name && isLive(entry) && (entry.stage ?? 'pending') === 'pending')
         if (blocking !== undefined) {
           return {
             result: {
@@ -415,7 +611,7 @@ export function createTools(deps) {
             }
           }
         }
-        const live = queue.filter((entry) => isLive(entry)).length
+        const live = queue.filter((entry) => isLive(entry) && (entry.stage ?? 'pending') === 'pending').length
         if (live >= deps.config.maxCandidates) {
           return {
             result: {
@@ -430,6 +626,7 @@ export function createTools(deps) {
       if (appended.ok === false) return appended
 
       await deps.store.record({ at: now, actor: 'agent', action: revision === undefined ? 'propose' : 'propose-revision', skill: name, sessionId, evidence: record.evidence.length })
+      deps.notifyChange?.()
       log(`tools: queued candidate ${name} (${gate.survived.length} quotes, ${record.kind})`)
       return {
         ok: true,
@@ -471,17 +668,28 @@ export function createTools(deps) {
       const agent = exec?.agent
       const lines = []
       const candidates = await deps.loadQueue()
-      const live = candidates.filter((entry) => isLive(entry))
-      const stalled = candidates.filter((entry) => !isLive(entry))
+      const pending = candidates.filter((entry) => (entry.stage ?? 'pending') === 'pending')
+      const live = pending.filter((entry) => isLive(entry))
+      const stalled = pending.filter((entry) => !isLive(entry))
+      const settled = candidates.filter((entry) => entry.stage === 'applied' || entry.stage === 'failed')
       if (live.length === 0) {
         lines.push('No candidates are waiting for approval.')
       } else {
         lines.push(`${live.length} candidate(s) waiting for approval:`)
         for (const candidate of live) {
           const kind = candidate.kind === 'update' ? 'revision' : 'new'
-          const state = candidate.awaitingFinal === true ? ', APPROVED and awaiting its final write' : ''
+          const state = candidate.awaitingFinal === true ? ', APPROVED (legacy staged row; approving writes it directly)' : ''
           const verified = typeof candidate.verifiedInSession === 'string' ? `, verified in ${candidate.verifiedInSession}` : ''
           lines.push(`- ${candidate.name} — ${candidate.description} (${kind}, ${candidate.evidence.length} quote(s), proposed ${candidate.createdAt}${verified}${state})`)
+        }
+      }
+      if (settled.length > 0) {
+        lines.push('', `${settled.length} settled candidate(s) — kept for review and undo:`)
+        for (const candidate of settled.slice(-10)) {
+          const outcome = candidate.stage === 'applied'
+            ? `applied ${candidate.finalAt ?? ''}${typeof candidate.ledgerEntryId === 'string' ? `, ledger ${candidate.ledgerEntryId}` : ''}`
+            : `failed: ${candidate.error ?? 'unknown error'}`
+          lines.push(`- ${candidate.name} — ${outcome}`)
         }
       }
       // Stale entries stay visible: they hold the evidence that was collected and
@@ -557,28 +765,20 @@ export function createTools(deps) {
         return { ok: false, error: `"${name}" was not written by this plugin, so its record is not ours to change` }
       }
       const now = new Date().toISOString()
-      // Read-modify-write under the registry lock: two feedback reports landing
-      // together would otherwise both start from the same counters and the
-      // second would erase the first, losing exactly the evidence the lifecycle
-      // depends on.
-      const next = await deps.store.mutateRegistry(async (registry) => {
-        const state = registry[name] ?? {}
-        const updated = {
-          ...state,
-          name,
-          stage: state.stage ?? 'unverified',
-          created: state.created ?? parsed.data['evolved-created'] ?? now,
-          uses: Number(state.uses ?? 0) + (verdict === 'helpful' ? 1 : 0),
-          helpful: Number(state.helpful ?? 0) + (verdict === 'helpful' ? 1 : 0),
-          harmful: Number(state.harmful ?? 0) + (verdict === 'harmful' ? 1 : 0),
-          validated: now,
-          note: typeof args?.note === 'string' ? args.note.slice(0, 500) : state.note
-        }
-        registry[name] = updated
-        return { registry, result: updated }
-      })
-      await deps.store.record({ at: now, actor: 'agent', action: verdict, skill: name })
+      // Event-level feedback under the registry lock: the timestamped event is
+      // the evidence the decay math reads, and the legacy integer counters are
+      // kept in step for frontmatter rendering. A helpful report also counts as
+      // a use (the promotion signal); `noteFeedback` owns that rule.
+      const next = await deps.store.noteFeedback({
+        name,
+        verdict,
+        note: typeof args?.note === 'string' ? args.note.slice(0, 500) : undefined,
+        source: 'model',
+        at: now,
+        fallback: readState(parsed.data)
+      }) ?? {}
       const decided = await deps.applyLifecycle({ name, root, parsed, state: next })
+      deps.notifyChange?.()
       return { ok: true, name, verdict, stage: decided.stage }
     }
   }
@@ -628,7 +828,10 @@ export function createTools(deps) {
           skills,
           query,
           limit: args?.limit,
-          options: { scope: agent, cwd: deps.workspaceFor(agent) }
+          options: { scope: agent, cwd: deps.workspaceFor(agent) },
+          // Feedback only breaks ties between equally relevant skills; the
+          // registry read is one file on an explicit, low-frequency call.
+          feedback: await deps.store.loadRegistry().catch(() => ({}))
         })
       } catch (error) {
         return { ok: false, error: `Search failed: ${error instanceof Error ? error.message : String(error)}` }
@@ -854,7 +1057,11 @@ async function findExistingSkill(root, name) {
       helpful: state.helpful,
       harmful: state.harmful,
       id: state.id,
-      evidence: state.evidence
+      evidence: state.evidence,
+      // The routing hint travels with the revision for the same reason the
+      // counters do: a patch that does not restate it must not silently drop
+      // the trigger description the file already carries.
+      whenToUse: parsed.data['when-to-use']
     }
   } catch {
     return undefined

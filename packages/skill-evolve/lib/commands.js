@@ -7,9 +7,9 @@
  * - `/skill-review` — see the queue and approve or discard.
  * - `/skill-capture` — approve, preview, or discard one candidate.
  *
- * Approval is a two-step handshake by default: the approval is recorded here,
- * and the model writes the final body on its next step (`approvalMode:
- * 'confirm'`). Set `approvalMode: 'direct'` to write the queued body at once.
+ * Approval writes directly: the person approved an immutable payload, and the
+ * approve call replays exactly it (patch candidates replay their anchor against
+ * the current file). There is no second model step.
  * - `/skill-feedback` — record that a skill helped or hurt.
  * - `/skill-stats` — see the health of the whole catalog.
  *
@@ -77,7 +77,7 @@ function parseArgs(rawInput) {
  * @param {() => Promise<Array<object>>} deps.loadQueue - the annotated candidate queue.
  * @param {(input: object) => Promise<object>} deps.approve - approval workflow.
  * @param {(name: string, verdict: string, note?: string) => Promise<object>} deps.feedback - feedback workflow.
- * @param {(name: string, change: {pinned?: boolean, demoted?: boolean}) => Promise<object|undefined>} deps.rank - manual ranking.
+ * @param {(name: string, change: {pinned?: boolean, demoted?: boolean, locked?: boolean}) => Promise<object|undefined>} deps.rank - manual ranking.
  * @param {() => Promise<Array<object>>} deps.stats - catalog statistics.
  * @param {(...parts: any[]) => void} [deps.log] - logger sink.
  * @returns {Array<object>} command definitions for `ctx.commands.register`.
@@ -89,8 +89,10 @@ export function createCommands(deps) {
     handler: command(async () => {
       const candidates = await deps.loadQueue()
       if (candidates.length === 0) return 'No skill candidates are waiting for approval.'
-      const live = candidates.filter((entry) => entry.stale === undefined)
-      const stalled = candidates.filter((entry) => entry.stale !== undefined)
+      const pending = candidates.filter((entry) => (entry.stage ?? 'pending') === 'pending')
+      const settled = candidates.filter((entry) => (entry.stage ?? 'pending') !== 'pending')
+      const live = pending.filter((entry) => entry.stale === undefined)
+      const stalled = pending.filter((entry) => entry.stale !== undefined)
       const lines = []
       if (live.length > 0) {
         lines.push(`${live.length} candidate(s) waiting:`, '')
@@ -104,7 +106,7 @@ export function createCommands(deps) {
             ? ` · verified ${candidate.verifiedAt}${typeof candidate.verifiedInSession === 'string' ? ` in ${candidate.verifiedInSession}` : ''}`
             : ' · verification not recorded (queued before provenance was stored)'
           lines.push(`   ${candidate.evidence.length} verified quote(s) · proposed ${candidate.createdAt}${verified}`)
-          if (candidate.awaitingFinal === true) lines.push('   APPROVED — waiting for the model to write the final version')
+          if (candidate.awaitingFinal === true) lines.push('   APPROVED (legacy staged row; approving writes it directly)')
           const first = candidate.evidence[0]
           if (first !== undefined) lines.push(`   evidence [${first.class}]: "${clamp(first.quote, 140)}"`)
           lines.push('')
@@ -116,6 +118,16 @@ export function createCommands(deps) {
         lines.push(`${stalled.length} stale candidate(s) — readable, not approvable:`)
         for (const candidate of stalled) {
           lines.push(`  ${candidate.name} — ${describeStale(candidate.stale)}`)
+        }
+        lines.push('')
+      }
+      if (settled.length > 0) {
+        lines.push(`${settled.length} settled candidate(s) — already written or failed:`)
+        for (const candidate of settled.slice(-10)) {
+          const detail = candidate.stage === 'applied'
+            ? `applied ${candidate.finalAt ?? ''}${candidate.ledgerEntryId === undefined ? '' : ` · undo: ledger ${candidate.ledgerEntryId}`}`
+            : `failed ${candidate.finalAt ?? ''} — ${clamp(candidate.error, 120)}`
+          lines.push(`  ${candidate.name} — ${detail}`)
         }
         lines.push('')
       }
@@ -134,12 +146,15 @@ export function createCommands(deps) {
       const { name, flags } = parseArgs(invocation.rawInput)
       if (name === undefined) return 'Usage: /skill-capture <name> [--preview|--discard]'
       const candidates = await deps.loadQueue()
-      // `findByName`, not `find`: an earlier candidate for the same name may
-      // have gone stale while a newer live one waits behind it. Picking the
-      // first match would discard the stale entry and report success while
-      // the live one keeps blocking the name, or refuse an approval the queue
-      // is visibly offering.
-      const candidate = findByName(candidates, name)
+      // Prefer the pending row: settled rows (applied/failed) stay in the queue
+      // for undo and carry no stale verdict, so a plain first-live match would
+      // pick an already-written create row ahead of the pending revision behind
+      // it — approving would no-op while the revision waits. `findByName` still
+      // resolves history when nothing is pending.
+      const matches = candidates.filter((entry) => entry.name === name)
+      const pending = matches.filter((entry) => (entry.stage ?? 'pending') === 'pending')
+      const pool = pending.length > 0 ? pending : matches
+      const candidate = pool.find((entry) => entry.stale === undefined) ?? pool[0] ?? findByName(candidates, name)
       if (candidate === undefined) {
         const available = candidates.map((entry) => entry.name).join(', ')
         return `No candidate named "${name}".${available.length > 0 ? ` Waiting: ${available}` : ' The queue is empty. Use /skill-review to see it.'}`
@@ -154,6 +169,9 @@ export function createCommands(deps) {
         if (candidate.stale !== undefined) lines.push(`STALE: ${describeStale(candidate.stale)}`)
         lines.push('', candidate.body, '', `evidence (${candidate.evidence.length}):`)
         for (const entry of candidate.evidence) lines.push(`  [${entry.class}] "${clamp(entry.quote, 200)}"`)
+        if (typeof candidate.previewDiff === 'string' && candidate.previewDiff.length > 0) {
+          lines.push('', 'diff against the current file:', candidate.previewDiff)
+        }
         return lines.join('\n')
       }
       if (flags.has('--discard')) {
@@ -174,17 +192,8 @@ export function createCommands(deps) {
       }
       const result = await deps.approve({ candidate, agent: invocation.agent })
       if (result?.ok === false) return Promise.reject(new Error(`cannot approve "${name}": ${result.error}`))
-      if (result?.staged === true) {
-        return [
-          `Approved "${name}".`,
-          '',
-          'The model writes the final version on its next step, so it can re-read the',
-          'current catalog first and avoid duplicating a skill that appeared since',
-          'this draft was proposed. Nothing is in the skill directory yet — this',
-          'matches `/skill-capture --preview` at that point, not before.'
-        ].join('\n')
-      }
-      return `Approved "${name}" and wrote ${result.path}.
+      const undo = result.ledgerEntryId === undefined ? '' : `\nUndo if needed: ledger entry ${result.ledgerEntryId} (rollback via the panel or skillEvolve.rollbackLedgerEntry).`
+      return `Approved "${name}" and wrote ${result.path}.${undo}
 The next step sees it in the skill catalog; no restart needed.`
     })
   }
@@ -239,30 +248,34 @@ The next step sees it in the skill catalog; no restart needed.`
    */
   const rank = {
     name: 'skill-rank',
-    description: 'Pin a skill so its description always shows in full, or demote it so it never does.',
-    input: { hint: '<name> <pin|unpin|demote|undemote>', attachments: false },
+    description: 'Pin a skill so its description always shows in full, demote it so it never does, or lock it against automatic changes.',
+    input: { hint: '<name> <pin|unpin|demote|undemote|lock|unlock>', attachments: false },
     handler: command(async (invocation) => {
       const { name, rest } = parseArgs(invocation.rawInput)
       const action = rest[0]
-      const allowed = new Set(['pin', 'unpin', 'demote', 'undemote'])
+      const allowed = new Set(['pin', 'unpin', 'demote', 'undemote', 'lock', 'unlock'])
       if (name === undefined || !allowed.has(action)) {
-        return 'Usage: /skill-rank <name> <pin|unpin|demote|undemote>'
+        return 'Usage: /skill-rank <name> <pin|unpin|demote|undemote|lock|unlock>'
       }
       const change = {}
       if (action === 'pin') change.pinned = true
       if (action === 'unpin') change.pinned = false
       if (action === 'demote') change.demoted = true
       if (action === 'undemote') change.demoted = false
+      if (action === 'lock') change.locked = true
+      if (action === 'unlock') change.locked = false
       const updated = await deps.rank(name, change)
       if (updated === undefined) {
-        return `"${name}" has no ranking record, so there is nothing to clear. Use pin or demote to create one.`
+        return `"${name}" has no ranking record, so there is nothing to clear. Use pin, demote, or lock to create one.`
       }
       const state = []
       if (updated.pinned === true) state.push('pinned')
       if (updated.demoted === true) state.push('demoted')
+      if (updated.locked === true) state.push('locked')
       const shown = state.length === 0 ? 'unranked (full description only after use)' : state.join(' + ')
       const note = updated.pinned === true && updated.demoted === true ? '\npinned outranks demoted, so its description shows in full.' : ''
-      return `"${name}" is now ${shown}.${note}`
+      const lockNote = updated.locked === true ? '\nlocked: automatic stage changes (promotion, staleness, inversion) are frozen until unlocked.' : ''
+      return `"${name}" is now ${shown}.${note}${lockNote}`
     })
   }
 

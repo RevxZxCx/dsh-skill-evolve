@@ -306,7 +306,7 @@ const mutations = [
   {
     label: 'the queue button is named by something other than the word on it',
     file: 'packages/ui-evolve/lib/client.js',
-    from: "'aria-label': '建议 候选审核',",
+    from: "'aria-label': '建议 技能候选',",
     to: "'aria-label': '候选审核',",
     suites: ['test/client.test.mjs'],
   },
@@ -1315,8 +1315,10 @@ const mutations = [
   {
     label: 'the activity preview does not consume Escape',
     file: 'packages/ui-evolve/lib/client.js',
-    from: "          if (event?.key !== 'Escape') return",
-    to: '          if (false) return',
+    from: `        const onKeyDown = (event) => {
+          if (event?.key !== 'Escape') return`,
+    to: `        const onKeyDown = (event) => {
+          if (false) return`,
     suites: ['test/client.test.mjs'],
   },
   {

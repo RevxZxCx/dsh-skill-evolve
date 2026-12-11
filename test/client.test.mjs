@@ -3420,32 +3420,22 @@ function byTab(node, tab) {
 
 
 // ---------------------------------------------------------------------------
-// A staged approval keeps its row, and says what happened
+// An applied approval keeps its row, and offers the undo
 //
-// In `confirm` mode (the default) pressing approve writes no file: it marks the
-// candidate `awaitingFinal` and asks the model to produce the final wording. The
-// row used to vanish anyway, which said "done" about work that had not started
-// and left the queue badge still counting it. The row must stay, must be
-// disabled, and must say why; only a real write may remove a row.
+// Approval is stage -> replay: the POST writes the file and answers
+// `applied: true` with a ledger entry. The row stays so the write can be
+// undone, but it must switch to the applied state rather than offering a
+// second approve; the old staged/awaiting-final wording is gone.
 // ---------------------------------------------------------------------------
 
 {
   const routes = panelRoutes()
-  routes['/api/ui-evolve/candidates'] = {
-    ok: true,
-    data: {
-      candidates: [
-        { id: 'a', name: 'pdf-tools', description: 'work with pdfs', kind: 'create', body: 'BODY-A', whenToUse: '' },
-        { id: 'b', name: 'office', description: '', kind: 'update', body: 'BODY-B', whenToUse: '' },
-      ],
-    },
-  }
   routes['/api/ui-evolve/candidates'] = (init) => {
     if (init?.method !== 'POST') return { ok: true, data: { candidates: [
       { id: 'a', name: 'pdf-tools', description: 'work with pdfs', kind: 'create', body: 'BODY-A', whenToUse: '' },
       { id: 'b', name: 'office', description: '', kind: 'update', body: 'BODY-B', whenToUse: '' },
     ] } }
-    return { ok: true, data: { ok: true, staged: true } }
+    return { ok: true, data: { ok: true, applied: true, ledgerEntryId: 'led-1', path: '/tmp/pdf-tools/SKILL.md' } }
   }
   const instance = boot({ routes })
   instance.module.apply(instance.ctx)
@@ -3455,11 +3445,12 @@ function byTab(node, tab) {
   byAction(listed, 'approve').props.onClick()
   await settle()
   const after = await instance.renderer.deepRender(cards)
-  check('a staged approval keeps its row', byClass(after, 'dsse-candidate').length === 2, String(byClass(after, 'dsse-candidate').length))
-  check('the staged row cannot be approved twice', byAction(after, 'approve') === undefined && textOf(firstByClass(after, 'dsse-detail')).includes('等待定稿'))
+  check('an applied approval keeps its row for undo', byClass(after, 'dsse-candidate').length === 2, String(byClass(after, 'dsse-candidate').length))
+  check('the applied row cannot be approved twice', byAction(after, 'approve') === undefined, String(byAction(after, 'approve') !== undefined))
+  check('and it offers the undo instead', byAction(after, 'rollback') !== undefined && textOf(firstByClass(after, 'dsse-detail')).includes('撤销本次写入'))
   const why = textOf(firstByClass(after, 'dsse-detail'))
-  check('the staged row says the model still has to write the final draft', why.includes('等待模型定稿'), why)
-  check('the staged row says it is not written yet', why.includes('尚未写入'), why)
+  check('the applied row says the write landed', why.includes('已落盘'), why)
+  check('and no waiting-for-the-model wording survives', why.includes('等待定稿') === false && why.includes('尚未写入') === false, why)
 }
 
 {
@@ -5189,23 +5180,19 @@ function byTab(node, tab) {
 }
 
 // ---------------------------------------------------------------------------
-// The 提炼 button is gone, and the route it called is not
+// The retract button is back, and it calls the existing propose route
 //
-// Only the client lost the button. `POST /api/ui-evolve/propose` still exists and
-// is still covered by the api suite; deleting the route would break a host that
-// has the skill half installed and calls it from somewhere else.
+// The previous increment removed the only caller. Phase 1 restores it as the
+// icon-only "沉淀为技能" button next to the candidate count, so the client must
+// draw it and POST to `/propose` again. The route itself never left the API.
 // ---------------------------------------------------------------------------
 
 {
   const client = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
-  check('the client no longer draws a propose button', client.includes('dsse-propose') === false, 'a propose button survives in the client')
-  check('the client no longer posts to the propose route', client.includes('"/propose"') === false, 'the client still calls the propose route')
-  // The shortcut dialog was written with the same  name the propose
-  // button used, so this guard -- which is about a feature that was removed --
-  // fired on code that has nothing to do with it. Matching the bare name can
-  // only be right while no other component shares it; the assert is about the
-  // propose flow, so it should name the state that flow kept.
-  check('and it keeps no state for it', client.includes('setBusy(true)') === false && client.includes('setProposing') === false, 'propose state survives in the client')
+  check('the client draws the propose button', client.includes('dsse-top-propose') && client.includes("'data-action': 'propose'"), 'no propose button in the client')
+  check('and the button names its purpose', client.includes("'aria-label': '沉淀为技能'"), 'the propose button lost its accessible name')
+  check('the client posts to the propose route again', client.includes("call('/propose'"), 'the client no longer calls the propose route')
+  check('the POST carries the session', client.includes("body: JSON.stringify({ agent: sessionId })"), 'the propose request lost its agent')
 }
 
 // ---------------------------------------------------------------------------
@@ -11672,6 +11659,7 @@ const gitOverviewPayload = {
   }
   const qWrites = []
   const qRoutes = topRoutes('quick', qPayload)
+  qRoutes['/api/ui-evolve/propose'] = { ok: true, data: { ok: true, status: 'queued' } }
   qRoutes['/api/ui-evolve/quick-actions'] = (init) => {
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body ?? '{}'))
@@ -11695,6 +11683,20 @@ const gitOverviewPayload = {
   const editBtn = firstByClass(qTree, 'dsse-qa-edit')
   editBtn?.props?.onClick?.()
   qTree = await qb.renderer.deepRender(qb.seat('cards'))
+  // Keyboard parity for the agent-suggestion upgrade: Enter and Space must run
+  // the same propose call as a click and must stop before the cell underneath.
+  const star = treeNodes(qTree).find((node) => node.props?.['data-qa-agent-propose'] === 'a1')
+  const stopped = []
+  star?.props?.onKeyDown?.({ key: 'Enter', preventDefault: () => stopped.push('prevent'), stopPropagation: () => stopped.push('stop') })
+  await settle()
+  check('the agent-suggestion star is reachable by keyboard', star !== undefined && typeof star?.props?.onKeyDown === 'function')
+  check('Enter on the star prevents the cell activation', stopped.includes('prevent') && stopped.includes('stop'), stopped.join(','))
+  check('Enter on the star posts to /propose', qb.calls.some((row) => String(row.url).includes('/api/ui-evolve/propose') && row.init?.method === 'POST'), JSON.stringify(qb.calls.map((row) => row.url).slice(-6)))
+  const beforeSpace = qb.calls.filter((row) => String(row.url).includes('/api/ui-evolve/propose') && row.init?.method === 'POST').length
+  star?.props?.onKeyDown?.({ key: ' ', preventDefault: () => stopped.push('prevent'), stopPropagation: () => stopped.push('stop') })
+  await settle()
+  const afterSpace = qb.calls.filter((row) => String(row.url).includes('/api/ui-evolve/propose') && row.init?.method === 'POST').length
+  check('Space on the star also posts to /propose', afterSpace > beforeSpace, `${beforeSpace} -> ${afterSpace}`)
   const delBtn1 = treeNodes(qTree).find((node) => node.props?.['data-qa-del'] === 'q1')
   delBtn1?.props?.onClick?.({ stopPropagation: () => {}, preventDefault: () => {} })
   qTree = await qb.renderer.deepRender(qb.seat('cards'))
@@ -12487,6 +12489,111 @@ const gitOverviewPayload = {
   check('and a second read is issued', gitReads >= 2, String(gitReads))
   held.resolve({ ok: true, data: gitOverviewPayload })
   await settle()
+}
+
+// ---------------------------------------------------------------------------
+// Skill lifecycle popover: render path, feedback, and rollback-after-delete
+// ---------------------------------------------------------------------------
+
+{
+  const meta = {
+    name: 'qa-evolve-probe',
+    description: 'A disposable probe skill.',
+    owned: true,
+    stage: 'active',
+    maturity: 'established',
+    uses: 2,
+    views: 3,
+    patches: 1,
+    helpful: 2,
+    harmful: 0,
+    confidence: 1.25,
+    pinned: false,
+    demoted: false,
+    locked: false,
+    paths: ['src/**/*.ts'],
+    recentLedger: [{ id: 'led-1' }],
+  }
+  let gone = false
+  let reads = 0
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/panel'] = {
+    ok: true,
+    data: {
+      turn: 1, calls: 1, failed: 0, turnFiles: 0,
+      summary: { text: 'skills test' },
+      pendingCandidates: 0,
+      skills: { available: true, skills: [{ name: 'qa-evolve-probe', owned: true, lastUsed: 1 }] },
+      mcp: [], files: [], commands: [],
+    },
+  }
+  routes['/api/ui-evolve/skills'] = () => {
+    reads += 1
+    return { ok: true, data: { available: true, skills: gone ? [] : [meta] } }
+  }
+  routes['/api/ui-evolve/skills/feedback'] = { ok: true, data: { ok: true, skill: { ...meta, helpful: 3 } } }
+  routes['/api/ui-evolve/skills/rollback'] = {
+    ok: true,
+    data: { ok: true, entryId: 'led-1', safetyEntryId: 'safe-1', skillName: 'qa-evolve-probe', skill: null },
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  let tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const pill = byClass(tree, 'dsse-pill').find((node) => textOf(node).includes('qa-evolve-probe'))
+  check('the owned skill renders as a clickable pill', pill?.type === 'button' && pill?.props?.['data-own'] === 'true', JSON.stringify(pill?.props?.['data-own']))
+  pill?.props?.onClick?.({ currentTarget: { focus: () => {} } })
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const pop = firstByClass(tree, 'dsse-skill-pop')
+  check('clicking the pill opens the lifecycle popover', pop?.props?.role === 'dialog' && pop?.props?.['aria-label'] === '技能 qa-evolve-probe', JSON.stringify(pop?.props?.['aria-label']))
+  check('the popover renders counts and confidence', textOf(pop).includes('2 / 3 / 1') && textOf(pop).includes('1.25'), textOf(pop).slice(0, 200))
+  check('the popover renders the path rules', textOf(pop).includes('src/**/*.ts'), textOf(pop).slice(0, 240))
+  // The popover's write gates are `writing`; an undefined `busy` reference threw
+  // on every render and click, so merely mounting and pressing a control pins it.
+  const helpful = treeNodes(pop).find((node) => node.props?.['aria-label'] === '有用')
+  helpful?.props?.onClick?.()
+  await settle()
+  const feedbackPost = instance.calls.find((row) => String(row.url).includes('/skills/feedback') && row.init?.method === 'POST')
+  check('a feedback click reaches the feedback route', feedbackPost !== undefined && String(feedbackPost.init.body).includes('"verdict":"helpful"'), String(feedbackPost?.init?.body))
+
+  gone = true
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const rollbackButton = treeNodes(firstByClass(tree, 'dsse-skill-pop')).find((node) => textOf(node) === '撤销上次变更')
+  rollbackButton?.props?.onClick?.()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const confirm = treeNodes(firstByClass(tree, 'dsse-skill-pop')).find((node) => textOf(node) === '确认撤销？')
+  confirm?.props?.onClick?.()
+  await settle()
+  tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const rollbackPost = instance.calls.find((row) => String(row.url).includes('/skills/rollback') && row.init?.method === 'POST')
+  check('rollback reaches its route with the ledger entry', rollbackPost !== undefined && String(rollbackPost.init.body).includes('"entryId":"led-1"'), String(rollbackPost?.init?.body))
+  check('a null rollback metadata re-reads the lifecycle view', reads >= 2, String(reads))
+  check('the deleted skill is drawn as missing, not blank', textOf(tree).includes('技能库里已经没有这一条。'), textOf(tree).slice(0, 240))
+  check('the rollback success line survives the footer disappearing', textOf(tree).includes('已撤销上次变更'), textOf(tree).slice(0, 240))
+}
+
+// A refused discard must keep its row: the server still holds the candidate.
+{
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/candidates'] = (init) => init?.method === 'POST'
+    ? { ok: true, data: { ok: false, code: 'refused', error: 'discard refused' } }
+    : { ok: true, data: { candidates: [
+        { id: 'a', name: 'pdf-tools', description: 'work with pdfs', kind: 'create', body: 'BODY-A', whenToUse: 'WHEN-A', uses: 0 },
+      ] } }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const tree = await openReview(instance)
+  byAction(tree, 'discard')?.props?.onClick?.()
+  const confirming = await instance.renderer.deepRender(instance.seat('cards'))
+  byAction(confirming, 'confirm-discard')?.props?.onClick?.()
+  await settle()
+  flushLeave(instance)
+  const after = await instance.renderer.deepRender(instance.seat('cards'))
+  const names = byClass(after, 'dsse-candidate-name').map((node) => textOf(node))
+  check('a refused discard keeps its row in the local queue', JSON.stringify(names) === '["pdf-tools"]', JSON.stringify(names))
+  check('and the refusal is shown to the reader', textOf(after).includes('服务端拒绝了这次写入'), textOf(after).slice(0, 240))
 }
 
 report()

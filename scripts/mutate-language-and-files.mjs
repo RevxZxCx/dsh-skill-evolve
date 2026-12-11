@@ -1068,7 +1068,7 @@ const mutations = [
     file: client,
     label: "owned skill pill loses data-own accent marker",
     suites: ['test/client.test.mjs'],
-    from: "'data-own': item.kind === 'skill' && item.owned === true ? 'true' : 'false',",
+    from: "'data-own': item.owned === true ? 'true' : 'false',",
     to: "'data-own': 'false',",
     why: "first-party skills should remain visually distinct in the compact pill flow",
   },

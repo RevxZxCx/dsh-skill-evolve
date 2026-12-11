@@ -16,6 +16,7 @@
     "sync": "node scripts/sync-gutter.mjs",
     "tokens": "node scripts/extract-host-tokens.mjs",
     "handover:build": "node scripts/build-handover-views.mjs",
+    "eval:skills": "node scripts/eval-skills.mjs",
     "gate:fast": "node scripts/gate-fast.mjs",
     "gate:mutate": "node scripts/gate-mutate.mjs",
     "mutate:unlock": "node scripts/mutation-lock.mjs --unlock",

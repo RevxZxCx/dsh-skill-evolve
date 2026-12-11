@@ -81,7 +81,11 @@ activity card; `?after=<revision>` holds the read
 until the list moves, and `POST` accepts only `{ op: "kill", jobId }`),
 `GET|HEAD /activity-stream` (the full capped tail for one hovered or pinned
 row, asked only while it is on screen),
-`GET|HEAD /suggestions`, `GET|HEAD /quick-actions` (the shortcut card;
+`GET|HEAD /suggestions`, `GET|HEAD /skills` plus `POST /skills/{feedback,rank,rollback}`
+(the skill lifecycle family: read on demand when a skill popover is opened, never
+on a timer and never as a field of `/panel`; the three writes are a verdict, a
+governance switch and a single-entry rollback),
+`GET|HEAD /quick-actions` (the shortcut card;
 `?filter=all|workspace|session&agent=<id>`; its answer also carries `agent:
 { items, cap }` for the five suggestions this conversation holds), `POST
 /quick-actions` (the only route that writes something the person owns: `add`,
@@ -799,8 +803,10 @@ you look at to what you press. The review entry is labelled with the word 建议
 rather than an icon, and it carries the pending count as a badge; it is the only
 way into the queue from the panel, so a session whose cards are all empty but
 whose queue holds work still draws the header. Its accessible name starts with the
-visible word (`建议 候选审核`), because a name that replaces the label rather than
-containing it fails WCAG's label-in-name rule. The whole row sits on its own card
+visible word (`建议 技能候选`) and its tooltip says 技能候选, because a name that
+replaces the label rather than containing it fails WCAG's label-in-name rule, and
+because the shortcut strip also calls its rows "suggestions" — the two must not
+read as the same thing. The whole row sits on its own card
 surface — border, radius, background — instead of bare buttons floating over the
 conversation, and in the monitor column it sticks to the top: a column that is
 always on screen should not scroll its controls away with the cards.
@@ -1022,6 +1028,47 @@ clamp formula when the host does not publish a width, and the placement function
 reports `no-room` rather than overlapping the text. On a narrow window the cards
 disappear and the handle remains, because a panel that cannot fit should not
 squeeze the thing it is annotating.
+
+### Skill evolution v2 (docs/45 Phase 1)
+
+Five interaction changes, all on the frozen contract in `docs/45` §4.1.
+
+**Ask for a skill, from the panel.** An icon-only button next to the review entry
+posts `POST /propose { agent }`. The route only queues a hint for the next step —
+a button that filed a candidate itself would produce an empty skill — so the answer
+is a two-second inline note (`published` / `duplicate` / `exhausted` / `held` /
+`off`, each one short Chinese line), never a dialog. The shortcut strip's edit mode
+carries the same action with `{ agent, skill }`, which is the upgrade path from a
+shortcut to a skill.
+
+**Review without a black hole.** A row's state is the server's `stage`
+(`pending` / `applied` / `failed`), never a client-only flag, so a refresh or a
+second tab shows the same thing. Pressing approve replays the staged payload and
+writes in one step: the answer carries `applied`, `path` and `ledgerEntryId`, and
+the row then offers **撤销本次写入** (`POST /skills/rollback`) and **存为快捷方式**.
+A refusal marks the row `failed` with the frozen code mapped to one sentence and a
+retry. Rows are locked through a `pendingIds` Set and unlocked in `finally`, so no
+failure can leave a button spinning. The detail pane has three tabs — 规程, Diff,
+证据 — and the diff is drawn as React text nodes (`+`/`-`/`@@` classified by
+`data-kind`), never as HTML.
+
+**See which skill is doing what.** A skill pill is a button; clicking it opens a
+fixed popover that reuses the activity popover's geometry (260–360px, left of the
+column, viewport-clamped) and reads `GET /skills` **only when it is opened**, with
+a 30-second client cache that every write invalidates. Nothing about the lifecycle
+is added to `/panel`. The popover shows ownership, `stage`, `maturity`, the
+description, the invocation policy, `paths` triggers, and the `uses / views /
+patches`, `helpful / harmful`, `confidence` counters.
+
+**Judge it, and govern it.** The same popover carries 👍 / 👎 (👎 opens three
+preset reasons plus an optional note, all inside the popover — nothing is written
+into the composer or the transcript), three governance switches (置顶 / 降权 /
+锁定, optimistic with rollback through `POST /skills/rank`), and a two-step
+**撤销上次变更** for an owned skill with a ledger entry. `Esc` closes and returns
+focus to the pill that opened it; a click outside closes it too.
+
+**Terms.** The review entry's tooltip says 技能候选 and the shortcut strip says
+快捷方式建议, so "建议" no longer names two different things.
 
 ### The offer at the end of a turn
 

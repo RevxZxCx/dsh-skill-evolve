@@ -33,6 +33,27 @@ export const HALF_LIFE_DAYS = 90
 /** Weight of one harmful report relative to one helpful report. */
 export const HARMFUL_WEIGHT = 4
 
+/** Multiplier each maturity tier applies to the raw evidence score. */
+export const MATURITY_MULTIPLIERS = /** @type {const} */ ({
+  candidate: 0.5,
+  established: 1.0,
+  proven: 1.5,
+  deprecated: 0
+})
+
+/**
+ * Decayed net evidence an implicit harm must exceed before it may override
+ * explicit human feedback (cass `HARM_OVERRIDE_MARGIN`).
+ */
+export const HARM_OVERRIDE_MARGIN = 1.0
+
+/**
+ * When one turn used more than this many skills, an observed failure is never
+ * attributed as harm to any of them (cass `AUTO_GRADE_BLAST_RADIUS`): the
+ * blast radius of a wrong blame is the whole loaded set.
+ */
+export const AUTO_GRADE_BLAST_RADIUS = 8
+
 /** The lifecycle stages a skill can occupy. */
 export const STAGES = /** @type {const} */ (['unverified', 'active', 'stale', 'inverted'])
 
@@ -202,6 +223,165 @@ export function unwrapInverted(body) {
   const at = text.search(/\n# .+ — retired instructions\n\n/)
   if (at === -1) return marker.test(text) ? text.replace(marker, '') : text
   return text.slice(at + 1).replace(marker, '')
+}
+
+/**
+ * Normalize a registry record's feedback into a timestamped event list.
+ *
+ * Records written before event-level feedback carry only integer counters.
+ * They are synthesized into weight-1 events stamped at the last validation
+ * (or creation), so the decay math treats them exactly like the old
+ * `confidence()` did: one lump sum aging from `validated`.
+ *
+ * @param {object} record - registry entry.
+ * @returns {Array<{id?: string, at?: string, verdict: string, source?: string, weight: number, note?: string, key?: string}>} events.
+ */
+export function feedbackEventsOf(record) {
+  if (Array.isArray(record.feedbackEvents) && record.feedbackEvents.length > 0) {
+    return record.feedbackEvents.filter(
+      (event) => typeof event === 'object' && event !== null &&
+        (event.verdict === 'helpful' || event.verdict === 'harmful')
+    )
+  }
+  const at = typeof record.validated === 'string' && record.validated.length > 0
+    ? record.validated
+    : record.created
+  const events = []
+  const helpful = Math.max(0, Math.floor(Number(record.helpful ?? 0)))
+  const harmful = Math.max(0, Math.floor(Number(record.harmful ?? 0)))
+  for (let index = 0; index < helpful; index += 1) {
+    events.push({ at, verdict: 'helpful', source: 'legacy', weight: 1 })
+  }
+  for (let index = 0; index < harmful; index += 1) {
+    events.push({ at, verdict: 'harmful', source: 'legacy', weight: 1 })
+  }
+  return events
+}
+
+/**
+ * Sum feedback per verdict with a 90-day half-life applied to *each event*.
+ *
+ * Per-event decay is the point: three helpful reports spread over a year are
+ * not the same evidence as three from this week, and a single ancient harmful
+ * report should not condemn a skill forever.
+ *
+ * @param {object} record - registry entry (event-level or legacy integers).
+ * @param {Date} [now] - reference time.
+ * @returns {{helpful: number, harmful: number}} decayed sums.
+ */
+export function decayedFeedback(record, now = new Date()) {
+  let helpful = 0
+  let harmful = 0
+  for (const event of feedbackEventsOf(record)) {
+    const weight = Number.isFinite(Number(event.weight)) ? Math.max(0, Number(event.weight)) : 1
+    const decay = Math.pow(0.5, ageInDays(event.at, now) / HALF_LIFE_DAYS)
+    if (event.verdict === 'helpful') helpful += weight * decay
+    else harmful += weight * decay
+  }
+  return { helpful, harmful }
+}
+
+/**
+ * Place a skill on the maturity ladder.
+ *
+ * `candidate` is the zero-evidence tier, not a punishment: a new skill with
+ * no feedback is unproven, and the ladder must never read "no reports" as
+ * "bad". `deprecated` needs both a ratio and a minimum sample so one stray
+ * harmful click cannot retire a skill.
+ *
+ * @param {object} record - registry entry.
+ * @param {Date} [now] - reference time.
+ * @returns {'candidate'|'established'|'proven'|'deprecated'} the tier.
+ */
+export function calculateMaturity(record, now = new Date()) {
+  const events = feedbackEventsOf(record)
+  const total = events.length
+  const harmfulCount = events.filter((event) => event.verdict === 'harmful').length
+  const harmfulRatio = total > 0 ? harmfulCount / total : 0
+  if (harmfulRatio > 0.3 && total >= 3) return 'deprecated'
+  if (total < 3) return 'candidate'
+  const decayed = decayedFeedback(record, now)
+  if (decayed.helpful >= 3 && harmfulRatio <= 0.1) return 'proven'
+  return 'established'
+}
+
+/**
+ * Event-level evidence score: `(decayedHelpful − 4·decayedHarmful) × maturity`.
+ *
+ * Signed on purpose: a negative score is the demotion signal, and clamping
+ * here would hide it from ranking. Display layers clamp if they want to.
+ *
+ * @param {object} record - registry entry.
+ * @param {Date} [now] - reference time.
+ * @returns {number} the effective score.
+ */
+export function effectiveScore(record, now = new Date()) {
+  const decayed = decayedFeedback(record, now)
+  const raw = decayed.helpful - HARMFUL_WEIGHT * decayed.harmful
+  return raw * MATURITY_MULTIPLIERS[calculateMaturity(record, now)]
+}
+
+/**
+ * Confidence for display: the effective score, floored at zero.
+ *
+ * @param {object} record - registry entry.
+ * @param {Date} [now] - reference time.
+ * @returns {number} non-negative confidence.
+ */
+export function computeConfidence(record, now = new Date()) {
+  return Math.max(0, effectiveScore(record, now))
+}
+
+/**
+ * Bounded search multiplier from feedback: `1 + 0.1·(n/(n+3))·tanh(net/4)`.
+ *
+ * Bounded in `[0.9, 1.1]` so feedback breaks ties between equally relevant
+ * skills but can never outrank relevance itself. `n/(n+3)` damps small
+ * samples; pinned skills get at least 1.1 — a person's explicit vote is not
+ * subject to sample-size doubt.
+ *
+ * @param {object} record - registry entry.
+ * @param {Date} [now] - reference time.
+ * @returns {number} multiplier in `[0.9, 1.1]`.
+ */
+export function feedbackMultiplier(record, now = new Date()) {
+  const events = feedbackEventsOf(record)
+  const n = events.length
+  const decayed = decayedFeedback(record, now)
+  const net = decayed.helpful - decayed.harmful
+  const value = 1 + 0.1 * (n / (n + 3)) * Math.tanh(net / 4)
+  return record.pinned === true ? Math.max(value, 1.1) : value
+}
+
+/**
+ * Grade a finished observation window into implicit feedback, with guards.
+ *
+ * Only unambiguous outcomes produce events: `no-error` is weak positive
+ * evidence, `errors` is weak negative evidence, and `retried`/`unobserved`
+ * say nothing. Harm is refused outright when the turn loaded more than
+ * {@link AUTO_GRADE_BLAST_RADIUS} skills (the failure cannot be attributed),
+ * or when explicit decayed evidence already favours the skill by
+ * {@link HARM_OVERRIDE_MARGIN} (a machine guess does not overrule a person).
+ *
+ * @param {string} outcome - one of `OUTCOMES` from outcome.js.
+ * @param {object} [context] - attribution context.
+ * @param {number} [context.skillsUsedCount] - skills loaded in the observed turn.
+ * @param {object} [context.record] - the skill's registry entry, for the override margin.
+ * @param {Date} [context.now] - reference time.
+ * @returns {{verdict: 'helpful'|'harmful', weight: number, reason: string}|undefined} the event, or nothing.
+ */
+export function scoreImplicitOutcome(outcome, context = {}) {
+  const skillsUsedCount = Number(context.skillsUsedCount ?? 1)
+  if (outcome === 'no-error') {
+    return { verdict: 'helpful', weight: 0.5, reason: 'outcome:no-error' }
+  }
+  if (outcome !== 'errors') return undefined
+  if (skillsUsedCount > AUTO_GRADE_BLAST_RADIUS) return undefined
+  if (context.record !== undefined) {
+    const decayed = decayedFeedback(context.record, context.now ?? new Date())
+    if (decayed.helpful - decayed.harmful >= HARM_OVERRIDE_MARGIN) return undefined
+  }
+  return { verdict: 'harmful', weight: 0.5, reason: 'outcome:errors' }
 }
 
 /**

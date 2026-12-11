@@ -2024,6 +2024,66 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
   .dsse-card,.dsse-row-menu,.dsse-qa-agent-grid,.dsse-files[data-open="true"] .dsse-group{animation:none !important}
 }
 
+/* ---- skill-evolve v2: propose button, diff review, skill popover ----
+   Every colour is a host token with an explicit fallback, the accent is the
+   business blue (never brand-text), and nothing here animates a layout
+   property. The popover is a fixed layer with no portal, so nothing in its
+   ancestor chain may gain containment -- the rules below only paint. */
+.dsse-propose-wrap{position:relative;display:inline-flex;flex:0 0 auto}
+.dsse-top-propose{width:26px;height:26px;padding:0;display:inline-grid;place-items:center;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth,ease),color 160ms var(--dsse-ease-smooth,ease),border-color 160ms var(--dsse-ease-smooth,ease)}
+.dsse-top-propose svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-top-propose:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 10%,transparent);color:var(--dsw-alias-state-business-primary,#2f4bd8);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 32%,transparent)}
+.dsse-top-propose:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
+.dsse-top-propose:disabled{opacity:.55;cursor:default}
+.dsse-propose-note{position:absolute;top:calc(100% + 4px);right:0;z-index:4;max-width:220px;padding:3px 7px;border-radius:6px;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));box-shadow:0 3px 10px rgba(15,17,21,.14);color:var(--dsw-alias-label-secondary,#5b6270);font-size:10.5px;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.dsse-propose-note[data-tone="error"]{color:var(--dsw-alias-state-error-primary,#c8322b)}
+
+.dsse-pill[data-clickable="true"]{cursor:pointer}
+.dsse-pill[data-clickable="true"]:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:1px}
+.dsse-pill[data-clickable="true"][aria-expanded="true"]{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 42%,transparent)}
+
+.dsse-skill-pop{display:flex;flex-direction:column;max-height:min(420px,calc(100vh - 24px));animation-fill-mode:backwards}
+.dsse-skill-counts{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);white-space:nowrap}
+.dsse-monitor[data-narrow="true"] .dsse-skill-counts{display:none}
+.dsse-skill-pop-head{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-skill-pop-title{min-width:0;flex:1 1 auto;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-skill-pop-badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.dsse-skill-pop-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px 10px;display:grid;gap:8px;font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-skill-pop-desc{margin:0;color:var(--dsw-alias-label-secondary,#5b6270);overflow-wrap:anywhere}
+.dsse-skill-pop-kv{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+.dsse-skill-pop-k{color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-skill-pop-v{color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-skill-pop-chips{display:flex;flex-wrap:wrap;gap:4px}
+.dsse-skill-pop-chip{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-secondary,#5b6270);font-size:10.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-skill-pop-foot{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-skill-pop-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dsse-skill-pop-btn{height:24px;min-width:24px;padding:0 7px;display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:11px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),border-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-skill-pop-btn svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-skill-pop-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-skill-pop-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
+.dsse-skill-pop-btn:disabled{opacity:.55;cursor:default}
+.dsse-skill-pop-btn[aria-pressed="true"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,transparent);color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-skill-pop-btn[data-tone="danger"][aria-pressed="true"]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 38%,transparent);color:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-skill-pop-note{width:100%;box-sizing:border-box;min-height:26px;padding:3px 6px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:6px;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:11px}
+.dsse-skill-pop-note:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
+.dsse-skill-pop-msg{margin:0;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-skill-pop-msg[data-tone="error"]{color:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-skill-pop-empty{margin:0;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:11px}
+
+.dsse-diff{margin:0;padding:6px 0;border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));border-radius:8px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);max-width:100%;overflow-x:auto;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.8px;line-height:1.5}
+.dsse-diff-line{margin:0;padding:0 8px;white-space:pre;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-diff-line[data-kind="add"]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#1f7a4d) 14%,transparent);color:var(--dsw-alias-state-success-primary,#1f7a4d)}
+.dsse-diff-line[data-kind="del"]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 12%,transparent);color:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-diff-line[data-kind="hunk"]{color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-diff-empty{margin:0;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:11px}
+.dsse-dot[data-kind="applied"]{background:var(--dsw-alias-state-success-primary,#1f7a4d)}
+.dsse-dot[data-kind="failed"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
+
+.dsse-qa-agent-propose{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary,#8b92a1);cursor:pointer;transition:color 140ms var(--dsse-ease-smooth,ease),background-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-qa-agent-propose svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-qa-agent-propose:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-qa-agent-propose:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-1px}
+.dsse-qa-agent-propose:disabled{opacity:.55;cursor:default}
 
 `
     let typographyObserver = null
@@ -3727,6 +3787,28 @@ function QuickCard(props) {
   }
 
   /**
+   * Ask the model to turn one shortcut into a skill.
+   *
+   * The route only queues a hint for the next step -- a button that filed a
+   * candidate itself would produce an empty skill -- so the answer is one short
+   * line in the card, never a dialog.
+   *
+   * @param {object} item - the suggestion row.
+   * @returns {Promise<void>} resolves when the answer has been said.
+   */
+  async function proposeSkill(item) {
+    if (typeof props.onPropose !== "function") return
+    const target = typeof item?.id === "string" && item.id !== "" ? item.id : typeof item?.label === "string" ? item.label : String(item?.name ?? "")
+    const answer = await props.onPropose(target)
+    if (answer === undefined || answer === null) return
+    if (answer.ok === false) {
+      say(String(answer.reason ?? "没能沉淀"))
+      return
+    }
+    say("已请模型提炼技能")
+  }
+
+  /**
    * One suggestion cell.
    *
    * Monochrome and grey on purpose: colour already means "global versus this
@@ -3763,6 +3845,42 @@ function QuickCard(props) {
         jsx("span", { className: "dsse-qa-name", children: text }),
         jsx("span", { className: "dsse-qa-kind", "aria-hidden": "true" }),
         fresh === true ? jsx("span", { className: "dsse-qa-new", "aria-hidden": "true" }) : null,
+        // A shortcut that turns out to be a procedure is exactly what a skill is
+        // for, so edit mode offers the upgrade: the panel only queues a hint and
+        // the model decides whether anything is worth submitting.
+        editing === true
+          ? jsx("span", {
+              className: "dsse-qa-agent-propose",
+              role: "button",
+              tabIndex: 0,
+              "data-qa-agent-propose": item.id,
+              title: `把「${text}」沉淀为技能`,
+              "aria-label": `把「${text}」沉淀为技能`,
+              onPointerDown: (event) => event.stopPropagation(),
+              onPointerUp: (event) => event.stopPropagation(),
+              // Keyboard parity with the pointer path: Enter and Space do what a
+              // click does, and neither may reach the cell underneath (which
+              // would activate the shortcut instead of upgrading it).
+              onKeyDown: (event) => {
+                if (event?.key !== 'Enter' && event?.key !== ' ' && event?.key !== 'Spacebar') return
+                event.preventDefault?.()
+                event.stopPropagation?.()
+                void proposeSkill(item)
+              },
+              onClick: (event) => {
+                event.stopPropagation()
+                event.preventDefault()
+                void proposeSkill(item)
+              },
+              children: jsx("svg", {
+                viewBox: "0 0 16 16",
+                "aria-hidden": "true",
+                children: [
+                  jsx("path", { d: "M8 2.2l1.5 3.5 3.5 1.5-3.5 1.5L8 12.2 6.5 8.7 3 7.2l3.5-1.5z", key: "spark" }),
+                ],
+              }),
+            }, "propose")
+          : null,
         // Dismissing a suggestion is the one thing edit mode must offer besides
         // promoting it: a wrong guess should cost one click, not a FIFO eviction.
         // Same shape as the person's own delete affordance -- a span inside the
@@ -4092,7 +4210,7 @@ ${String(item.value ?? '')}`,
                   type: 'button',
                   className: 'dsse-qa-agent-line',
                   onClick: () => props.onExpandedChange?.(true),
-                  children: `${agentItems.length} 条模型建议，点击展开`,
+                  children: `${agentItems.length} 条快捷方式建议，点击展开`,
                 }),
           })
         : null,
@@ -7357,9 +7475,12 @@ function openQuickUrl(value) {
       const [query, setQuery] = React.useState('')
       const [filter, setFilter] = React.useState('all')
       const [docTab, setDocTab] = React.useState('guide')
-      const [busy, setSaving] = React.useState('')
+      // The rows whose decision is in flight. A Set rather than one id, because
+      // a second decision made while the first is out must be locked too, and a
+      // single string would silently unlock the first row. Cleared in `finally`,
+      // unconditionally, so a failed request can never leave a button spinning.
+      const [pendingIds, setPendingIds] = React.useState(() => new Set())
       const [failure, setFailure] = React.useState('')
-      const [staged, setStaged] = React.useState({})
       const [confirming, setConfirming] = React.useState('')
       const [leaving, setLeaving] = React.useState([])
       const [status, setStatus] = React.useState({ text: '', tone: 'ok', show: false })
@@ -7395,6 +7516,26 @@ function openQuickUrl(value) {
           confirmTimer.current = null
         }
         setConfirming('')
+      }, [])
+
+      // The Qoder discipline: a row is locked the moment its request leaves and
+      // unlocked in `finally` whatever happened, so a refused or failed decision
+      // can never leave a button spinning forever.
+      const lockRow = React.useCallback((id) => {
+        setPendingIds((previous) => {
+          const next = new Set(previous)
+          next.add(id)
+          return next
+        })
+      }, [])
+
+      const unlockRow = React.useCallback((id) => {
+        setPendingIds((previous) => {
+          if (previous.has(id) === false) return previous
+          const next = new Set(previous)
+          next.delete(id)
+          return next
+        })
       }, [])
 
       const load = React.useCallback(async () => {
@@ -7462,11 +7603,11 @@ function openQuickUrl(value) {
       // the list and the detail pane disagreeing about what "visible" means.
       const needle = query.trim().toLowerCase()
       const visible = rows.list.filter((row) => {
-        // "待批" means work still waiting on a decision. A staged row has been
-        // approved already -- it is kept in the list only so the person can see
-        // it is waiting for the model's final draft -- so it must not count as
-        // pending in the filter any more than it does in the header pill.
-        if (filter === 'live' && (row.stale !== undefined || staged[row.id] === true)) return false
+        // "待批" means work still waiting on a decision. An applied or failed row
+        // is kept in the list -- the person has to be able to undo a write or
+        // retry a refused one -- but it is no longer pending, so the filter and
+        // the header pill must both leave it out.
+        if (filter === 'live' && (row.stale !== undefined || candidateStage(row) !== 'pending')) return false
         if (filter === 'stale' && row.stale === undefined) return false
         if (needle !== '' && `${row.name} ${row.description ?? ''}`.toLowerCase().includes(needle) === false) return false
         return true
@@ -7481,17 +7622,12 @@ function openQuickUrl(value) {
       // A filter or search that hides the selected row moves the selection to
       // the first thing still on screen. Without this the detail pane would keep
       // showing a row the list no longer lists.
-      // `staged` belongs in the dependencies for a reason a reader would not
-      // guess: approving in the 待批 filter turns the row staged, which removes
-      // it from `visible` without changing `rows.list`. Leaving it out meant the
-      // left column emptied its selected row and the right pane fell through to
-      // "无匹配候选" while other pending rows were still listed.
       React.useEffect(() => {
         if (open === false) return
         if (selectable.some((row) => row.id === selected)) return
         setSelected(String(selectable[0]?.id ?? ''))
         setConfirming('')
-      }, [open, filter, query, rows.list, leaving, staged, selected])
+      }, [open, filter, query, rows.list, leaving, selected])
 
       const moveSelection = React.useCallback((delta) => {
         if (selectable.length === 0) return
@@ -7522,7 +7658,7 @@ function openQuickUrl(value) {
       }
 
       const decide = React.useCallback(async (id, name, action) => {
-        setSaving(id)
+        lockRow(id)
         setFailure('')
         try {
           const path = props.sessionId === undefined ? '/candidates' : `/candidates?agent=${encodeURIComponent(props.sessionId)}`
@@ -7531,21 +7667,70 @@ function openQuickUrl(value) {
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ id, name, action }),
           })
+          const row = rows.list.find((entry) => entry.id === id)
+          // A refusal is a refusal for either action. Checking it only on the
+          // approve path let a refused discard fall through to the success
+          // branch, which removed the row locally and claimed work was done that
+          // the server still holds.
           if (outcome?.ok === false) {
-            const reason = String(outcome.error ?? 'the request was refused')
+            // The refusal is the server's, and it carries one of the frozen
+            // codes; the panel only maps it to words.
+            const reason = candidateErrorLabel(outcome.code, outcome.error)
             setFailure(reason)
             flashStatus(reason, 'error')
             shakeActions()
+            if (action === 'approve') {
+              // The row stays, marked failed, so the person can retry instead of
+              // losing the work.
+              setRows((previous) => ({
+                ...previous,
+                list: previous.list.map((entry) => entry.id === id ? { ...entry, stage: 'failed', error: reason } : entry),
+              }))
+            }
+            // A refused discard keeps its row untouched: it is still in the queue.
             return
           }
-          if (outcome?.staged === true) {
-            setStaged((previous) => ({ ...previous, [id]: true }))
-            clearConfirm()
-            flashStatus('已批准 · 等待模型定稿', 'amber')
-            if (typeof props.onDecided === 'function') props.onDecided()
-            return
+          if (action === 'approve') {
+            if (outcome?.applied === true) {
+              // One step to disk. The row stays so the write can be undone, and
+              // what it shows from here on is the server's own `stage`.
+              setRows((previous) => ({
+                ...previous,
+                list: previous.list.map((entry) => entry.id === id
+                  ? {
+                      ...entry,
+                      stage: 'applied',
+                      error: undefined,
+                      ledgerEntryId: typeof outcome.ledgerEntryId === 'string' ? outcome.ledgerEntryId : entry.ledgerEntryId,
+                      path: typeof outcome.path === 'string' ? outcome.path : entry.path,
+                      finalAt: typeof outcome.finalAt === 'number' ? outcome.finalAt : entry.finalAt,
+                    }
+                  : entry),
+              }))
+              clearConfirm()
+              flashStatus('已落盘 · 可撤销', 'ok')
+              if (typeof props.onDecided === 'function') props.onDecided()
+              return
+            }
+            if (outcome?.staged === true) {
+              // An older backend still answers the two-step handshake. Saying
+              // "waiting for the model" is the black hole this dialog exists to
+              // remove, so the row is marked failed with the plain reason and a
+              // retry, rather than a spinner that never resolves.
+              const reason = '后端未落盘：仍是旧的「等待定稿」两段式模式'
+              setFailure(reason)
+              flashStatus(reason, 'error')
+              shakeActions()
+              setRows((previous) => ({
+                ...previous,
+                list: previous.list.map((entry) => entry.id === id ? { ...entry, stage: 'failed', error: reason } : entry),
+              }))
+              return
+            }
+            // A backend that answers neither field wrote the file and said so
+            // with a bare `ok`. Nothing is known about undo, so the row leaves
+            // exactly as it did before this state machine existed.
           }
-          const row = rows.list.find((entry) => entry.id === id)
           // The row leaves after the collapse, not before it: the transition
           // needs a node to collapse. Selection moves now, though, so the detail
           // pane shows the next candidate while the old row is still sliding
@@ -7575,9 +7760,80 @@ function openQuickUrl(value) {
           flashStatus(reason, 'error')
           shakeActions()
         } finally {
-          setSaving('')
+          unlockRow(id)
         }
-      }, [props, rows.list, visible, leaving, clearConfirm, flashStatus, shakeActions])
+      }, [props, rows.list, visible, leaving, clearConfirm, flashStatus, shakeActions, lockRow, unlockRow])
+
+      /**
+       * Undo the write this row made, through the content-addressed ledger.
+       *
+       * @param {string} id - the queue row.
+       * @param {string} entryId - the ledger entry the approval returned.
+       * @returns {Promise<void>} resolves when the answer has been drawn.
+       */
+      const rollback = React.useCallback(async (id, entryId) => {
+        if (typeof entryId !== 'string' || entryId.length === 0) return
+        lockRow(id)
+        setFailure('')
+        try {
+          const path = props.sessionId === undefined ? '/skills/rollback' : `/skills/rollback?agent=${encodeURIComponent(props.sessionId)}`
+          const outcome = await call(path, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ entryId }),
+          })
+          if (outcome?.ok === false) {
+            const reason = candidateErrorLabel(outcome.code, outcome.error)
+            setFailure(reason)
+            flashStatus(reason, 'error')
+            shakeActions()
+            return
+          }
+          setRows((previous) => ({
+            ...previous,
+            list: previous.list.map((entry) => entry.id === id
+              ? { ...entry, stage: 'pending', error: undefined, ledgerEntryId: undefined }
+              : entry),
+          }))
+          flashStatus('已撤销本次写入', 'muted')
+          if (typeof props.onDecided === 'function') props.onDecided()
+        } catch (thrown) {
+          const reason = String(thrown?.message ?? thrown)
+          setFailure(reason)
+          flashStatus(reason, 'error')
+          shakeActions()
+        } finally {
+          unlockRow(id)
+        }
+      }, [props, flashStatus, shakeActions, lockRow, unlockRow])
+
+      /**
+       * Keep an applied skill as a shortcut in this workspace.
+       *
+       * @param {string} id - the queue row.
+       * @param {string} name - the skill name the shortcut points at.
+       * @returns {Promise<void>} resolves when the answer has been drawn.
+       */
+      const saveShortcut = React.useCallback(async (id, name) => {
+        if (props.sessionId === undefined || props.sessionId === '') return
+        lockRow(id)
+        try {
+          const outcome = await call(`/quick-actions?agent=${encodeURIComponent(props.sessionId)}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              op: 'add',
+              item: { scope: 'project', kind: 'prompt', name: String(name).slice(0, 40), value: `使用技能 ${name}` },
+            }),
+          })
+          const refused = outcome?.result?.ok === false || outcome?.ok === false
+          flashStatus(refused ? String(outcome?.result?.reason ?? outcome?.reason ?? '没能存为快捷方式') : '已存为快捷方式', refused ? 'error' : 'ok')
+        } catch (thrown) {
+          flashStatus(String(thrown?.message ?? thrown), 'error')
+        } finally {
+          unlockRow(id)
+        }
+      }, [props, flashStatus, lockRow, unlockRow])
 
       const choose = React.useCallback((id) => {
         setSelected(id)
@@ -7593,7 +7849,7 @@ function openQuickUrl(value) {
         }, 2500)
       }, [])
 
-      const liveCount = rows.list.filter((row) => row.stale === undefined && staged[row.id] !== true).length
+      const liveCount = rows.list.filter((row) => row.stale === undefined && candidateStage(row) === 'pending').length
       const chosen = visible.find((row) => row.id === selected)
       const child = React.isValidElement(props.children)
         ? React.cloneElement(props.children, {
@@ -7704,8 +7960,7 @@ function openQuickUrl(value) {
                         visible,
                         selected,
                         query,
-                        staged,
-                        busy,
+                        pendingIds,
                         leaving,
                         onSelect: choose,
                       }),
@@ -7713,8 +7968,7 @@ function openQuickUrl(value) {
                   ],
                 }),
                 detailBody(chosen, {
-                  busy,
-                  staged,
+                  pendingIds,
                   confirming,
                   docTab,
                   shake,
@@ -7725,6 +7979,8 @@ function openQuickUrl(value) {
                   onDecide: decide,
                   onConfirm: confirmDiscard,
                   onCancel: clearConfirm,
+                  onRollback: rollback,
+                  onSaveShortcut: saveShortcut,
                 }),
               ],
             }),
@@ -7749,7 +8005,7 @@ function openQuickUrl(value) {
     }
 
     function checklistBody(input) {
-      const { rows, visible, selected, query, staged, busy, leaving, onSelect } = input
+      const { rows, visible, selected, query, pendingIds, leaving, onSelect } = input
       if (rows.status === 'error' || rows.status === 'unavailable') {
         const heading = rows.status === 'error' ? '待批准技能读取失败' : '待批准技能不可用'
         return jsx('p', { className: 'dsse-empty', children: `${heading}：${rows.reason === '' ? '原因未知' : rows.reason}` })
@@ -7768,11 +8024,11 @@ function openQuickUrl(value) {
         })
       }
       return visible.map((row) => {
-        const isStaged = staged[row.id] === true
+        const stage = candidateStage(row)
         const kindText = row.kind === 'update' ? '修订已有技能' : '新建技能'
-        const fallback = isStaged ? '等待模型定稿' : row.stale !== undefined ? '已失效' : kindText
+        const fallback = stage === 'applied' ? '已落盘' : stage === 'failed' ? '写入失败' : row.stale !== undefined ? '已失效' : kindText
         const description = String(row.description ?? '')
-        const dotKind = isStaged ? 'staged' : row.stale !== undefined ? 'stale' : row.kind === 'update' ? 'update' : 'create'
+        const dotKind = stage === 'applied' ? 'applied' : stage === 'failed' ? 'failed' : row.stale !== undefined ? 'stale' : row.kind === 'update' ? 'update' : 'create'
         return jsx('div', {
           className: 'dsse-cand-wrap',
           'data-leaving': leaving.includes(row.id) ? 'true' : 'false',
@@ -7783,10 +8039,10 @@ function openQuickUrl(value) {
               type: 'button',
               'aria-pressed': row.id === selected ? 'true' : 'false',
               'data-stale': row.stale !== undefined ? 'true' : 'false',
-              // A row in its 190 ms collapse is already decided; `busy` is
-              // cleared by then, so without this Tab can land on it and fire a
-              // second decision.
-              disabled: busy !== '' || leaving.includes(row.id),
+              // A row in its 190 ms collapse is already decided; the pending set
+              // is cleared in `finally`, so without this Tab can land on it and
+              // fire a second decision.
+              disabled: (pendingIds?.size ?? 0) > 0 || leaving.includes(row.id),
               onClick: () => onSelect(row.id),
               children: [
                 jsxs('span', {
@@ -7808,6 +8064,93 @@ function openQuickUrl(value) {
             }),
           }),
         }, `cand:${row.id}:${row.name}`)
+      })
+    }
+
+    /**
+     * The persisted lifecycle stage of a queue row.
+     *
+     * The server owns it: `pending` / `applied` / `failed`. A payload from an
+     * older backend carries no stage at all, and such a row is still waiting for
+     * a decision, so the absence reads as `pending` rather than as a fourth state
+     * nothing can act on.
+     *
+     * @param {object} row - one queue row.
+     * @returns {'pending' | 'applied' | 'failed'} the stage.
+     */
+    function candidateStage(row) {
+      const stage = row?.stage
+      if (stage === 'applied' || stage === 'failed') return stage
+      return 'pending'
+    }
+
+    /**
+     * One line for a stage, in the panel's own words.
+     *
+     * @param {'pending' | 'applied' | 'failed'} stage - the stage.
+     * @returns {string} the label.
+     */
+    function candidateStageLabel(stage) {
+      if (stage === 'applied') return '已落盘'
+      if (stage === 'failed') return '写入失败'
+      return '待批准'
+    }
+
+    /**
+     * Map one of the frozen refusal codes to a sentence a person can act on.
+     *
+     * The panel never invents an error code; it only translates the ones the
+     * contract names, and falls back to whatever the server said.
+     *
+     * @param {unknown} code - the refusal code.
+     * @param {unknown} error - the server's own message.
+     * @returns {string} one line.
+     */
+    function candidateErrorLabel(code, error) {
+      const known = {
+        'not-found': '候选已不存在，刷新后重试',
+        stale: '候选已过期，只能忽略',
+        locked: '技能已被锁定，禁止自动改写',
+        'patch-mismatch': '技能文件已变化，补丁无法套用',
+        conflict: '写入冲突，刷新后重试',
+        refused: '服务端拒绝了这次写入',
+        'write-failed': '写入技能文件失败',
+      }
+      const key = typeof code === 'string' ? code : ''
+      if (Object.prototype.hasOwnProperty.call(known, key)) return known[key]
+      const text = typeof error === 'string' ? error : ''
+      return text === '' ? '请求被拒绝' : text
+    }
+
+    /**
+     * Draw a unified diff as React nodes.
+     *
+     * Every line is a text child of an element: there is no HTML string on this
+     * path, so a diff that contains markup draws as text.
+     *
+     * @param {unknown} diff - the unified diff.
+     * @returns {object} the element.
+     */
+    function renderDiff(diff) {
+      const text = typeof diff === 'string' ? diff : ''
+      if (text.trim() === '') {
+        return jsx('p', { className: 'dsse-diff-empty', children: '这个候选没有可对比的差异。' })
+      }
+      const lines = text.replace(/\r\n/g, '\n').split('\n')
+      return jsx('div', {
+        className: 'dsse-diff',
+        children: lines.map((line, index) => {
+          const kind = line.startsWith('@@')
+            ? 'hunk'
+            : line.startsWith('+++') || line.startsWith('---')
+              ? 'ctx'
+              : line.startsWith('+')
+                ? 'add'
+                : line.startsWith('-')
+                  ? 'del'
+                  : 'ctx'
+          return jsx('div', { className: 'dsse-diff-line', 'data-kind': kind, children: line }, `diff:${index}`)
+        }),
       })
     }
 
@@ -7859,11 +8202,15 @@ function openQuickUrl(value) {
           }),
         })
       }
-      const { busy, staged, confirming, docTab, shake, onDocTab, onDecide, onConfirm } = input
-      const isStaged = staged[row.id] === true
+      const { pendingIds, confirming, docTab, shake, onDocTab, onDecide, onConfirm, onRollback, onSaveShortcut } = input
+      const stage = candidateStage(row)
+      const applying = pendingIds?.has?.(row.id) === true
+      const anyPending = (pendingIds?.size ?? 0) > 0
       const evidence = Array.isArray(row.evidence) ? row.evidence : []
       const age = formatShortAge(row.createdAt)
       const kindText = row.kind === 'update' ? '修订已有技能' : '新建技能'
+      const diff = typeof row.previewDiff === 'string' ? row.previewDiff : ''
+      const hasDiff = diff.trim() !== '' || row.operation === 'patch'
 
       const guide = row.whenToUse !== undefined && String(row.whenToUse) !== ''
         ? jsxs('div', {
@@ -7892,19 +8239,23 @@ function openQuickUrl(value) {
                   }, `ev:${row.id}:${index}`)
                 }),
           })
-        : jsx('div', {
-            className: 'dsse-md',
-            children: [
-              guide,
-              ...renderMarkdownNodes(row.body),
-            ],
-          })
+        : docTab === 'diff'
+          ? renderDiff(diff)
+          : jsx('div', {
+              className: 'dsse-md',
+              children: [
+                guide,
+                ...renderMarkdownNodes(row.body),
+              ],
+            })
 
       const hint = row.stale !== undefined
         ? staleLabel(row.stale.reason)
-        : isStaged === true
-          ? '已批准，等待模型定稿；技能尚未写入。'
-          : '↑↓ 切换候选 · / 搜索'
+        : stage === 'applied'
+          ? '已落盘；可以撤销本次写入，或存为快捷方式。'
+          : stage === 'failed'
+            ? String(row.error ?? '写入失败，可以重试。')
+            : '↑↓ 切换候选 · / 搜索'
 
       const discardText = row.stale !== undefined ? '移除失效' : '忽略'
       const confirmingThis = confirming === row.id
@@ -7920,7 +8271,9 @@ function openQuickUrl(value) {
                 children: [
                   jsx('span', { children: `${kindText}${age === '' ? '' : ` · ${age} 前`}` }),
                   row.stale === undefined ? null : jsx('span', { className: 'dsse-doc-state', 'data-tone': 'danger', children: '不可批准' }),
-                  isStaged === false ? null : jsx('span', { className: 'dsse-doc-state', 'data-tone': 'amber', children: '等待定稿' }),
+                  stage === 'applied' ? jsx('span', { className: 'dsse-doc-state', 'data-tone': 'ok', children: candidateStageLabel(stage) }) : null,
+                  stage === 'failed' ? jsx('span', { className: 'dsse-doc-state', 'data-tone': 'danger', children: candidateStageLabel(stage) }) : null,
+                  row.operation === 'patch' ? jsx('span', { className: 'dsse-doc-state', 'data-tone': 'muted', children: '补丁' }) : null,
                 ],
               }),
               jsx('h3', { className: 'dsse-detail-title', children: row.name }),
@@ -7933,14 +8286,26 @@ function openQuickUrl(value) {
                     className: 'dsse-subtab',
                     type: 'button',
                     role: 'tab',
+                    'data-tab': 'guide',
                     'aria-selected': docTab === 'guide' ? 'true' : 'false',
                     onClick: () => onDocTab?.('guide'),
                     children: '规程',
+                  }),
+                  jsx('button', {
+                    className: 'dsse-subtab',
+                    type: 'button',
+                    role: 'tab',
+                    'data-tab': 'diff',
+                    'data-has-diff': hasDiff ? 'true' : 'false',
+                    'aria-selected': docTab === 'diff' ? 'true' : 'false',
+                    onClick: () => onDocTab?.('diff'),
+                    children: hasDiff ? 'Diff' : 'Diff（无）',
                   }),
                   jsxs('button', {
                     className: 'dsse-subtab',
                     type: 'button',
                     role: 'tab',
+                    'data-tab': 'evidence',
                     'aria-selected': docTab === 'evidence' ? 'true' : 'false',
                     onClick: () => onDocTab?.('evidence'),
                     children: [
@@ -7963,7 +8328,7 @@ function openQuickUrl(value) {
             children: [
               jsx('span', {
                 className: 'dsse-foot-hint',
-                'data-tone': row.stale !== undefined ? 'danger' : isStaged === true ? 'amber' : 'muted',
+                'data-tone': row.stale !== undefined || stage === 'failed' ? 'danger' : stage === 'applied' ? 'ok' : 'muted',
                 children: hint,
               }),
               jsxs('div', {
@@ -7973,18 +8338,20 @@ function openQuickUrl(value) {
                   // The button does not move and does not change column: the
                   // same box turns red for 2.5 s. That is what keeps the second
                   // click on the control the first click landed on.
-                  jsx('button', {
-                    className: 'dsse-btn dsse-btn-ghost',
-                    type: 'button',
-                    'data-action': confirmingThis === true ? 'confirm-discard' : 'discard',
-                    'data-confirm': confirmingThis === true ? 'true' : 'false',
-                    disabled: busy !== '',
-                    onClick: () => {
-                      if (confirmingThis === true) onDecide(row.id, row.name, 'discard')
-                      else onConfirm(row.id)
-                    },
-                    children: confirmingThis === true ? (row.stale !== undefined ? '确认移除？' : '确认忽略？') : discardText,
-                  }),
+                  stage === 'applied'
+                    ? null
+                    : jsx('button', {
+                        className: 'dsse-btn dsse-btn-ghost',
+                        type: 'button',
+                        'data-action': confirmingThis === true ? 'confirm-discard' : 'discard',
+                        'data-confirm': confirmingThis === true ? 'true' : 'false',
+                        disabled: anyPending,
+                        onClick: () => {
+                          if (confirmingThis === true) onDecide(row.id, row.name, 'discard')
+                          else onConfirm(row.id)
+                        },
+                        children: confirmingThis === true ? (row.stale !== undefined ? '确认移除？' : '确认忽略？') : discardText,
+                      }),
                   row.stale !== undefined
                     ? jsx('button', {
                         className: 'dsse-btn dsse-btn-primary',
@@ -7993,21 +8360,36 @@ function openQuickUrl(value) {
                         disabled: true,
                         children: '不可批准',
                       })
-                    : isStaged === true
-                      ? jsx('button', {
-                          className: 'dsse-btn dsse-btn-primary',
-                          type: 'button',
-                          'data-action': 'staged',
-                          disabled: true,
-                          children: '等待定稿',
+                    : stage === 'applied'
+                      ? jsxs('span', {
+                          className: 'dsse-foot-actions',
+                          children: [
+                            jsx('button', {
+                              className: 'dsse-btn dsse-btn-ghost',
+                              type: 'button',
+                              'data-action': 'rollback',
+                              disabled: anyPending || typeof row.ledgerEntryId !== 'string' || row.ledgerEntryId === '',
+                              title: typeof row.ledgerEntryId === 'string' && row.ledgerEntryId !== '' ? '撤销本次写入' : '这次写入没有账本条目，无法撤销',
+                              onClick: () => onRollback?.(row.id, row.ledgerEntryId),
+                              children: '撤销本次写入',
+                            }),
+                            jsx('button', {
+                              className: 'dsse-btn dsse-btn-ghost',
+                              type: 'button',
+                              'data-action': 'save-shortcut',
+                              disabled: anyPending,
+                              onClick: () => onSaveShortcut?.(row.id, row.name),
+                              children: '存为快捷方式',
+                            }),
+                          ],
                         })
                       : jsx('button', {
                           className: 'dsse-btn dsse-btn-primary',
                           type: 'button',
                           'data-action': 'approve',
-                          disabled: busy !== '',
+                          disabled: anyPending,
                           onClick: () => onDecide(row.id, row.name, 'approve'),
-                          children: '批准候选',
+                          children: applying === true ? '写入中…' : stage === 'failed' ? '重试' : '批准落盘',
                         }),
                 ],
               }),
@@ -8130,6 +8512,542 @@ function openQuickUrl(value) {
     }
 
     /**
+     * One line for what `POST /propose` answered.
+     *
+     * The route reports one of five statuses under the frozen contract; an older
+     * backend answers `{ ok }` with a reason instead, so both shapes are read.
+     *
+     * @param {any} outcome - the route's answer.
+     * @returns {{ text: string, tone: 'ok' | 'error' }} the line to show.
+     */
+    function proposeStatusLabel(outcome) {
+      const status = typeof outcome?.status === 'string' ? outcome.status : ''
+      if (status === 'published') return { text: '已请模型提炼技能', tone: 'ok' }
+      if (status === 'duplicate') return { text: '本会话已提过这个请求', tone: 'error' }
+      if (status === 'exhausted') return { text: '本会话的提示额度已用完', tone: 'error' }
+      if (status === 'held') return { text: '复盘占用中，稍后再试', tone: 'error' }
+      if (status === 'off') return { text: '技能自进化已关闭', tone: 'error' }
+      if (outcome?.ok === false) {
+        const reason = typeof outcome.reason === 'string' ? outcome.reason : typeof outcome.error === 'string' ? outcome.error : ''
+        return { text: reason === '' ? '请求被拒绝' : reason, tone: 'error' }
+      }
+      return { text: '已请模型提炼技能', tone: 'ok' }
+    }
+
+    /**
+     * The icon button that asks the model to distil this conversation.
+     *
+     * Icon only, because the narrowest column leaves 178px inside the top card
+     * and the queue already owns the words. The answer is a two-second inline
+     * note, never a dialog: nothing about queueing a hint is worth blocking on.
+     *
+     * @param {object} props - props.
+     * @param {string} props.sessionId - the conversation to hint.
+     * @returns {object} the element.
+     */
+    function ProposeButton(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const [sending, setSending] = React.useState(false)
+      const [note, setNote] = React.useState(null)
+      const timer = React.useRef(null)
+
+      React.useEffect(() => () => {
+        if (timer.current !== null) clearTimeout(timer.current)
+      }, [])
+
+      const flash = (text, tone) => {
+        setNote({ text, tone })
+        if (timer.current !== null) clearTimeout(timer.current)
+        timer.current = setTimeout(() => {
+          timer.current = null
+          setNote(null)
+        }, 2400)
+      }
+
+      const send = async () => {
+        if (sending === true || sessionId === '') return
+        setSending(true)
+        try {
+          const outcome = await call('/propose', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ agent: sessionId }),
+          })
+          const line = proposeStatusLabel(outcome)
+          flash(line.text, line.tone)
+        } catch (thrown) {
+          flash(String(thrown?.message ?? thrown), 'error')
+        } finally {
+          setSending(false)
+        }
+      }
+
+      return jsxs('span', {
+        className: 'dsse-propose-wrap',
+        children: [
+          jsx('button', {
+            className: 'dsse-top-propose',
+            type: 'button',
+            'data-action': 'propose',
+            disabled: sending === true || sessionId === '',
+            title: '将当前对话沉淀为技能',
+            'aria-label': '沉淀为技能',
+            onClick: () => { void send() },
+            children: jsx('svg', {
+              viewBox: '0 0 16 16',
+              'aria-hidden': 'true',
+              children: [
+                jsx('path', { d: 'M8 2.2l1.5 3.5 3.5 1.5-3.5 1.5L8 12.2 6.5 8.7 3 7.2l3.5-1.5z', key: 'spark' }),
+              ],
+            }),
+          }, 'propose'),
+          note === null
+            ? null
+            : jsx('span', {
+                className: 'dsse-propose-note',
+                'data-tone': note.tone,
+                role: 'status',
+                children: note.text,
+              }, 'note'),
+        ],
+      })
+    }
+
+    /** How long one `/skills` read may be reused before it is fetched again. */
+    const SKILLS_META_TTL_MS = 30000
+
+    /**
+     * The last `/skills` answer, shared by every popover.
+     *
+     * The lifecycle view is fetched when a person opens a skill, never on a
+     * timer and never from `/panel`: an idle panel pays nothing for it.
+     */
+    let skillsMetaCache = { at: 0, skills: null }
+
+    /** Drop the cache, so the next open reads the server again. */
+    function invalidateSkillsMeta() {
+      skillsMetaCache = { at: 0, skills: null }
+    }
+
+    /**
+     * Read the lifecycle view, from cache when it is still fresh.
+     *
+     * @param {string} sessionId - the conversation to read for.
+     * @returns {Promise<{ available: boolean, skills: object[] }>} the view.
+     */
+    async function loadSkillsMeta(sessionId) {
+      const now = Date.now()
+      if (skillsMetaCache.skills !== null && now - skillsMetaCache.at < SKILLS_META_TTL_MS) {
+        return { available: true, skills: skillsMetaCache.skills }
+      }
+      const query = typeof sessionId === 'string' && sessionId !== '' ? `?agent=${encodeURIComponent(sessionId)}` : ''
+      const answer = await call(`/skills${query}`)
+      if (answer?.available === false) return { available: false, skills: [] }
+      const list = Array.isArray(answer?.skills) ? answer.skills : []
+      skillsMetaCache = { at: now, skills: list }
+      return { available: true, skills: list }
+    }
+
+    /**
+     * One skill's lifecycle, feedback and governance, in a fixed popover.
+     *
+     * It reuses the activity popover's geometry (260-360px, fixed, left of the
+     * column) and adds nothing to the monitor's ancestor chain, so no dialog is
+     * ever trapped inside the narrow column. Everything inside is a React
+     * element with text children.
+     *
+     * @param {object} props - props.
+     * @param {string} props.name - the skill to describe.
+     * @param {string} props.sessionId - the conversation to read for.
+     * @param {object} props.anchor - the pill that opened it.
+     * @param {() => void} props.onClose - closes it and returns focus.
+     * @param {() => void} [props.onChanged] - tells the column to redraw.
+     * @returns {object} the element.
+     */
+    function SkillPopover(props) {
+      const name = typeof props?.name === 'string' ? props.name : ''
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const [status, setStatus] = React.useState('loading')
+      const [meta, setMeta] = React.useState(null)
+      const [message, setMessage] = React.useState(null)
+      const [reasonOpen, setReasonOpen] = React.useState(false)
+      const [note, setNote] = React.useState('')
+      const [writing, setWriting] = React.useState(false)
+      const [armedRollback, setArmedRollback] = React.useState(false)
+      const [pos, setPos] = React.useState({ left: 12, top: 12, width: 320 })
+      const boxRef = React.useRef(null)
+
+      // Where to draw: left of the column, clamped to the viewport, the same
+      // way the activity popover places itself.
+      React.useEffect(() => {
+        let rect
+        try {
+          rect = props?.anchor?.getBoundingClientRect?.()
+        } catch {
+          rect = undefined
+        }
+        const leftEdge = Number.isFinite(rect?.left) ? rect.left : 360
+        const width = Math.max(260, Math.min(360, leftEdge - 24))
+        const left = Math.max(12, leftEdge - width - 10)
+        const viewport = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 800
+        const top = Math.max(12, Math.min(viewport - 380, Number.isFinite(rect?.top) ? rect.top - 10 : 12))
+        setPos({ left, top, width })
+      }, [props?.anchor])
+
+      const read = React.useCallback(async () => {
+        setStatus('loading')
+        try {
+          const view = await loadSkillsMeta(sessionId)
+          if (view.available === false) {
+            setStatus('unavailable')
+            return
+          }
+          const found = view.skills.find((row) => row?.name === name) ?? null
+          setMeta(found)
+          setStatus(found === null ? 'missing' : 'ready')
+        } catch (thrown) {
+          setMessage({ text: String(thrown?.message ?? thrown), tone: 'error' })
+          setStatus('error')
+        }
+      }, [name, sessionId])
+
+      React.useEffect(() => { void read() }, [read])
+
+      // Escape closes and hands focus back to the pill that opened this.
+      React.useEffect(() => {
+        const onKey = (event) => {
+          if (event?.key !== 'Escape') return
+          event.preventDefault?.()
+          props?.onClose?.()
+          try { props?.anchor?.focus?.() } catch { /* a pill that is gone cannot take focus */ }
+        }
+        const onPointer = (event) => {
+          const box = boxRef.current
+          if (box === null || typeof box.contains !== 'function') return
+          if (box.contains(event?.target) === true) return
+          props?.onClose?.()
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('keydown', onKey, true)
+          document.addEventListener('mousedown', onPointer, true)
+        }
+        return () => {
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('keydown', onKey, true)
+            document.removeEventListener('mousedown', onPointer, true)
+          }
+        }
+      }, [props])
+
+      const patchMeta = (next) => {
+        setMeta(next)
+        if (Array.isArray(skillsMetaCache.skills)) {
+          skillsMetaCache = {
+            at: skillsMetaCache.at,
+            skills: skillsMetaCache.skills.map((row) => row?.name === name ? next : row),
+          }
+        }
+        if (typeof props?.onChanged === 'function') props.onChanged()
+      }
+
+      const sendFeedback = async (verdict, noteText) => {
+        if (writing === true) return
+        setWriting(true)
+        setMessage(null)
+        try {
+          const query = sessionId === '' ? '' : `?agent=${encodeURIComponent(sessionId)}`
+          const outcome = await call(`/skills/feedback${query}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(noteText === undefined ? { name, verdict } : { name, verdict, note: noteText }),
+          })
+          if (outcome?.ok === false) {
+            setMessage({ text: String(outcome.error ?? '反馈没有写进去'), tone: 'error' })
+            return
+          }
+          if (outcome?.skill !== undefined && outcome.skill !== null) patchMeta(outcome.skill)
+          setReasonOpen(false)
+          setNote('')
+          setMessage({ text: verdict === 'helpful' ? '已记为有用' : '已记为有害', tone: 'ok' })
+        } catch (thrown) {
+          setMessage({ text: String(thrown?.message ?? thrown), tone: 'error' })
+        } finally {
+          setWriting(false)
+        }
+      }
+
+      const sendRank = async (action, field, value) => {
+        if (writing === true || meta === null) return
+        const before = meta
+        // Optimistic: the switch answers at once, and a refusal rolls it back.
+        setMeta({ ...meta, [field]: value })
+        setWriting(true)
+        setMessage(null)
+        try {
+          const query = sessionId === '' ? '' : `?agent=${encodeURIComponent(sessionId)}`
+          const outcome = await call(`/skills/rank${query}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name, action }),
+          })
+          if (outcome?.ok === false) {
+            setMeta(before)
+            setMessage({ text: String(outcome.error ?? '没能改'), tone: 'error' })
+            return
+          }
+          if (outcome?.skill !== undefined && outcome.skill !== null) patchMeta(outcome.skill)
+        } catch (thrown) {
+          setMeta(before)
+          setMessage({ text: String(thrown?.message ?? thrown), tone: 'error' })
+        } finally {
+          setWriting(false)
+        }
+      }
+
+      const rollback = async (entryId) => {
+        if (writing === true) return
+        setWriting(true)
+        setMessage(null)
+        try {
+          const query = sessionId === '' ? '' : `?agent=${encodeURIComponent(sessionId)}`
+          const outcome = await call(`/skills/rollback${query}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ entryId }),
+          })
+          if (outcome?.ok === false) {
+            setMessage({ text: String(outcome.error ?? '没能撤销'), tone: 'error' })
+            return
+          }
+          // The cache goes first, whatever shape the answer has: a rollback that
+          // removed the file a create had written answers `skill: null`, and an
+          // older backend answers a bare string. Neither may be drawn as a
+          // zeroed-out external skill.
+          invalidateSkillsMeta()
+          setArmedRollback(false)
+          if (outcome?.skill !== null && typeof outcome?.skill === 'object') {
+            setMeta(outcome.skill)
+            setStatus('ready')
+          } else {
+            // Re-read rather than guess: the skill may still be there with a new
+            // ledger, or it may be gone because the rollback deleted it. `read`
+            // answers `missing` in that case, which the body already says
+            // plainly, instead of degrading into a blank row.
+            await read()
+          }
+          setMessage({ text: '已撤销上次变更', tone: 'ok' })
+          if (typeof props?.onChanged === 'function') props.onChanged()
+        } catch (thrown) {
+          setMessage({ text: String(thrown?.message ?? thrown), tone: 'error' })
+        } finally {
+          setWriting(false)
+        }
+      }
+
+      const ledger = Array.isArray(meta?.recentLedger) ? meta.recentLedger : []
+      const lastEntry = ledger.length > 0 ? ledger[0] : null
+      const entryId = typeof lastEntry?.id === 'string' ? lastEntry.id : typeof lastEntry?.entryId === 'string' ? lastEntry.entryId : ''
+      const paths = Array.isArray(meta?.paths) ? meta.paths : []
+      const badges = []
+      badges.push(jsx('span', {
+        className: 'dsse-skill-pop-chip',
+        key: 'own',
+        children: meta?.owned === true ? '自进化' : '外部',
+      }))
+      if (typeof meta?.stage === 'string' && meta.stage !== '') {
+        badges.push(jsx('span', { className: 'dsse-skill-pop-chip', key: 'stage', children: `阶段 ${meta.stage}` }))
+      }
+      if (typeof meta?.maturity === 'string' && meta.maturity !== '') {
+        badges.push(jsx('span', { className: 'dsse-skill-pop-chip', key: 'maturity', children: `成熟度 ${meta.maturity}` }))
+      }
+      if (meta?.locked === true) badges.push(jsx('span', { className: 'dsse-skill-pop-chip', key: 'locked', children: '已锁定' }))
+      if (meta?.pinned === true) badges.push(jsx('span', { className: 'dsse-skill-pop-chip', key: 'pinned', children: '已置顶' }))
+      if (meta?.demoted === true) badges.push(jsx('span', { className: 'dsse-skill-pop-chip', key: 'demoted', children: '已降权' }))
+
+      const body = status === 'loading'
+        ? jsx('p', { className: 'dsse-skill-pop-empty', children: '正在读取技能状态…' })
+        : status === 'unavailable'
+          ? jsx('p', { className: 'dsse-skill-pop-empty', children: '这个宿主没有技能生命周期数据。' })
+          : status === 'missing'
+            ? jsx('p', { className: 'dsse-skill-pop-empty', children: '技能库里已经没有这一条。' })
+            : status === 'error'
+              ? jsx('p', { className: 'dsse-skill-pop-empty', children: '读取失败，可以关掉再打开。' })
+              : jsxs('div', {
+                  className: 'dsse-skill-pop-body',
+                  children: [
+                    typeof meta?.description === 'string' && meta.description !== ''
+                      ? jsx('p', { className: 'dsse-skill-pop-desc', key: 'desc', children: meta.description })
+                      : null,
+                    jsxs('div', { className: 'dsse-skill-pop-kv', key: 'policy', children: [
+                      jsx('span', { className: 'dsse-skill-pop-k', children: '模型可调用' }),
+                      jsx('span', { className: 'dsse-skill-pop-v', children: meta?.modelInvocable === false ? '否' : '是' }),
+                    ] }),
+                    jsxs('div', { className: 'dsse-skill-pop-kv', key: 'counts', children: [
+                      jsx('span', { className: 'dsse-skill-pop-k', children: '使用 / 查看 / 改写' }),
+                      jsx('span', { className: 'dsse-skill-pop-v', children: `${meta?.uses ?? 0} / ${meta?.views ?? 0} / ${meta?.patches ?? 0}` }),
+                    ] }),
+                    jsxs('div', { className: 'dsse-skill-pop-kv', key: 'feedback', children: [
+                      jsx('span', { className: 'dsse-skill-pop-k', children: '有用 / 有害' }),
+                      jsx('span', { className: 'dsse-skill-pop-v', children: `${meta?.helpful ?? 0} / ${meta?.harmful ?? 0}` }),
+                    ] }),
+                    jsxs('div', { className: 'dsse-skill-pop-kv', key: 'confidence', children: [
+                      jsx('span', { className: 'dsse-skill-pop-k', children: '置信度' }),
+                      jsx('span', { className: 'dsse-skill-pop-v', children: Number.isFinite(meta?.confidence) ? meta.confidence.toFixed(2) : '—' }),
+                    ] }),
+                    paths.length === 0
+                      ? null
+                      : jsxs('div', { className: 'dsse-skill-pop-chips', key: 'paths', children: [
+                          jsx('span', { className: 'dsse-skill-pop-k', children: '路径触发' }),
+                          ...paths.map((pattern, index) => jsx('span', { className: 'dsse-skill-pop-chip', children: String(pattern) }, `path:${index}`)),
+                        ] }),
+                  ],
+                })
+
+      const reasons = ['步骤过期', '不适用当前项目', '引发报错']
+
+      return jsxs('div', {
+        ref: boxRef,
+        className: 'dsse-act-popover dsse-skill-pop',
+        role: 'dialog',
+        'aria-label': `技能 ${name}`,
+        style: { left: `${pos.left}px`, top: `${pos.top}px`, width: `${pos.width}px` },
+        children: [
+          jsxs('div', {
+            className: 'dsse-skill-pop-head',
+            children: [
+              jsxs('div', { className: 'dsse-skill-pop-title', children: [name, jsx('div', { className: 'dsse-skill-pop-badges', children: badges })] }),
+              jsx('button', {
+                className: 'dsse-icon-btn',
+                type: 'button',
+                'aria-label': '关闭',
+                title: '关闭',
+                onClick: () => {
+                  props?.onClose?.()
+                  try { props?.anchor?.focus?.() } catch { /* a pill that is gone cannot take focus */ }
+                },
+                children: jsx(Icon, { name: 'close' }),
+              }),
+            ],
+          }),
+          body,
+          status === 'ready'
+            ? jsxs('div', {
+                className: 'dsse-skill-pop-foot',
+                children: [
+                  jsxs('div', {
+                    className: 'dsse-skill-pop-row',
+                    children: [
+                      jsx('button', {
+                        className: 'dsse-skill-pop-btn',
+                        type: 'button',
+                        'aria-pressed': 'false',
+                        title: '这个技能有用',
+                        'aria-label': '有用',
+                        disabled: writing === true,
+                        onClick: () => { void sendFeedback('helpful') },
+                        children: '👍 有用',
+                      }),
+                      jsx('button', {
+                        className: 'dsse-skill-pop-btn',
+                        type: 'button',
+                        'data-tone': 'danger',
+                        'aria-pressed': reasonOpen === true ? 'true' : 'false',
+                        title: '这个技能有害',
+                        'aria-label': '有害',
+                        disabled: writing === true,
+                        onClick: () => setReasonOpen((open) => open === false),
+                        children: '👎 有害',
+                      }),
+                    ],
+                  }),
+                  reasonOpen === false
+                    ? null
+                    : jsxs('div', {
+                        className: 'dsse-skill-pop-row',
+                        children: [
+                          ...reasons.map((reason, index) => jsx('button', {
+                            className: 'dsse-skill-pop-btn',
+                            type: 'button',
+                            disabled: writing === true,
+                            onClick: () => { void sendFeedback('harmful', reason) },
+                            children: reason,
+                          }, `reason:${index}`)),
+                          jsx('input', {
+                            className: 'dsse-skill-pop-note',
+                            value: note,
+                            maxLength: 120,
+                            placeholder: '补一句原因（可选）',
+                            'aria-label': '有害的原因',
+                            onChange: (event) => setNote(String(event.target.value ?? '')),
+                          }, 'note'),
+                          jsx('button', {
+                            className: 'dsse-skill-pop-btn',
+                            type: 'button',
+                            disabled: writing === true || note.trim() === '',
+                            onClick: () => { void sendFeedback('harmful', note.trim()) },
+                            children: '提交',
+                          }, 'submit'),
+                        ],
+                      }),
+                  jsxs('div', {
+                    className: 'dsse-skill-pop-row',
+                    children: [
+                      jsx('button', {
+                        className: 'dsse-skill-pop-btn',
+                        type: 'button',
+                        'aria-pressed': meta?.pinned === true ? 'true' : 'false',
+                        title: '置顶：排序时优先',
+                        disabled: writing === true,
+                        onClick: () => { void sendRank(meta?.pinned === true ? 'unpin' : 'pin', 'pinned', meta?.pinned !== true) },
+                        children: '置顶',
+                      }),
+                      jsx('button', {
+                        className: 'dsse-skill-pop-btn',
+                        type: 'button',
+                        'aria-pressed': meta?.demoted === true ? 'true' : 'false',
+                        title: '降权：排序时靠后',
+                        disabled: writing === true,
+                        onClick: () => { void sendRank(meta?.demoted === true ? 'undemote' : 'demote', 'demoted', meta?.demoted !== true) },
+                        children: '降权',
+                      }),
+                      jsx('button', {
+                        className: 'dsse-skill-pop-btn',
+                        type: 'button',
+                        'aria-pressed': meta?.locked === true ? 'true' : 'false',
+                        title: '锁定：禁止自动改写',
+                        disabled: writing === true,
+                        onClick: () => { void sendRank(meta?.locked === true ? 'unlock' : 'lock', 'locked', meta?.locked !== true) },
+                        children: '锁定',
+                      }),
+                    ],
+                  }),
+                  meta?.owned === true && entryId !== ''
+                    ? jsx('button', {
+                        className: 'dsse-skill-pop-btn',
+                        type: 'button',
+                        'data-tone': 'danger',
+                        'aria-pressed': armedRollback === true ? 'true' : 'false',
+                        disabled: writing === true,
+                        onClick: () => {
+                          if (armedRollback === false) { setArmedRollback(true); return }
+                          void rollback(entryId)
+                        },
+                        children: armedRollback === true ? '确认撤销？' : '撤销上次变更',
+                      }, 'rollback')
+                    : null,
+                ],
+              })
+            : null,
+          // Outside the footer on purpose: a rollback can leave the skill gone,
+          // and the line that says so has to survive the footer disappearing.
+          message === null
+            ? null
+            : jsx('p', { className: 'dsse-skill-pop-msg', 'data-tone': message.tone, role: 'status', children: message.text }, 'msg'),
+        ],
+      })
+    }
+
+    /**
      * The three cards plus the chrome around them.
      *
      * Every field is read from one `/panel` response on purpose: the summary
@@ -8186,6 +9104,11 @@ function openQuickUrl(value) {
       // see `filesExpanded` below — without overriding a reader who then closes it.
       const [filesOpen, setFilesOpen] = React.useState(null)
       const [skillsOpen, setSkillsOpen] = React.useState(false)
+      // The skill whose lifecycle popover is open, and the pill that opened it.
+      // Nothing is fetched until one is opened: the lifecycle view is never part
+      // of `/panel`, so an idle column pays nothing for it.
+      const [skillOpen, setSkillOpen] = React.useState(null)
+      const [, bumpSkillMeta] = React.useState(0)
       const [pendingTopCard, setPendingTopCard] = React.useState(undefined)
       const [refreshSpin, setRefreshSpin] = React.useState(false)
       const [entered, setEntered] = React.useState(false)
@@ -8920,6 +9843,24 @@ function openQuickUrl(value) {
         }
       }
 
+      // The shortcut band's way into a skill. The route queues a hint for the
+      // next step and the model decides whether anything is worth submitting, so
+      // this never writes a candidate itself.
+      const propose = React.useCallback(async (skill) => {
+        const target = liveSessionId() || bridge.sessionId
+        if (target === "") return { ok: false, reason: "没有会话" }
+        try {
+          const answer = await call("/propose", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(typeof skill === "string" && skill !== "" ? { agent: target, skill } : { agent: target }),
+          })
+          return answer ?? { ok: true }
+        } catch (failure) {
+          return { ok: false, reason: String(failure?.message ?? failure) }
+        }
+      }, [])
+
       // The tag that scopes every reason for being open to one turn. An empty
       // string never matches, so a session that has not reported a turn yet cannot
       // inherit anything from the one before it.
@@ -9576,6 +10517,20 @@ function openQuickUrl(value) {
         ...skills.map((skill) => ({ kind: 'skill', name: skill.name, owned: skill.owned === true, lastUsed: skill.lastUsed ?? 0 })),
         ...mcp.map((server) => ({ kind: 'mcp', name: server.server, tools: server.tools, lastUsed: server.lastUsed ?? 0 })),
       ].sort((a, b) => b.lastUsed - a.lastUsed)
+      // Lifecycle counts, drawn only from what a popover has already read. They
+      // never cause a fetch of their own, and the narrow column hides them.
+      const skillStageCounts = (() => {
+        const cached = skillsMetaCache.skills
+        if (Array.isArray(cached) === false) return null
+        const owned = cached.filter((row) => row?.owned === true)
+        if (owned.length === 0) return null
+        const tally = new Map()
+        for (const row of owned) {
+          const stage = typeof row?.stage === 'string' && row.stage !== '' ? row.stage : 'unknown'
+          tally.set(stage, (tally.get(stage) ?? 0) + 1)
+        }
+        return [...tally.entries()].map(([stage, count]) => `${stage} ${count}`).join(' · ')
+      })()
       // A card is drawn only when it has something to say. Loading used to count
       // as content, which meant switching to a session with nothing in it showed a
       // column of empty cards with a "reading…" line, then hid them a moment later
@@ -9727,14 +10682,19 @@ function openQuickUrl(value) {
                   className: 'dsse-queue',
                   type: 'button',
                   'data-pending': pendingCandidates > 0 ? 'true' : 'false',
-                  'aria-label': '建议 候选审核',
-                  title: '候选审核',
+                  'aria-label': '建议 技能候选',
+                  title: '技能候选',
                   children: [
                     jsx('span', { children: '建议' }),
                     jsx('span', { className: 'dsse-count', children: String(data?.pendingCandidates ?? 0) }),
                   ],
                 }),
               }),
+              // "Turn what just happened into a skill", on the panel's own
+              // behalf. The route only queues a hint for the model -- a button
+              // that filed a candidate itself would produce an empty skill -- so
+              // the answer is reported inline and never blocks.
+              jsx(ProposeButton, { sessionId: liveSessionId() || bridge.sessionId }),
               // The stretch between the queue and the controls is the only place
               // a width-varying number can appear without moving anything a person
               // aims at.
@@ -9934,6 +10894,7 @@ function openQuickUrl(value) {
                       onExpandedChange: setQuickExpanded,
                       onRows: setQuickRows,
                       onWrite: quickWrite,
+                      onPropose: propose,
                       onEdit: (item) => setQuickEdit(item === undefined ? {} : item),
                     }),
                   }, 'quick')
@@ -9986,6 +10947,16 @@ function openQuickUrl(value) {
           // card: it is the one card about *right now*, and a running thing
           // should not be below two cards about what already happened.
           activityCard,
+          skillOpen === null
+            ? null
+            : jsx(SkillPopover, {
+                key: `skill:${skillOpen.name}`,
+                name: skillOpen.name,
+                sessionId: liveSessionId() || bridge.sessionId,
+                anchor: skillOpen.anchor,
+                onClose: () => setSkillOpen(null),
+                onChanged: () => bumpSkillMeta((value) => value + 1),
+              }),
           showActivity === false
             ? null
             : (() => {
@@ -10009,24 +10980,46 @@ function openQuickUrl(value) {
                         ],
                       }),
                   children: [
+                    skillStageCounts === null
+                      ? null
+                      : jsx('div', { className: 'dsse-skill-counts', children: skillStageCounts }, 'counts'),
                     jsx('div', {
                       className: 'dsse-pill-wrap',
                       'data-open': skillsExpanded === true ? 'true' : 'false',
                       'data-has-more': skillsFoldable === true && skillsOpen === false ? 'true' : 'false',
                       children: jsx('div', {
                         className: 'dsse-list dsse-pill-flow',
-                        children: activity.map((item) => jsxs('div', {
-                          className: 'dsse-pill',
-                          'data-own': item.kind === 'skill' && item.owned === true ? 'true' : 'false',
-                          title: item.kind === 'skill' ? String(item.name) : `${item.name} · ${item.tools} 工具`,
-                          children: [
-                            jsx('span', { className: 'dsse-row-icon', 'data-kind': item.kind, children: jsx(Icon, { name: item.kind }) }),
-                            jsx('span', { className: 'dsse-name', children: item.name }),
-                            item.kind === 'skill'
-                              ? (item.owned === true ? jsx('span', { className: 'dsse-badge dsse-badge-own', children: '本插件' }) : null)
-                              : jsx('span', { className: 'dsse-badge', children: `${item.tools} 工具` }),
-                          ],
-                        }, `${item.kind}:${item.name}`)),
+                        children: activity.map((item) => {
+                          const isSkill = item.kind === 'skill'
+                          const open = skillOpen !== null && skillOpen.name === item.name
+                          const pill = [
+                            jsx('span', { className: 'dsse-row-icon', 'data-kind': item.kind, children: jsx(Icon, { name: item.kind }) }, 'icon'),
+                            jsx('span', { className: 'dsse-name', children: item.name }, 'name'),
+                            isSkill
+                              ? (item.owned === true ? jsx('span', { className: 'dsse-badge dsse-badge-own', children: '本插件' }, 'own') : null)
+                              : jsx('span', { className: 'dsse-badge', children: `${item.tools} 工具` }, 'tools'),
+                          ]
+                          // A skill pill is a button: it opens that skill's
+                          // lifecycle, feedback and governance. An MCP server
+                          // has none of those, so it stays inert.
+                          return isSkill
+                            ? jsxs('button', {
+                                className: 'dsse-pill',
+                                type: 'button',
+                                'data-clickable': 'true',
+                                'data-own': item.owned === true ? 'true' : 'false',
+                                'aria-expanded': open ? 'true' : 'false',
+                                title: String(item.name),
+                                onClick: (event) => setSkillOpen({ name: item.name, anchor: event?.currentTarget ?? null }),
+                                children: pill,
+                              }, `skill:${item.name}`)
+                            : jsxs('div', {
+                                className: 'dsse-pill',
+                                'data-own': 'false',
+                                title: `${item.name} · ${item.tools} 工具`,
+                                children: pill,
+                              }, `mcp:${item.name}`)
+                        }),
                       }),
                     }),
                   ],

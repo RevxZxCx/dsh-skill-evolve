@@ -166,6 +166,10 @@ Two cases emit no caption at all. On a library where every description fits, the
 
 One cost is real and worth stating: tier `session` makes the catalog text change mid-session, which invalidates the prompt cache prefix once per new skill used. Set `catalogSessionAware: false` to trade that back for a catalog that only changes when the skill library does.
 
+**The rewritten text is frozen per agent.** While the library's `[name, description]` pairs and the excluded-name set are unchanged, every pre-step reuses the exact bytes of the first rewrite — a resumed or forked session cannot drift the catalog text and break the prefix cache the freeze protects.
+
+**`paths:` skills do not spend a catalog slot.** A skill whose frontmatter declares `paths: ["src/**/*.ts"]` is about files, not about being browsed: its line is filtered out of the rendered catalog, and when a tool call or result touches a matching file the skill is injected once per session as a context note. Matching is gitignore-style globs compiled in memory (LRU-capped), reads only well-known path arguments — never raw command text — and costs zero disk IO per event. A malformed glob degrades to "no match", never to a thrown turn.
+
 ### Searching what was shrunk
 
 Shrinking the catalog without a way to search it would be strictly worse than not shrinking: the catalog gets cheap and the skills become invisible. `skill_search` closes that loop.
@@ -187,7 +191,9 @@ Bodies are the expensive part, so at most 20 are read per search: matched summar
 
 Measured on a real 13-skill catalog: `pdf` returns `office-export-pdf` first (name, description, and body all hit), then `office` (description only). `browser` returns `browser-skill` alone.
 
-**The honest limit:** this is lexical, not semantic. A query in Chinese will not find a skill whose description is in English, and a synonym the description does not contain will not match. On the real catalog, `记忆 memory` returned nothing while `browser` returned the right skill — the first is a vocabulary gap, the second is the system working. Semantic search would close the first and needs a vector store, an embedding model, and a threshold nobody can tune; at a few hundred skills the keyword version is cheaper and, when it fails, fails visibly rather than plausibly.
+**Chinese and other CJK queries work at the character level.** These scripts put no spaces between words, so a whitespace splitter would hand back one giant term that only matches verbatim. A CJK run contributes both the whole segment (an exact phrase ranks first) and its 2-grams, so a query still finds a skill that phrases the same idea with different word boundaries — the equivalent of matching "form fill" against "fill forms". Mixed-script tokens like `pdf表格` split into runs, each matched its own way.
+
+**The honest limit:** this is lexical, not semantic. A query in Chinese will not find a skill whose description is in English, and a synonym the description does not contain will not match. Semantic search would close that and needs a vector store, an embedding model, and a threshold nobody can tune; at a few hundred skills the keyword version is cheaper and, when it fails, fails visibly rather than plausibly.
 
 ### The market, and why installing asks
 
@@ -256,7 +262,7 @@ Four stages, driven by evidence rather than by a timer:
 ```
 unverified --(promoteAfterUses loads)--> active
 active     --(staleAfterDays without a load)--> stale
-any        --(invertAfterHarmful harmful reports)--> inverted
+any        --(decayed harmful evidence, see below)--> inverted
 ```
 
 **A load counts as a use.** When the model calls the host's `skill` tool with the name of a skill this plugin wrote, that is the one reliable signal that the skill was actually read — the catalog is served from memory, so nothing else fires. Each load increments `uses`, appends a `skill_used` line to the ledger, and refreshes `validated`. Counting is skipped for any name whose file does not exist or is not ours, so a model cannot inflate a counter by naming somebody else's skill.
@@ -275,7 +281,29 @@ Inversion is **idempotent** — the `PITFALL` block is recognised on the way in 
 
 Every read-modify-write of a skill's counters happens inside one serialised section, and it re-reads the skill file while holding that section rather than trusting a value read earlier. Two sessions that both loaded the same skill would otherwise each write `uses + 1` from the same starting number and lose one; the field a skill is judged by is the one field that must not drift downward.
 
-Confidence decays with a 90-day half-life, and one harmful report costs four helpful ones (`helpful - 4 × harmful`).
+Confidence decays with a 90-day half-life **per feedback event**, not per skill:
+each report is stored with its own timestamp and weight (capped at 200 events,
+legacy integer counters seed weight-1 events), and one harmful report costs four
+helpful ones. A single ancient harmful report can no longer condemn a skill
+forever.
+
+Inversion is decided on that decayed evidence: `decayedHarmful >=
+invertAfterHarmful` **and** more than double the decayed helpful weight. A
+`pinned` or `locked` skill is never inverted — both are a person's explicit
+decision that no automatic judgement may overrule. The inversion itself is
+ledgered (`action: 'invert'`) and therefore rollbackable.
+
+A maturity ladder runs beside the stage: `candidate` (fewer than 3 reports),
+`established`, `proven` (strong decayed helpful, almost no harm), `deprecated`
+(harm ratio above 0.3 with enough evidence). Maturity scales the effective
+evidence score — and therefore the displayed confidence — by 0.5 / 1.0 / 1.5 / 0;
+a `deprecated` skill is also auto-demoted in the catalog unless pinned or locked.
+The search tiebreak multiplier is separate: bounded to [0.9, 1.1], applied only
+**after** relevance, so a well-liked skill never outranks a more relevant one.
+
+`locked` (set via `/skill-rank <name> lock` or the panel) freezes automatic stage
+changes — promotion, staleness, inversion — while counters keep accumulating.
+Unlocking resumes the lifecycle from the current evidence.
 
 ### What happened after the skill was loaded
 
@@ -348,22 +376,44 @@ A queue entry is approvable only while the world it describes still exists. Four
 
 Stale entries are **reported, never deleted**: they hold the evidence and the body somebody already wrote. A stale candidate can be read with `--preview` and discarded with `--discard`, and resubmitting under the same name refreshes it.
 
-### Approval is a handshake
+### Approval replays an immutable payload
 
-`approvalMode: 'confirm'` (the default) splits approval in two:
+Approval writes directly. `/skill-capture <name>` (or the panel button) replays
+exactly the payload the person read: the queued name, description, `whenToUse`
+and body are written as-is, with no second model step in between. The two-phase
+`confirm` handshake is gone — a draft that ages between proposal and approval is
+caught by the staleness checks at write time, not by asking the model to rewrite
+it under the old yes.
 
-1. `/skill-capture <name>` records the human's yes. Nothing is written.
-2. The model writes the final body on its next step, via `skill_candidate_submit` with `final: true` — which gives it one more look at the current catalog before committing.
+`approvalMode` is still accepted as a config key but no longer changes
+behaviour; both values write directly.
 
-This is Qoder's behaviour and its wording: "task creation does not mean the Skill has already changed." The point is that a draft can age between being proposed and being approved, and the model is the only party who can notice.
+Approval is permission to write *this draft*, not permission to write anything.
+Every hard defence still runs at write time, inside the store's serialised
+section: the ownership fence, the staleness re-check, and a `locked` registry
+row all refuse the write with a coded error (`not-found`, `stale`, `locked`,
+`patch-mismatch`, `conflict`, `refused`, `write-failed`).
 
-`approvalMode: 'direct'` writes the queued body at once, which is what earlier versions of this plugin did.
+**Patch candidates replay their anchor.** A submission with `operation: 'patch'`
+carries `oldText`/`newText` plus the full expected body. At approval the same
+matcher that produced the preview re-applies the anchor against the *current*
+file, and the result must equal the approved body — preview and replay are one
+code path, so what the person saw is what gets written. A file that drifted in
+between is refused as `patch-mismatch`, never merged.
 
-Approval is permission to write *this draft*, not permission to write anything: the ownership fence still applies, and a draft whose base changed since it was queued is refused rather than merged.
+**Every write is ledgered and undoable.** Before and after snapshots are stored
+as sha256-addressed blobs beside a JSONL entry (`skill-ledger.jsonl`), so
+identical content is stored once. `skillEvolve.rollbackLedgerEntry(entryId)`
+restores the before-state fail-closed: paths are validated, blobs are prechecked,
+and a safety entry recording the pre-rollback state is written first. Ledger
+telemetry never gates the skill write itself — a failed snapshot is logged, not
+fatal.
 
-**The yes is bound to a digest of the text.** `/skill-capture` stores a hash of the name, description, `whenToUse` and body it approved. When the final draft arrives, its hash is compared with that one, and a mismatch sends the candidate back to the queue instead of writing it under the old yes. This is what makes "the model writes the final body" safe: the model may improve the wording, but it may not use the approval as cover for publishing something the person never read. The revision then sits in the queue with `awaitingFinal: false` for one more look.
-
-The comparison uses the same normalisation on both sides — `whenToUse` is trimmed and a blank one is stored as absent — because a digest that disagrees about whitespace would send back drafts that did not change, and a person asked to approve the same text twice learns to stop reading it.
+Settled candidates stay in the queue (capped) with `stage: 'applied' | 'failed'`,
+`finalAt`, `error` and `ledgerEntryId`, so a person can see what was written and
+undo it. Legacy `awaitingFinal` rows from the old handshake are replayed directly
+on approval; a `final: true` submission still works and replays the stored
+payload, ignoring any new text the model sends with it.
 
 ### Evidence is checked once, at submission
 
@@ -391,6 +441,8 @@ Every file this plugin writes carries `evolved-by: dsh-skill-evolve` in its fron
 | Pending candidates | `$DSH_HOME/plugin-data/skill-evolve/candidates.json` |
 | Lifecycle registry | `$DSH_HOME/plugin-data/skill-evolve/registry.json` |
 | Audit ledger (append-only JSONL) | `$DSH_HOME/plugin-data/skill-evolve/ledger.jsonl` |
+| Skill write ledger (append-only JSONL, undoable) | `$DSH_HOME/plugin-data/skill-evolve/skill-ledger.jsonl` |
+| Content-addressed before/after blobs | `$DSH_HOME/plugin-data/skill-evolve/ledger-blobs/<sha256>` |
 
 Candidates live outside the skill root on purpose: an unapproved candidate must never be discoverable as a loadable skill.
 
@@ -451,7 +503,7 @@ All fields are optional. The defaults are deliberate: **propose, do not write.**
 | `skillRoot` | `""` | Override the skill directory; empty means `$DSH_HOME/skills` |
 | `maxCandidates` | `50` | Queue cap before further submissions are refused |
 | `candidateTtlDays` | `30` | Days a candidate stays approvable; older ones are reported stale, never deleted |
-| `approvalMode` | `confirm` | `confirm` = approve, then the model writes the final body on its next step; `direct` = write at once |
+| `approvalMode` | `confirm` | Accepted for compatibility but a no-op: approval always writes the queued payload directly (see [Approval replays an immutable payload](#approval-replays-an-immutable-payload)) |
 | `verifyCandidateSource` | `true` | Refuse to approve a candidate whose source session no longer exists |
 | `outcomeTurns` | `2` | Completed turns a loaded skill is observed for; `0` turns observation off |
 | `promoteAfterUses` | `3` | Helpful reports needed for `unverified` → `active` |
@@ -507,7 +559,7 @@ The plugin adds seven model-facing tools and five slash commands.
 
 | Tool | Purpose |
 |---|---|
-| `skill_candidate_submit` | Propose a skill. Validates name, description, body, and evidence; queues it (or writes it in `auto` mode). Set `final: true` to write the approved final version — that call needs no `evidence`, because the quotes were verified when it was queued. |
+| `skill_candidate_submit` | Propose a skill. Validates name, description, body, and evidence; queues it (or writes it in `auto` mode). `operation: 'patch'` with `oldText`/`newText` proposes an anchored edit whose preview diff is stored with the candidate. `final: true` is a compatibility path: it replays the already-approved payload and needs no `evidence`. |
 | `skill_candidate_list` | Show what is waiting for approval, including entries that went stale. |
 | `skill_feedback` | Record that a managed skill helped or hurt. Drives the lifecycle. |
 | `skill_search` | Find an installed skill by keyword, including ones whose description the catalog shrank. |
@@ -523,7 +575,7 @@ The plugin adds seven model-facing tools and five slash commands.
 | `/skill-capture <name> [--preview\|--discard]` | Approve, preview, or drop a candidate |
 | `/skill-feedback <name> <helpful\|harmful> [note]` | Record an outcome |
 | `/skill-stats` | Show stage, confidence, and use counts for every managed skill |
-| `/skill-rank <name> <pin\|unpin\|demote\|undemote>` | Mark a skill as always-visible or always-last in the catalog; `unpin` / `undemote` remove one flag and leave the other alone |
+| `/skill-rank <name> <pin\|unpin\|demote\|undemote\|lock\|unlock>` | Mark a skill as always-visible or always-last in the catalog; `lock` freezes automatic stage changes; the `un*` forms remove one flag and leave the others alone |
 
 A typical cycle:
 
@@ -541,8 +593,8 @@ something a future session would need...
 (next session, in the CLI)
 /skill-review                    # candidate is waiting
 /skill-capture scanned-pdf --preview
-/skill-capture scanned-pdf       # approves it; the model writes the final body
-                                 # on its next step, which lands
+/skill-capture scanned-pdf       # approves it and writes the approved payload
+                                 # directly to
                                  # $DSH_HOME/skills/scanned-pdf/SKILL.md
 
 (later, after using it three times)
@@ -557,6 +609,23 @@ The repetition trigger produces a differently shaped message when it fires first
   read → edit → bash
   2× · 6 tool calls
 ```
+
+### The `skillEvolve` service
+
+The panel (`@revxz/dsh-ui-evolve`) reaches this package through `ctx.provide('skillEvolve', …)`. Beyond the proposal/queue methods (`requestProposal`, `listCandidates`, `approveCandidate`, `discardCandidate`, `pendingCandidates`, `isOwned`), it publishes:
+
+| Method | Contract |
+|---|---|
+| `onChange(listener)` | Called after every queue/skill write (submit, approve, discard, feedback, rank, rollback, lifecycle). Returns the unsubscribe. The panel wires it to its push counter. |
+| `listSkillsMeta()` | One row per known skill: `name, description, modelInvocable, owned, stage, maturity, uses, views, patches, helpful, harmful, confidence, pinned, demoted, locked, lastUsedAt, lastActivityAt, paths, recentLedger`. |
+| `recordSkillFeedback({name, verdict, note?, source?})` | Records an event-level verdict (`source`: `user` / `model` / `outcome`), runs the lifecycle for owned skills, returns `{ok, skill}`. |
+| `updateSkillRank({name, action})` | `pin / unpin / demote / undemote / lock / unlock`; returns `{ok, skill}` or `{ok: false, code, error}`. |
+| `rollbackLedgerEntry(entryId)` | Fail-closed undo of one ledgered write, inside the store write lock; resets the settled queue row to pending. Returns `{ok, entryId, safetyEntryId, skillName, skill}` (`skill` is the latest meta row, or `null` when the undo deleted the skill) or `{ok: false, code, error}`. |
+| `approveCandidate(name, agent, id?)` | Direct replay; resolves to `{ok, applied: true, kind, path, ledgerEntryId}` or a coded refusal. |
+
+`listCandidates` rows carry the stage→replay fields: `stage` (`pending` /
+`applied` / `failed`), `operation`, `digest`, `previewDiff`, `approvedAt`,
+`finalAt`, `error`, `ledgerEntryId`, plus the staleness annotation.
 
 ---
 
@@ -667,7 +736,7 @@ Each of these was considered and rejected, with the reason:
 | Search external skill marketplaces | `skill_market_search` / `_preview` / `_install` against skills.sh. Not wired to ClawHub: its search API did not answer from this host |
 | Edit `AGENTS.md` | A different, more invasive surface; this plugin only writes SKILL.md files it owns |
 | Session-scoped temporary skills | Not needed: writing to disk and letting the existing `dsh-skill-filesystem` provider discover it is simpler and survives restarts |
-| Open a new conversation to confirm a skill | Qoder does this because a skill is authoritative. This plugin splits approval in two (approve, then write with the catalog in view) but keeps it inside the running conversation — a fresh context would cost a whole prompt cache for a step the model can take anyway |
+| Open a new conversation to confirm a skill | Qoder does this because a skill is authoritative. This plugin keeps approval inside the running conversation: the person approves an immutable payload and the write replays exactly it, with staleness re-checked at write time — a fresh context would cost a whole prompt cache for a step nobody needs |
 
 ---
 
