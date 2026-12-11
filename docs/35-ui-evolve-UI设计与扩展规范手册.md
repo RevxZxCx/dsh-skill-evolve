@@ -71,7 +71,9 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - 按压回弹（`:active { transform: scale(0.95~0.985) }`）：`120–140 ms`；
 - 悬停反馈与开关切换：`140–200 ms`；
 - 入场 / 切卡 / 弹窗显现：`220–280 ms`（退场应更干脆，约 `150–180 ms`）；
-- 流光掠过（`.dsse-pill::after` / `.dsse-suggest-item::after`）：`460–520 ms`。
+- 流光掠过（`.dsse-pill::after`）：`460–520 ms`。
+
+**悬停是状态，不是事件**：需要「指针停在这里就一直看得见」的反馈（每轮建议胶囊 `.dsse-suggest-item`、列表行）必须由持续存在的 `:hover` 背景 / 描边承担，**禁止用一条掠过即走的 `::after` 光带充当悬停反馈**——光带扫完后指针还在行上，背景却已经空了，移出时还会反向回扫一次。`.dsse-suggest-item` 因此在 2026-12-11 去掉了 `::after` 扫光，改为 `color-mix(in srgb, var(--dsw-alias-state-business-primary, #2f4bd8) 8%, var(--dsw-alias-bg-layer-2, #f6f7f9))` 背景 + `1px` 内描边（`box-shadow: inset`，不触发布局）；其入场动画同时由 `both` 改为 `backwards`，否则 `forwards` 会锁死常态 `transform`、吞掉 `:active { transform: scale(0.985) }`。不可点击态（`[data-armed="false"]`）必须同时撤掉背景、描边、圆点与箭头位移，**不得**留下「会亮会按但点了没反应」的误导性高亮。
 
 ### 2.2 属性选择原则：合成层优先
 
@@ -218,6 +220,19 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - 进度表现（docs/41 增量）：确定进度的后台任务用**整行背景填充**表达进度——行根节点 `data-determinate="true"`，背景层 `.dsse-act-bg` / `.dsse-act-bg-fill` 以品牌主色 `color-mix` 11%→19% 由左向右铺满（行底另有 5% 同色轨道），右缘保留 `1.5px` 前沿亮线；Hover / 钉住的左侧浮层保留自己的 `3px` 细进度条 `.dsse-act-pop-bar`。L3 无分母任务、子代理与停止态历史行**不画**背景填充（`data-determinate="false"`、无 `.dsse-act-bg`），避免伪进度。
 - 进度条色态：`stopping`/OSC 4 为 `warning`，`failed`/OSC 2 为 `danger`；行背景填充与浮层细条使用同一 `activityBarTone`，且 reduced-motion 下背景填充宽度不做过渡。
 - 解析按 `channel` 隔离，`gapBefore` 重置对应通道；`\r` 原地刷新只作为瞬态帧，不进入 60 行永久日志；F1–F6 覆盖 `tqdm`/`curl`/`wget`/`ffmpeg`/构建器与裸百分比，F6 对统计词与抖动有门控。
+
+**子代理正文的安全 Markdown 渲染（2026-12-11）**
+
+- 浮层里子代理的正文走 `client.js` 既有的零依赖渲染器 `renderMarkdownNodes(body, { compact: true })`（与候选审核弹窗同一份），**全程零 `innerHTML` / `dangerouslySetInnerHTML`**：标题、段落、有序/无序列表、加粗/斜体、行内代码、围栏代码块、引用块、分隔线都是带文本子节点的 React 元素，模型输出里的标记只会画成字、不会执行。
+- `compact: true` 只影响围栏代码块：不画复制按钮，改为 `.dsse-act-pop-code`（`overflow-x: auto; max-width: 100%; min-width: 0`），长行横向滚动而**不撑破 260–360px 浮层**；浮层正文容器 `.dsse-act-pop-prose` 同样 `min-width: 0` + `overflow-wrap: anywhere`。
+- 流式半截输出必须优雅降级：未闭合的代码围栏一直读到当前已到达的末尾、不会抛错也不会吞掉后续内容；未闭合的 `**` / `*` 保持为普通文本；`live === true && phase === 'writing'` 时 `.dsse-act-pop-caret` 仍跟在最后一个块之后闪烁。
+- 颜色一律 `--dsw-*` + 显式兜底色（代码底 `--dsw-alias-bg-layer-2`、描边 `--dsw-alias-border-l1`/`l2`），**禁用 `--dsw-alias-brand-text`**。
+
+**已结束项的零耗时隐藏规则（2026-12-11）**
+
+- 宿主重启后的冷回填会传 `finishedAt: null`（后端不再伪造 `finishedAt === startedAt`），旧载荷也可能没有 `startedAt`。前端统一用 `activityFinishedDuration(item)` 判定：**已结束项**（`live === false`）在 `finishedAt` 非有限数字、或 `startedAt` 非有限数字/≤0、或 `finishedAt - startedAt < 1000`（格式化会落成 `0s`）时返回 `''`，**列表与浮层都不画时间**——`0s` 说的是「没花时间」，真相是「没人计时」。
+- 横扫范围：`activityMetric()`（子代理行与已结束任务行）与浮层底部 `footMeta`。浮层底部在耗时为空时只显示 `detail`；两者皆空时整个 `<span>` 不渲染，**严禁出现孤立的 ` · ` 分隔符**。
+- 运行中项（`live === true`）与真实耗时 ≥ 1s 的已结束项照常显示用时。
 
 ### 4.7 Git 卡写操作浮层（docs/43 落地）
 

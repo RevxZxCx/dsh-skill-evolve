@@ -266,6 +266,34 @@ async function initRepo(prefix) {
   equal('a read env sets it to zero', gitEnv({ optionalLocks: true }).GIT_OPTIONAL_LOCKS, '0')
 }
 
+{
+  // Creating a branch is a write like any other: a kill is a timeout and a held
+  // index lock is lock contention, not an anonymous CREATE_FAILED. The card
+  // shows these codes, so the mapping is the contract.
+  const execWith = (switchError) => async (file, args) => {
+    if (args[0] === 'rev-parse' && args.includes('--show-toplevel')) return { stdout: '/repo', stderr: '' }
+    if (args[0] === 'symbolic-ref') return { stdout: 'main\n', stderr: '' }
+    if (args[0] === 'show-ref') throw Object.assign(new Error('missing'), { code: 1 })
+    if (args[0] === 'switch') throw switchError
+    return { stdout: '', stderr: '' }
+  }
+  const timeoutError = Object.assign(new Error('killed'), { killed: true, signal: 'SIGTERM', stderr: '' })
+  const lockError = Object.assign(new Error('locked'), { code: 128, stderr: "fatal: Unable to create '.git/index.lock': File exists." })
+  const otherError = Object.assign(new Error('failed'), { code: 128, stderr: 'fatal: something else' })
+
+  const timedOut = await createGitActions({ execFile: execWith(timeoutError) }).createBranch('/repo', { name: 'feature/timeout' })
+  equal('a timed-out branch create is a timeout', timedOut.code, 'TIMEOUT')
+  const locked = await createGitActions({ execFile: execWith(lockError) }).createBranch('/repo', { name: 'feature/locked' })
+  equal('a locked branch create is lock contention', locked.code, 'LOCK_CONTENTION')
+  const failed = await createGitActions({ execFile: execWith(otherError) }).createBranch('/repo', { name: 'feature/failed' })
+  equal('any other branch failure stays generic', failed.code, 'CREATE_FAILED')
+
+  const commitTimedOut = await createGitActions({ execFile: execWith(timeoutError) }).commitChanges({ cwd: '/repo', targetMode: 'new', newBranch: 'feature/timeout', message: 'x' })
+  equal('a timed-out commit-branch create is a timeout', commitTimedOut.code, 'TIMEOUT')
+  const commitLocked = await createGitActions({ execFile: execWith(lockError) }).commitChanges({ cwd: '/repo', targetMode: 'new', newBranch: 'feature/locked', message: 'x' })
+  equal('a locked commit-branch create is lock contention', commitLocked.code, 'LOCK_CONTENTION')
+}
+
 // --------------------------------------------------- one walk, real repos ---
 
 {

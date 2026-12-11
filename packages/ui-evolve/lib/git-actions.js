@@ -229,10 +229,13 @@ function firstLine(text) {
 /**
  * Map a failed push onto the code the card shows.
  *
- * The order matters: a credential prompt that timed out mentions the remote *and*
- * the timeout, and "authentication" is the actionable one. Each branch names the
- * sentence git actually prints, so a new git version that changes wording shows
- * up as `PUSH_FAILED` with the raw line rather than as the wrong advice.
+ * The order matters: the kill is checked first. A timed-out push may have
+ * collected credential-flavoured stderr on its way out, but the timeout is the
+ * fact to report — and with `GIT_TERMINAL_PROMPT=0` a credential prompt cannot
+ * park the child, so auth and timeout co-occurring is nearly unreachable. Each
+ * branch names the sentence git actually prints, so a new git version that
+ * changes wording shows up as `PUSH_FAILED` with the raw line rather than as
+ * the wrong advice.
  *
  * @param {string} stderr - the command's error output.
  * @param {boolean} timedOut - whether the child was killed.
@@ -623,7 +626,10 @@ export class GitActions {
       if (exists.ok === true) return { ok: false, code: 'BRANCH_EXISTS', error: `本地已存在分支 ${name}。` }
       const created = await this.git(cwd, ['switch', '-c', name], { write: true })
       if (created.ok === false) {
-        return { ok: false, code: 'CREATE_FAILED', error: firstLine(created.stderr) || '新建分支失败。' }
+        const code = created.timeout === true
+          ? 'TIMEOUT'
+          : /index\.lock|Another git process/iu.test(created.stderr) === true ? 'LOCK_CONTENTION' : 'CREATE_FAILED'
+        return { ok: false, code, error: firstLine(created.stderr) || '新建分支失败。' }
       }
       return { ok: true, branch: name, created: true }
     })
@@ -813,7 +819,12 @@ export class GitActions {
         const exists = await this.git(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${verdict.name}`], { read: true })
         if (exists.ok === true) return { ok: false, code: 'BRANCH_EXISTS', error: `本地已存在分支 ${verdict.name}。` }
         const created = await this.git(cwd, ['switch', '-c', verdict.name], { write: true })
-        if (created.ok === false) return { ok: false, code: 'CREATE_FAILED', error: firstLine(created.stderr) || '新建分支失败。' }
+        if (created.ok === false) {
+          const code = created.timeout === true
+            ? 'TIMEOUT'
+            : /index\.lock|Another git process/iu.test(created.stderr) === true ? 'LOCK_CONTENTION' : 'CREATE_FAILED'
+          return { ok: false, code, error: firstLine(created.stderr) || '新建分支失败。' }
+        }
         branch = verdict.name
       } else {
         branch = current

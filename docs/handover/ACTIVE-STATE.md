@@ -13,6 +13,7 @@
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
+| [`2026-12-11-activity-suggest-bugs-and-p3.md`](../tasks/2026-12-11-activity-suggest-bugs-and-p3.md) | in_progress | Step 2/10 | project-manager | 修复活动卡 Markdown 渲染、重启冷回填 0s 耗时、建议胶囊 hover 闪烁，并清理 7 条遗留高价值 P3 |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
 
 ## 3. 待闭环真机验收 / 阻塞项

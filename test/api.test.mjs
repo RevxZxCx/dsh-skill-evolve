@@ -11,7 +11,7 @@
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, parse } from 'node:path'
 
 import { createQuickActions } from '../packages/ui-evolve/lib/quick-actions.js'
 import { SessionState } from '../packages/ui-evolve/lib/session-state.js'
@@ -1843,6 +1843,38 @@ async function route(overrides, req) {
   })
   const payload = bodyOf(await route({ readGitOverview: reader }, fakeReq({ url: `${ROUTE_PREFIX}/git?agent=a` })))?.data
   check('no repository root means no addresses', payload?.files?.[0]?.address === '' && payload?.files?.[0]?.diffAddress === '', JSON.stringify(payload?.files?.[0]))
+}
+
+{
+  // A filesystem root already ends with a separator. Appending another one made
+  // the escape check compare `F:\a.txt` against `F:\\` and refuse every row, so
+  // a repository at a drive (or POSIX) root lost all of its addresses.
+  const root = parse(tmpdir()).root
+  const reader = async () => ({
+    available: true,
+    isRepo: true,
+    cwd: root,
+    repoRoot: root,
+    files: [{ path: 'a.txt', status: 'M' }],
+  })
+  const payload = bodyOf(await route({ readGitOverview: reader }, fakeReq({ url: `${ROUTE_PREFIX}/git?agent=a` })))?.data
+  check('a filesystem-root repository keeps its preview address', String(payload?.files?.[0]?.address ?? '').endsWith('/a.txt'), JSON.stringify(payload?.files?.[0]))
+  check('and keeps its diff address', payload?.files?.[0]?.diffAddress === 'dsh-resource://forge-changes/a/local', JSON.stringify(payload?.files?.[0]))
+}
+
+if (process.platform === 'win32') {
+  // A UNC root (`\\server\share\`) ends with a separator for the same reason.
+  const root = '\\\\server\\share\\'
+  const reader = async () => ({
+    available: true,
+    isRepo: true,
+    cwd: root,
+    repoRoot: root,
+    files: [{ path: 'a.txt', status: 'M' }],
+  })
+  const payload = bodyOf(await route({ readGitOverview: reader }, fakeReq({ url: `${ROUTE_PREFIX}/git?agent=a` })))?.data
+  check('a UNC-root repository keeps its preview address', String(payload?.files?.[0]?.address ?? '').endsWith('/a.txt'), JSON.stringify(payload?.files?.[0]))
+  check('and does not produce a doubled separator', String(payload?.files?.[0]?.address ?? '').includes('//a.txt') === false, JSON.stringify(payload?.files?.[0]))
 }
 
 // ---- the next-step suggestions route ----

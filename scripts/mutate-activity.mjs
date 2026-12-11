@@ -195,17 +195,29 @@ const mutations = [
     label: 'the FIFO keeps the oldest settled items instead of the newest',
     file: activity,
     from: `    settled.sort((a, b) => {
-      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
-      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : Number.isFinite(a.lastActivityAt) ? a.lastActivityAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : Number.isFinite(b.lastActivityAt) ? b.lastActivityAt : b.startedAt
       return bAt - aAt
     })`,
     to: `    settled.sort((a, b) => {
-      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
-      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : Number.isFinite(a.lastActivityAt) ? a.lastActivityAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : Number.isFinite(b.lastActivityAt) ? b.lastActivityAt : b.startedAt
       return aAt - bAt
     })`,
     suites: ['test/activity.test.mjs'],
     why: 'the newest ten stay and the oldest ten go; reversing the sort keeps the wrong ten',
+  },
+  {
+    label: 'the FIFO forgets lastActivityAt when choosing what to drop',
+    file: activity,
+    from: `    settled.sort((a, b) => {
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : Number.isFinite(a.lastActivityAt) ? a.lastActivityAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : Number.isFinite(b.lastActivityAt) ? b.lastActivityAt : b.startedAt`,
+    to: `    settled.sort((a, b) => {
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt`,
+    suites: ['test/activity.test.mjs'],
+    why: 'a cold-refilled row has no finish time; sorting on startedAt keeps the wrong ten',
   },
   {
     label: 'settled records are never evicted at all',
@@ -223,8 +235,8 @@ const mutations = [
       const bLive = LIVE_STATUSES.has(b.status) === true
       if (aLive !== bLive) return aLive ? -1 : 1
       if (aLive) return a.startedAt - b.startedAt
-      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
-      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : Number.isFinite(a.lastActivityAt) ? a.lastActivityAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : Number.isFinite(b.lastActivityAt) ? b.lastActivityAt : b.startedAt
       return bAt - aAt
     })`,
     to: `    records.sort((a, b) => {
@@ -232,12 +244,32 @@ const mutations = [
       const bLive = LIVE_STATUSES.has(b.status) === true
       if (aLive !== bLive) return aLive ? -1 : 1
       if (aLive) return a.startedAt - b.startedAt
-      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
-      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : Number.isFinite(a.lastActivityAt) ? a.lastActivityAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : Number.isFinite(b.lastActivityAt) ? b.lastActivityAt : b.startedAt
       return aAt - bAt
     })`,
     suites: ['test/activity.test.mjs'],
     why: 'the card answers "what just finished", so newest must lead',
+  },
+  {
+    label: 'the list forgets lastActivityAt when ordering',
+    file: activity,
+    from: `    records.sort((a, b) => {
+      const aLive = LIVE_STATUSES.has(a.status) === true
+      const bLive = LIVE_STATUSES.has(b.status) === true
+      if (aLive !== bLive) return aLive ? -1 : 1
+      if (aLive) return a.startedAt - b.startedAt
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : Number.isFinite(a.lastActivityAt) ? a.lastActivityAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : Number.isFinite(b.lastActivityAt) ? b.lastActivityAt : b.startedAt`,
+    to: `    records.sort((a, b) => {
+      const aLive = LIVE_STATUSES.has(a.status) === true
+      const bLive = LIVE_STATUSES.has(b.status) === true
+      if (aLive !== bLive) return aLive ? -1 : 1
+      if (aLive) return a.startedAt - b.startedAt
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt`,
+    suites: ['test/activity.test.mjs'],
+    why: 'a cold-refilled row has no finish time; listing by startedAt puts the wrong row first',
   },
   {
     label: 'a foreground shell command is shown before its debounce',
@@ -518,6 +550,28 @@ const mutations = [
     to: '    void 0',
     suites: ['test/activity.test.mjs'],
     why: 'a promoted job collected by job_output(wait) receives no removed event; without the deferred wake it stays running for the long-poll deadline',
+  },
+  {
+    label: 'a cold catalog row invents a finish time',
+    file: activity,
+    from: `      startedAt,
+      finishedAt: null,
+      lastActivityAt: hasCreatedAt === true ? startedAt : this.now(),`,
+    to: `      startedAt,
+      finishedAt: startedAt,
+      lastActivityAt: hasCreatedAt === true ? startedAt : this.now(),`,
+    suites: ['test/activity.test.mjs'],
+    why: 'the catalog carries no finish time; fabricating one draws a real "0s" for a run nobody timed',
+  },
+  {
+    label: 'a cold settled job invents a finish time',
+    file: activity,
+    from: `    const finishedAt = Number.isFinite(data.finishedAt) && data.finishedAt > 0 && startedAt > 0 && data.finishedAt >= startedAt
+      ? data.finishedAt
+      : null`,
+    to: '    const finishedAt = Number.isFinite(data.finishedAt) ? data.finishedAt : startedAt',
+    suites: ['test/activity.test.mjs'],
+    why: 'a zero, negative or reversed timestamp must read as "unknown", not as a duration',
   },
 ]
 

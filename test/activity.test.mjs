@@ -511,6 +511,88 @@ function job(overrides) {
 }
 
 {
+  // A catalog row carries no finish time. Fabricating `finishedAt = startedAt`
+  // renders as a real `0s`; `null` says "nobody measured it", and the creation
+  // time still sorts the row and feeds the FIFO.
+  let now = 500
+  const tracker = createActivityTracker({
+    now: () => now,
+    readSessionEvents: async () => [
+      { type: 'subagent/catalog', data: { version: 3, childId: 'child-dated', childCreatedAt: 100, mode: 'one-shot', label: '有创建时间' } },
+      { type: 'subagent/catalog', data: { version: 3, childId: 'child-undated', mode: 'continuable', label: '缺创建时间' } },
+    ],
+  })
+  await tracker.hydrate('session-a')
+  const items = tracker.list('session-a', now).items
+  const dated = items.find((item) => item.id === 'child-dated')
+  const undated = items.find((item) => item.id === 'child-undated')
+  check('a hydrated catalog row has no fabricated finish time', dated?.finishedAt === null, JSON.stringify(dated))
+  check('and keeps its creation time for sorting', dated?.startedAt === 100 && dated?.lastActivityAt === 100, JSON.stringify(dated))
+  check('a catalog row without childCreatedAt falls back to startedAt 0', undated?.startedAt === 0 && undated?.finishedAt === null, JSON.stringify(undated))
+  check('and sorts by the hydration clock instead', undated?.lastActivityAt === now, JSON.stringify(undated))
+}
+
+{
+  // A settled job's duration is real only when both ends are finite, positive
+  // and ordered. Every other shape is "unknown", not a fabricated 0s.
+  let now = 900
+  const tracker = createActivityTracker({
+    now: () => now,
+    readSessionEvents: async () => [
+      { type: 'job/settled', data: { jobId: 'no-finish', kind: 'workflow', label: 'a', startedAt: 100, status: 'completed' } },
+      { type: 'job/settled', data: { jobId: 'zero-finish', kind: 'workflow', label: 'b', startedAt: 100, finishedAt: 0, status: 'completed' } },
+      { type: 'job/settled', data: { jobId: 'negative-finish', kind: 'workflow', label: 'c', startedAt: 100, finishedAt: -5, status: 'completed' } },
+      { type: 'job/settled', data: { jobId: 'reversed', kind: 'workflow', label: 'd', startedAt: 1000, finishedAt: 500, status: 'completed' } },
+      { type: 'job/settled', data: { jobId: 'no-start', kind: 'workflow', label: 'e', finishedAt: 800, status: 'completed' } },
+      { type: 'job/settled', data: { jobId: 'empty', kind: 'workflow', label: 'f', status: 'completed' } },
+    ],
+  })
+  await tracker.hydrate('session-a')
+  const byId = tracker.buckets.get('session-a').items
+  check('a missing finish time is unknown, not 0s', byId.get('no-finish')?.finishedAt === null, JSON.stringify(byId.get('no-finish')))
+  check('a zero finish time is unknown', byId.get('zero-finish')?.finishedAt === null, JSON.stringify(byId.get('zero-finish')))
+  check('a negative finish time is unknown', byId.get('negative-finish')?.finishedAt === null, JSON.stringify(byId.get('negative-finish')))
+  check('a finish before the start is unknown', byId.get('reversed')?.finishedAt === null, JSON.stringify(byId.get('reversed')))
+  check('a row with no start time is unknown', byId.get('no-start')?.finishedAt === null, JSON.stringify(byId.get('no-start')))
+  check('but the freshest usable timestamp still sorts it', byId.get('no-start')?.lastActivityAt === 800, JSON.stringify(byId.get('no-start')))
+  check('a reversed row keeps its finish time for sorting', byId.get('reversed')?.lastActivityAt === 500 && byId.get('reversed')?.startedAt === 1000, JSON.stringify(byId.get('reversed')))
+  check('a row with no timestamps at all falls back to now', byId.get('empty')?.lastActivityAt === now && byId.get('empty')?.startedAt === 0, JSON.stringify(byId.get('empty')))
+}
+
+{
+  // The ordering key is `finishedAt -> lastActivityAt -> startedAt`. Neither of
+  // these rows has a real finish time, and their start times run opposite to
+  // their activity times, so a sort that skipped `lastActivityAt` would put
+  // them in the other order.
+  const now = 10000
+  const tracker = createActivityTracker({
+    now: () => now,
+    readSessionEvents: async () => [
+      { type: 'job/settled', data: { jobId: 'no-start', kind: 'workflow', label: 'a', finishedAt: 800, status: 'completed' } },
+      { type: 'job/settled', data: { jobId: 'reversed', kind: 'workflow', label: 'b', startedAt: 1000, finishedAt: 500, status: 'completed' } },
+    ],
+  })
+  await tracker.hydrate('session-a')
+  const ids = tracker.list('session-a', now).items.map((item) => item.id)
+  check('order falls back to lastActivityAt before startedAt', ids.indexOf('no-start') < ids.indexOf('reversed'), JSON.stringify(ids))
+}
+
+{
+  // The FIFO must use that same key. These twelve rows have no real finish
+  // time; their start times count down while their activity times count up, so
+  // a FIFO that sorted on `startedAt` would keep the opposite ten.
+  const now = 10000
+  const events = []
+  for (let index = 0; index < 12; index += 1) {
+    events.push({ type: 'job/settled', data: { jobId: `row-${index}`, kind: 'workflow', label: `w${index}`, startedAt: 1000 - index, finishedAt: 100 + index, status: 'completed' } })
+  }
+  const tracker = createActivityTracker({ now: () => now, readSessionEvents: async () => events })
+  await tracker.hydrate('session-a')
+  const ids = tracker.list('session-a', now).items.map((item) => item.id)
+  check('the FIFO keeps the newest ten by lastActivityAt', ids.length === MAX_SETTLED_FIFO && ids.includes('row-11') && ids.includes('row-2') && ids.includes('row-0') === false && ids.includes('row-1') === false, JSON.stringify(ids))
+}
+
+{
   // One caller's abort must only end that caller's wait: the shared read keeps
   // going for the other request, and the reader's signal is not the caller's.
   let now = 0

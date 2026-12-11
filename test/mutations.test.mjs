@@ -200,7 +200,7 @@ for (const [label, source, want] of [
 // checks silent, so a floor that is too low is the one gap a list like this
 // cannot see.
 for (const [name, expected] of [
-  ["mutate-activity.mjs", 52],
+  ["mutate-activity.mjs", 56],
   ["mutate-git.mjs", 53],
   ["mutate-git-actions.mjs", 29],
   ["mutate-language-and-files.mjs", 218],

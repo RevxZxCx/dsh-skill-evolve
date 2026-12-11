@@ -1022,7 +1022,9 @@ export class ActivityTracker {
    * Drop stopped records beyond the FIFO.
    *
    * Running and stopping records are never candidates. The sort is by
-   * `finishedAt`, newest first, and everything after the tenth slot goes.
+   * `finishedAt` (hydrated rows without a real finish time fall back to
+   * `lastActivityAt`, then `startedAt`), newest first, and everything after
+   * the tenth slot goes.
    * There is no TTL: a stopped row stays until the eleventh stops, because
    * "what finished recently" is exactly what the card is for and a person
    * returning after twenty minutes should still see the last ten.
@@ -1039,8 +1041,8 @@ export class ActivityTracker {
       settled.push(record)
     }
     settled.sort((a, b) => {
-      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
-      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : Number.isFinite(a.lastActivityAt) ? a.lastActivityAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : Number.isFinite(b.lastActivityAt) ? b.lastActivityAt : b.startedAt
       return bAt - aAt
     })
     let dropped = 0
@@ -1078,8 +1080,8 @@ export class ActivityTracker {
       const bLive = LIVE_STATUSES.has(b.status) === true
       if (aLive !== bLive) return aLive ? -1 : 1
       if (aLive) return a.startedAt - b.startedAt
-      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
-      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt
+      const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : Number.isFinite(a.lastActivityAt) ? a.lastActivityAt : a.startedAt
+      const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : Number.isFinite(b.lastActivityAt) ? b.lastActivityAt : b.startedAt
       return bAt - aAt
     })
     return records
@@ -1406,7 +1408,11 @@ export class ActivityTracker {
     // its stream is worth more than the durable one-liner.
     if (bucket.items.has(id) === true) return false
     const mode = data.mode === 'one-shot' || data.mode === 'continuable' ? data.mode : 'unknown'
-    const startedAt = Number.isFinite(data.childCreatedAt) ? data.childCreatedAt : this.now()
+    // The catalog carries no finish timestamp. Fabricating `finishedAt =
+    // startedAt` renders as a real "0s" duration; `null` says "unknown", and
+    // `lastActivityAt` keeps the row sortable without inventing a duration.
+    const hasCreatedAt = Number.isFinite(data.childCreatedAt)
+    const startedAt = hasCreatedAt === true ? data.childCreatedAt : 0
     const record = {
       kind: 'subagent',
       id,
@@ -1417,8 +1423,8 @@ export class ActivityTracker {
       provider: '',
       status: 'completed',
       startedAt,
-      finishedAt: startedAt,
-      lastActivityAt: startedAt,
+      finishedAt: null,
+      lastActivityAt: hasCreatedAt === true ? startedAt : this.now(),
       phase: 'idle',
       streamAvailable: false,
       activeTool: '',
@@ -1454,7 +1460,15 @@ export class ActivityTracker {
     if (bucket.items.has(id) === true) return false
     const kind = typeof data.kind === 'string' ? data.kind : 'job'
     const startedAt = Number.isFinite(data.startedAt) ? data.startedAt : 0
-    const finishedAt = Number.isFinite(data.finishedAt) ? data.finishedAt : startedAt
+    // A duration is only real when both ends are finite positive timestamps in
+    // order; anything else is "unknown" (`null`), not a fabricated 0s. The
+    // freshest usable timestamp still feeds sorting and the FIFO.
+    const finishedAt = Number.isFinite(data.finishedAt) && data.finishedAt > 0 && startedAt > 0 && data.finishedAt >= startedAt
+      ? data.finishedAt
+      : null
+    const lastActivityAt = Number.isFinite(data.finishedAt) && data.finishedAt > 0
+      ? data.finishedAt
+      : startedAt > 0 ? startedAt : this.now()
     const isShell = kind === 'bash' || kind === 'pwsh'
     const callId = typeof data.toolCall?.callId === 'string' ? data.toolCall.callId : ''
     const hasBackgroundMark = markers !== undefined && (
@@ -1467,7 +1481,7 @@ export class ActivityTracker {
     // whether it ever became one (explicit flag or promoted by timeout).
     if (isShell === true && hasBackgroundMark === false) return false
     const parser = createProgressParser({ startedAt, now: this.now })
-    parser.lastActivityAt = finishedAt
+    parser.lastActivityAt = lastActivityAt
     const record = {
       kind: 'job',
       id,
@@ -1477,7 +1491,7 @@ export class ActivityTracker {
       status: typeof data.status === 'string' ? data.status : 'completed',
       startedAt,
       finishedAt,
-      lastActivityAt: finishedAt,
+      lastActivityAt,
       detail: capText(String(data.detail ?? ''), 160),
       visible: true,
       hiddenUntil: startedAt,

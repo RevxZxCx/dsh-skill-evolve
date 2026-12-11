@@ -535,12 +535,34 @@ function fixedClock(start = 1000) {
 }
 
 {
+  // `code: 'ENOENT'` has two causes -- no git on PATH, or a cwd that no longer
+  // exists. The module now probes the directory on this branch, so the "git is
+  // missing" case needs a directory that really is there.
+  const directory = await mkdtemp(join(tmpdir(), 'dsse-git-nogit-'))
+  try {
+    const exec = fakeExec(standardTable({ 'rev-parse': { fail: true, code: 'ENOENT', message: 'spawn git ENOENT' } }))
+    // `code: 'ENOENT'` is a string; the module looks for exactly that.
+    const overview = createGitOverview({ execFile: exec, now: () => 1 })
+    const value = await overview.read(directory)
+    equal('a missing git answers unavailable', value.available, false)
+    check('a missing git is named as one', String(value.reason).includes('not installed'), value.reason)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+{
+  // A deleted workspace is not a machine without git. Saying "git is not
+  // installed" sends the person to fix the wrong thing and hides the real
+  // answer the card can act on.
   const exec = fakeExec(standardTable({ 'rev-parse': { fail: true, code: 'ENOENT', message: 'spawn git ENOENT' } }))
-  // `code: 'ENOENT'` is a string; the module looks for exactly that.
   const overview = createGitOverview({ execFile: exec, now: () => 1 })
-  const value = await overview.read('f:/work/demo')
-  equal('a missing git answers unavailable', value.available, false)
-  check('a missing git is named as one', String(value.reason).includes('not installed'), value.reason)
+  const missing = join(tmpdir(), `dsse-git-gone-${process.pid}-${Date.now()}`)
+  const value = await overview.read(missing)
+  equal('a missing cwd answers unavailable', value.available, false)
+  check('and is named as cwd-missing', String(value.reason).includes('cwd-missing'), value.reason)
+  check('without claiming git is not installed', String(value.reason).includes('not installed') === false, value.reason)
+  equal('and echoes the directory it was asked about', value.cwd, missing)
 }
 
 {

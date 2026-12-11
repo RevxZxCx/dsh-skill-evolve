@@ -1458,14 +1458,18 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-suggest-enter{flex:0 0 auto;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary,#8b92a1);transition:transform 200ms var(--dsse-ease-spring,ease),color 140ms var(--dsse-ease-smooth,ease)}
 .dsse-suggest-enter>svg{width:14px;height:14px;display:block;overflow:visible}
 @keyframes dsse-chip-in{from{opacity:0;transform:translateY(6px) scale(0.985)}to{opacity:1;transform:translateY(0) scale(1)}}
-.dsse-suggest-item{position:relative;overflow:hidden;display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:4px 8px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:.92em;line-height:1.45;text-align:left;cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth,ease),color 160ms var(--dsse-ease-smooth,ease),transform 120ms var(--dsse-ease-spring,ease);animation:dsse-chip-in 240ms var(--dsse-ease-out,ease-out) both}
+.dsse-suggest-item{position:relative;overflow:hidden;display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:4px 8px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:.92em;line-height:1.45;text-align:left;cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth,ease),color 160ms var(--dsse-ease-smooth,ease),box-shadow 160ms var(--dsse-ease-smooth,ease),transform 120ms var(--dsse-ease-spring,ease);animation:dsse-chip-in 240ms var(--dsse-ease-out,ease-out) backwards}
 .dsse-suggest-item:nth-child(2){animation-delay:45ms}
 .dsse-suggest-item:nth-child(3){animation-delay:90ms}
 .dsse-suggest-item::before{content:"";width:4px;height:4px;flex:0 0 auto;border-radius:50%;background:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:0;transform:scale(0.3);transition:opacity 180ms var(--dsse-ease-out,ease),transform 200ms var(--dsse-ease-spring,ease)}
-.dsse-suggest-item::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 20%,var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.08)) 50%,transparent 80%);transform:translateX(-110%);pointer-events:none;transition:transform 520ms var(--dsse-ease-out,ease-out)}
-.dsse-suggest-item:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
+/* Hover is a state, not an event: the background and the hairline stay for as
+   long as the pointer does. The old swept highlight was an after-band that
+   crossed once and left, so the chip read as "something happened" and then as
+   "nothing is highlighted" while the pointer was still on it. "backwards" on
+   the entrance above is what lets the press scale again: "both" pinned the
+   animation's final transform and swallowed it. */
+.dsse-suggest-item:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 8%,var(--dsw-alias-bg-layer-2,#f6f7f9));color:var(--dsw-alias-label-primary,#0f1115);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 22%,transparent)}
 .dsse-suggest-item:hover::before{opacity:1;transform:scale(1)}
-.dsse-suggest-item:hover::after{transform:translateX(110%)}
 .dsse-suggest-item:active{transform:scale(0.985)}
 .dsse-suggest-item:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
 /* One line each, ellipsised. The server already shortens to roughly a chip's
@@ -1476,6 +1480,15 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
    that says "this is what Enter would send", which is only legible if it is there
    before the pointer arrives. Hovering only darkens it. */
 .dsse-suggest-item:hover .dsse-suggest-enter,.dsse-suggest-item:focus-visible .dsse-suggest-enter{color:var(--dsw-alias-state-business-primary,#2f4bd8);transform:translateX(3px)}
+/* An unarmed chip is readable, not clickable: a busy machine or a non-empty
+   draft would refuse the send. Every affordance that promises a click is
+   withdrawn together, because a chip that lights up, presses and then does
+   nothing teaches the reader that the row lies. */
+.dsse-suggest-item[data-armed="false"]{cursor:default;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-suggest-item[data-armed="false"]:hover,.dsse-suggest-item[data-armed="false"]:focus-visible{background:transparent;color:var(--dsw-alias-label-tertiary,#8b92a1);box-shadow:none}
+.dsse-suggest-item[data-armed="false"]:hover::before{opacity:0;transform:scale(0.3)}
+.dsse-suggest-item[data-armed="false"]:active{transform:none}
+.dsse-suggest-item[data-armed="false"]:hover .dsse-suggest-enter,.dsse-suggest-item[data-armed="false"]:focus-visible .dsse-suggest-enter{color:var(--dsw-alias-label-tertiary,#8b92a1);transform:none}
 
 /* The ghost is text *in* the box, not a bar over it. Its offset is measured from
    the host's own placeholder at run time (see SuggestGhost below) rather than written
@@ -1658,7 +1671,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-git-hint{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b92a1);margin:0}
 .dsse-git-act:disabled,.dsse-git-primary:disabled{opacity:.55;cursor:default}
 .dsse-git-primary{height:26px;padding:0 10px;border:1px solid var(--dsw-alias-brand-primary,#2f4bd8);border-radius:6px;background:var(--dsw-alias-brand-primary,#2f4bd8);color:var(--dsw-alias-label-primary-foreground,#fff);font:inherit;font-size:11px;font-weight:600;cursor:pointer;flex:0 0 auto}
-.dsse-git-primary:hover{opacity:.9}
+.dsse-git-primary:hover:not(:disabled){opacity:.9}
 .dsse-git-ghost{height:26px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:11px;cursor:pointer;flex:0 0 auto}
 .dsse-git-ghost:hover{color:var(--dsw-alias-state-business-primary,#2f4bd8);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 7%,transparent)}
 .dsse-git-check{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer}
@@ -1965,7 +1978,26 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-act-pop-stream::-webkit-scrollbar{width:5px}
 .dsse-act-pop-stream::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:3px}
 .dsse-act-pop-reasoning{margin:0;padding:2px 0 2px 8px;border-left:2px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));color:var(--dsw-alias-label-tertiary,#8b92a1);font-style:italic;font-size:11px;white-space:pre-wrap;word-break:break-word}
-.dsse-act-pop-prose{margin:0;color:var(--dsw-alias-label-primary,#0f1115);white-space:pre-wrap;word-break:break-word}
+/* The subagent's answer is Markdown, so it is drawn as structure: headings,
+   lists, emphasis, quotes, rules and fenced code. Every node is a React element
+   with text children -- there is no HTML string anywhere on this path. A
+   paragraph keeps pre-wrap so a streamed half-line still breaks where the model
+   broke it; a code block scrolls sideways instead of widening a 260-360px
+   popover. */
+.dsse-act-pop-prose{margin:0;min-width:0;color:var(--dsw-alias-label-primary,#0f1115);word-break:break-word;overflow-wrap:anywhere}
+.dsse-act-pop-prose>*:first-child{margin-top:0}
+.dsse-act-pop-prose>*:last-child{margin-bottom:0}
+.dsse-act-pop-prose h4{margin:2px 0 4px;font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-act-pop-prose p{margin:0 0 6px;font-size:11.5px;line-height:1.55;white-space:pre-wrap}
+.dsse-act-pop-prose ol,.dsse-act-pop-prose ul{margin:0 0 6px;padding-left:16px;font-size:11.5px;line-height:1.55}
+.dsse-act-pop-prose li{margin:2px 0}
+.dsse-act-pop-prose strong{font-weight:600}
+.dsse-act-pop-prose em{font-style:italic}
+.dsse-act-pop-prose code{font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.8px;padding:0 4px;border-radius:4px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-act-pop-prose blockquote{margin:0 0 6px;padding:2px 0 2px 8px;border-left:2px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-act-pop-prose blockquote p{margin:0}
+.dsse-act-pop-prose hr{margin:4px 0;border:0;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-act-pop-code{margin:0 0 6px;padding:6px 8px;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:auto;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.8px;line-height:1.5;white-space:pre;color:var(--dsw-alias-label-primary,#0f1115);background:var(--dsw-alias-bg-layer-2,#f6f7f9);border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));border-radius:6px}
 .dsse-act-pop-caret{display:inline-block;width:5px;height:12px;margin-left:2px;vertical-align:-2px;background:var(--dsw-alias-state-business-primary,#2f4bd8);border-radius:1px;animation:dsse-act-blink 900ms steps(2) infinite}
 @keyframes dsse-act-blink{0%,100%{opacity:1}50%{opacity:0}}
 .dsse-act-pop-log{margin:0;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.8px;line-height:1.5;color:var(--dsw-alias-label-primary,#0f1115);white-space:pre-wrap;word-break:break-word}
@@ -1987,7 +2019,7 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
 }
 @media (prefers-reduced-motion: reduce){
   .dsse-monitor,.dsse-monitor *,.dsse-monitor *::before,.dsse-monitor *::after,html[data-dsse-monitor="1"] [data-conversation-content] [data-conversation-scroll],.dsse-layer,.dsse-layer *,.dsse-layer *::before,.dsse-layer *::after,.dsse-suggest,.dsse-suggest *,.dsse-suggest *::before,.dsse-suggest *::after,.dsse-toggle,.dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
-  .dsse-spot::before,.dsse-queue[data-pending="true"]::after,.dsse-queue[data-pending="true"] .dsse-count::after,.dsse-pill::after,.dsse-suggest-item::after,.dsse-spark,.dsse-ripple{display:none !important}
+  .dsse-spot::before,.dsse-queue[data-pending="true"]::after,.dsse-queue[data-pending="true"] .dsse-count::after,.dsse-pill::after,.dsse-spark,.dsse-ripple{display:none !important}
   .dsse-top-row .dsse-speed[data-live="true"]::before{animation:none !important}
   .dsse-card,.dsse-row-menu,.dsse-qa-agent-grid,.dsse-files[data-open="true"] .dsse-group{animation:none !important}
 }
@@ -4483,17 +4515,40 @@ function openQuickUrl(value) {
      * candidate that contains markup draws as text instead of executing.
      *
      * @param {string} body - the Markdown text.
+     * @param {object} [options] - rendering options.
+     * @param {boolean} [options.compact] - draw fenced code as a bare scrollable
+     *   block with no copy button, for the narrow activity popover.
      * @returns {any[]} the nodes.
      */
-    function renderMarkdownNodes(body) {
+    function renderMarkdownNodes(body, options) {
+      const compact = options?.compact === true
       const lines = String(body ?? '').split('\n')
       const nodes = []
       let index = 0
-      const inline = (text, key) => String(text).split(/(`[^`]+`)/g).filter((part) => part !== '').map((part, partIndex) => (
-        part.length > 2 && part.startsWith('`') && part.endsWith('`')
-          ? jsx('code', { children: part.slice(1, -1) }, `${key}:c${partIndex}`)
-          : part
-      ))
+      // Code spans first, then emphasis inside what is left. An unterminated
+      // marker stays text on purpose: while an answer streams, half of a `**`
+      // is ordinary input and must not throw or swallow the rest of the line.
+      const inline = (text, key) => {
+        const out = []
+        String(text).split(/(`[^`]+`)/g).filter((part) => part !== '').forEach((part, partIndex) => {
+          if (part.length > 2 && part.startsWith('`') && part.endsWith('`')) {
+            out.push(jsx('code', { children: part.slice(1, -1) }, `${key}:c${partIndex}`))
+            return
+          }
+          String(part).split(/(\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*\*)/g).filter((token) => token !== '').forEach((token, tokenIndex) => {
+            if (token.length > 4 && token.startsWith('**') && token.endsWith('**')) {
+              out.push(jsx('strong', { children: token.slice(2, -2) }, `${key}:b${partIndex}:${tokenIndex}`))
+              return
+            }
+            if (token.length > 2 && token.startsWith('*') && token.endsWith('*')) {
+              out.push(jsx('em', { children: token.slice(1, -1) }, `${key}:i${partIndex}:${tokenIndex}`))
+              return
+            }
+            out.push(token)
+          })
+        })
+        return out
+      }
       while (index < lines.length) {
         const line = lines[index]
         if (line.startsWith('```')) {
@@ -4505,6 +4560,12 @@ function openQuickUrl(value) {
           }
           index += 1
           const text = code.join('\n')
+          if (compact === true) {
+            // The popover is 260-360px wide and has no room for a copy button:
+            // the block scrolls sideways instead of widening the popover.
+            nodes.push(jsx('pre', { className: 'dsse-act-pop-code', children: text }, `pre:${index}`))
+            continue
+          }
           nodes.push(jsxs('div', {
             className: 'dsse-pre-wrap',
             children: [
@@ -4539,6 +4600,22 @@ function openQuickUrl(value) {
         if (heading !== null) {
           nodes.push(jsx('h4', { children: inline(heading[1], `h:${index}`) }, `h:${index}`))
           index += 1
+          continue
+        }
+        // A rule has to be recognised before the list shapes: "- - -" starts
+        // with a bullet and would otherwise become a list item.
+        if (/^\s*(?:-\s*){3,}$/.test(line) || /^\s*(?:\*\s*){3,}$/.test(line) || /^\s*(?:_\s*){3,}$/.test(line)) {
+          nodes.push(jsx('hr', {}, `hr:${index}`))
+          index += 1
+          continue
+        }
+        if (/^>\s?/.test(line)) {
+          const items = []
+          while (index < lines.length && /^>\s?/.test(lines[index])) {
+            items.push(jsx('p', { children: inline(lines[index].replace(/^>\s?/, ''), `q:${index}`) }, `q:${index}`))
+            index += 1
+          }
+          nodes.push(jsx('blockquote', { children: items }, `bq:${index}`))
           continue
         }
         if (/^\d+\.\s+/.test(line)) {
@@ -4609,6 +4686,31 @@ function openQuickUrl(value) {
       if (seconds < 60) return `${seconds}s`
       const minutes = Math.floor(seconds / 60)
       return `${minutes}m${String(seconds % 60).padStart(2, '0')}s`
+    }
+
+    /**
+     * The duration to draw for an item that has already ended, or '' when there
+     * is none worth drawing.
+     *
+     * A cold refill after a host restart hands back `finishedAt: null` (nobody
+     * timed the run), and an older payload may carry no `startedAt` at all.
+     * Formatting either as a span gives `0s`, which says "this took no time"
+     * where the truth is "nobody measured it". A finished item therefore needs
+     * two real timestamps and at least a second between them; a live item is the
+     * caller's business, because its clock is still running.
+     *
+     * @param {object} item - one list item.
+     * @returns {string} the duration, or '' to draw nothing.
+     */
+    function activityFinishedDuration(item) {
+      if (item === null || typeof item !== 'object') return ''
+      const startedAt = item.startedAt
+      const finishedAt = item.finishedAt
+      if (Number.isFinite(startedAt) === false || startedAt <= 0) return ''
+      if (Number.isFinite(finishedAt) === false) return ''
+      const span = finishedAt - startedAt
+      if (Number.isFinite(span) === false || span < 1000) return ''
+      return activityDuration(span)
     }
 
     function ActivityGlyph(props) {
@@ -4747,8 +4849,8 @@ function openQuickUrl(value) {
     function activityMetric(item, now) {
       const live = item.live === true
       if (item.kind === 'subagent') {
-        const ended = Number.isFinite(item.finishedAt) ? item.finishedAt : now
-        return { text: activityDuration((live ? now : ended) - item.startedAt), tone: '' }
+        if (live === true) return { text: activityDuration(now - item.startedAt), tone: '' }
+        return { text: activityFinishedDuration(item), tone: '' }
       }
       const progress = item.progress ?? {}
       if (live === true) {
@@ -4765,9 +4867,11 @@ function openQuickUrl(value) {
         const silent = Number.isFinite(progress.silentMs) ? progress.silentMs : now - item.lastActivityAt
         return { text: activityDuration(now - item.startedAt), tone: silent >= 60000 ? 'warning' : '' }
       }
-      const ended = Number.isFinite(item.finishedAt) ? item.finishedAt : now
+      // An ended job that was never timed (a cold refill) draws no duration at
+      // all rather than `0s`; `detail` still speaks for the outcome.
+      const duration = activityFinishedDuration(item)
       return {
-        text: item.detail === undefined || item.detail === '' ? activityDuration(ended - item.startedAt) : item.detail,
+        text: item.detail === undefined || item.detail === '' ? duration : item.detail,
         tone: item.status === 'failed' ? 'danger' : item.status === 'killed' ? 'warning' : '',
       }
     }
@@ -5431,10 +5535,12 @@ function openQuickUrl(value) {
       const popProgress = view.kind === 'job'
         ? (viewStream?.progress ?? view.progress ?? { mode: 'indeterminate' })
         : null
-      const duration = activityDuration((live ? now : (Number.isFinite(view.finishedAt) ? view.finishedAt : now)) - view.startedAt)
-      const footMeta = view.kind === 'job' && live === false && typeof view.detail === 'string' && view.detail.length > 0
-        ? `${duration} · ${view.detail}`
-        : duration
+      // A finished item that was never timed (cold refill) has no duration to
+      // draw; the footer then says only what `detail` says, and never an
+      // orphan separator with nothing on either side of it.
+      const duration = live === true ? activityDuration(now - view.startedAt) : activityFinishedDuration(view)
+      const detail = view.kind === 'job' && live === false && typeof view.detail === 'string' && view.detail.length > 0 ? view.detail : ''
+      const footMeta = duration.length > 0 && detail.length > 0 ? `${duration} · ${detail}` : duration.length > 0 ? duration : detail
 
       const strip = []
       if (view.kind === 'subagent') {
@@ -5502,13 +5608,19 @@ function openQuickUrl(value) {
           if (reasoning.length > 0) {
             streamChildren.push(jsx('p', { key: 'reasoning', className: 'dsse-act-pop-reasoning', children: reasoning }))
           }
-          streamChildren.push(jsxs('p', {
+          // The answer is Markdown, drawn through the same zero-HTML renderer
+          // the candidate dialog uses: every node is a React element with text
+          // children. Half-arrived input degrades to text instead of throwing,
+          // and the caret keeps blinking after the last block while it streams.
+          streamChildren.push(jsxs('div', {
             key: 'prose',
             className: 'dsse-act-pop-prose',
             children: [
-              text.length > 0 ? text : '…',
+              ...(text.length > 0
+                ? renderMarkdownNodes(text, { compact: true })
+                : [jsx('span', { key: 'empty', children: '…' })]),
               live === true && view.phase === 'writing'
-                ? jsx('span', { className: 'dsse-act-pop-caret', 'aria-hidden': 'true' })
+                ? jsx('span', { key: 'caret', className: 'dsse-act-pop-caret', 'aria-hidden': 'true' })
                 : null,
             ],
           }))
@@ -5622,7 +5734,7 @@ function openQuickUrl(value) {
           jsxs('footer', {
             className: 'dsse-act-pop-foot',
             children: [
-              jsx('span', { children: footMeta }),
+              footMeta.length > 0 ? jsx('span', { children: footMeta }) : null,
               view.kind === 'job' && view.status === 'running'
                 ? jsxs('button', {
                     type: 'button',
@@ -5953,6 +6065,11 @@ function openQuickUrl(value) {
         const ask = async (force) => {
           if (live === false || hidden === true) return
           if (timer !== null) { clearTimeout(timer); timer = null }
+          // A newer read supersedes the one still in flight, so the older one is
+          // cancelled rather than left to finish against the same socket: its
+          // ticket would be stale anyway, and two `/git` reads for one question
+          // is exactly the cost this card's polling model promises against.
+          if (pending !== null) { pending.abort(); pending = null }
           const ticket = ++request.current
           const controller = new AbortController()
           pending = controller
@@ -8412,6 +8529,13 @@ function openQuickUrl(value) {
         if (enterTimer.current !== null) {
           clearTimeout(enterTimer.current)
           enterTimer.current = null
+        }
+        // The Git refresh pulse is the one timer this column starts from a click
+        // in the card rather than from its own effects; left alone it fires
+        // setState on a component that is already gone.
+        if (gitSpinTimer.current !== null) {
+          clearTimeout(gitSpinTimer.current)
+          gitSpinTimer.current = null
         }
       }, [])
 

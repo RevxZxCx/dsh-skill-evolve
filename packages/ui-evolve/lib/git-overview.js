@@ -618,6 +618,18 @@ export class GitOverview {
     if (head.ok === true) {
       parsed = this.parseRevParse(directory, head.stdout)
     } else if (head.missing === true) {
+      // ENOENT has two causes: no `git` on PATH, or the cwd itself is gone
+      // (a deleted workspace). One `access`, only on this error branch, tells
+      // them apart — the hot path pays no extra stat.
+      let cwdExists = true
+      try {
+        await access(directory)
+      } catch {
+        cwdExists = false
+      }
+      if (cwdExists === false) {
+        return { available: false, reason: 'cwd-missing: the workspace directory no longer exists', cwd: directory }
+      }
       // No `git` on PATH at all. Not a repository question, and not the
       // person's fault.
       return { available: false, reason: 'git is not installed on this machine', cwd: directory }

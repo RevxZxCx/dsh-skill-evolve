@@ -601,7 +601,11 @@ function resolveRepoFile(repoRoot, path) {
   if (parts.some((part) => part.length === 0 || part === '.' || part === '..') === true) return ''
   const root = resolve(repoRoot)
   const target = resolve(join(root, ...parts))
-  if (target !== root && target.startsWith(`${root}${sep}`) === false) return ''
+  // A drive or UNC root (`F:\`, `\\server\share\`) already ends with a
+  // separator; appending another would refuse every legitimate row as an
+  // escape and blank its address.
+  const prefix = root.endsWith(sep) === true ? root : `${root}${sep}`
+  if (target !== root && target.startsWith(prefix) === false) return ''
   return target
 }
 
@@ -1391,7 +1395,7 @@ function createPanelApi(deps) {
         if (headOnly === true) return json(res, 200, { ok: true, data: { agent: agentId } }, true)
         // Lazy backfill from the session's persisted log. Once per session
         // lifetime (the tracker marks it), so a restarted host shows the last
-        // six things this conversation did instead of an empty card — and an
+        // ten things this conversation did instead of an empty card — and an
         // aborted request leaves the mark unset so the next one retries.
         if (typeof deps.activity.hydrate === 'function') {
           const hydration = new AbortController()
