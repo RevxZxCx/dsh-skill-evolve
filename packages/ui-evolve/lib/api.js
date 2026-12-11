@@ -2272,11 +2272,11 @@ function propose(deps, body, agentId) {
     // `publish` reports whether the text will actually be shown. Saying "ok"
     // for a hint that was held, deduplicated or refused leaves the person
     // watching the panel waiting for a model response that was never asked for.
-    if (outcome === 'off') return { ok: false, reason: 'the plugin is set to off, so no hint was queued' }
-    if (outcome === 'held') return { ok: false, reason: 'a reflection is currently holding the hint channel; ask again in a few steps' }
-    if (outcome === 'duplicate') return { ok: false, reason: 'this request was already shown in this session' }
-    if (outcome === 'exhausted') return { ok: false, reason: 'this session has used all its hints' }
-    return { ok: true }
+    if (outcome === 'off') return { ok: false, status: 'off', reason: 'the plugin is set to off, so no hint was queued' }
+    if (outcome === 'held') return { ok: false, status: 'held', reason: 'a reflection is currently holding the hint channel; ask again in a few steps' }
+    if (outcome === 'duplicate') return { ok: false, status: 'duplicate', reason: 'this request was already shown in this session' }
+    if (outcome === 'exhausted') return { ok: false, status: 'exhausted', reason: 'this session has used all its hints' }
+    return { ok: true, status: typeof outcome === 'string' ? outcome : 'published' }
   } catch (error) {
     return { ok: false, reason: `could not queue the hint: ${error?.message ?? error}` }
   }

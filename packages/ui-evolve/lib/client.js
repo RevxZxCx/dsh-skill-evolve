@@ -2042,7 +2042,7 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
 .dsse-pill[data-clickable="true"]:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:1px}
 .dsse-pill[data-clickable="true"][aria-expanded="true"]{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 42%,transparent)}
 
-.dsse-skill-pop{display:flex;flex-direction:column;max-height:min(420px,calc(100vh - 24px));animation-fill-mode:backwards}
+.dsse-skill-pop{display:flex;flex-direction:column;max-height:min(420px,calc(100vh - 24px));box-sizing:border-box;animation-fill-mode:backwards}
 .dsse-skill-counts{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);white-space:nowrap}
 .dsse-monitor[data-narrow="true"] .dsse-skill-counts{display:none}
 .dsse-skill-pop-head{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
@@ -8895,7 +8895,10 @@ function openQuickUrl(value) {
                       jsx('span', { className: 'dsse-skill-pop-v', children: Number.isFinite(meta?.confidence) ? meta.confidence.toFixed(2) : '—' }),
                     ] }),
                     paths.length === 0
-                      ? null
+                      ? jsxs('div', { className: 'dsse-skill-pop-kv', key: 'paths', children: [
+                          jsx('span', { className: 'dsse-skill-pop-k', children: '路径触发' }),
+                          jsx('span', { className: 'dsse-skill-pop-v', children: '无' }),
+                        ] })
                       : jsxs('div', { className: 'dsse-skill-pop-chips', key: 'paths', children: [
                           jsx('span', { className: 'dsse-skill-pop-k', children: '路径触发' }),
                           ...paths.map((pattern, index) => jsx('span', { className: 'dsse-skill-pop-chip', children: String(pattern) }, `path:${index}`)),
