@@ -2284,6 +2284,75 @@ function heldBodyOf(res) {
   check('a preview refuses POST', post.statusCode === 405, String(post.statusCode))
 }
 
+// ---- DSH 0.3.0 names an official subagent by a bare UUID -------------------
+//
+// The live host rejected every real subagent hover with 400 while these tests
+// stayed green: the route validated both ids with `SAFE_SESSION`, which requires
+// the `session-` prefix, but 0.3.0's subagent sessions are bare UUIDs (the disk
+// directory and the official activity row id). The fix widens the accepted shape
+// without weakening the anchored, end-to-end rejection of traversal and stray
+// characters. These cases pin both directions on the live id shape.
+
+const BARE_SUBAGENT = '6665a17a-f792-434c-9cbe-9568b09b4ebd'
+const BARE_OTHER = '11111111-2222-3333-4444-555555555555'
+
+{
+  const asked = []
+  const res = await route(
+    { subagentPreview: { read: (agentId, childId) => { asked.push([agentId, childId]); return { available: true, text: 'bare child', reasoning: '', live: false, truncated: false } } } },
+    fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=session-96ddf47f-2abc-43c8-8a62-1427da059230&child=${BARE_SUBAGENT}` }),
+  )
+  check('a bare-UUID subagent child is accepted', res.statusCode === 200 && bodyOf(res).data?.text === 'bare child', String(res.body))
+  check('and it reaches the tracker unchanged', JSON.stringify(asked[0]) === JSON.stringify(['session-96ddf47f-2abc-43c8-8a62-1427da059230', BARE_SUBAGENT]), JSON.stringify(asked))
+}
+
+{
+  const asked = []
+  const res = await route(
+    { subagentPreview: { read: (agentId, childId) => { asked.push([agentId, childId]); return { available: true, text: 'nested' } } } },
+    fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=${BARE_SUBAGENT}&child=${BARE_OTHER}` }),
+  )
+  check('a bare-UUID parent and child are both accepted', res.statusCode === 200 && bodyOf(res).data?.text === 'nested', String(res.body))
+  check('and both bare ids reach the tracker unchanged', JSON.stringify(asked[0]) === JSON.stringify([BARE_SUBAGENT, BARE_OTHER]), JSON.stringify(asked))
+}
+
+{
+  const asked = []
+  const res = await route(
+    { subagentPreview: { read: (agentId, childId) => { asked.push([agentId, childId]); return { available: false, reason: 'that subagent belongs to another session' } } } },
+    fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=session-other&child=${BARE_SUBAGENT}` }),
+  )
+  check('a cross-session bare-UUID refusal is passed through', res.statusCode === 200 && bodyOf(res).data?.available === false && String(bodyOf(res).data?.reason).includes('another session'), String(res.body))
+  check('and the refused pair is not read as somebody else', JSON.stringify(asked[0]) === JSON.stringify(['session-other', BARE_SUBAGENT]), JSON.stringify(asked))
+}
+
+{
+  // The widened shape must still be an anchored shape. Each of these is one
+  // character or one field away from a real id and must stay a refusal; a
+  // substring or prefix match would let `../escape` and a quoted path through.
+  const badAgents = [
+    ['a short UUID', '6665a17a-f792-434c-9cbe-9568b09b4eb'],
+    ['a non-hex UUID', '6665a17a-f792-434c-9cbe-9568b09b4ebz'],
+    ['a space', `${BARE_SUBAGENT}%20`],
+    ['a quote', `${BARE_SUBAGENT}%22`],
+  ]
+  for (const [label, id] of badAgents) {
+    const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=${id}&child=session-child` }))
+    check(`an agent with ${label} is a 400`, res.statusCode === 400 && bodyOf(res).code === 'error.agent.missing', String(res.body))
+  }
+  const badChildren = [
+    ['a short UUID', '6665a17a-f792-434c-9cbe-9568b09b4eb'],
+    ['a non-hex UUID', '6665a17a-f792-434c-9cbe-9568b09b4ebz'],
+    ['a space', `${BARE_SUBAGENT}%20`],
+    ['a quote', `${BARE_SUBAGENT}%22`],
+  ]
+  for (const [label, id] of badChildren) {
+    const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=session-parent&child=${id}` }))
+    check(`a child with ${label} is a 400`, res.statusCode === 400 && bodyOf(res).code === 'error.subagent.missing', String(res.body))
+  }
+}
+
+
 {
   const removed = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a` }))
   check('the removed /activity route is a 404', removed.statusCode === 404, String(removed.statusCode))

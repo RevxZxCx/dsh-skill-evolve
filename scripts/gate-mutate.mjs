@@ -32,6 +32,7 @@ export const MUTATION_ROUTES = [
     script: 'scripts/mutate-subagent-preview.mjs',
     triggers: [
       /^packages\/ui-evolve\/lib\/subagent-preview\.js$/,
+      /^packages\/ui-evolve\/lib\/api\.js$/,
       /^scripts\/mutate-subagent-preview\.mjs$/,
       /^test\/subagent-preview\.test\.mjs$/,
     ],

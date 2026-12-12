@@ -67,6 +67,17 @@ const MAX_BODY_BYTES = 64 * 1024
 const ROUTE_PREFIX = '/api/ui-evolve'
 
 /**
+ * The ids the subagent-preview route accepts.
+ *
+ * Wider than `SAFE_SESSION` on purpose: DSH 0.3.0 names an official subagent's
+ * session by its bare UUID (the disk directory and the official activity row
+ * id), with no `session-` prefix, while root sessions keep the prefixed form.
+ * Both shapes are anchored end to end, so a traversal (`../`), a space, a quote
+ * or any other stray character is still a refusal, not a lookup.
+ */
+const SAFE_PREVIEW_ID = /^(?:session-[A-Za-z0-9-]{1,80}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+
+/**
  * The Git actions that write, on `/git/*`.
  *
  * `branches` is the only read; it is listed nowhere here and is served by
@@ -1440,17 +1451,18 @@ function createPanelApi(deps) {
       // panel sends nothing here at all. No list, no wait and no disk scan — the
       // roster, its counts and its push stream are the official panel's own.
       //
-      // Both ids are gated by `SAFE_SESSION`: `agent` is the parent that owns the
-      // child and `child` is the row being hovered. The read itself enforces that
-      // the child belongs to that parent, so one conversation cannot pull
-      // another's prose by guessing an id. `HEAD` answers without a body; a
-      // `POST` is refused because a preview is a read.
+      // Both ids are gated by `SAFE_PREVIEW_ID`: `agent` is the parent that owns
+      // the child and `child` is the row being hovered, and either may be a
+      // prefixed root session or a bare-UUID subagent session. The read itself
+      // enforces that the child belongs to that parent, so one conversation
+      // cannot pull another's prose by guessing an id. `HEAD` answers without a
+      // body; a `POST` is refused because a preview is a read.
       if (path === `${ROUTE_PREFIX}/subagent-preview`) {
-        if (typeof agentId !== 'string' || SAFE_SESSION.test(agentId) === false) {
+        if (typeof agentId !== 'string' || SAFE_PREVIEW_ID.test(agentId) === false) {
           return json(res, 400, { ok: false, code: 'error.agent.missing', error: 'the subagent preview route needs a valid session id' }, headOnly)
         }
         const childId = url.searchParams.get('child') ?? ''
-        if (SAFE_SESSION.test(childId) === false) {
+        if (SAFE_PREVIEW_ID.test(childId) === false) {
           return json(res, 400, { ok: false, code: 'error.subagent.missing', error: 'the subagent preview route needs a valid child id' }, headOnly)
         }
         if (req.method === 'POST') {

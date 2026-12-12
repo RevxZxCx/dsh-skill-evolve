@@ -10,6 +10,7 @@ import { clearProgress, progressPrefix, reportProgress } from './mutation-progre
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 const preview = path.join(repo, 'packages', 'ui-evolve', 'lib', 'subagent-preview.js')
+const api = path.join(repo, 'packages', 'ui-evolve', 'lib', 'api.js')
 const SUITES = ['test/subagent-preview.test.mjs']
 
 function run(suites) {
@@ -100,6 +101,27 @@ const mutations = [
     to: `    void 0`,
     suites: SUITES,
     why: 'plugin teardown must release the map, not only the timers',
+  },
+  // The route's id fence, not the tracker's. These two are the live boundary a
+  // real hover crosses: a bare-UUID child must be accepted, and every malformed
+  // or traversal-shaped id must still be refused before any lookup. The shape
+  // was too narrow on 0.3.0 (400 on every real child) and the obvious widening
+  // is an unanchored pattern, so both edges get a mutation of their own.
+  {
+    label: 'the preview accepts any agent id',
+    file: api,
+    from: `        if (typeof agentId !== 'string' || SAFE_PREVIEW_ID.test(agentId) === false) {`,
+    to: `        if (false) {`,
+    suites: ['test/api.test.mjs'],
+    why: 'the parent id is the ownership anchor; without its shape check a traversal or a quoted id reaches the tracker lookup',
+  },
+  {
+    label: 'the preview id pattern accepts anything',
+    file: api,
+    from: `const SAFE_PREVIEW_ID = /^(?:session-[A-Za-z0-9-]{1,80}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i`,
+    to: `const SAFE_PREVIEW_ID = /^.*$/i`,
+    suites: ['test/api.test.mjs'],
+    why: 'both ids are filesystem-adjacent lookups; an unanchored pattern admits ../escape, spaces and quotes',
   },
 ]
 
