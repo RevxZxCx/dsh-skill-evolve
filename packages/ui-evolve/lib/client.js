@@ -142,6 +142,117 @@ window.__ModuleLoader__.load({
     const SKILLS_FOLD_COUNT = 6
 
     /**
+     * The cards below the header, in priority order, with the flex weights each
+     * one takes at each density.
+     *
+     * Pure data on purpose: the layout reads it, and a unit test can assert the
+     * whole table and both derivation functions without rendering a tree. The
+     * weights are written onto the card as inline custom properties, so this
+     * table is the only place that decides how tall a card may get.
+     *
+     * `hideWhenEmpty: false` means the card keeps a 29px title row when it has
+     * nothing to say; `true` is for a future secondary card that should vanish.
+     *
+     * @type {Record<string, { key: string, title: string, hideWhenEmpty: boolean, density: Record<string, { grow: number, floor: string, cap: string }> }>}
+     */
+    const CORE_CARDS = {
+      activity: {
+        key: 'activity',
+        title: '代理与任务',
+        hideWhenEmpty: false,
+        density: {
+          live: { grow: 3, floor: '89px', cap: 'none' },
+          settled: { grow: 1, floor: '59px', cap: '176px' },
+          empty: { grow: 0, floor: '29px', cap: 'none' },
+        },
+      },
+      files: {
+        key: 'files',
+        title: '产出文件',
+        hideWhenEmpty: false,
+        density: {
+          live: { grow: 2, floor: '107px', cap: '310px' },
+          settled: { grow: 1, floor: '55px', cap: '198px' },
+          empty: { grow: 0, floor: '29px', cap: 'none' },
+        },
+      },
+      skills: {
+        key: 'skills',
+        title: '技能与 MCP',
+        hideWhenEmpty: false,
+        density: {
+          normal: { grow: 1, floor: '59px', cap: '480px' },
+          empty: { grow: 0, floor: '29px', cap: 'none' },
+        },
+      },
+    }
+
+    /**
+     * The density of the activity card: something running outranks everything.
+     *
+     * @param {Array<object>} items - the activity rows.
+     * @returns {'live' | 'settled' | 'empty'} the density.
+     */
+    function activityDensity(items) {
+      const list = Array.isArray(items) ? items : []
+      if (list.length === 0) return 'empty'
+      return list.some((item) => activityLive(item) === true) ? 'live' : 'settled'
+    }
+
+    /**
+     * The density of the files card: this turn's new files outrank older ones.
+     *
+     * @param {Array<object>} delivered - every delivered document.
+     * @param {Array<object>} fresh - the ones this turn wrote.
+     * @returns {'live' | 'settled' | 'empty'} the density.
+     */
+    function filesDensity(delivered, fresh) {
+      const all = Array.isArray(delivered) ? delivered : []
+      if (all.length === 0) return 'empty'
+      return Array.isArray(fresh) && fresh.length > 0 ? 'live' : 'settled'
+    }
+
+    /**
+     * The density of the skills card: it has no live state of its own.
+     *
+     * @param {Array<object>} items - the skill and MCP pills.
+     * @returns {'normal' | 'empty'} the density.
+     */
+    function skillsDensity(items) {
+      return Array.isArray(items) && items.length > 0 ? 'normal' : 'empty'
+    }
+
+    /**
+     * The weights a card takes, with a person's own expansion outranking the data.
+     *
+     * @param {object} descriptor - one entry of `CORE_CARDS`.
+     * @param {string} density - the density derived from the data.
+     * @param {boolean} expanded - whether the reader opened this card by hand.
+     * @returns {{ grow: number, floor: string, cap: string }} the weights.
+     */
+    function cardWeights(descriptor, density, expanded) {
+      const table = descriptor?.density ?? {}
+      const base = table[density] ?? table.empty ?? { grow: 0, floor: '29px', cap: 'none' }
+      if (expanded === true) return { grow: 3, floor: base.floor, cap: 'none' }
+      return base
+    }
+
+    /**
+     * The same weights as inline custom properties, which is how the stylesheet
+     * reads them (`flex: var(--dsse-grow, 0) 1 auto` and friends).
+     *
+     * @param {{ grow: number, floor: string, cap: string }} weights - from `cardWeights`.
+     * @returns {Record<string, string>} the style object.
+     */
+    function cardStyle(weights) {
+      return {
+        '--dsse-grow': String(weights.grow),
+        '--dsse-floor': weights.floor,
+        '--dsse-cap': weights.cap,
+      }
+    }
+
+    /**
      * The last config the panel read, shared by components in different slots.
      *
      * The settings dialog is not the only reader: the speed badge and the two
@@ -828,7 +939,6 @@ window.__ModuleLoader__.load({
 .dsse-icon-btn:active{transform:scale(0.90)}
 .dsse-icon{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 @keyframes dsse-spin-once{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
-.dsse-refresh[data-spinning="true"] .dsse-icon{animation:dsse-spin-once 520ms var(--dsse-ease-out,ease-out)}
 /* The Git card's own refresh shares the pulse: the answer usually comes from a
    warm cache, so the spin is the only acknowledgement the click gets. */
 .dsse-git-refresh[data-spinning="true"] .dsse-icon{animation:dsse-spin-once 520ms var(--dsse-ease-out,ease-out)}
@@ -1301,7 +1411,7 @@ html[data-dsse-reduced-motion="true"] .dsse-monitor,html[data-dsse-reduced-motio
    header would let them show through the queue row and the summary at once.
    The negative margins cancel the body's horizontal padding so the header's
    background spans the full column width; the padding puts the insets back. */
-.dsse-col-top{position:sticky;top:0;z-index:2;margin:0 0 8px;padding:0;background:var(--dsw-alias-bg-base,#fff)}
+.dsse-col-top{position:sticky;top:0;z-index:2;flex:0 0 auto;margin:0 0 8px;padding:0;background:var(--dsw-alias-bg-base,#fff)}
 /* The header's surface is a card, not a band. It used to be stretched past the
    body's padding with negative margins so its background covered the full
    column width while scrolling; that made it 20px wider than the cards below
@@ -1310,6 +1420,13 @@ html[data-dsse-reduced-motion="true"] .dsse-monitor,html[data-dsse-reduced-motio
    it is sized like every other card: same width, same outline, same radius. */
 .dsse-col-card{border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:11px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 2px 8px rgba(15,17,21,.04);padding:8px 10px 6px}
 .dsse-col-top .dsse-top-row{margin-bottom:0}
+/* The two rows of the header are both direct children of .dsse-spot, which
+   gives each of them position:relative and z-index:2. Equal z-index means DOM
+   order decides, and the switch row comes second — so the propose note, whose
+   own z-index:4 only counts inside the top row's stacking context, could never
+   rise above it. One point higher wins the tie without touching the spotlight
+   layer underneath, and the row's own box never overlaps the switch row. */
+.dsse-col-top .dsse-top-row{z-index:3}
 /* The previous turn, in the header. One quiet line saying how fresh the telling
    is, then the telling. The rules are the card's rules, moved: same fade, same
    cap, so a summary behaves the same way in either place. */
@@ -1334,8 +1451,8 @@ html[data-dsse-reduced-motion="true"] .dsse-monitor,html[data-dsse-reduced-motio
    and the cards — which are a plain flex column when embedded — were cut off by
    the column's own overflow:hidden the moment the width was dragged in. The rail
    likewise kept its floating rule's position:absolute and collapsed. */
-.dsse-monitor-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 10px;scrollbar-width:thin}
-.dsse-rail[data-embedded="true"]{position:static;width:auto;height:auto;max-height:none;overflow:visible;padding:0;gap:8px}
+.dsse-monitor-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;padding:8px 10px 10px;scrollbar-width:thin}
+.dsse-rail[data-embedded="true"]{position:static;width:auto;height:auto;max-height:none;overflow:visible;padding:0;gap:8px;flex:1 1 auto;min-height:0}
 .dsse-monitor-body .dsse-card{box-shadow:none}
 .dsse-monitor-body .dsse-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,var(--dsw-alias-border-l2,rgba(15,17,21,.12)));box-shadow:0 6px 18px rgba(15,17,21,.08);transform:translateY(-1px)}
 .dsse-monitor-body .dsse-icon-btn{width:30px;height:30px;border-radius:7px}
@@ -2029,7 +2146,11 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
    business blue (never brand-text), and nothing here animates a layout
    property. The popover is a fixed layer with no portal, so nothing in its
    ancestor chain may gain containment -- the rules below only paint. */
-.dsse-propose-wrap{position:relative;display:inline-flex;flex:0 0 auto}
+/* The note is anchored to the whole top row rather than to this 26px button: a
+   note wider than the button would grow leftwards out of the card and be cut by
+   the body's overflow-x:hidden. With the wrap static, the note's containing
+   block is .dsse-top-row, which is position:relative through .dsse-spot. */
+.dsse-propose-wrap{position:static;display:inline-flex;flex:0 0 auto}
 .dsse-top-propose{width:26px;height:26px;padding:0;display:inline-grid;place-items:center;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth,ease),color 160ms var(--dsse-ease-smooth,ease),border-color 160ms var(--dsse-ease-smooth,ease)}
 .dsse-top-propose svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .dsse-top-propose:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 10%,transparent);color:var(--dsw-alias-state-business-primary,#2f4bd8);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 32%,transparent)}
@@ -2112,6 +2233,44 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
 .dsse-archive-open:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
 .dsse-monitor[data-narrow="true"] .dsse-archive-label{display:none}
 .dsse-monitor[data-narrow="true"] .dsse-archive-open{padding:0 4px}
+/* 220px leaves 178px inside the header card. The queue button and the speed
+   badge are the two things a narrow column exists to show, so the two icon
+   buttons that act on the panel itself step aside at this width. */
+.dsse-monitor[data-narrow="true"] .dsse-propose-wrap,.dsse-monitor[data-narrow="true"] .dsse-settings-open{display:none}
+
+/* ---- error banner with its retry ---- */
+.dsse-err-row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.dsse-err-row .dsse-err{flex:1 1 auto;min-width:0}
+.dsse-error-retry{flex:0 0 auto;height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.12));border-radius:7px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:max(.82em,11px);cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),border-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-error-retry:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-error-retry:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
+
+/* ---- cards region: one flex column, weights from data ---- */
+.dsse-cards-region{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+/* A card in the region is a flex column of its own: the header keeps its height,
+   the list takes what the weights gave the card and scrolls inside it. The three
+   weights come from the card's own descriptor as inline custom properties, so
+   there is exactly one source of truth for them (and a unit test can read it). */
+.dsse-cards-region > .dsse-card{display:flex;flex-direction:column;flex:var(--dsse-grow,0) 1 auto;min-height:var(--dsse-floor,29px);max-height:var(--dsse-cap,none)}
+.dsse-cards-region > .dsse-card > .dsse-card-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+/* The empty placeholder is a title row and nothing else: no body, no divider.
+   Its height comes from the header alone, so nothing may cut the header: the
+   card neither shrinks below its content nor carries a cap, and the header
+   fills the card and centres its contents. A header that carries a button
+   (the skills card's 归档 entry) therefore stays fully visible at 29px. */
+.dsse-cards-region > .dsse-card[data-density="empty"]{flex:0 0 auto;max-height:none}
+.dsse-cards-region > .dsse-card[data-density="empty"] > .dsse-card-head{flex:1 1 auto;box-sizing:border-box;min-height:27px;padding:3px 10px;align-items:center;border-bottom:0}
+.dsse-cards-region > .dsse-card[data-density="empty"] .dsse-archive-open{height:20px}
+.dsse-cards-region > .dsse-card[data-density="empty"] > .dsse-card-body{display:none}
+/* The region is an ancestor of the activity popover, which is position:fixed
+   with no portal, so nothing here may ever become its containing block. The
+   column's entrance animation is the one rule that would have: it is taken off
+   the region and handed to the cards inside it, which are the popover's
+   siblings rather than its ancestors. */
+.dsse-rail[data-enter="true"] > .dsse-cards-region{animation:none}
+.dsse-rail[data-enter="true"] > .dsse-cards-region > .dsse-card{animation:dsse-card-enter 280ms var(--dsse-ease-out,ease-out) both}
+.dsse-rail[data-enter="true"] > .dsse-cards-region > .dsse-card:nth-child(2){animation-delay:45ms}
+.dsse-rail[data-enter="true"] > .dsse-cards-region > .dsse-card:nth-child(3){animation-delay:90ms}
 
 .dsse-arch-dialog{width:min(560px,calc(100vw - 32px));max-height:min(520px,calc(100vh - 32px))}
 .dsse-arch{display:flex;flex-direction:column;gap:10px;min-height:0;overflow-y:auto;padding:12px 14px}
@@ -5425,7 +5584,29 @@ function openQuickUrl(value) {
         if (userScrolled.current === false) box.scrollTop = box.scrollHeight
       }, [stream])
 
-      if (enabled === false || model.items.length === 0) return null
+      // The setting still wins outright: a reader who turned this card off gets
+      // no card and no `/activity` request, whatever the data says.
+      if (enabled === false) return null
+
+      // Nothing to show is not the same as nothing to say. The card stays as a
+      // title row so the column keeps its shape and the reader keeps their
+      // bearings; the body and its divider are simply not drawn.
+      if (model.items.length === 0) {
+        return jsxs('section', {
+          className: 'dsse-card dsse-spot dsse-act-card',
+          'aria-label': '代理与任务',
+          'data-density': 'empty',
+          'data-badge': 'false',
+          style: cardStyle(cardWeights(CORE_CARDS.activity, 'empty', false)),
+          children: jsxs('header', {
+            className: 'dsse-card-head',
+            children: [
+              jsx('h3', { className: 'dsse-card-title', children: '代理与任务' }, 'title'),
+              jsx('span', { className: 'dsse-card-meta', children: '0' }, 'meta'),
+            ],
+          }),
+        })
+      }
 
       const now = Date.now()
       const active = model.items.filter(activityLive).sort((a, b) => a.startedAt - b.startedAt)
@@ -5653,6 +5834,10 @@ function openQuickUrl(value) {
         ref: cardRef,
         className: 'dsse-card dsse-spot dsse-act-card',
         'aria-label': '代理与任务',
+        'data-density': activityDensity(model.items),
+        'data-expanded': total > 4 && expanded === true ? 'true' : undefined,
+        'data-badge': 'false',
+        style: cardStyle(cardWeights(CORE_CARDS.activity, activityDensity(model.items), total > 4 && expanded === true)),
         children: [
           jsxs('header', {
             className: 'dsse-card-head',
@@ -8235,11 +8420,11 @@ function openQuickUrl(value) {
      */
     function candidateErrorLabel(code, error) {
       const known = {
-        'not-found': '候选已不存在，刷新后重试',
+        'not-found': '候选已不存在，重新打开候选列表后重试',
         stale: '候选已过期，只能忽略',
         locked: '技能已被锁定，禁止自动改写',
         'patch-mismatch': '技能文件已变化，补丁无法套用',
-        conflict: '写入冲突，刷新后重试',
+        conflict: '写入冲突，重新打开候选列表后重试',
         refused: '服务端拒绝了这次写入',
         'write-failed': '写入技能文件失败',
       }
@@ -8552,6 +8737,12 @@ function openQuickUrl(value) {
       return jsxs('section', {
         className: 'dsse-card dsse-spot',
         'data-clickable': interactive === true ? 'true' : 'false',
+        // The layout weights, written by the caller from `CORE_CARDS`. The
+        // stylesheet reads them as custom properties, so the table stays the one
+        // source of truth for how tall a card may get.
+        'data-density': props.density,
+        'data-expanded': props.expandedByHand === true ? 'true' : undefined,
+        style: props.cardStyle,
         // Whether the expand button is on screen. The attribute is what the tests
         // read; the button itself is mounted and unmounted with `expandHint` above.
         // Showing it costs no layout — it is positioned against the card, not placed
@@ -8599,7 +8790,11 @@ function openQuickUrl(value) {
               props.headAction ?? null,
             ],
           }),
-          jsx('div', { className: 'dsse-card-body', 'data-flush': props.flush === true ? 'true' : undefined, children: props.children }),
+          // An empty core card is a title row and nothing else: no body node at
+          // all, so there is no empty band and no divider under the title.
+          props.density === 'empty'
+            ? null
+            : jsx('div', { className: 'dsse-card-body', 'data-flush': props.flush === true ? 'true' : undefined, children: props.children }),
           // A round button centred on the card's bottom edge, showing a chevron that
           // points down when there is more to read and up once the card is open.
           //
@@ -9637,7 +9832,6 @@ function openQuickUrl(value) {
       const [archiveOpen, setArchiveOpen] = React.useState(false)
       const [, bumpSkillMeta] = React.useState(0)
       const [pendingTopCard, setPendingTopCard] = React.useState(undefined)
-      const [refreshSpin, setRefreshSpin] = React.useState(false)
       const [entered, setEntered] = React.useState(false)
       const [settingsOpen, setSettingsOpen] = React.useState(false)
       const [settingsEpoch, setSettingsEpoch] = React.useState(0)
@@ -9651,7 +9845,6 @@ function openQuickUrl(value) {
       const statusTimer = React.useRef(null)
       const shakeTimer = React.useRef(null)
       const resetTimer = React.useRef(null)
-      const refreshTimer = React.useRef(null)
       const gitSpinTimer = React.useRef(null)
       const enterTimer = React.useRef(null)
       const enteredForRef = React.useRef('')
@@ -9938,7 +10131,6 @@ function openQuickUrl(value) {
         panelRefreshWanted.current = false
         setSkillsOpen(false)
         setPendingTopCard(undefined)
-        setRefreshSpin(false)
         setGitSpin(false)
         if (gitSpinTimer.current !== null) {
           clearTimeout(gitSpinTimer.current)
@@ -9946,10 +10138,6 @@ function openQuickUrl(value) {
         }
         setEntered(false)
         enteredForRef.current = ''
-        if (refreshTimer.current !== null) {
-          clearTimeout(refreshTimer.current)
-          refreshTimer.current = null
-        }
         if (enterTimer.current !== null) {
           clearTimeout(enterTimer.current)
           enterTimer.current = null
@@ -9972,10 +10160,6 @@ function openQuickUrl(value) {
       }, [state.status, state.data, state.sessionId, sessionId])
 
       React.useEffect(() => () => {
-        if (refreshTimer.current !== null) {
-          clearTimeout(refreshTimer.current)
-          refreshTimer.current = null
-        }
         if (enterTimer.current !== null) {
           clearTimeout(enterTimer.current)
           enterTimer.current = null
@@ -11113,394 +11297,32 @@ function openQuickUrl(value) {
       const quickFolded = quickRows > 1 && quickExpanded === false
       const recapFoldable = showTurn === true && turnExpandable === true
       const recapFolded = recapFoldable === true && expanded !== true
-      const showActivity = activity.length > 0
-      // Only when something was delivered. A card whose header says `0 个文件` is
-      // a card about the files it is not showing, and the reader's question is what
-      // the turn handed them. A session that delivered nothing shows nothing, which
-      // is the same rule the other cards follow.
-      const showFiles = delivered.length > 0
       const pendingCandidates = Number.isFinite(data?.pendingCandidates) ? data.pendingCandidates : 0
-      // Pending candidates count as content too. The header button is the panel's
-      // only route to the review dialog, so hiding it while the queue holds work
-      // would leave those decisions reachable only through the slash command.
-      // The shortcut card counts as content on its own: an empty session with a
-      // saved shortcut has something to offer, and the card is the only place it
-      // can be offered.
-      const hasAnyCard = showTurn || showActivity || showFiles || pendingCandidates > 0 || topCard === "quick" || topCard === "git"
-      // The activity card is not part of `hasAnyCard`: it is self-hiding, and
-      // the rail must still mount it in a session whose *other* cards are all
-      // empty. A background job started before the first reply finishes is
-      // exactly the moment this card is most useful, and the other cards have
-      // nothing to say then.
+      // The activity card is mounted whatever the other cards hold: a background
+      // job started before the first reply finishes is exactly the moment it is
+      // most useful. Its own setting still decides whether it draws at all.
       const activityCard = jsx(ActivityCard, {
         key: 'activity',
         sessionId: liveSessionId() || bridge.sessionId,
         enabled: config !== undefined && config?.showActivityCard !== false,
       })
 
-      // Nothing to show and nothing wrong: draw a single line saying so while the
-      // answer is still on its way, and nothing at all once it has arrived and the
-      // session genuinely produced nothing.
-      //
-      // This is narrower than the "loading counts as content" rule that was removed
-      // earlier. That one drew a whole column of empty cards around a "reading…"
-      // line, and the column then vanished a moment later — the flash that reads as
-      // a glitch. One line, in a rail that would otherwise be blank, has nothing to
-      // flash away from: opening the panel on a session that has not answered yet
-      // currently shows a stranger nothing at all, and the difference between "still
-      // reading" and "this conversation has done nothing" is worth one line.
-      const stillLoading = data === undefined
-      if (hasAnyCard === false && error === '') {
-        return stillLoading === false
-          ? jsxs('div', {
-              className: 'dsse-rail',
-              'data-dsse-rail': '1',
-              ...railBox,
-              children: [activityCard, settings],
-            })
-          : jsxs('div', {
-              className: 'dsse-rail',
-              'data-dsse-rail': '1',
-              ...railBox,
-              children: [
-                jsx('p', { className: 'dsse-loading', role: 'status', children: '正在加载…' }),
-                activityCard,
-                quickDialog,
-                settings,
-              ],
-            })
-      }
-
-      return jsxs('div', {
-        className: 'dsse-rail',
-        'data-dsse-rail': '1',
-        'data-enter': entered === true ? 'true' : 'false',
-        ...railBox,
-        children: [
-          // The header and the list share one scroll container, and the header
-          // is that container's first child, stuck to the top. One scroller
-          // instead of two keeps a single scrollbar and lets the header's own
-          // surface cover the cards sliding beneath it; putting the list in a
-          // scroller of its own would draw a clip edge right under the header
-          // and read as a seam.
-          jsx('div', {
-            className: 'dsse-col-top',
-            children: jsxs('div', {
-              className: 'dsse-col-card dsse-spot',
-              onPointerMove: trackSpotlight,
-              children: [
-          jsxs('div', {
-            className: 'dsse-top-row',
-            children: [
-              // Reading order runs from what you look at to what you press: the
-              // queue is the thing the panel exists to report, so it goes first
-              // and takes the left edge where the eye lands. The three controls
-              // sit together on the right (speed, refresh, settings) because they
-              // are all "how am I doing" / "act on the panel", and separating them
-              // by the counter would put a number between two buttons a person
-              // aims at.
-              jsx(Checklist, {
-                sessionId,
-                // Quiet (no loading state, the panel is on screen) but not
-                // droppable: the approval has already returned, so an answer in
-                // flight predates it.
-                onDecided: () => load(true, true),
-                children: jsxs('button', {
-                  className: 'dsse-queue',
-                  type: 'button',
-                  'data-pending': pendingCandidates > 0 ? 'true' : 'false',
-                  'aria-label': '建议 技能候选',
-                  title: '技能候选',
-                  children: [
-                    jsx('span', { children: '建议' }),
-                    jsx('span', { className: 'dsse-count', children: String(data?.pendingCandidates ?? 0) }),
-                  ],
-                }),
-              }),
-              // "Turn what just happened into a skill", on the panel's own
-              // behalf. The route only queues a hint for the model -- a button
-              // that filed a candidate itself would produce an empty skill -- so
-              // the answer is reported inline and never blocks.
-              jsx(ProposeButton, { sessionId: liveSessionId() || bridge.sessionId }),
-              // The stretch between the queue and the controls is the only place
-              // a width-varying number can appear without moving anything a person
-              // aims at.
-              // Off is off at the source: unmounting the badge takes its timers
-              // and its long poll with it, so `/speed` stops receiving requests
-              // instead of receiving answers nobody draws.
-              config?.showSpeedBadge === false ? null : jsx(SpeedBadge, { sessionId }),
-              jsx('button', {
-                className: 'dsse-icon-btn dsse-refresh',
-                type: 'button',
-                'data-spinning': refreshSpin === true ? 'true' : 'false',
-                'aria-label': '刷新面板',
-                title: '刷新面板',
-                onClick: () => {
-                  setRefreshSpin(true)
-                  if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
-                  refreshTimer.current = setTimeout(() => {
-                    refreshTimer.current = null
-                    setRefreshSpin(false)
-                  }, 520)
-                  // The panel button refreshes the whole view, and the Git card is
-                  // part of it while its segment is selected. Without this the
-                  // button would spin and leave that card showing a status from up
-                  // to fifteen seconds ago.
-                  if (topCard === 'git') setGitRefresh((count) => count + 1)
-                  load(false, true)
-                },
-                children: jsx(Icon, { name: 'refresh' }),
-              }),
-              jsx('button', {
-                className: 'dsse-icon-btn dsse-settings-open',
-                type: 'button',
-                'aria-label': '面板设置',
-                title: '面板设置',
-                onClick: () => {
-                  setSettingsEpoch((current) => current + 1)
-                  setSettingsOpen(true)
-                  setResetConfirm(false)
-                  // The panel may have changed `topCard` or the dragged width
-                  // since the dialog last opened; read before drawing it.
-                  void refreshConfigAndModels()
-                },
-                children: jsx(Icon, { name: 'settings' }),
-              }),
-            ],
-          }),
-              jsxs('div', {
-                className: 'dsse-top-switch',
-                children: [
-                  // Three cards, one slot, and a compact segment control built
-                  // for this row rather than the dialog's `.dsse-seg-3`: that one
-                  // is 162px wide, which alone exceeds the 178px a 220px column
-                  // has left inside this card once padding and borders are paid.
-                  jsxs('div', {
-                    className: 'dsse-top-seg',
-                    'data-index': topCard === 'git' ? '2' : (topCard === 'quick' ? '1' : '0'),
-                    role: 'group',
-                    'aria-label': '顶部卡片模式',
-                    children: [
-                      jsx('span', { className: 'dsse-seg-thumb', 'aria-hidden': 'true' }),
-                      jsx('button', {
-                        type: 'button',
-                        'data-top': 'recap',
-                        'aria-pressed': topCard === 'recap' ? 'true' : 'false',
-                        onClick: () => { if (topCard !== 'recap') saveConfig({ topCard: 'recap' }) },
-                        children: '总结',
-                      }),
-                      jsx('button', {
-                        type: 'button',
-                        'data-top': 'quick',
-                        'aria-pressed': topCard === 'quick' ? 'true' : 'false',
-                        onClick: () => { if (topCard !== 'quick') saveConfig({ topCard: 'quick' }) },
-                        children: '快捷',
-                      }),
-                      jsx('button', {
-                        type: 'button',
-                        'data-top': 'git',
-                        'aria-pressed': topCard === 'git' ? 'true' : 'false',
-                        onClick: () => { if (topCard !== 'git') saveConfig({ topCard: 'git' }) },
-                        children: 'Git',
-                      }),
-                    ],
-                  }),
-                  jsxs('div', {
-                    className: 'dsse-top-actions',
-                    children: topCard === 'quick'
-                      ? [
-                          quickFilled > 0
-                            ? jsx('span', {
-                                className: 'dsse-qa-count',
-                                'data-count': '1',
-                                title: `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                                'aria-label': `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                                children: `${quickFilled}/${QUICK_SLOTS}`,
-                              }, 'count')
-                            : null,
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-edit',
-                            'data-edittoggle': '1',
-                            'aria-pressed': quickEditing === true ? 'true' : 'false',
-                            title: quickEditing === true ? '完成编辑' : '编辑快捷方式',
-                            'aria-label': quickEditing === true ? '完成编辑' : '编辑快捷方式',
-                            onClick: () => setQuickEditing((prior) => prior !== true),
-                            children: jsx('svg', {
-                              className: 'dsse-icon',
-                              viewBox: '0 0 24 24',
-                              'aria-hidden': 'true',
-                              children: [
-                                jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }),
-                                jsx('path', { d: 'M13.5 6.5l4 4' }),
-                              ],
-                            }),
-                          }, 'edit'),
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-expand',
-                            'aria-expanded': quickExpanded === true ? 'true' : 'false',
-                            'data-foldable': quickFoldable === true ? 'true' : 'false',
-                            'data-sweep': quickFolded === true ? 'true' : 'false',
-                            title: quickExpanded === true ? '收起快捷方式' : '展开全部快捷方式',
-                            'aria-label': quickExpanded === true ? '收起快捷操作' : '展开快捷操作',
-                            onClick: () => setQuickExpanded((prior) => prior !== true),
-                            children: jsx(Icon, { name: 'chevron', up: quickExpanded === true }),
-                          }, 'expand'),
-                        ]
-                      : topCard === 'git'
-                      ? [
-                          // Refresh asks for a forced read (`refresh=1`), which
-                          // skips the server's two-second cache but not its
-                          // failure cooldown: a person pressing refresh in a
-                          // broken workspace is the caller most likely to press
-                          // it again and again.
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-git-refresh',
-                            'data-spinning': gitSpin === true ? 'true' : 'false',
-                            title: '刷新 Git 工作区状态',
-                            'aria-label': '刷新 Git 状态',
-                            onClick: () => {
-                              // Same 520 ms pulse as the panel's refresh button: the
-                              // answer usually arrives from a warm cache, so the
-                              // spin is the only acknowledgement a click gets.
-                              setGitSpin(true)
-                              if (gitSpinTimer.current !== null) clearTimeout(gitSpinTimer.current)
-                              gitSpinTimer.current = setTimeout(() => {
-                                gitSpinTimer.current = null
-                                setGitSpin(false)
-                              }, 520)
-                              setGitRefresh((count) => count + 1)
-                            },
-                            children: jsx(Icon, { name: 'refresh' }),
-                          }, 'refresh'),
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-expand dsse-git-expand',
-                            'aria-expanded': gitExpanded === true ? 'true' : 'false',
-                            'data-foldable': gitHasDetails === true ? 'true' : 'false',
-                            'data-sweep': gitHasDetails === true && gitExpanded !== true ? 'true' : 'false',
-                            title: gitExpanded === true ? '收起变更清单' : '展开变更与提交',
-                            'aria-label': gitExpanded === true ? '收起变更清单' : '展开变更与提交',
-                            onClick: () => setGitExpanded((prior) => prior !== true),
-                            children: jsx(Icon, { name: 'chevron', up: gitExpanded === true }),
-                          }, 'expand'),
-                        ]
-                      : [
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-expand dsse-recap-expand',
-                            'aria-expanded': expanded === true ? 'true' : 'false',
-                            'data-foldable': recapFoldable === true ? 'true' : 'false',
-                            'data-sweep': recapFolded === true ? 'true' : 'false',
-                            title: expanded === true ? '点击收起全文' : '点击展开全文',
-                            'aria-label': expanded === true ? '点击收起全文' : '点击展开全文',
-                            onClick: () => setPinnedTurn(turnPinned === true ? '' : turnId),
-                            children: jsx(Icon, { name: 'chevron', up: expanded === true }),
-                          }, 'expand'),
-                        ],
-                  }),
-                ],
-              }),
-              error === '' ? null : jsx('p', { className: 'dsse-err', role: 'alert', children: error }),
-              // The previous turn, written into the header rather than drawn as a
-              // card of its own. The card used to lead the list, which meant the
-              // thing you read first scrolled away first. In the header it stays
-              // put, and the list below it is only what changed since.
-              topCard === "quick"
-                ? jsx('div', {
-                    className: 'dsse-morph',
-                    children: jsx(QuickCard, {
-                      key: `quick:${liveSessionId() || bridge.sessionId}`,
-                      model: quickModel,
-                      sessionId: liveSessionId() || bridge.sessionId,
-                      projectKey: quickModel.projectKey,
-                      expanded: quickExpanded,
-                      editing: quickEditing,
-                      onExpandedChange: setQuickExpanded,
-                      onRows: setQuickRows,
-                      onWrite: quickWrite,
-                      onPropose: propose,
-                      onEdit: (item) => setQuickEdit(item === undefined ? {} : item),
-                    }),
-                  }, 'quick')
-                : topCard === "git"
-                ? jsx('div', {
-                    className: 'dsse-morph',
-                    // Mounted here and nowhere else, which is the whole cost
-                    // model: leaving this segment unmounts the card, and
-                    // unmounting aborts its request and clears its timer. A
-                    // person on the summary or the shortcuts pays nothing --
-                    // not even a cheaper poll.
-                    children: jsx(GitTopCard, {
-                      sessionId: liveSessionId() || bridge.sessionId,
-                      expanded: gitExpanded,
-                      refresh: gitRefresh,
-                      pulse: gitPulse,
-                      onDetails: setGitHasDetails,
-                      // A write changed the checkout the card is describing. The
-                      // fallback poll would catch it in fifteen seconds; the person
-                      // who just committed is looking at it now.
-                      onChanged: () => setGitRefresh((value) => value + 1),
-                    }),
-                  }, 'git')
-                : showTurn === false
-                ? null
-                : jsx('div', {
-                    className: 'dsse-morph',
-                    children: jsx(Recap, {
-                      ago: summaryAgo,
-                      detail: summaryReason.detail,
-                      expanded,
-                      clickable: turnExpandable,
-                      hint: turnHinted === true ? (expanded === true ? '点击收起全文' : '点击展开全文') : undefined,
-                      // Only dated when dated. The stamp is the tooltip on the
-                      // relative time, so it is meaningless without one.
-                      stamp: summaryAgo === '' ? undefined : `摘要生成于 ${new Date(summary.at).toLocaleString()}`,
-                      text: summaryText,
-                      onMouseEnter: () => setHoverTurn(turnId),
-                      onMouseLeave: () => setHoverTurn(""),
-                      onClick: () => setPinnedTurn(turnPinned === true ? "" : turnId),
-                      onClipped: (hidden) => {
-                        setClippedTurn(hidden === true ? turnId : "")
-                      },
-                    }),
-                  }, 'recap'),
-            ],
-          }),
-          }),
-          // The activity card leads the list, directly under the sticky top
-          // card: it is the one card about *right now*, and a running thing
-          // should not be below two cards about what already happened.
-          activityCard,
-          skillOpen === null
-            ? null
-            : jsx(SkillPopover, {
-                key: `skill:${skillOpen.name}`,
-                name: skillOpen.name,
-                sessionId: liveSessionId() || bridge.sessionId,
-                anchor: skillOpen.anchor,
-                onClose: () => setSkillOpen(null),
-                onChanged: () => bumpSkillMeta((value) => value + 1),
-              }),
-          archiveOpen === false
-            ? null
-            : jsx(ArchiveDialog, {
-                key: 'archive',
-                sessionId: liveSessionId() || bridge.sessionId,
-                onClose: () => setArchiveOpen(false),
-                onChanged: () => bumpSkillMeta((value) => value + 1),
-              }),
-          showActivity === false
-            ? null
-            : (() => {
+      // The skills card. It is drawn even with nothing to show: an empty core
+      // card is a title row, not a hole in the column.
+      const skillsCard = (() => {
                 const skillsFoldable = activity.length > SKILLS_FOLD_COUNT
                 const skillsExpanded = skillsOpen === true || skillsFoldable === false
+                const skillsDensityValue = skillsDensity(activity)
+                // Only a fold the reader opened by hand outranks the data; a list
+                // that simply fits is not an expansion.
+                const skillsManual = skillsFoldable === true && skillsOpen === true
                 return jsxs(Card, {
                   title: '技能与 MCP',
-                  meta: `${skills.length} 技能 · ${mcp.length} 服务`,
+                  meta: activity.length > 0 ? `${skills.length} 技能 · ${mcp.length} 服务` : '0',
                   flush: true,
+                  density: skillsDensityValue,
+                  expandedByHand: skillsManual,
+                  cardStyle: cardStyle(cardWeights(CORE_CARDS.skills, skillsDensityValue, skillsManual)),
                   headAction: jsxs('span', {
                     className: 'dsse-card-actions',
                     children: [
@@ -11588,12 +11410,20 @@ function openQuickUrl(value) {
                     }),
                   ],
                 })
-              })(),
-          showFiles === false
-            ? null
-            : jsxs(Card, {
+      })()
+
+      // The files card, second in the region: this turn's new files outrank the
+      // pills but never the thing that is running right now.
+      const filesDensityValue = filesDensity(delivered, fresh)
+      // `filesOpen` is the reader's own choice. The card also opens by itself when
+      // everything it holds has been deleted, and that is not an expansion.
+      const filesManual = filesOpen === true
+      const filesCard = jsxs(Card, {
                 title: '产出文件',
                 flush: true,
+                density: filesDensityValue,
+                expandedByHand: filesManual,
+                cardStyle: cardStyle(cardWeights(CORE_CARDS.files, filesDensityValue, filesManual)),
                 // Two numbers and a quieter pair, in the header where they cannot be
                 // scrolled out of view — that was the whole of DEF-51.
                 //
@@ -11605,18 +11435,18 @@ function openQuickUrl(value) {
                 // how many rows are folded. A reader who wants the whole list opens
                 // the card, which is one gesture and no arithmetic.
                 //
-                // The number is omitted rather than written as `0 个文件` when
-                // nothing was delivered -- a card with no subject to count is not
-                // drawn at all (see `showFiles`), so this is the shape of a card
-                // whose rows are all struck through, not of an empty one.
-                head: jsxs('div', {
-                  className: 'dsse-head-stats',
-                  children: [
-                    delivered.length > 0
-                      ? jsxs('span', { className: 'dsse-head-stat', children: [jsx('b', { children: String(delivered.length) }), jsx('span', { children: '个文件' })] })
-                      : null,
-                  ].filter(Boolean),
-                }),
+                // With nothing delivered the head says `0` and the card keeps its
+                // title row; with rows that are all struck through it still counts
+                // them, because a document that was delivered and then deleted is
+                // still something this turn handed over.
+                head: delivered.length === 0
+                  ? jsx('span', { className: 'dsse-card-meta', children: '0' }, 'empty-count')
+                  : jsxs('div', {
+                      className: 'dsse-head-stats',
+                      children: [
+                        jsxs('span', { className: 'dsse-head-stat', children: [jsx('b', { children: String(delivered.length) }), jsx('span', { children: '个文件' })] }),
+                      ],
+                    }),
                 // The fold's control is the same round badge the 上一轮 card uses,
                 // in the same place and the same size — two cards in one column
                 // should not teach the reader two shapes for one gesture. It has to
@@ -11827,6 +11657,337 @@ function openQuickUrl(value) {
                     }, group.key)),
                   }),
                 ],
+      })
+
+
+      // There is no "nothing to show" branch any more: the three core cards are
+      // always drawn, so an empty column is a header and three title rows — the
+      // shape a reader learns once, and the one the card heads keep their actions
+      // in. The only thing still worth saying out loud is that the first answer
+      // has not arrived yet.
+      const stillLoading = data === undefined
+
+      return jsxs('div', {
+        className: 'dsse-rail',
+        'data-dsse-rail': '1',
+        'data-enter': entered === true ? 'true' : 'false',
+        ...railBox,
+        children: [
+          // The header and the list share one scroll container, and the header
+          // is that container's first child, stuck to the top. One scroller
+          // instead of two keeps a single scrollbar and lets the header's own
+          // surface cover the cards sliding beneath it; putting the list in a
+          // scroller of its own would draw a clip edge right under the header
+          // and read as a seam.
+          jsx('div', {
+            className: 'dsse-col-top',
+            children: jsxs('div', {
+              className: 'dsse-col-card dsse-spot',
+              onPointerMove: trackSpotlight,
+              children: [
+          jsxs('div', {
+            className: 'dsse-top-row',
+            children: [
+              // Reading order runs from what you look at to what you press: the
+              // queue is the thing the panel exists to report, so it goes first
+              // and takes the left edge where the eye lands. The two controls
+              // sit together on the right (speed, settings) because they are
+              // both "how am I doing" / "act on the panel", and separating them
+              // by the counter would put a number between two buttons a person
+              // aims at.
+              jsx(Checklist, {
+                sessionId,
+                // Quiet (no loading state, the panel is on screen) but not
+                // droppable: the approval has already returned, so an answer in
+                // flight predates it.
+                onDecided: () => load(true, true),
+                children: jsxs('button', {
+                  className: 'dsse-queue',
+                  type: 'button',
+                  'data-pending': pendingCandidates > 0 ? 'true' : 'false',
+                  'aria-label': '建议 技能候选',
+                  title: '技能候选',
+                  children: [
+                    jsx('span', { children: '建议' }),
+                    jsx('span', { className: 'dsse-count', children: String(data?.pendingCandidates ?? 0) }),
+                  ],
+                }),
+              }),
+              // "Turn what just happened into a skill", on the panel's own
+              // behalf. The route only queues a hint for the model -- a button
+              // that filed a candidate itself would produce an empty skill -- so
+              // the answer is reported inline and never blocks.
+              jsx(ProposeButton, { sessionId: liveSessionId() || bridge.sessionId }),
+              // The stretch between the queue and the controls is the only place
+              // a width-varying number can appear without moving anything a person
+              // aims at.
+              // Off is off at the source: unmounting the badge takes its timers
+              // and its long poll with it, so `/speed` stops receiving requests
+              // instead of receiving answers nobody draws.
+              config?.showSpeedBadge === false ? null : jsx(SpeedBadge, { sessionId }),
+              jsx('button', {
+                className: 'dsse-icon-btn dsse-settings-open',
+                type: 'button',
+                'aria-label': '面板设置',
+                title: '面板设置',
+                onClick: () => {
+                  setSettingsEpoch((current) => current + 1)
+                  setSettingsOpen(true)
+                  setResetConfirm(false)
+                  // The panel may have changed `topCard` or the dragged width
+                  // since the dialog last opened; read before drawing it.
+                  void refreshConfigAndModels()
+                },
+                children: jsx(Icon, { name: 'settings' }),
+              }),
+            ],
+          }),
+              jsxs('div', {
+                className: 'dsse-top-switch',
+                children: [
+                  // Three cards, one slot, and a compact segment control built
+                  // for this row rather than the dialog's `.dsse-seg-3`: that one
+                  // is 162px wide, which alone exceeds the 178px a 220px column
+                  // has left inside this card once padding and borders are paid.
+                  jsxs('div', {
+                    className: 'dsse-top-seg',
+                    'data-index': topCard === 'git' ? '2' : (topCard === 'quick' ? '1' : '0'),
+                    role: 'group',
+                    'aria-label': '顶部卡片模式',
+                    children: [
+                      jsx('span', { className: 'dsse-seg-thumb', 'aria-hidden': 'true' }),
+                      jsx('button', {
+                        type: 'button',
+                        'data-top': 'recap',
+                        'aria-pressed': topCard === 'recap' ? 'true' : 'false',
+                        onClick: () => { if (topCard !== 'recap') saveConfig({ topCard: 'recap' }) },
+                        children: '总结',
+                      }),
+                      jsx('button', {
+                        type: 'button',
+                        'data-top': 'quick',
+                        'aria-pressed': topCard === 'quick' ? 'true' : 'false',
+                        onClick: () => { if (topCard !== 'quick') saveConfig({ topCard: 'quick' }) },
+                        children: '快捷',
+                      }),
+                      jsx('button', {
+                        type: 'button',
+                        'data-top': 'git',
+                        'aria-pressed': topCard === 'git' ? 'true' : 'false',
+                        onClick: () => { if (topCard !== 'git') saveConfig({ topCard: 'git' }) },
+                        children: 'Git',
+                      }),
+                    ],
+                  }),
+                  jsxs('div', {
+                    className: 'dsse-top-actions',
+                    children: topCard === 'quick'
+                      ? [
+                          quickFilled > 0
+                            ? jsx('span', {
+                                className: 'dsse-qa-count',
+                                'data-count': '1',
+                                title: `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+                                'aria-label': `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+                                children: `${quickFilled}/${QUICK_SLOTS}`,
+                              }, 'count')
+                            : null,
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-edit',
+                            'data-edittoggle': '1',
+                            'aria-pressed': quickEditing === true ? 'true' : 'false',
+                            title: quickEditing === true ? '完成编辑' : '编辑快捷方式',
+                            'aria-label': quickEditing === true ? '完成编辑' : '编辑快捷方式',
+                            onClick: () => setQuickEditing((prior) => prior !== true),
+                            children: jsx('svg', {
+                              className: 'dsse-icon',
+                              viewBox: '0 0 24 24',
+                              'aria-hidden': 'true',
+                              children: [
+                                jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }),
+                                jsx('path', { d: 'M13.5 6.5l4 4' }),
+                              ],
+                            }),
+                          }, 'edit'),
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-expand',
+                            'aria-expanded': quickExpanded === true ? 'true' : 'false',
+                            'data-foldable': quickFoldable === true ? 'true' : 'false',
+                            'data-sweep': quickFolded === true ? 'true' : 'false',
+                            title: quickExpanded === true ? '收起快捷方式' : '展开全部快捷方式',
+                            'aria-label': quickExpanded === true ? '收起快捷操作' : '展开快捷操作',
+                            onClick: () => setQuickExpanded((prior) => prior !== true),
+                            children: jsx(Icon, { name: 'chevron', up: quickExpanded === true }),
+                          }, 'expand'),
+                        ]
+                      : topCard === 'git'
+                      ? [
+                          // Refresh asks for a forced read (`refresh=1`), which
+                          // skips the server's two-second cache but not its
+                          // failure cooldown: a person pressing refresh in a
+                          // broken workspace is the caller most likely to press
+                          // it again and again.
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-git-refresh',
+                            'data-spinning': gitSpin === true ? 'true' : 'false',
+                            title: '刷新 Git 工作区状态',
+                            'aria-label': '刷新 Git 状态',
+                            onClick: () => {
+                              // Same 520 ms pulse as the panel's refresh button: the
+                              // answer usually arrives from a warm cache, so the
+                              // spin is the only acknowledgement a click gets.
+                              setGitSpin(true)
+                              if (gitSpinTimer.current !== null) clearTimeout(gitSpinTimer.current)
+                              gitSpinTimer.current = setTimeout(() => {
+                                gitSpinTimer.current = null
+                                setGitSpin(false)
+                              }, 520)
+                              setGitRefresh((count) => count + 1)
+                            },
+                            children: jsx(Icon, { name: 'refresh' }),
+                          }, 'refresh'),
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-expand dsse-git-expand',
+                            'aria-expanded': gitExpanded === true ? 'true' : 'false',
+                            'data-foldable': gitHasDetails === true ? 'true' : 'false',
+                            'data-sweep': gitHasDetails === true && gitExpanded !== true ? 'true' : 'false',
+                            title: gitExpanded === true ? '收起变更清单' : '展开变更与提交',
+                            'aria-label': gitExpanded === true ? '收起变更清单' : '展开变更与提交',
+                            onClick: () => setGitExpanded((prior) => prior !== true),
+                            children: jsx(Icon, { name: 'chevron', up: gitExpanded === true }),
+                          }, 'expand'),
+                        ]
+                      : [
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-expand dsse-recap-expand',
+                            'aria-expanded': expanded === true ? 'true' : 'false',
+                            'data-foldable': recapFoldable === true ? 'true' : 'false',
+                            'data-sweep': recapFolded === true ? 'true' : 'false',
+                            title: expanded === true ? '点击收起全文' : '点击展开全文',
+                            'aria-label': expanded === true ? '点击收起全文' : '点击展开全文',
+                            onClick: () => setPinnedTurn(turnPinned === true ? '' : turnId),
+                            children: jsx(Icon, { name: 'chevron', up: expanded === true }),
+                          }, 'expand'),
+                        ],
+                  }),
+                ],
+              }),
+              error === '' ? null : jsxs('div', {
+                className: 'dsse-err-row',
+                children: [
+                  jsx('p', { className: 'dsse-err', role: 'alert', children: error }, 'err'),
+                  // The header has no refresh button any more, so the one place
+                  // a reader can force the panel to ask again is where the panel
+                  // says something went wrong.
+                  jsx('button', {
+                    className: 'dsse-error-retry',
+                    type: 'button',
+                    onClick: () => { void load(false, true) },
+                    children: '重试',
+                  }, 'retry'),
+                ],
+              }, 'err-row'),
+              // The previous turn, written into the header rather than drawn as a
+              // card of its own. The card used to lead the list, which meant the
+              // thing you read first scrolled away first. In the header it stays
+              // put, and the list below it is only what changed since.
+              topCard === "quick"
+                ? jsx('div', {
+                    className: 'dsse-morph',
+                    children: jsx(QuickCard, {
+                      key: `quick:${liveSessionId() || bridge.sessionId}`,
+                      model: quickModel,
+                      sessionId: liveSessionId() || bridge.sessionId,
+                      projectKey: quickModel.projectKey,
+                      expanded: quickExpanded,
+                      editing: quickEditing,
+                      onExpandedChange: setQuickExpanded,
+                      onRows: setQuickRows,
+                      onWrite: quickWrite,
+                      onPropose: propose,
+                      onEdit: (item) => setQuickEdit(item === undefined ? {} : item),
+                    }),
+                  }, 'quick')
+                : topCard === "git"
+                ? jsx('div', {
+                    className: 'dsse-morph',
+                    // Mounted here and nowhere else, which is the whole cost
+                    // model: leaving this segment unmounts the card, and
+                    // unmounting aborts its request and clears its timer. A
+                    // person on the summary or the shortcuts pays nothing --
+                    // not even a cheaper poll.
+                    children: jsx(GitTopCard, {
+                      sessionId: liveSessionId() || bridge.sessionId,
+                      expanded: gitExpanded,
+                      refresh: gitRefresh,
+                      pulse: gitPulse,
+                      onDetails: setGitHasDetails,
+                      // A write changed the checkout the card is describing. The
+                      // fallback poll would catch it in fifteen seconds; the person
+                      // who just committed is looking at it now.
+                      onChanged: () => setGitRefresh((value) => value + 1),
+                    }),
+                  }, 'git')
+                : showTurn === false
+                ? null
+                : jsx('div', {
+                    className: 'dsse-morph',
+                    children: jsx(Recap, {
+                      ago: summaryAgo,
+                      detail: summaryReason.detail,
+                      expanded,
+                      clickable: turnExpandable,
+                      hint: turnHinted === true ? (expanded === true ? '点击收起全文' : '点击展开全文') : undefined,
+                      // Only dated when dated. The stamp is the tooltip on the
+                      // relative time, so it is meaningless without one.
+                      stamp: summaryAgo === '' ? undefined : `摘要生成于 ${new Date(summary.at).toLocaleString()}`,
+                      text: summaryText,
+                      onMouseEnter: () => setHoverTurn(turnId),
+                      onMouseLeave: () => setHoverTurn(""),
+                      onClick: () => setPinnedTurn(turnPinned === true ? "" : turnId),
+                      onClipped: (hidden) => {
+                        setClippedTurn(hidden === true ? turnId : "")
+                      },
+                    }),
+                  }, 'recap'),
+            ],
+          }),
+          }),
+          // One line while the first answer is still out. The cards below are
+          // already drawn at their empty size, so nothing jumps when it lands.
+          stillLoading === true && error === ''
+            ? jsx('p', { className: 'dsse-loading', role: 'status', children: '正在加载…' }, 'loading')
+            : null,
+          // The region holds the three core cards in priority order: what is
+          // running now, what this turn handed over, what is on offer. Every
+          // fixed layer — the skill popover, the archive dialog, the review and
+          // settings dialogs — stays outside it, so nothing in here can clip them.
+          jsx('div', {
+            className: 'dsse-cards-region',
+            children: [activityCard, filesCard, skillsCard],
+          }, 'cards-region'),
+          skillOpen === null
+            ? null
+            : jsx(SkillPopover, {
+                key: `skill:${skillOpen.name}`,
+                name: skillOpen.name,
+                sessionId: liveSessionId() || bridge.sessionId,
+                anchor: skillOpen.anchor,
+                onClose: () => setSkillOpen(null),
+                onChanged: () => bumpSkillMeta((value) => value + 1),
+              }),
+          archiveOpen === false
+            ? null
+            : jsx(ArchiveDialog, {
+                key: 'archive',
+                sessionId: liveSessionId() || bridge.sessionId,
+                onClose: () => setArchiveOpen(false),
+                onChanged: () => bumpSkillMeta((value) => value + 1),
               }),
           quickDialog,
           settings,
@@ -13830,6 +13991,16 @@ function openQuickUrl(value) {
 
     module.exports.apply = apply
     module.exports.inject = inject
+    // The layout table and the functions that derive a card's weights from it,
+    // so a test can assert the whole model without rendering a tree.
+    module.exports.panelLayout = {
+      CORE_CARDS,
+      activityDensity,
+      filesDensity,
+      skillsDensity,
+      cardWeights,
+      cardStyle,
+    }
     return module.exports
   },
 })

@@ -468,14 +468,6 @@ const mutations = [
   {
     file: client,
     suites: view,
-    label: 'the panel refresh leaves the git card stale',
-    from: "                  if (topCard === 'git') setGitRefresh((count) => count + 1)",
-    to: "                  if (false) setGitRefresh((count) => count + 1)",
-    why: 'the top-row button would spin and refresh everything except the card it is standing above',
-  },
-  {
-    file: client,
-    suites: view,
     label: 'the git refresh button never acknowledges the click',
     from: "                            'data-spinning': gitSpin === true ? 'true' : 'false',",
     to: "                            'data-spinning': 'false',",

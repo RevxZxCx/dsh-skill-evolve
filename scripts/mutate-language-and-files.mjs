@@ -726,8 +726,8 @@ const mutations = [
     file: client,
     label: 'the header goes back to counting only the files a person wrote',
     suites: ['test/client.test.mjs'],
-    from: "                      ? jsxs('span', { className: 'dsse-head-stat', children: [jsx('b', { children: String(delivered.length) }), jsx('span', { children: '个文件' })] })",
-    to: "                      ? jsxs('span', { className: 'dsse-head-stat', children: [jsx('b', { children: String(ordered.length) }), jsx('span', { children: '个文件' })] })",
+    from: "                        jsxs('span', { className: 'dsse-head-stat', children: [jsx('b', { children: String(delivered.length) }), jsx('span', { children: '个文件' })] }),",
+    to: "                        jsxs('span', { className: 'dsse-head-stat', children: [jsx('b', { children: String(ordered.length) }), jsx('span', { children: '个文件' })] }),",
     why: 'The old header counted people\'s files and named the generated ones beside it, which left two counts of two lists next to a badge naming a third. The header is supposed to answer one question: how much did this session produce.',
   },
   {
@@ -737,14 +737,6 @@ const mutations = [
     from: "                      'aria-label': filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,",
     to: "                      'aria-label': filesExpanded ? '收起文件' : `显示其余 ${ordered.length} 个`,",
     why: 'The badge exists to say how many rows are missing. Naming the total again makes it agree with the header and leave the reader to subtract, which is exactly the arithmetic a folded card is supposed to spare them.',
-  },
-  {
-    file: client,
-    label: 'the card refuses files without saying how many',
-    suites: ['test/client.test.mjs'],
-    from: "                      ? jsxs('span', { className: 'dsse-head-stat', children: [jsx('b', { children: String(delivered.length) }), jsx('span', { children: '个文件' })] })",
-    to: "                      ? jsxs('span', { className: 'dsse-head-stat', children: [jsx('b', { children: String(ordered.length) }), jsx('span', { children: '个文件' })] })",
-    why: 'A session with two written files draws two rows, not four. Assuming a full fold makes the badge claim four rows are hidden on a card that hides none, which is the "展开全部 1 个" bug wearing new words.',
   },
 
 
@@ -1071,14 +1063,6 @@ const mutations = [
     from: "'data-own': item.owned === true ? 'true' : 'false',",
     to: "'data-own': 'false',",
     why: "first-party skills should remain visually distinct in the compact pill flow",
-  },
-  {
-    file: client,
-    label: "refresh button omits spinning feedback flag",
-    suites: ['test/client.test.mjs'],
-    from: "'data-spinning': refreshSpin === true ? 'true' : 'false',",
-    to: "'data-spinning': 'false',",
-    why: "clicking refresh should trigger immediate spin visual feedback",
   },
   {
     file: client,
@@ -1797,11 +1781,11 @@ const mutations = [
   },
   {
     file: client,
-    label: 'a session that delivered nothing still draws a card',
+    label: 'older files are mistaken for this turn’s new files',
     suites: ['test/client.test.mjs'],
-    from: `  const showFiles = delivered.length > 0`,
-    to: `  const showFiles = ordered.length > 0`,
-    why: 'a card saying "0 个文件 另有 12 个文件不是交付文档" is about what it is not showing; a conversation with nothing to hand over should draw nothing',
+    from: `      const filesDensityValue = filesDensity(delivered, fresh)`,
+    to: `      const filesDensityValue = filesDensity(delivered, delivered)`,
+    why: 'the live weight belongs to documents this turn wrote; treating the whole history as fresh keeps the files card expanded and stops it yielding height to the skill card',
   },
   {
     file: client,

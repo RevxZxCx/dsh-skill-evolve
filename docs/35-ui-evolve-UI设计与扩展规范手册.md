@@ -132,15 +132,21 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 ### 4.2 上下双区结构
 
 1. **吸顶顶部主卡（`.dsse-col-top` > `.dsse-col-card.dsse-spot`）**：
-   - **第一行 `.dsse-top-row`**：左侧为高频/动作入口（`.dsse-queue` 待审建议），中间靠 `margin-left: auto` 的状态徽标（`SpeedBadge`）隔开右侧工具图标（刷新、设置），**变化宽度的数字绝不能插在两个固定点击按钮中间**。
+   - **第一行 `.dsse-top-row`**：左侧为高频/动作入口（`.dsse-queue` 待审建议）与「沉淀为技能」图标按钮，中间靠 `margin-left: auto` 的状态徽标（`SpeedBadge`）隔开右侧工具图标（设置），**变化宽度的数字绝不能插在两个固定点击按钮中间**。**顶栏没有刷新按钮**（`docs/46`）：面板自己会重读（SSE + 分钟兜底 + Git 卡自带 `.dsse-git-refresh` + 候选审核自带重试），出错时在错误横幅右侧给一个「重试」（`.dsse-error-retry` → `load(false, true)`），正常态零占宽。
+   - **窄列收敛与提示层叠**（`docs/46` §4.1）：
+     - `.dsse-monitor[data-narrow="true"]` 下 `.dsse-propose-wrap` 与 `.dsse-settings-open` 整体隐藏；220px 档顶卡净宽 178px，实测溢出 **0px**（只留队列按钮与速度胶囊）。
+     - 「沉淀为技能」的提示 `.dsse-propose-note` 锚定**整条 `.dsse-top-row`**（`.dsse-propose-wrap` 为 `position: static`，包含块上移到行），因此不会向左越出卡片被 `.dsse-monitor-body` 的 `overflow-x: hidden` 裁掉；
+     - `.dsse-col-top .dsse-top-row { z-index: 3 }` 抬过同级 `.dsse-top-switch` 的 `z-index: 2`：两者都由 `.dsse-spot > * { position: relative; z-index: 2 }` 赋成层叠上下文，**同值时 DOM 靠后者胜出**，提示自己的 `z-index: 4` 只在行内有效，不抬行就永远被切换栏压住。聚光层规则本身不动，也绝不引入 `container-type`/`transform`/`filter`/`will-change`。
    - **第二行 `.dsse-top-switch`**：左侧为互斥视图分段开关（`总结 | 快捷 | Git`），右侧为 `.dsse-top-actions`。操作按钮按当前激活子视图动态精简，共用的折叠开关 `.dsse-qa-expand`（切至总结时叠加 `.dsse-recap-expand`，切至 Git 时叠加 `.dsse-git-expand`）在可折叠且未展开时点亮 `data-sweep="true"`。
      - **顶栏必须用专用的紧凑三段器 `.dsse-top-seg`**（`min-width: 0`、`padding: 2px 7px`、字号 `max(.78em, 11px)`，三段合计约 104 px），**不能复用设置弹窗的 `.dsse-seg-3`**：后者 `min-width: 162 px` 是按 560 px 弹窗写的，而 220 px 监视列扣掉面板/卡片内边距与边线后，顶卡内部净宽只有 178 px。
      - 三段互斥是**同一个槽位**的三个值（`topCard`），不是三张可以同时出现的卡：非 `recap` 值一律派生 `panelSummary = false`（见 `docs/42` D1-A），且 `Git` 卡卸载即停止 `/git` 流量。
      - **窄宽度取舍用属性信号，不用容器查询**：`.dsse-monitor[data-narrow="true"]` 由 JS 在渲染时按 `monitor.width <= 245` 写入（拖宽同步），用它隐藏 `.dsse-qa-count`、`.dsse-git-breakdown`、`.dsse-git-fdir`。**禁止在 `.dsse-monitor` 上写 `container-type`**：它会开启 layout containment，让监视列成为所有 `position: fixed` 后代的包含块，而三个 `Modal`（`.dsse-layer`：设置 / 候选审核 / 快捷编辑）与活动卡浮层（`.dsse-act-popover`）都渲染在这棵子树里且没有 portal，真机上会被挤进 220–300 px 窄列或飞出屏幕。被隐藏的只能是次要文字，`N 处变更 / +N -M` 在 220 px 下必须仍然可读且零折行。
      - Git 卡的三行结构（仓库+位置徽标 / 分支+同步胶囊 / 变更汇总或最近提交）见 `docs/42` §4 D2-A–D5-A；展开区封顶 `220 px` 自滚动，文件行与提交行只读，底部两个按钮**只填草稿、不发送**。
-2. **下半区滚动列表（`.dsse-monitor-body` > `.dsse-rail[data-embedded="true"]`）**：
-   - 卡片间统一间距 `gap: 8px`；
-   - **空即隐藏原则**：没有任何可展示内容时整张卡片返回 `null` 不占位（严禁画出一张空卡片写“暂无数据”）。
+2. **下半区（`.dsse-monitor-body` > `.dsse-rail[data-embedded="true"]` > `.dsse-cards-region`）**：
+   - 顶栏卡 `.dsse-col-top` 为 `flex: 0 0 auto`；`.dsse-cards-region` 是 `flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto`，**区域自己就是滚动容器**；所有 `position: fixed` 浮层（技能浮层、归档弹窗、候选审核、设置、Git 弹窗）一律留在区域之外，绝不被裁剪。
+   - 卡片在区域内按 `data-density` 取权重（`docs/46` §4.2）：`flex: var(--dsse-grow, 0) 1 auto; min-height: var(--dsse-floor, 29px); max-height: var(--dsse-cap, none)`，内部列表 `flex: 1 1 auto; min-height: 0; overflow-y: auto`；权重由 `CORE_CARDS` 描述符以**内联自定义属性**写入（唯一真源，可单测），手动「展开全部」时该卡临时 `grow: 3` + `cap: none`，收起即恢复数据档位。卡片自身**不做 `max-height` 过渡**（与 Flex 分配打架会抖）。
+   - **核心卡片非隐藏**（`docs/46` §4.3）：`hideWhenEmpty: false` 的三张核心卡（代理与任务 / 产出文件 / 技能与 MCP）空态渲染 **29px 纯单行标题行**（只有标题 + 右侧 `0` + 卡头操作如「归档」，不画正文、不画分隔线），`data-density="empty"`、`flex-grow: 0`；`hideWhenEmpty: true` 留给未来次要卡片（空则整卡不渲染）。`showActivityCard === false` 时活动卡仍按用户设置直接卸载（零 `/activity` 请求）。
+   - 渲染顺序即优先级：**① 代理与任务 → ② 产出文件 → ③ 技能与 MCP**。
 3. **监视列的显示条件是「当前页面有会话体」，不是 `data-content-phase`**：
    - 会话页、正在打开的会话页、**新会话 hero 页**都画监视列；新会话页的「建议」队列与快捷卡正是开始工作前要看的内容。
    - 插件、MCP 管理器等没有 `[data-conversation-content]` 的页面一律不画，并且必须把 `--dsse-monitor-reserve` 与 `data-dsse-monitor` / `data-dsse-turn-rail` 归零，不能留下一条看不见的 300 px 缩进。
@@ -274,6 +280,25 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - **技能浮层「归档」**：只对 `owned === true && locked !== true` 渲染可点按钮；外部技能或已锁定技能渲染禁用按钮并用 `title` 说明原因（外部技能不归本插件管理 / 已锁定需先解锁）。二次确认：文案「归档」→「确认归档（移入 .archive/，可恢复）」，**2.5s 自动复位**，确认后 `POST /skills/archive { name }`；成功后失效 `/skills` 缓存并重读（归档技能会离开活跃列表，必须以服务端为准），内联提示「已归档到 `.archive/`，可在归档箱恢复」。
 - **「技能与 MCP」卡头归档入口**：`.dsse-archive-open`（`data-action="open-archive"`，`title`/`aria-label` = 「已归档技能与清理治理」），与折叠开关并排放在 `.dsse-card-actions` 里；`data-narrow="true"` 时隐藏文字只留图标，保住 178px 净宽。**卡头本身不发任何请求**，只有点开弹窗才 `loadSkillsMeta({ force: true })`。
 - **「技能归档与治理」弹窗**：复用候选审核弹窗的 `Modal` 容器（`Esc` 关闭 + 焦点归还，祖先链零 containment）。顶部概览条画 Curator 计数（`active`/`stale`/`archived`/`pinned`/`locked`）与上次巡检时间（无则「尚未运行，首跑将延迟保护」）；治理操作栏是**纯确定性、零模型调用**的：「预览清理（dry-run）」→ `POST /skills/curator-run { dryRun: true }` 行内列出拟标陈旧 / 拟归档 / 受保护豁免，并明写「仅预览，未修改磁盘」；「执行清理」二次确认后 `{ dryRun: false }`，执行后失效缓存、重读列表并汇报本次归档数。已归档列表空态文案固定：「暂无已归档技能（仅本插件自进化技能在长期未用后移入 `.archive/`，手写/置顶/锁定技能永久豁免）」；每行 `name`/`description`/归档时间与原因/历史 `uses` + 「恢复」按钮（`pendingIds` 防重入 + `finally` 解锁，`POST /skills/restore { name }`；撞名等失败只显示后端错误文案，**不删行**）。
+
+### 4.9 顶栏收敛与卡片动态自适应高度（docs/46 落地）
+
+- **两个遗留 Bug**：
+  - 「沉淀为技能」提示被切换栏遮挡 = 层叠上下文陷阱（`.dsse-spot > *` 把两行都赋成 `z-index: 2`，同值时 DOM 靠后者胜出）+ 窄列左缘被 `overflow-x: hidden` 裁掉；修法是 `.dsse-col-top .dsse-top-row { z-index: 3 }` 与 `.dsse-propose-wrap { position: static }`（提示改锚整行）。同一行修复同时解除候选审核弹窗（`.dsse-review-root` 是 `display: contents`，其 `.dsse-layer` 落在 top-row 的上下文里）被压制的隐患。
+  - 220px 顶栏溢出 = 五子元素实测 258.3px > 净宽 178px；**删刷新 + 窄列隐藏「沉淀为技能」与「设置」后实测 160.3px、溢出 0px**（三位数角标最坏 170.3px 仍不溢出）。300px 档删刷新后余量 31.7px。
+- **删除顶栏刷新按钮**（D-254 清理纪律）：`client.js` 中的按钮、`refreshSpin` / `refreshTimer` 状态与清理、`.dsse-refresh` 旋转 CSS 全部清零；`dsse-spin-once` 关键帧与 Git 卡自带 `.dsse-git-refresh` 保留。面板自愈路径不变（其余调用点全是 `load(true, true)`）；候选审核两处「刷新后重试」文案改为「重新打开候选列表后重试」；**错误横幅右侧新增「重试」**（`.dsse-error-retry` → `load(false, true)`，正常态不渲染）。
+- **统一动态高度（方案 C，零 `ResizeObserver`）**：`.dsse-cards-region` 包裹三张核心卡，权重来自 `CORE_CARDS` 描述符（纯数据，`module.exports.panelLayout` 导出，可单测）：
+
+| 顺序与卡片 | `hideWhenEmpty` | `live` | `settled` / `normal` | `empty` |
+| --- | --- | --- | --- | --- |
+| 1 代理与任务 | `false` | 有运行中项：`grow 3` / floor `89px` / cap `none` | 全已结束：`grow 1` / floor `59px` / cap `176px` | `grow 0` / `29px` |
+| 2 产出文件 | `false` | 本轮有新增：`grow 2` / floor `107px` / cap `310px` | 仅更早文件：`grow 1` / floor `55px` / cap `198px` | `grow 0` / `29px` |
+| 3 技能与 MCP | `false` | — | 有胶囊（`normal`）：`grow 1` / floor `59px` / cap `480px` | `grow 0` / `29px`（卡头「归档」常驻） |
+| 未来次要卡片 | `true` | — | — | 不渲染 |
+
+- **档位由数据推导**：`activityDensity(items)`（有 `activityLive` 项即 `live`）、`filesDensity(delivered, fresh)`、`skillsDensity(items)`；`cardWeights(descriptor, density, expanded)` 负责手动展开覆盖；`cardStyle(weights)` 写成 `--dsse-grow / --dsse-floor / --dsse-cap` 内联自定义属性。
+- **核心卡空态占位**：空态只画 29px 标题行（实测 30px，含边线），不画正文与分隔线；三卡全空时整列仍有稳定形状，顶栏与卡头操作（「归档」）不再随数据消失。
+- **红线**：区域内卡片只改 `flex` / `min-height` / `max-height` / `overflow`，不引入 `container-type` / `transform` / `filter` / `will-change`；浮层全部留在区域外；`/panel` 零新增字段；空态仍零 `GET /skills`（归档弹窗未点开时）。
 
 ---
 

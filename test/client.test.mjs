@@ -2017,9 +2017,13 @@ check(
   const tree = await instance.renderer.deepRender(cards)
 
   // The previous turn is no longer a card. It lives in the column's header, so
-  // the list below holds only what is still changing: skills, and files.
-  check('two cards are rendered together', byClass(tree, 'dsse-card').length === 2, String(byClass(tree, 'dsse-card').length))
-  check('skills and MCP share the first card', textOf(byClass(tree, 'dsse-card')[0]).includes('技能与 MCP') && textOf(byClass(tree, 'dsse-card')[0]).includes('github'), textOf(byClass(tree, 'dsse-card')[0]).slice(0, 160))
+  // the list below holds only what is still changing: the three core cards, in
+  // priority order, including the empty activity card.
+  check('three core cards are rendered together', byClass(tree, 'dsse-card').length === 3, String(byClass(tree, 'dsse-card').length))
+  const skillCard = byClass(tree, 'dsse-card').find((node) => textOf(node).includes('技能与 MCP'))
+  check('skills and MCP live in the third card', skillCard !== undefined && textOf(skillCard).includes('github'), textOf(skillCard).slice(0, 160))
+  const coreTitles = byClass(tree, 'dsse-card').map((node) => textOf(firstByClass(node, 'dsse-card-title')))
+  check('the core cards keep priority order', JSON.stringify(coreTitles) === '["代理与任务","产出文件","技能与 MCP"]', JSON.stringify(coreTitles))
   check(
     'the last turn is in the header instead',
     firstByClass(tree, 'dsse-col-top') !== undefined && textOf(firstByClass(tree, 'dsse-col-top')).includes('Read three files and edited one'),
@@ -2442,9 +2446,9 @@ check(
   instance.module.apply(instance.ctx)
   pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
   const tree = await instance.renderer.deepRender(instance.seat('cards'))
-  const activityCard = byClass(tree, 'dsse-card')[0]
-  const names = byClass(activityCard, 'dsse-name').map((node) => textOf(node))
-  const kinds = byClass(activityCard, 'dsse-row-icon').map((node) => node.props['data-kind'])
+  const skillCard = byClass(tree, 'dsse-card').find((node) => textOf(node).includes('技能与 MCP'))
+  const names = byClass(skillCard, 'dsse-name').map((node) => textOf(node))
+  const kinds = byClass(skillCard, 'dsse-row-icon').map((node) => node.props['data-kind'])
   check('skills and MCP share one recency-ordered list', JSON.stringify(names) === '["mcp-new","skill-new","mcp-old","skill-old"]', JSON.stringify(names))
   check('each row carries a type icon', JSON.stringify(kinds) === '["mcp","skill","mcp","skill"]', JSON.stringify(kinds))
   check('the top row does not repeat the plugin title', textOf(firstByClass(tree, 'dsse-top-row')).includes('Skill Evolve') === false, textOf(firstByClass(tree, 'dsse-top-row')))
@@ -2480,13 +2484,18 @@ check(
   // panel content — no rail, no card, no header button — not that the tree is
   // `null`, which it never is.
   check('a session with nothing in it still draws the overlay wrapper', tree !== null && tree.props?.style?.inset === 0, JSON.stringify(tree === null ? null : tree.props?.style))
-  // The rail is mounted so the self-hiding activity card can be given a chance
-  // to appear; with no cards it has no children and draws nothing (`:empty`).
-  check('a session with nothing in it draws no cards', byClass(tree, 'dsse-card').length === 0, textOf(tree).slice(0, 120))
-  check('a session with nothing in it draws no header buttons', firstByClass(tree, 'dsse-refresh') === undefined && firstByClass(tree, 'dsse-settings-open') === undefined && firstByClass(tree, 'dsse-queue') === undefined, textOf(tree).slice(0, 120))
-  check('a session with nothing in it draws no text at all', textOf(tree) === '', textOf(tree).slice(0, 120))
-  check('cards with no content are hidden', byClass(tree, 'dsse-card').length === 0, String(byClass(tree, 'dsse-card').length))
-  check('an empty rail hides the header buttons too', firstByClass(tree, 'dsse-refresh') === undefined && firstByClass(tree, 'dsse-queue') === undefined && firstByClass(tree, 'dsse-settings-open') === undefined, textOf(tree).slice(0, 120))
+  // The three core cards keep a 29px title row when they have nothing to say.
+  // That is a deliberate contract change: the rail and its header survive an
+  // empty session, while the refresh button is gone for every session.
+  const emptyCards = byClass(tree, 'dsse-card')
+  check('an empty session draws the three core title rows', emptyCards.length === 3, String(emptyCards.length))
+  check('and they stay in priority order', JSON.stringify(emptyCards.map((node) => textOf(firstByClass(node, 'dsse-card-title')))) === '["代理与任务","产出文件","技能与 MCP"]', JSON.stringify(emptyCards.map((node) => textOf(firstByClass(node, 'dsse-card-title')))))
+  check('and every empty card declares the empty density', emptyCards.every((node) => node.props?.['data-density'] === 'empty'), JSON.stringify(emptyCards.map((node) => node.props?.['data-density'])))
+  check('and every empty card carries the 29px floor with no cap', emptyCards.every((node) => node.props?.style?.['--dsse-grow'] === '0' && node.props?.style?.['--dsse-floor'] === '29px' && node.props?.style?.['--dsse-cap'] === 'none'), JSON.stringify(emptyCards.map((node) => node.props?.style)))
+  check('and every empty card omits its body', emptyCards.every((node) => firstByClass(node, 'dsse-card-body') === undefined), JSON.stringify(emptyCards.map((node) => firstByClass(node, 'dsse-card-body') !== undefined)))
+  check('a session with nothing in it draws no refresh button', firstByClass(tree, 'dsse-refresh') === undefined, textOf(tree).slice(0, 120))
+  check('but it keeps the queue and settings controls', firstByClass(tree, 'dsse-queue') !== undefined && firstByClass(tree, 'dsse-settings-open') !== undefined, textOf(tree).slice(0, 120))
+  check('the empty skills card keeps its archive entry', firstByClass(emptyCards[2], 'dsse-archive-open') !== undefined, textOf(emptyCards[2]).slice(0, 120))
 }
 
 // ---------------------------------------------------------------------------
@@ -3688,21 +3697,27 @@ function byTab(node, tab) {
 
 {
   const routes = panelRoutes()
+  const good = { ok: true, data: {
+    turn: 7,
+    calls: 12,
+    failed: 0,
+    summary: { text: 'keep this summary' },
+    pendingCandidates: 0,
+    skills: { available: true, skills: [{ name: 'kept-skill', owned: true, lastUsed: 2 }] },
+    mcp: [{ server: 'kept-mcp', tools: 1, lastUsed: 1 }],
+    files: [{ path: '/tmp/kept.md', deliverable: true, bytes: 10, mtimeMs: 1 }],
+    commands: [],
+  } }
+  // The retry's answer is held open so the in-flight state is observable. A
+  // route that threw synchronously would restore `ready` before the next render
+  // and hide whether the payload survived the request.
+  const slowRetry = deferred()
   let reads = 0
   routes['/api/ui-evolve/panel'] = () => {
     reads += 1
-    if (reads > 1) throw new Error('panel temporarily offline')
-    return { ok: true, data: {
-      turn: 7,
-      calls: 12,
-      failed: 0,
-      summary: { text: 'keep this summary' },
-      pendingCandidates: 0,
-      skills: { available: true, skills: [{ name: 'kept-skill', owned: true, lastUsed: 2 }] },
-      mcp: [{ server: 'kept-mcp', tools: 1, lastUsed: 1 }],
-      files: [{ path: '/tmp/kept.md', deliverable: true, bytes: 10, mtimeMs: 1 }],
-      commands: [],
-    } }
+    if (reads === 1) return good
+    if (reads === 2) throw new Error('panel temporarily offline')
+    return slowRetry.promise
   }
   const instance = boot({ routes })
   instance.module.apply(instance.ctx)
@@ -3710,12 +3725,27 @@ function byTab(node, tab) {
   pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
   const first = await instance.renderer.deepRender(cards)
   check('the first panel payload is visible', textOf(first).includes('keep this summary'), textOf(first).slice(0, 120))
-  firstByClass(first, 'dsse-refresh').props.onClick()
+  // A server frame is the non-manual "ask again" path now that the header has
+  // no refresh button; it must fail the same way and keep the last good answer.
+  const stream = instance.streamFor('session-a')
+  check('a stream watches the session', stream !== undefined, JSON.stringify(instance.eventSources.map((row) => row.url)))
+  stream?.emit({ agent: 'session-a', revision: 2 })
   await settle()
   const failed = await instance.renderer.deepRender(cards)
   check('the refresh error is visible', textOf(failed).includes('panel temporarily offline'), textOf(failed).slice(0, 180))
   check('the last good summary remains visible', textOf(failed).includes('keep this summary'), textOf(failed).slice(0, 180))
-  check('both cards remain visible', byClass(failed, 'dsse-card').length === 2, String(byClass(failed, 'dsse-card').length))
+  check('all three core cards remain visible', byClass(failed, 'dsse-card').length === 3, String(byClass(failed, 'dsse-card').length))
+  // The retry is the one non-quiet read left, so it is the path that must keep
+  // the payload while the new answer is in flight.
+  const retry = firstByClass(failed, 'dsse-error-retry')
+  check('the retry button is on screen after the failed frame', retry !== undefined, textOf(failed).slice(0, 160))
+  retry?.props?.onClick?.()
+  check('the retry asks the panel for a fresh answer', reads === 3, String(reads))
+  const duringRetry = await instance.renderer.deepRender(cards)
+  check('a retry in flight keeps the last good summary', textOf(duringRetry).includes('keep this summary'), textOf(duringRetry).slice(0, 180))
+  check('a retry in flight keeps the three core cards', byClass(duringRetry, 'dsse-card').length === 3, String(byClass(duringRetry, 'dsse-card').length))
+  slowRetry.resolve(good)
+  await settle()
 }
 
 {
@@ -4282,8 +4312,14 @@ function byTab(node, tab) {
   await instance.renderer.render(toggle, { sessionId: 'empty-session' })
   const during = await instance.renderer.deepRender(cards)
   check('a session still being read says so', textOf(during).includes('正在加载'), textOf(during).slice(0, 140))
-  check('a session still being read draws no cards at all', byClass(during, 'dsse-card').length === 0, String(byClass(during, 'dsse-card').length))
-  check('and it does not draw the header buttons over nothing', firstByClass(during, 'dsse-refresh') === undefined, textOf(during).slice(0, 120))
+  // Loading is not content: the recap card waits for an answer instead of
+  // drawing itself around a placeholder.
+  check('a session still being read draws no recap card', firstByClass(during, 'dsse-recap') === undefined, textOf(during).slice(0, 140))
+  // The cards are drawn at their empty size while the first answer is out, so
+  // the answer landing does not move the column. The loading line is the only
+  // thing that changes.
+  check('a session still being read already draws the three empty title rows', byClass(during, 'dsse-card').length === 3, String(byClass(during, 'dsse-card').length))
+  check('and it does not draw a refresh button over them', firstByClass(during, 'dsse-refresh') === undefined, textOf(during).slice(0, 120))
 
   slowEmpty.resolve({ ok: true, data: {
     turn: 0, calls: 0, failed: 0, summary: { reason: 'no completed turn yet' }, pendingCandidates: 0,
@@ -4291,9 +4327,10 @@ function byTab(node, tab) {
   } })
   await settle()
   const after = await instance.renderer.deepRender(cards)
-  check('an empty session stays empty once the answer lands', byClass(after, 'dsse-card').length === 0, String(byClass(after, 'dsse-card').length))
+  check('an empty session keeps its three empty title rows when the answer lands', byClass(after, 'dsse-card').length === 3, String(byClass(after, 'dsse-card').length))
+  check('and every one of them is in the empty density', byClass(after, 'dsse-card').every((node) => node.props?.['data-density'] === 'empty'), JSON.stringify(byClass(after, 'dsse-card').map((node) => node.props?.['data-density'])))
   check('and the loading line goes when the answer lands', textOf(after).includes('正在加载') === false, textOf(after).slice(0, 140))
-  check('and it reveals no chrome afterwards either', firstByClass(after, 'dsse-refresh') === undefined, textOf(after).slice(0, 120))
+  check('and it still reveals no refresh button', firstByClass(after, 'dsse-refresh') === undefined, textOf(after).slice(0, 120))
 }
 
 // ---------------------------------------------------------------------------
@@ -4327,15 +4364,18 @@ function byTab(node, tab) {
   const beforeText = textOf(settled)
   check('the first answer is drawn before the refresh', beforeText.includes('Read three files and edited one.'), beforeText.slice(0, 120))
 
-  const refresh = firstByClass(settled, 'dsse-refresh')
-  check('the refresh button is on screen to click', refresh !== undefined, beforeText.slice(0, 120))
-  refresh.props.onClick()
+  // A server frame asks for the same read a manual refresh used to. The panel
+  // must keep the answer it already drew while the new one is in flight.
+  const stream = instance.streamFor('session-a')
+  check('a stream is open to ask for the next answer', stream !== undefined, JSON.stringify(instance.eventSources.map((row) => row.url)))
+  stream?.emit({ agent: 'session-a', revision: 2 })
   const during = await instance.renderer.deepRender(cards)
   const duringText = textOf(during)
-  check('a refresh in flight keeps the text it already drew', duringText.includes('Read three files and edited one.'), duringText.slice(0, 140))
-  check('a refresh in flight keeps the header buttons', firstByClass(during, 'dsse-refresh') !== undefined && firstByClass(during, 'dsse-settings-open') !== undefined, duringText.slice(0, 140))
-  check('a refresh in flight keeps the cards it already drew', byClass(during, 'dsse-card').length > 0, duringText.slice(0, 140))
-  check('a refresh in flight shows no loading placeholder', duringText.includes('正在读取') === false, duringText.slice(0, 140))
+  check('a server frame in flight keeps the text it already drew', duringText.includes('Read three files and edited one.'), duringText.slice(0, 140))
+  check('a server frame in flight keeps the queue and settings controls', firstByClass(during, 'dsse-queue') !== undefined && firstByClass(during, 'dsse-settings-open') !== undefined, duringText.slice(0, 140))
+  check('a server frame in flight still draws no refresh button', firstByClass(during, 'dsse-refresh') === undefined, duringText.slice(0, 140))
+  check('a server frame in flight keeps the cards it already drew', byClass(during, 'dsse-card').length === 3, duringText.slice(0, 140))
+  check('a server frame in flight shows no loading placeholder', duringText.includes('正在读取') === false, duringText.slice(0, 140))
 }
 
 // ---------------------------------------------------------------------------
@@ -4763,7 +4803,9 @@ function byTab(node, tab) {
   }
 
   const resting = await settleInto()
-  const card = byClass(resting, 'dsse-card')[0]
+  // The recap card lives in the top card, not in the list; find it by its body
+  // rather than taking the first card, which is now the activity title row.
+  const card = firstByClass(resting, 'dsse-recap')
   check('a card with nothing to reveal carries no click handler', card?.props?.onClick === undefined, String(card?.props?.onClick))
 
   // Even if a click does arrive — a stray event, a host that replays one — the
@@ -4824,7 +4866,7 @@ function byTab(node, tab) {
   text = 'LONGER'
   // The panel only re-reads when asked; without this the old answer stays and the
   // turn never changes, which would make the assertion describe turn 7 twice.
-  firstByClass(pinned, 'dsse-refresh').props.onClick()
+  instance.streamFor('session-a')?.emit({ agent: 'session-a', revision: 2 })
   const refreshed = await settleInto()
   check('a new turn does not inherit the previous pin', expandedOf(refreshed) === 'false', String(expandedOf(refreshed)))
 }
@@ -4869,7 +4911,7 @@ function byTab(node, tab) {
   turn = 8
   overflow = 300
   // Ask for the new answer; otherwise this still describes turn 7.
-  firstByClass(measured, 'dsse-refresh').props.onClick()
+  instance.streamFor('session-a')?.emit({ agent: 'session-a', revision: 2 })
   const remeasured = await settleInto()
   check('a new turn re-measures before offering a click', cardOf(remeasured)?.props?.['data-clickable'] === 'false', String(cardOf(remeasured)?.props?.['data-clickable']))
 }
@@ -4918,7 +4960,7 @@ function byTab(node, tab) {
   overflow = 300
   // The panel re-reads on request only. The pointer is still on the card, so the
   // hover survives this refresh — which is exactly the window being tested.
-  firstByClass(measured, 'dsse-refresh').props.onClick()
+  instance.streamFor('session-a')?.emit({ agent: 'session-a', revision: 2 })
   const refreshed = await settleInto()
   check('a stale measurement does not survive into a turn it never saw', cardOf(refreshed)?.props?.['data-clickable'] === 'false', String(cardOf(refreshed)?.props?.['data-clickable']))
 }
@@ -5007,7 +5049,7 @@ function byTab(node, tab) {
 
   turn = 8
   text = 'ALSO LONG'
-  firstByClass(hovered, 'dsse-refresh').props.onClick()
+  instance.streamFor('session-a')?.emit({ agent: 'session-a', revision: 2 })
   const swapped = await settleInto()
   check('a hover that outlived its turn does not offer the next card', cardOf(swapped)?.props?.['data-hint'] === 'false', String(cardOf(swapped)?.props?.['data-hint']))
   check('a hover that outlived its turn does not open the next card', clipOf(swapped)?.props?.['data-expanded'] === 'false', String(clipOf(swapped)?.props?.['data-expanded']))
@@ -5223,14 +5265,13 @@ function byTab(node, tab) {
     ok: true,
     data: { turn: 0, calls: 0, failed: 0, summary: { reason: 'no completed turn yet' }, pendingCandidates: 0, skills: { available: true, skills: [] }, mcp: [], files: [], commands: [] },
   }
-  firstByClass(withDialog, 'dsse-refresh').props.onClick()
+  instance.streamFor('session-a')?.emit({ agent: 'session-a', revision: 2 })
   await settle()
   const emptied = await instance.renderer.deepRender(cards)
   check('emptying the cards leaves the open settings dialog alone', firstByClass(emptied, 'dsse-settings-dialog') !== undefined, textOf(emptied).slice(0, 140))
-  // The rail may remain as the mount point for the self-hiding activity card;
-  // what must be gone is every card, and the rail itself is empty apart from
-  // the dialog that is still open.
-  check('emptying the cards leaves no cards', byClass(emptied, 'dsse-card').length === 0, textOf(emptied).slice(0, 140))
+  // The three core cards stay as title-row placeholders; the dialog is outside
+  // the region and must survive the change.
+  check('emptying the cards leaves the three empty title rows', byClass(emptied, 'dsse-card').length === 3 && byClass(emptied, 'dsse-card').every((node) => node.props?.['data-density'] === 'empty'), textOf(emptied).slice(0, 140))
 }
 
 // ---------------------------------------------------------------------------
@@ -6145,10 +6186,10 @@ async function openPanel(routes, options) {
 
 {
   // The row order is the requirement, and it runs from what you read to what you
-  // press: the queue first, then the three controls as one group (speed,
-  // refresh, settings). The number is between them so it can appear and
-  // disappear without moving a target — it is the only thing in the row whose
-  // width changes on its own.
+  // press: the queue first, then the controls as one group (speed, settings).
+  // The refresh button is gone; the number stays between the queue and the
+  // controls so it can appear and disappear without moving a target — it is the
+  // only thing in the row whose width changes on its own.
   const { tree } = await openPanel({
     ...panelRoutes(),
     '/api/ui-evolve/speed': { ok: true, data: { tokens: 100, ms: 1000, tps: 42, active: true } },
@@ -6162,8 +6203,9 @@ async function openPanel(routes, options) {
   const settings = at('dsse-settings-open')
   check('the queue comes first, where the eye lands', queue === 0, `${queue} then ${speed}`)
   check('the badge sits between the queue and the controls', queue >= 0 && speed > queue, `${queue} then ${speed}`)
-  check('the refresh button follows the badge', refresh > speed, `${speed} then ${refresh}`)
-  check('and settings closes the row', settings > refresh, `${refresh} then ${settings}`)
+  check('the refresh button is no longer in the row', refresh === -1, String(refresh))
+  check('and settings closes the row', settings > speed, `${speed} then ${settings}`)
+  check('settings is the last control in the row', settings === children.length - 1, `${settings} of ${children.length}`)
 }
 
 {
@@ -7084,11 +7126,11 @@ async function openPanel(routes, options) {
   pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
   const tree = await instance.renderer.deepRender(instance.seat('cards'))
   const card = byClass(tree, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
-  check('a session that delivered no document gets no card', card === undefined, textOf(tree).slice(0, 120))
-  // The rest of the panel still works: this is a card that is absent, not a panel
-  // that failed to render.
-  // The panel itself is still there: a card that is absent is not a panel that
-  // failed to render, so the assertion reads the row that is always drawn.
+  check('a session that delivered no document keeps only a title row', card !== undefined && card.props?.['data-density'] === 'empty', String(card?.props?.['data-density']))
+  check('and it draws no file rows', byClass(card, 'dsse-row').length === 0, String(byClass(card, 'dsse-row').length))
+  check('and omits the empty body', firstByClass(card, 'dsse-card-body') === undefined, textOf(card).slice(0, 120))
+  // The rest of the panel still works: this is a title row, not a panel that
+  // failed to render.
   check('and the rest of the panel is still drawn', firstByClass(tree, 'dsse-top-row') !== undefined, textOf(tree).slice(0, 120))
 }
 
@@ -10511,9 +10553,10 @@ const gitOverviewPayload = {
 }
 
 {
-  // Server frames and the panel's own refresh both mean "something moved"; the
-  // Git card is not in the panel payload, so without the wiring it would wait for
-  // its fifteen-second fallback after every agent turn.
+  // A server frame means "something moved"; the Git card is not in the panel
+  // payload, so without the wiring it would wait for its fifteen-second fallback
+  // after every agent turn. The panel refresh button that used to duplicate this
+  // path is gone; the Git card keeps its own refresh.
   const calls = []
   const instance = boot({
     routes: {
@@ -10537,12 +10580,7 @@ const gitOverviewPayload = {
   await settle()
   check('a server frame nudges the git card', calls.length === beforeFrame + 1, `${beforeFrame} → ${calls.length}`)
   check('and that read is not a forced refresh', String(calls.at(-1) ?? '').includes('refresh=1') === false, String(calls.at(-1)))
-  const beforeButton = calls.length
-  firstByClass(tree, 'dsse-refresh')?.props?.onClick()
-  await instance.renderer.deepRender(instance.seat('cards'))
-  await settle()
-  check('the panel refresh button refreshes the git card too', calls.length === beforeButton + 1, `${beforeButton} → ${calls.length}`)
-  check('and a manual refresh is forced', String(calls.at(-1) ?? '').includes('refresh=1'), String(calls.at(-1)))
+  check('the top row no longer offers a refresh button', firstByClass(tree, 'dsse-refresh') === undefined, textOf(tree).slice(0, 120))
 }
 
 {
@@ -11578,16 +11616,12 @@ const gitOverviewPayload = {
   const openedSkillCard = byClass(openedTree, 'dsse-card').find((node) => textOf(node).includes('技能与 MCP'))
   check('clicking skills header toggle marks data-open true', firstByClass(openedSkillCard, 'dsse-pill-wrap')?.props?.['data-open'] === 'true', String(firstByClass(openedSkillCard, 'dsse-pill-wrap')?.props?.['data-open']))
 
-  // 2. Refresh button spin + queue pending + segmented topCard 1-click switch + rollback.
+  // 2. Queue pending + segmented topCard 1-click switch + rollback. The header
+  // refresh button and its 520ms spin timer were removed; the Git card keeps its
+  // own refresh animation.
   const queueBtn = firstByClass(openedTree, 'dsse-queue')
   check('queue button advertises pending candidates for sheen/ping', queueBtn?.props?.['data-pending'] === 'true', String(queueBtn?.props?.['data-pending']))
-  const refreshBtn = firstByClass(openedTree, 'dsse-refresh')
-  refreshBtn?.props?.onClick?.()
-  const spinningTree = await instance.renderer.deepRender(instance.seat('cards'))
-  check('refresh click triggers spin animation flag', firstByClass(spinningTree, 'dsse-refresh')?.props?.['data-spinning'] === 'true', String(firstByClass(spinningTree, 'dsse-refresh')?.props?.['data-spinning']))
-  const spinTimer = instance.timers.filter((entry) => entry.ms === 520 && entry.cleared === false)
-  check('refresh spin schedules 520ms reset timer', spinTimer.length >= 1, String(spinTimer.length))
-  for (const entry of spinTimer) entry.fn()
+  check('the panel header no longer offers a refresh button', firstByClass(openedTree, 'dsse-refresh') === undefined, textOf(openedTree).slice(0, 120))
 
   const seg = firstByClass(openedTree, 'dsse-top-seg')
   const quickBtn = treeNodes(seg ?? {}).find((node) => node.type === 'button' && node.props?.['data-top'] === 'quick')
@@ -12014,7 +12048,9 @@ const gitOverviewPayload = {
   pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
   await settle()
   const tree = await instance.renderer.deepRender(instance.seat('cards'))
-  check('an empty activity list draws no card', firstByClass(tree, 'dsse-act-card') === undefined)
+  const activityCard = firstByClass(tree, 'dsse-act-card')
+  check('an empty activity list keeps its title row', activityCard !== undefined && activityCard.props?.['data-density'] === 'empty', String(activityCard?.props?.['data-density']))
+  check('and draws no activity rows', byClass(activityCard, 'dsse-act-row').length === 0, String(byClass(activityCard, 'dsse-act-row').length))
 }
 
 {
@@ -12831,6 +12867,181 @@ const gitOverviewPayload = {
   // rendered node objects are not DOM nodes), so the restoration itself is
   // pinned at the Modal seam: the cleanup calls the element captured on open.
   check('the dialog cleanup returns focus to its opener', readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8').includes('previous?.focus?.()'))
+}
+
+// ---------------------------------------------------------------------------
+// docs/46: the layout model is data, not measurement
+//
+// The whole point of the change is that card height is derived from the
+// payload, not from a ResizeObserver. The table and its five derivation
+// functions are exported so the model can be asserted without a DOM.
+// ---------------------------------------------------------------------------
+
+{
+  const instance = boot({ routes: panelRoutes() })
+  const layout = instance.module.panelLayout
+  check('the layout model is exported', layout !== undefined && typeof layout.cardWeights === 'function')
+  check('it names the three core cards in priority order', JSON.stringify(Object.keys(layout.CORE_CARDS)) === '["activity","files","skills"]', JSON.stringify(Object.keys(layout.CORE_CARDS)))
+  check('all three core cards keep a title row when empty', Object.values(layout.CORE_CARDS).every((row) => row.hideWhenEmpty === false), JSON.stringify(Object.values(layout.CORE_CARDS).map((row) => row.hideWhenEmpty)))
+  check('the activity card gives live work the highest weight', layout.CORE_CARDS.activity.density.live.grow === 3 && layout.CORE_CARDS.activity.density.live.cap === 'none', JSON.stringify(layout.CORE_CARDS.activity.density.live))
+  check('the files card gives this turn second priority', layout.CORE_CARDS.files.density.live.grow === 2 && layout.CORE_CARDS.files.density.live.cap === '310px', JSON.stringify(layout.CORE_CARDS.files.density.live))
+  check('the skills card settles at normal', layout.CORE_CARDS.skills.density.normal.grow === 1 && layout.CORE_CARDS.skills.density.normal.cap === '480px', JSON.stringify(layout.CORE_CARDS.skills.density.normal))
+  check('every empty density is a 29px floor with no cap', ['activity', 'files', 'skills'].every((key) => {
+    const empty = layout.CORE_CARDS[key].density.empty
+    return empty.grow === 0 && empty.floor === '29px' && empty.cap === 'none'
+  }), JSON.stringify(['activity', 'files', 'skills'].map((key) => layout.CORE_CARDS[key].density.empty)))
+  check('activityDensity reads empty, live and settled', layout.activityDensity([]) === 'empty' && layout.activityDensity([{ status: 'running' }]) === 'live' && layout.activityDensity([{ status: 'done' }]) === 'settled', `${layout.activityDensity([])}/${layout.activityDensity([{ status: 'running' }])}/${layout.activityDensity([{ status: 'done' }])}`)
+  check('filesDensity separates this turn from older files', layout.filesDensity([], []) === 'empty' && layout.filesDensity([{ path: 'a' }], [{ path: 'a' }]) === 'live' && layout.filesDensity([{ path: 'a' }], []) === 'settled', `${layout.filesDensity([], [])}/${layout.filesDensity([{ path: 'a' }], [{ path: 'a' }])}/${layout.filesDensity([{ path: 'a' }], [])}`)
+  check('skillsDensity has only normal and empty', layout.skillsDensity([]) === 'empty' && layout.skillsDensity([{ name: 's' }]) === 'normal', `${layout.skillsDensity([])}/${layout.skillsDensity([{ name: 's' }])}`)
+  const manual = layout.cardWeights(layout.CORE_CARDS.files, 'settled', true)
+  check('a manual expansion outranks the data', manual.grow === 3 && manual.cap === 'none' && manual.floor === '55px', JSON.stringify(manual))
+  const unknown = layout.cardWeights(layout.CORE_CARDS.skills, 'not-a-density', false)
+  check('an unknown density falls back to the empty row', unknown.grow === 0 && unknown.floor === '29px' && unknown.cap === 'none', JSON.stringify(unknown))
+  check('cardStyle writes the three custom properties', JSON.stringify(layout.cardStyle({ grow: 2, floor: '107px', cap: '310px' })) === '{"--dsse-grow":"2","--dsse-floor":"107px","--dsse-cap":"310px"}', JSON.stringify(layout.cardStyle({ grow: 2, floor: '107px', cap: '310px' })))
+}
+
+{
+  // The derivation is wired into the rendered cards, not just exported.
+  const routes = panelRoutes()
+  const data = routes['/api/ui-evolve/panel'].data
+  routes['/api/ui-evolve/panel'] = {
+    ok: true,
+    data: {
+      ...data,
+      files: [
+        { path: '/tmp/out/new.md', deliverable: true, bytes: 1, mtimeMs: 30, turn: true },
+        { path: '/tmp/out/old.md', deliverable: true, bytes: 1, mtimeMs: 10, turn: false },
+      ],
+    },
+  }
+  routes['/api/ui-evolve/activity'] = {
+    ok: true,
+    data: {
+      revision: 1,
+      items: [{ id: 'job-live', kind: 'job', title: 'npm run live', status: 'running', live: true, startedAt: 0, finishedAt: null, lastActivityAt: 0, progress: { mode: 'indeterminate', silentMs: 0 } }],
+    },
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const region = firstByClass(tree, 'dsse-cards-region')
+  check('the core cards live in one region', region !== undefined, textOf(tree).slice(0, 120))
+  check('the region keeps priority order', JSON.stringify((region?.props?.children ?? []).map((node) => textOf(firstByClass(node, 'dsse-card-title')))) === '["代理与任务","产出文件","技能与 MCP"]', JSON.stringify((region?.props?.children ?? []).map((node) => textOf(firstByClass(node, 'dsse-card-title')))))
+  const activityCard = firstByClass(tree, 'dsse-act-card')
+  check('a running job gives the activity card the live density', activityCard?.props?.['data-density'] === 'live', String(activityCard?.props?.['data-density']))
+  check('and its style carries the highest grow', activityCard?.props?.style?.['--dsse-grow'] === '3' && activityCard?.props?.style?.['--dsse-cap'] === 'none', JSON.stringify(activityCard?.props?.style))
+  const filesCard = byClass(tree, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
+  check('this turn makes the files card live', filesCard?.props?.['data-density'] === 'live', String(filesCard?.props?.['data-density']))
+  check('and it gets the second grow weight', filesCard?.props?.style?.['--dsse-grow'] === '2' && filesCard?.props?.style?.['--dsse-cap'] === '310px', JSON.stringify(filesCard?.props?.style))
+  const fileRows = byClass(filesCard, 'dsse-row')
+  check('this turn’s new file is drawn first', fileRows.length >= 2 && textOf(fileRows[0]).includes('new.md'), JSON.stringify(fileRows.map((row) => textOf(row))))
+  const skillsCard = byClass(tree, 'dsse-card').find((node) => textOf(node).includes('技能与 MCP'))
+  check('skills settle at normal', skillsCard?.props?.['data-density'] === 'normal' && skillsCard?.props?.style?.['--dsse-grow'] === '1', `${skillsCard?.props?.['data-density']}/${skillsCard?.props?.style?.['--dsse-grow']}`)
+
+  // The same card with only older files must settle: that is what makes the
+  // live weight mean "this turn", rather than "anything delivered".
+  const olderRoutes = panelRoutes()
+  olderRoutes['/api/ui-evolve/panel'] = {
+    ok: true,
+    data: { ...olderRoutes['/api/ui-evolve/panel'].data, files: [{ path: '/tmp/out/old.md', deliverable: true, bytes: 1, mtimeMs: 10, turn: false }] },
+  }
+  const older = boot({ routes: olderRoutes })
+  older.module.apply(older.ctx)
+  pressToggle(firstByClass(await older.renderer.render(older.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const olderTree = await older.renderer.deepRender(older.seat('cards'))
+  const settledFiles = byClass(olderTree, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
+  check('older files settle instead of taking the live weight', settledFiles?.props?.['data-density'] === 'settled' && settledFiles?.props?.style?.['--dsse-grow'] === '1', `${settledFiles?.props?.['data-density']}/${settledFiles?.props?.style?.['--dsse-grow']}`)
+}
+
+// ---------------------------------------------------------------------------
+// docs/46: the error banner is the only manual retry left
+// ---------------------------------------------------------------------------
+
+{
+  let reads = 0
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/panel'] = () => {
+    reads += 1
+    throw new Error('panel offline')
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const banner = firstByClass(tree, 'dsse-err')
+  check('a failed read draws the error banner', banner !== undefined && textOf(banner).includes('panel offline'), textOf(tree).slice(0, 160))
+  const retry = firstByClass(tree, 'dsse-error-retry')
+  check('and the banner carries a retry button', retry !== undefined && textOf(retry) === '重试', textOf(retry).slice(0, 40))
+  const before = reads
+  retry?.props?.onClick?.()
+  await settle()
+  check('clicking retry asks the panel again', reads === before + 1, `${before} -> ${reads}`)
+}
+
+{
+  const instance = boot({ routes: panelRoutes() })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  check('a healthy panel draws no error banner or retry', firstByClass(tree, 'dsse-err') === undefined && firstByClass(tree, 'dsse-error-retry') === undefined, textOf(tree).slice(0, 120))
+}
+
+// ---------------------------------------------------------------------------
+// docs/46: the empty skills card still reaches the archive, and opening it is
+// the only thing that reads /skills
+// ---------------------------------------------------------------------------
+
+{
+  let skillsReads = 0
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/panel'] = {
+    ok: true,
+    data: { turn: 0, calls: 0, failed: 0, summary: { reason: 'no completed turn yet' }, pendingCandidates: 0, skills: { available: true, skills: [] }, mcp: [], files: [], commands: [] },
+  }
+  routes['/api/ui-evolve/skills'] = () => {
+    skillsReads += 1
+    return { ok: true, data: { available: true, skills: [], archived: [], curator: null } }
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  pressToggle(firstByClass(await instance.renderer.render(instance.seat('toggle'), { sessionId: 'session-a' }), 'dsse-toggle'))
+  await settle()
+  const tree = await instance.renderer.deepRender(instance.seat('cards'))
+  const skillsCard = byClass(tree, 'dsse-card').find((node) => textOf(node).includes('技能与 MCP'))
+  const archive = firstByClass(skillsCard, 'dsse-archive-open')
+  check('the empty skills card keeps its archive button', archive !== undefined, textOf(skillsCard).slice(0, 120))
+  check('the card itself reads no /skills', skillsReads === 0, String(skillsReads))
+  archive?.props?.onClick?.()
+  await settle()
+  const opened = await instance.renderer.deepRender(instance.seat('cards'))
+  check('opening the archive reads /skills exactly once', skillsReads === 1, String(skillsReads))
+  check('and the archive dialog renders', firstByClass(opened, 'dsse-arch-dialog') !== undefined, textOf(opened).slice(0, 160))
+}
+
+// ---------------------------------------------------------------------------
+// docs/46: the stacking, narrow-column and containment rules are stylesheet
+// facts; a component assertion cannot see a missing selector.
+// ---------------------------------------------------------------------------
+
+{
+  const source = readFileSync(new URL('../packages/ui-evolve/lib/client.js', import.meta.url), 'utf8')
+  const withoutBlockComments = source.replace(/\/\*[\s\S]*?\*\//g, '')
+  const withoutComments = withoutBlockComments.replace(/^\s*\/\/.*$/gm, '')
+  check('the top row wins the stacking contest', withoutBlockComments.includes('.dsse-col-top .dsse-top-row{z-index:3}'))
+  check('the propose note is anchored to the row, not the button', withoutBlockComments.includes('.dsse-propose-wrap{position:static'))
+  check('narrow columns hide propose and settings', withoutBlockComments.includes('.dsse-monitor[data-narrow="true"] .dsse-propose-wrap,.dsse-monitor[data-narrow="true"] .dsse-settings-open{display:none}'))
+  check('the empty card body is hidden by density', withoutBlockComments.includes('.dsse-cards-region > .dsse-card[data-density="empty"] > .dsse-card-body{display:none}'))
+  check('the empty card is uncapped and its archive control is compact', withoutBlockComments.includes('.dsse-cards-region > .dsse-card[data-density="empty"]{flex:0 0 auto;max-height:none}') && withoutBlockComments.includes('.dsse-cards-region > .dsse-card[data-density="empty"] .dsse-archive-open{height:20px}'))
+  check('the region itself does not animate, so fixed popovers keep no transformed ancestor', withoutBlockComments.includes('.dsse-rail[data-enter="true"] > .dsse-cards-region{animation:none}'))
+  check('the card region scrolls on its own', /\.dsse-cards-region\{[^}]*overflow-y:auto/.test(withoutBlockComments))
+  check('no ancestor opens layout containment', /container-type\s*:/.test(withoutComments) === false)
+  check('no candidate text reaches innerHTML', /\.innerHTML\b/.test(withoutComments) === false)
+  check('the panel refresh class is gone from the effective bundle', source.includes('dsse-refresh') === false)
+  check('the Git card keeps its own refresh', source.includes('dsse-git-refresh'))
 }
 
 report()

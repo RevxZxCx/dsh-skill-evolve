@@ -135,8 +135,8 @@ tree, what did I just commit — without becoming a Git GUI. The reading lives i
   summary or the shortcuts stops the route at the source. While it is mounted:
   one read on mount, one on every `/events` frame (non-forced — a burst is
   absorbed by the server's two-second cache), one per manual refresh
-  (`?refresh=1`, from either the card's own button or the panel's top-row
-  refresh), one when the tab comes back, and a fifteen-second fallback. The
+  (`?refresh=1`, from the card's own button), one when the tab comes back, and a
+  fifteen-second fallback. The
   server holds a two-second cache per workspace, merges concurrent reads into one
   probe, and stops probing for fifteen seconds after a failure — a cooldown or
   timeout answer keeps the last good snapshot on screen with the reason in a
@@ -798,8 +798,18 @@ arrives. The distinction it relies on is `data === undefined` versus a data obje
 with nothing in it: "has not answered" and "answered, and the answer is empty" are
 different states and must not share a rendering.
 
-The header row is ordered **review, speed, refresh, settings**, reading from what
-you look at to what you press. The review entry is labelled with the word 建议
+The header row is ordered **review, propose, speed, settings**, reading from what
+you look at to what you press. There is no refresh button: the panel re-reads on
+open, on every frame the stream pushes and on a 60-second timer, the Git card
+keeps its own `.dsse-git-refresh`, and the review dialog has its own retry — so
+the one place a reader can force a read is where something went wrong: the error
+banner carries a **重试** button (`.dsse-error-retry` → `load(false, true)`) and
+draws nothing when there is no error. In a 220px column the propose and settings
+buttons step aside entirely (`.dsse-monitor[data-narrow="true"]`), which is what
+keeps the header inside the 178px it has left. The propose note is anchored to the
+whole row rather than to its 26px button, and the row outranks the switch row
+below it by one z-index point, so the note is never painted under the
+总结 | 快捷 | Git control nor clipped at the card's edge. The review entry is labelled with the word 建议
 rather than an icon, and it carries the pending count as a badge; it is the only
 way into the queue from the panel, so a session whose cards are all empty but
 whose queue holds work still draws the header. Its accessible name starts with the
@@ -1015,13 +1025,27 @@ host conversation font.
 graph is rebuilt, and editing `package.json` does not trigger that. If the panel
 does not appear after restarting, the Plugins page names the reason per entry.
 
+**The cards below the header share one column.** `.dsse-cards-region` is the only
+scroller; every fixed layer (skill popover, archive dialog, review and settings
+dialogs) stays outside it so nothing can clip them. The three core cards are drawn
+in priority order — **代理与任务 → 产出文件 → 技能与 MCP** — and each takes its
+height from a density derived from the data, not from the viewport: a card with
+something running gets `grow: 3` and no cap, a settled one drops to `grow: 1` and
+its old fold cap, and an empty one keeps a 29px title row (`hideWhenEmpty: false`,
+so the column keeps its shape and the 归档 entry stays reachable) — a future
+secondary card can opt out with `hideWhenEmpty: true`. The weights live in one
+table (`CORE_CARDS`, exported as `panelLayout` for tests) and reach the stylesheet
+as inline custom properties, so there is no `ResizeObserver` and no measured
+height anywhere in the layout. Opening a card by hand outranks the data until it
+is folded back.
+
 **What it cannot do, on purpose.** Every number in the cards comes from the host
 route. The client holds no copy of the transcript; it re-reads `/panel` when the
 panel opens, on every frame the stream pushes, and on a 60-second timer behind
 those. A failed background refresh keeps the last good cards visible beside the
-error instead of replacing them with an empty panel — and a *manual* refresh keeps
-them too: the loading state belongs to a session whose answer has never arrived,
-not to a reload of an answer already on screen. Dropping the payload there emptied
+error instead of replacing them with an empty panel — and the error banner's own
+**重试** keeps them too: the loading state belongs to a session whose answer has
+never arrived, not to a reload of an answer already on screen. Dropping the payload there emptied
 the whole rail for the length of the request, and an open settings dialog went with
 it. The rail still uses measured geometry: `measure()` falls back to the documented
 clamp formula when the host does not publish a width, and the placement function

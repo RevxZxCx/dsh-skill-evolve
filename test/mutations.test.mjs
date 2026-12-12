@@ -201,9 +201,9 @@ for (const [label, source, want] of [
 // cannot see.
 for (const [name, expected] of [
   ["mutate-activity.mjs", 56],
-  ["mutate-git.mjs", 53],
+  ["mutate-git.mjs", 52],
   ["mutate-git-actions.mjs", 29],
-  ["mutate-language-and-files.mjs", 218],
+  ["mutate-language-and-files.mjs", 216],
   ['mutate-speed.mjs', 74],
   ['mutate-persistence.mjs', 84],
   ['mutate-suggest.mjs', 140],
@@ -395,7 +395,7 @@ for (const [name, expected] of [
   // per-anchor checks quiet, and a table entry with a number below the truth reads
   // as a passing suite. The number is the count this script has today; adding an
   // entry means editing this line, which is the smallest possible reminder.
-  const expected = 148
+  const expected = 153
   check(`${name} declares the anchors it is supposed to`, anchors.length === expected, `found ${anchors.length}, expected ${expected}`)
   const contents = new Map()
   const text = (file) => {

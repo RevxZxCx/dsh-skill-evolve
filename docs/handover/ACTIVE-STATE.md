@@ -13,6 +13,7 @@
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
+| [`2026-12-12-panel-layout-dynamic-height.md`](../tasks/2026-12-12-panel-layout-dynamic-height.md) | in_progress | Step 1/10 | project-manager | 修复提炼提示遮挡与窄列溢出、删除刷新按钮，并实施卡片优先级动态高度与核心卡空态占位 |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
 
 ## 3. 待闭环真机验收 / 阻塞项

@@ -26,12 +26,10 @@ const repo = fileURLToPath(new URL('..', import.meta.url))
 
 const mutations = [
   {
-    label: 'an empty session still draws its chrome',
+    label: 'the first answer never says it is loading',
     file: 'packages/ui-evolve/lib/client.js',
-    from: `      if (hasAnyCard === false && error === '') {
-        return stillLoading === false`,
-    to: `      if (false) {
-        return stillLoading === false`,
+    from: `          stillLoading === true && error === ''`,
+    to: `          false && stillLoading === true && error === ''`,
     suites: ['test/client.test.mjs'],
   },
   {
@@ -44,8 +42,8 @@ const mutations = [
   {
     label: 'the header stats fall back to the old title-only metadata',
     file: 'packages/ui-evolve/lib/client.js',
-    from: "                head: jsxs('div', {\n                  className: 'dsse-head-stats',\n                  children: [\n                    delivered.length > 0",
-    to: "                head: jsxs('div', {\n                  className: 'dsse-head-stats-gone',\n                  children: [\n                    delivered.length > 0",
+    from: "                      className: 'dsse-head-stats',\n                      children: [\n                        jsxs('span', { className: 'dsse-head-stat', children: [jsx('b', { children: String(delivered.length) }), jsx('span', { children: '个文件' })] }),",
+    to: "                      className: 'dsse-head-stats-gone',\n                      children: [\n                        jsxs('span', { className: 'dsse-head-stat', children: [jsx('b', { children: String(delivered.length) }), jsx('span', { children: '个文件' })] }),",
     suites: ['test/client.test.mjs'],
   },
   {
@@ -268,10 +266,45 @@ const mutations = [
     suites: ['test/client.test.mjs'],
   },
   {
-    label: 'an empty activity card is still drawn',
+    label: 'an empty activity list claims to be live',
     file: 'packages/ui-evolve/lib/client.js',
-    from: 'const showActivity = activity.length > 0',
-    to: 'const showActivity = true',
+    from: `      if (list.length === 0) return 'empty'`,
+    to: `      if (list.length === 0) return 'live'`,
+    suites: ['test/client.test.mjs'],
+  },
+  {
+    label: 'switching the activity card off still asks the route',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: `        enabled: config !== undefined && config?.showActivityCard !== false,`,
+    to: `        enabled: true,`,
+    suites: ['test/client.test.mjs'],
+  },
+  {
+    label: 'the error banner retry does nothing',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: `                    onClick: () => { void load(false, true) },`,
+    to: `                    onClick: () => {},`,
+    suites: ['test/client.test.mjs'],
+  },
+  {
+    label: 'the top row drops below the segment switch',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: `.dsse-col-top .dsse-top-row{z-index:3}`,
+    to: `.dsse-col-top .dsse-top-row{z-index:2}`,
+    suites: ['test/client.test.mjs'],
+  },
+  {
+    label: 'a narrow column keeps the controls it cannot fit',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: `.dsse-monitor[data-narrow="true"] .dsse-propose-wrap,.dsse-monitor[data-narrow="true"] .dsse-settings-open{display:none}`,
+    to: `.dsse-monitor[data-narrow="true"] .dsse-propose-wrap,.dsse-monitor[data-narrow="true"] .dsse-settings-open{display:flex}`,
+    suites: ['test/client.test.mjs'],
+  },
+  {
+    label: 'an empty card still draws its hidden body',
+    file: 'packages/ui-evolve/lib/client.js',
+    from: `.dsse-cards-region > .dsse-card[data-density="empty"] > .dsse-card-body{display:none}`,
+    to: `.dsse-cards-region > .dsse-card[data-density="empty"] > .dsse-card-body{display:block}`,
     suites: ['test/client.test.mjs'],
   },
   {
@@ -327,17 +360,17 @@ const mutations = [
     suites: ['test/client.test.mjs'],
   },
   {
-    label: 'an empty rail takes the settings dialog down with it',
+    label: 'the card region loses its priority order',
     file: 'packages/ui-evolve/lib/client.js',
-    from: '              children: [activityCard, settings],',
-    to: '              children: [activityCard],',
+    from: '            children: [activityCard, filesCard, skillsCard],',
+    to: '            children: [skillsCard, filesCard, activityCard],',
     suites: ['test/client.test.mjs'],
   },
   {
-    label: 'pending candidates stop counting as content',
+    label: 'a manual card expansion no longer outranks the data',
     file: 'packages/ui-evolve/lib/client.js',
-    from: 'const hasAnyCard = showTurn || showActivity || showFiles || pendingCandidates > 0',
-    to: 'const hasAnyCard = showTurn || showActivity || showFiles',
+    from: `      if (expanded === true) return { grow: 3, floor: base.floor, cap: 'none' }`,
+    to: `      if (false) return { grow: 3, floor: base.floor, cap: 'none' }`,
     suites: ['test/client.test.mjs'],
   },
   {
@@ -1126,8 +1159,8 @@ const mutations = [
     // screenful; without the rail rule every card collapses into the corner.
     label: 'the column body goes back to clipping instead of scrolling',
     file: 'packages/ui-evolve/lib/client.js',
-    from: '.dsse-monitor-body{flex:1;min-height:0;overflow-y:auto;',
-    to: '.dsse-monitor-body{flex:1;min-height:0;overflow-y:hidden;',
+    from: '.dsse-monitor-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;',
+    to: '.dsse-monitor-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:hidden;',
     suites: ['test/client.test.mjs'],
   },
   {
