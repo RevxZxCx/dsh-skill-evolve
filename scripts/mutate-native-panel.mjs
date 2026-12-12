@@ -1,0 +1,146 @@
+// Prove the native panel manifest, file classifier and job-progress noise gate
+// actually hold the behaviour the official Slot API depends on.
+import fs from 'node:fs'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { writeWithRetry } from './write-with-retry.mjs'
+import { clearProgress, progressPrefix, reportProgress } from './mutation-progress.mjs'
+
+const repo = fileURLToPath(new URL('..', import.meta.url))
+const client = path.join(repo, 'packages', 'ui-evolve', 'lib', 'client.js')
+const SUITES = ['test/client.test.mjs']
+
+function run(suites) {
+  let failed = 0
+  for (const suite of suites) {
+    let output = ''
+    try {
+      output = execFileSync('node', [suite], { cwd: repo, encoding: 'utf8', stdio: 'pipe' })
+    } catch (error) {
+      output = `${error.stdout ?? ''}${error.stderr ?? ''}`
+    }
+    const tally = /(\d+) passed, (\d+) failed/.exec(output)
+    if (tally === null) return -1
+    failed += Number(tally[2])
+  }
+  return failed
+}
+
+const mutations = [
+  {
+    label: 'the environment rows stop shadowing the official ones',
+    file: client,
+    from: `      environmentRowPriority: -10,`,
+    to: `      environmentRowPriority: 0,`,
+    suites: SUITES,
+    why: 'priority 0 ties the official row and the environment section stops collapsing',
+  },
+  {
+    label: 'the candidate capsule drifts left of the island',
+    file: client,
+    from: '      headerQueue: Object.freeze({ id: `${NS}:queue`, order: -5 }),',
+    to: '      headerQueue: Object.freeze({ id: `${NS}:queue`, order: 0 }),',
+    suites: SUITES,
+    why: 'the capsule is required to sit immediately right of the official island toggle',
+  },
+  {
+    label: 'the workbench loses its first position',
+    file: client,
+    from: `        Object.freeze({ id: 'ui-evolve.workbench', order: 10, label: '进化工作台' }),`,
+    to: `        Object.freeze({ id: 'ui-evolve.workbench', order: 70, label: '进化工作台' }),`,
+    suites: SUITES,
+    why: 'the environment section is hidden so the workbench must lead the panel',
+  },
+  {
+    label: 'the background-job details outrank the subagent details',
+    file: client,
+    from: `        Object.freeze({ key: 'background-jobs', priority: -10 }),`,
+    to: `        Object.freeze({ key: 'background-jobs', priority: 0 }),`,
+    suites: SUITES,
+    why: 'the job overlay is a lower-priority enhancement and must not replace the official row',
+  },
+  {
+    label: 'a markdown document is classified as a blank page',
+    file: client,
+    from: `      if (DOC_EXTENSIONS.has(ext) === true) return "doc"`,
+    to: `      if (DOC_EXTENSIONS.has(ext) === true) return "file"`,
+    suites: SUITES,
+    why: 'the seven-bucket FileIcon contract loses its prose bucket',
+  },
+  {
+    label: 'a version number is read as a job fraction',
+    file: client,
+    from: `        if (NOISE_TOKEN.test(line) === true) continue`,
+    to: `        if (false) continue`,
+    suites: SUITES,
+    why: 'a version, date, URL or path must never become "3 of 4" progress',
+  },
+  {
+    label: 'the empty skills card hides the archive row',
+    file: client,
+    from: `      if (items.length === 0) {`,
+    to: `      if (false) {`,
+    suites: SUITES,
+    why: 'the host hides an empty section body, so the 28px archive row is the only route to the archive box',
+  },
+  {
+    label: 'the error banner retry does nothing',
+    file: client,
+    from: `                    onClick: () => { store?.load?.(false, true) },`,
+    to: `                    onClick: () => {},`,
+    suites: SUITES,
+    why: 'the retry is the only manual recovery path left in the native panel',
+  },
+  {
+    label: 'skill feedback posts to the wrong route',
+    file: client,
+    from: '          const outcome = await call(`/skills/feedback${query}`, {',
+    to: '          const outcome = await call(`/skills/not-feedback${query}`, {',
+    suites: SUITES,
+    why: 'feedback is a persisted governance write; a wrong route silently drops the vote',
+  },
+]
+
+const backups = new Map()
+let killed = 0
+const survived = []
+const notApplied = []
+const crashed = []
+
+mutations.forEach((mutation, index) => {
+  const tag = progressPrefix(index + 1, mutations.length)
+  reportProgress(index + 1, mutations.length)
+  if (backups.has(mutation.file) === false) backups.set(mutation.file, fs.readFileSync(mutation.file, 'utf8'))
+  const original = backups.get(mutation.file)
+  if (original.includes(mutation.from) === false || original.split(mutation.from).length - 1 !== 1) {
+    notApplied.push(mutation.label)
+    console.log(`${tag}NOT APPLIED  ${mutation.label}`)
+    return
+  }
+  try {
+    writeWithRetry(mutation.file, original.split(mutation.from).join(mutation.to))
+    const failed = run(mutation.suites)
+    if (failed > 0) {
+      killed += 1
+      console.log(`${tag}KILLED      ${mutation.label} — ${failed} failed`)
+    } else if (failed === 0) {
+      survived.push(mutation.label)
+      console.log(`${tag}SURVIVED    ${mutation.label}`)
+    } else {
+      crashed.push(mutation.label)
+      console.log(`${tag}CRASHED     ${mutation.label}`)
+    }
+  } finally {
+    writeWithRetry(mutation.file, original)
+  }
+})
+
+clearProgress()
+for (const mutation of mutations) {
+  if (survived.includes(mutation.label)) console.log(`\nUNCOVERED  ${mutation.label}\n  ${mutation.why}`)
+  if (crashed.includes(mutation.label)) console.log(`\nCRASHED    ${mutation.label}\n  ${mutation.why}`)
+}
+const total = mutations.length
+console.log(`\n${killed} killed, ${survived.length} survived, ${notApplied.length} not applied, ${crashed.length} crashed  (of ${total})`)
+if (survived.length > 0 || notApplied.length > 0 || crashed.length > 0) process.exit(1)

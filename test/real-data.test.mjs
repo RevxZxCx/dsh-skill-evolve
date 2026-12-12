@@ -602,19 +602,12 @@ module.apply({
   },
 })
 
-const toggleSeat = registrations.find((row) => row.spec.id.endsWith(':toggle'))
-const cardsSeat = registrations.find((row) => row.spec.id.endsWith(':cards'))
-check('the bundle registered both seats', toggleSeat !== undefined && cardsSeat !== undefined)
+const filesSeat = registrations.find((row) => row.spec.id === 'ui-evolve.files')
+check('the bundle registered the native files section', filesSeat !== undefined)
 
-const toggleTree = await react.__render(toggleSeat.Component, { sessionId })
-const toggle = firstByClass(toggleTree, 'dsse-toggle')
-check('the toggle draws', toggle !== undefined)
-// The panel opens on its own; pressing an open toggle would close it.
-if (toggle !== undefined && toggle.props?.['data-active'] !== 'true' && typeof toggle.props?.onClick === 'function') toggle.props.onClick()
-
-const tree = await react.__render(cardsSeat.Component, {})
-const card = byClass(tree, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
-check('the output card draws from a real stored session', card !== undefined, textOf(tree).slice(0, 200))
+const tree = await react.__render(filesSeat.Component, { sessionId })
+const card = firstByClass(tree, 'dsse-sec')
+check('the native files section draws from a real stored session', card !== undefined, textOf(tree).slice(0, 200))
 
 const rows = byClass(card, 'dsse-row')
 const badge = firstByClass(card, 'dsse-expand-action')
@@ -648,7 +641,7 @@ check(
 check(
   'and the files it declined are not mentioned',
   firstByClass(card, 'dsse-head-note') === undefined,
-  JSON.stringify({ refused, head: textOf(firstByClass(card, 'dsse-head-stats')) }),
+  JSON.stringify({ refused }),
 )
 
 // Press it, so the rows are on screen for every assertion below. Reading a
@@ -657,38 +650,26 @@ check(
 if (rows.length < delivered.length && badge !== undefined && typeof badge.props?.onClick === 'function') {
   badge.props.onClick()
 }
-const reopened = await react.__render(cardsSeat.Component, {})
-const openCard = byClass(reopened, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
+const reopened = await react.__render(filesSeat.Component, { sessionId })
+const openCard = firstByClass(reopened, 'dsse-sec')
 const openRows = byClass(openCard, 'dsse-row')
 check('opening the card draws every row it holds', openRows.length === delivered.length, `${openRows.length} of ${delivered.length}`)
 const full = openRows.length >= rows.length ? openRows : rows
 
-// The arithmetic the card promises: the header number plus the quiet remainder
-// plus the badge's hidden count is the whole list. On real data this is where a
-// cap, a merge and two filters can disagree.
-const headText = textOf(firstByClass(card, 'dsse-head-stats'))
-const shown = Number((headText.match(/(\d+) 个文件/u) ?? [])[1] ?? 0)
-const noteNode = firstByClass(card, 'dsse-head-note')
-const emptyCard = headText.trim() === '' && noteNode === undefined
-// One number, and it is the delivered count. The header used to add up with two
-// grey remainders; with those gone the only arithmetic left to check is that the
-// number is the number of documents, on real data where a cap of 200 and a
-// whitelist can disagree about what that number is.
+// The header action is a separate native slot now. Render it from the same
+// store and compare the real `.dsse-card-meta` number with the delivered rows.
+const actionsSeat = registrations.find((row) => row.spec.name === 'conversation.session.panel.section.actions' && row.spec.key === 'ui-evolve.files')
+check('the files section registered its title action', actionsSeat !== undefined)
+const actionsTree = actionsSeat === undefined ? null : await react.__render(actionsSeat.Component, { sessionId })
+for (let turn = 0; turn < 8; turn += 1) await Promise.resolve()
+const actionsSettled = actionsSeat === undefined ? null : await react.__render(actionsSeat.Component, { sessionId })
+const shown = Number(textOf(firstByClass(actionsSettled, 'dsse-card-meta')))
 check(
   'the header counts exactly the delivered documents',
-  emptyCard || shown === delivered.length,
-  JSON.stringify({ headText, shown, delivered: delivered.length, refused }),
-)
-check(
-  'a number is never negative or absurd',
-  shown >= 0 && shown <= delivered.length,
+  shown === delivered.length,
   JSON.stringify({ shown, delivered: delivered.length, refused }),
 )
-check(
-  'and no grey remainder survives beside it',
-  noteNode === undefined,
-  JSON.stringify({ note: textOf(noteNode) }),
-)
+check('a number is never negative or absurd', shown >= 0 && shown <= delivered.length, JSON.stringify({ shown, delivered: delivered.length, refused }))
 
 const titles = full.map((row) => String(row.props?.title ?? ''))
 check(
@@ -718,7 +699,7 @@ check(
 const byStatus = {}
 for (const row of files) byStatus[row.status] = (byStatus[row.status] ?? 0) + 1
 console.log(
-  `  replayed ${sessionId} — ${files.length} rows, ${openRows.length} drawn, statuses ${JSON.stringify(byStatus)}, header ${JSON.stringify(headText)}, note ${JSON.stringify(textOf(noteNode))}`,
+  `  replayed ${sessionId} — ${files.length} rows, ${openRows.length} drawn, statuses ${JSON.stringify(byStatus)}, header ${JSON.stringify(shown)}`,
 )
 console.log(`  cwd ${JSON.stringify(payload.data?.cwd)}`)
 

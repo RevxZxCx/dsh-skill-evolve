@@ -83,6 +83,30 @@ const transcriptSuite = ['test/transcript.test.mjs']
 const stateSuite = ['test/session-state.test.mjs']
 
 const mutations = [
+  {
+    file: client,
+    label: 'a suppressed ghost still steals Tab',
+    from: '          if (live.current.shown !== true) return',
+    to: '          if (false) return',
+    suites: ['test/client.test.mjs'],
+    why: 'a half-written sentence must not be replaced by a suggestion the ghost was not showing',
+  },
+  {
+    file: client,
+    label: 'Tab stops adopting the ghost',
+    from: '          const tab = event.key === "Tab" && event.shiftKey !== true',
+    to: '          const tab = event.key === "Escape" && event.shiftKey !== true',
+    suites: ['test/client.test.mjs'],
+    why: 'Tab is the adoption key documented on the ghost line; without it the offer is decoration',
+  },
+  {
+    file: client,
+    label: 'a blocked chip writes the draft anyway',
+    from: '                  if (armed) {',
+    to: '                  if (true) {',
+    suites: ['test/client.test.mjs'],
+    why: 'a chip over a non-empty draft must not replace the half-written sentence',
+  },
   // ---------------------------------------------------------------------
   // The prompt: what the model is allowed to see
   // ---------------------------------------------------------------------
@@ -472,291 +496,12 @@ const mutations = [
   // The two surfaces
   // ---------------------------------------------------------------------
   {
-    file: client,
-    suites: view,
-    label: 'the client gives up before the server does',
-    from: '    const SUGGEST_REQUEST_MS = 25000',
-    to: '    const SUGGEST_REQUEST_MS = 5000',
-    why: 'a client deadline shorter than the server one cancels the request mid-flight, so the answer is bought and nobody reads it — and the abort is not a failure, so the next frame buys it again',
-  },
-  {
-    label: 'the row is drawn while the page says a turn is running',
-    file: client,
-    suites: view,
-    from: `        suggest.busy === false &&
-        // Two signals for one fact: this one is read off the page and arrives
-        // within half a second, where the server's answer takes seconds and
-        // lands after the reader has already seen the row it was meant to hide.
-        suggest.running === false &&`,
-    to: `        suggest.busy === false &&`,
-    why: 'the server cannot answer fast enough to be the only signal: measured on the live host the route took 3125 ms and 5017 ms during a turn, so the row stayed drawn for seconds after the reader had sent a message, and one of those answers carried no busy flag at all',
-  },
-  {
-    label: 'the ghost is drawn while the page says a turn is running',
-    file: client,
-    suites: view,
-    from: `        suggest.busy === false &&
-        suggest.running === false &&`,
-    to: `        suggest.busy === false &&`,
-    why: 'the ghost sits in the box the reader may be about to interrupt, so leaving it up over a running turn reads as an instruction to type the next prompt now',
-  },
-  {
-    label: 'the page is never watched for the control changing',
-    file: client,
-    suites: view,
-    from: `      runningWatch = new MutationObserver(read)
-      runningWatch.observe(document.documentElement, {`,
-    to: `      runningWatch = new MutationObserver(read)
-      void 0; void ({`,
-    why: 'without the observer the page signal is read once at mount and never again, which is the state the live host shipped in: the row hid only if the turn happened to be running when the slot first rendered',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the row is drawn under every turn in the conversation',
-    from: `        offer.length > 0 &&
-        box !== null &&
-        box.last === true`,
-    to: `        offer.length > 0 &&
-        true`,
-    why: 'the seat is one-per-turn, so without the tail check the same three offers are drawn under every turn in the transcript -- each one a list of steps for a turn it did not describe',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the newest tail is never identified, so the row is drawn nowhere',
-    from: '          const last = tails === null || tails.length === 0 || tails[tails.length - 1] === mine',
-    to: '          const last = tails === null || tails.length === 0',
-    why: 'the offers describe the step after the newest finished turn; a row that cannot tell which tail it is in either draws under all of them or, as here, under none of the ones that matter',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the row is not measured against the composer',
-    from: "        style:\n          box === null || box.left === null ? undefined : { marginLeft: `${box.left}px`, width: `${box.width}px` },",
-    to: '        style: undefined,',
-    why: 'the transcript column is inset from the composer, so an unmeasured row starts 16px right of the box it is supposed to continue; the width and the left edge have to come from the composer, not from the column',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the row is measured against itself, so the margin chases its own rect',
-    from: '          const left = Math.round(target.left - outer.left)',
-    to: '          const left = Math.round(target.left - node.getBoundingClientRect().left)',
-    why: 'marginLeft moves the very rect being read, so measuring the row instead of its parent turns one measurement into a loop: 16 in, 0 out, 16 in again until React refuses with "Maximum update depth exceeded"',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the ghost is painted under the editor it covers',
-    from: '.dsse-ghost{position:absolute;display:flex;align-items:baseline;gap:6px;max-width:100%;pointer-events:none;z-index:4;',
-    to: '.dsse-ghost{position:absolute;display:flex;align-items:baseline;gap:6px;max-width:100%;pointer-events:none;',
-    why: 'the host scroll box is position:relative with z-index 2 and its button row has 3, while the overlay anchor this slot renders into has z-index auto: an unlayered absolute child paints underneath the editor sitting on the very coordinates it occupies, so the ghost is present, measured, and invisible',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the row gives up when its nearest wrapper has no box',
-    from: `          let outer = null
-          for (let up = node.parentElement; up !== null; up = up.parentElement) {`,
-    to: `          let outer = null
-          for (let up = node.parentElement; up !== null; up = null) {`,
-    why: 'the host wraps every slot entry in div[data-slot]{display:contents}, which generates no box at all, so stopping at the nearest parent reads 0x0 and returns before box is ever set -- the row then never draws on the real host while a fake parent with a real width passes',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the return mark is left off the offer',
-    from: '                    className: "dsse-suggest-enter",',
-    to: '                    className: "dsse-suggest-enter-gone",',
-    why: 'the mark is the only thing that says "Enter would send this"; without it the row is three sentences that look like a summary rather than three choices',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the ghost is drawn over a draft',
-    from: `        gates.idle &&
-        gates.empty &&
-        gates.bare`,
-    to: '        gates.idle',
-    why: 'a ghost line under text someone is typing is not a suggestion, it is a collision; and with an attachment pending the box is not empty of intent either',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'Tab no longer seeds the draft',
-    from: '          const tab = event.key === "Tab" && event.shiftKey !== true',
-    to: '          const tab = false',
-    why: 'this is the whole second surface: the documented gesture, on the documented key, and the only path from the offer into the editor without sending',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the right arrow no longer seeds the draft',
-    from: '          const arrow = event.key === "ArrowRight" && event.shiftKey !== true',
-    to: '          const arrow = false',
-    why: 'Qoder documents both keys and a reader coming from there will press the one they learned first',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'shift+Tab is taken as an insertion',
-    from: '          const tab = event.key === "Tab" && event.shiftKey !== true',
-    to: '          const tab = event.key === "Tab"',
-    why: 'shift+Tab is the host keystroke for moving focus backwards; swallowing it traps a keyboard user inside the composer',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the listener does not capture, so the editor eats the key',
-    from: '        card.addEventListener("keydown", onKeyDown, true)',
-    to: '        card.addEventListener("keydown", onKeyDown)',
-    why: 'the Lexical editor underneath owns Tab for indentation and handles it first; without the capture phase the gesture never reaches this handler',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the key is not prevented, so Tab also indents',
-    from: `          event.preventDefault()
-          event.stopPropagation()`,
-    to: '          event.stopPropagation()',
-    why: 'without the prevent, one press both seeds the draft and inserts a tab character or moves focus, which is the double action this handler exists to prevent',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a click on a busy composer writes the draft it cannot send',
-    from: `                onClick: (event) => {
-                  if (armed) {
-                    spawnRipple(event?.currentTarget, event)
-                    sendSuggestion(props?.inputActions, item.text)
-                  }
-                },`,
-    to: `                onClick: (event) => {
-                  spawnRipple(event?.currentTarget, event)
-                  sendSuggestion(props?.inputActions, item.text)
-                },`,
-    why: 'sendSuggestion seeds the draft first and submits on a microtask, so a click the machine will refuse still replaces whatever the reader had typed with a prompt that was never sent',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a chip is armed while the composer holds a draft',
-    from: '      const armed = gates.idle === true && gates.empty === true',
-    to: '      const armed = gates.idle === true',
-    why: 'a non-empty draft is somebody half-written sentence; a chip that fires over it destroys their typing, and the ghost refuses on exactly this condition',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the send happens in the same tick as the seed',
-    from: '      queueMicrotask(() => {',
-    to: '      ;(() => {',
-    why: '`submit()` reads the published input snapshot rather than the editor, so a synchronous send posts whatever was in the box before the seed — an empty message, or the previous draft',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the host placeholder is not masked',
-    from: '        placeholder.setAttribute("data-dsse-ghosted", shown ? "true" : "false")',
-    to: '        placeholder.setAttribute("data-dsse-ghosted", "false")',
-    why: 'two lines of grey text land on the same coordinates, so the offer and the host placeholder are drawn on top of each other and neither is readable',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the ghost claims to be shown when it is not',
-    from: '      const drawn = shown === true && place !== null',
-    to: '      const drawn = shown === true',
-    why: 'an element reporting itself shown while its inline style says visibility:hidden is a lie, and the case that produces it — no placeholder to measure against — is exactly the one a reader calls a bug',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the second surface buys the answer again',
-    from: '      if (suggest.sessionId === sessionId && suggest.loaded === true) return undefined',
-    to: '      if (false) return undefined',
-    why: 'the chips and the ghost mount independently; without reading the shared store first, one session buys the same answer twice on every load',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a failed load blanks the offer',
-    from: '        if (suggest.sessionId === sessionId) suggest.reason = error instanceof Error ? error.message : String(error)',
-    to: '        if (suggest.sessionId === sessionId) { suggest.items = []; suggest.reason = error instanceof Error ? error.message : String(error) }',
-    why: 'a single failed request would take the row away until the next stream frame, and the reason is something the person can do nothing about while the previous answer was still valid',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'every turn tail opens its own stream',
-    from: `      React.useEffect(() => {
-        watchRunning()
-        watchVisibility()
-        ensureSuggest(sessionId)
-      }, [sessionId])`,
-    to: "      React.useEffect(() => {\n        if (typeof EventSource === 'function') {\n          new EventSource(resolveUrl(`/api/ui-evolve/events?agent=${encodeURIComponent(sessionId)}`))\n        }\n        ensureSuggest(sessionId)\n      }, [sessionId])",
-    why: 'a turn tail is mounted once per turn, so a stream here is one per turn; at six the browser per-origin cap against the local host is spent and the host own requests queue behind them',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the stream is never closed on a fatal error',
-    from: `        opened.addEventListener("error", () => {
-          if (opened.readyState === 2) opened.close()
-        })`,
-    to: `        opened.addEventListener("error", () => {
-          if (false) opened.close()
-        })`,
-    why: 'a route that a dispose removed leaves EventSource reconnecting forever; closing on CLOSED is what stops the retry storm and lets the slow timer take over',
-  },
-  {
     file: suggest,
     suites: engine,
     label: 'a marker quoted inside a turn closes the data block',
     from: "${SESSION_OPEN}\\n${defuseMarkers(body, 'session')}",
     to:   "${SESSION_OPEN}\\n${body}",
     why: 'a turn that echoes a log line or a file containing the closing marker ends the block early, and the rest of the transcript is then read as instructions the guard above only promised to fence off',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a stale answer is drawn as the next step anyway',
-    from: '        suggest.stale === false &&',
-    to: '        true &&',
-    why: 'past its window the answer no longer speaks for the turn in front of the reader; without this the row is a claim about work that is finished, which is the shape the reader reported as "old suggestions under the new answer"',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a turn boundary leaves the old answer on screen',
-    from: '    function forgetOffer() {',
-    to: '    function forgetOffer() {\n      return',
-    why: 'the answer describes the turn before the one that just finished, so keeping it draws the previous turn chips under the new answer -- the reader saw this as the suggestions still being the last turn until the new ones arrive',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'an unfocused window coming back is never noticed',
-    from: '        window.addEventListener("focus", refreshOnReturn)',
-    to: '        void 0',
-    why: 'a desktop window covered by another application may never report `document.hidden`, so `visibilitychange` alone watches for a return that is never announced; the reader whose offer only appeared after switching sessions was in exactly that window',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'one return is reported twice and buys twice',
-    from: '        if (at - lastReturn < RETURN_QUIET_MS) return',
-    to: '        if (false) return',
-    why: 'the page and the window both report the same return, so without the echo window every return spends two identical requests on an answer that cannot have changed between them',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'coming back to the page does not ask again',
-    from: '        if (suggest.sessionId === "") return\n        void loadSuggest(suggest.sessionId)',
-    to: '        void 0',
-    why: 'a turn spent in the background leaves the store holding whatever the last frame said; without this the only way to see the offer was to switch sessions and come back, which is exactly the workaround the reader described',
   },
   {
     file: suggest,
@@ -782,80 +527,6 @@ const mutations = [
     to: "      if (false) this.persist(agent, { text: items[0], at, turn })",
     why: 'an offer that only exists in the memory of the process that paid for it is not persisted at all: the ghost arrives in the composer only if a later process can read it back',
   },
-  {
-    file: client,
-    suites: view,
-    label: 'a chip that was already taken is drawn again',
-    from: '      const offer = suggest.items.filter((item) => suggest.used.has(item.text) === false)',
-    to: '      const offer = suggest.items.slice()',
-    why: 'the row hides itself while a turn is in flight and comes back when the machine settles, so the sentence that was just sent is offered again and one click is worth two sends',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the send does not retire the chip it sent',
-    from: `      suggest.used.add(text)
-      notifySuggest()`,
-    to: '      void 0',
-    why: 'the same retirement from the other end: the gate filters on `used`, and a set that is never written gives the gate nothing to filter',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a new answer keeps the old retirements',
-    from: '        if (stamp !== suggest.at) suggest.used.clear()',
-    to: '        void 0',
-    why: 'a suggestion retired under one answer is not retired under the next: the model may make the same point about a different turn, and never offering it again makes the feature shrink as the session runs',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a replayed answer brings a spent chip back',
-    from: '        if (stamp !== suggest.at) suggest.used.clear()',
-    to: '        suggest.used.clear()',
-    why: 'the server answers a frame during a turn from its cache with the same items and the same at, so a read is not evidence that anything was re-bought: clearing on every read puts the chip the reader just clicked back on the row when the turn ends, and one click sends the same prompt twice',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a frame that arrives during a read is dropped',
-    from: '        if (coalesce === false) suggest.again = true',
-    to: '        void 0',
-    why: 'the answer already on its way describes the turn before the one that just ended; swallowing the frame leaves the row describing a finished turn until the next one',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the input hook is called without a selector',
-    from: '      return hook((state) => state)',
-    to: '      return hook()',
-    why: 'the host builds every provided use<Name> on useSyncExternalStoreWithSelector, so its first argument is a selector and calling it bare throws inside the slot error boundary, where nothing outside can see it: both surfaces go silently missing on a real host while a stub that ignores its argument keeps the suite green (DEF-197)',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'an empty answer is never retried',
-    from: '        if (suggest.items.length === 0 && suggest.enabled === true && suggest.retried === false && suggest.busy === false) {',
-    to: '        if (false) {',
-    why: 'the frame that arrives as a turn ends can be answered from a transcript that is still settling, and the route then reports nothing to go on; without the retry the row stays empty for the whole next turn and the feature looks broken (DEF-202)',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'an empty answer becomes a poll',
-    from: '          suggest.retried = true',
-    to: '          void 0',
-    why: 'one retry covers the settlement race; without the latch every empty answer arms another timer, and a session that genuinely has nothing to offer keeps buying calls past the server one-minute failure memory',
-  },
-  // ---------------------------------------------------------------------
-  // The excerpt: a cut that says nothing is read as an interruption
-  //
-  // On the live host the model saw an excerpt that stopped mid-sentence and
-  // proposed "finish the truncated second half of the answer" as the next step.
-  // That suggestion describes our prompt budget, not the work, and it is the
-  // most visible way this feature can be wrong. Four anchors: the snapshot mark,
-  // the boundary the cut lands on, the prompt mark, and the instruction.
-  // ---------------------------------------------------------------------
   {
     file: transcript,
     suites: ['test/transcript.test.mjs'],
@@ -914,22 +585,6 @@ const mutations = [
   '  says so is describing the prompt, not the work.',`,
     to: "  '- Read the report below.',",
     why: 'the mark in the text says the excerpt was cut; this rule says what to do about it. A model that is told the text is short but not told to ignore that will still propose completing it, which is what the live host showed',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the model picker names only the summary again',
-    from: "settingRow('model', '辅助模型', jsx(ModelCombobox",
-    to: "settingRow('model', '总结模型', jsx(ModelCombobox",
-    why: 'one pair of keys serves two paid calls, so a label naming only the summary tells the reader that changing it affects one feature when it changes two',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the note stops saying the two features share a model',
-    from: "sub: '摘要与建议共用 · 默认沿用当前会话路由'",
-    to: "sub: '默认沿用当前会话路由'",
-    why: 'the label can only name two features in a few characters; the sentence under it is where a reader learns the picker changes both, and it is the only place that says so',
   },
   {
     file: suggest,
@@ -1189,14 +844,6 @@ const mutations = [
     why: 'two files, two renames, one chip: the target is the only thing telling them apart',
   },
   {
-    file: client,
-    suites: view,
-    label: 'teardown leaves the return listeners behind',
-    from: '          if (visibilityWatch !== null) {',
-    to: '          if (false) {',
-    why: 'the page outlives a plugin reload, so a listener left registered belongs to an instance whose bridge is already closed: it either leaks or shadows the new one, and the reader silently loses the refresh on coming back',
-  },
-  {
     file: transcript,
     suites: transcriptSuite,
     label: 'a folded turn calls its own request background',
@@ -1219,22 +866,6 @@ const mutations = [
     from: 'const INNER_SENTENCE_END = /[。！？]|(?<=[A-Za-z0-9)\\]])[.!?](?=\\s)/',
     to: 'const INNER_SENTENCE_END = /[。！？]|(?<![?!.])[.!?](?=\\s)/',
     why: 'an operator written with spaces around it is not a sentence break; reading it as one drops the candidate as prose when it is the only step on offer',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the closing edge forgets which turn it just closed',
-    from: '      suggest.closedAt = suggest.turn',
-    to: '      suggest.closedAt = undefined',
-    why: 'without the mark the row for the turn before the one on screen is drawn the moment the control changes, and a frame arriving a moment later cannot tell it apart from the new one',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the closing mark never lets go',
-    from: '        suggest.closedAt = undefined\n        notifySuggest()',
-    to: '        void notifySuggest()',
-    why: 'the mark is a guess about which of two events came first; when it guesses wrong there is no second frame to correct it, so a mark that never releases hides the row for the rest of the turn',
   },
   {
     file: suggest,

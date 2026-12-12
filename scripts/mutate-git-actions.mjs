@@ -65,6 +65,22 @@ const client = path.join(repo, 'packages', 'ui-evolve', 'lib', 'client.js')
 const view = ['test/client.test.mjs']
 
 const mutations = [
+  {
+    file: client,
+    suites: ['test/client.test.mjs'],
+    label: 'a dirty worktree is switched without asking',
+    from: "            if (answer.code === 'DIRTY_WORKTREE') { setPendingSwitch(row); setPanel({ kind: 'confirm' }); return }",
+    to: '            if (false) { setPendingSwitch(row); setPanel({ kind: \'confirm\' }); return }',
+    why: 'a checkout over uncommitted changes can lose work; the confirm step is the only guard',
+  },
+  {
+    file: client,
+    suites: ['test/client.test.mjs'],
+    label: 'AI self-review spends tokens on a single click',
+    from: '                  setPanel({ kind: \'review\' })',
+    to: '                  void startReview()',
+    why: 'the review costs tokens; the confirmation is the only thing between a stray click and a paid subagent turn',
+  },
   // 1 · safety and injection
   {
     file: actions,
@@ -183,14 +199,6 @@ const mutations = [
     why: 'the host only injects its settlement notice for parent delivery; caller delivery returns the result to the code that started it, so the leader would never hear the review finished',
   },
   {
-    file: client,
-    suites: view,
-    label: 'the self-review spends tokens on a single click',
-    from: "                  setPanel({ kind: 'review' })",
-    to: "                  void startReview()",
-    why: 'the review costs tokens; the confirmation is the only thing between a stray click and a paid subagent turn',
-  },
-  {
     file: review,
     suites: subagent,
     label: 'a provider that inherits the parent context is accepted',
@@ -295,14 +303,6 @@ const mutations = [
     from: '      if (message.length === 0 && controller.signal.aborted === false) {',
     to: '      if (false) {',
     why: 'a thinking model can spend a 400-token budget entirely on reasoning; without the retry the person is told there is no message and has to write it by hand',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'an empty activity list ends a running review',
-    from: '              if (misses < 3) {',
-    to: '              if (false) {',
-    why: 'the catalog lists a just-started child a moment later; reading the first empty look as "it finished" snapped the button back to 审查变更 while the review was still running',
   },
 ]
 

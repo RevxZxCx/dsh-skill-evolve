@@ -13,7 +13,6 @@
   ],
   "scripts": {
     "test": "node test/run.mjs",
-    "sync": "node scripts/sync-gutter.mjs",
     "tokens": "node scripts/extract-host-tokens.mjs",
     "handover:build": "node scripts/build-handover-views.mjs",
     "eval:skills": "node scripts/eval-skills.mjs",

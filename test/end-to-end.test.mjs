@@ -662,18 +662,9 @@ async function openPanel(routes, sessionId) {
     },
   }
   module.apply(ctx)
-  const toggle = registrations.find((row) => row.spec.id.endsWith(':toggle'))
-  const cards = registrations.find((row) => row.spec.id.endsWith(':cards'))
-  if (toggle === undefined || cards === undefined) throw new Error('the bundle did not register both seats')
-  const toggleTree = await react.__render(toggle.Component, { sessionId })
-  const button = firstByClass(toggleTree, 'dsse-toggle')
-  if (button === undefined || typeof button.props?.onClick !== 'function') {
-    throw new Error('the toggle rendered no clickable button')
-  }
-  // The panel opens on its own; pressing an open toggle would close it and these
-  // files would draw nothing. Press only when the toggle says it is closed.
-  if (button.props['data-active'] !== 'true') button.props.onClick()
-  const tree = await react.__render(cards.Component, {})
+  const files = registrations.find((row) => row.spec.id === 'ui-evolve.files')
+  if (files === undefined) throw new Error('the bundle did not register the native files section')
+  const tree = await react.__render(files.Component, { sessionId })
   return { tree, requests, registrations, opened }
 }
 
@@ -751,8 +742,8 @@ async function openPanel(routes, sessionId) {
   }
   const { tree, requests, opened } = await openPanel(routes, session.id)
 
-  const card = byClass(tree, 'dsse-card').find((node) => textOf(node).includes('产出文件'))
-  check('the client draws the output card from the real payload', card !== undefined, textOf(tree).slice(0, 200))
+  const card = firstByClass(tree, 'dsse-sec')
+  check('the client draws the native files section from the real payload', card !== undefined, textOf(tree).slice(0, 200))
 
   const rows = byClass(card, 'dsse-row')
   check('with one row per file the host reported', rows.length === 3, String(rows.length))
@@ -767,9 +758,7 @@ async function openPanel(routes, sessionId) {
   check('the sentence a file was delivered with reaches the tooltip', titles.some((title) => title.includes('第一版方案')), JSON.stringify(titles))
   check('and a file delivered without one says nothing extra', titles.some((title) => title.split('\n').length === 1), JSON.stringify(titles))
 
-  const head = textOf(firstByClass(card, 'dsse-head-stats'))
-  check('the header counts the files a person wrote', head.includes('3 个文件'), head)
-  check('and there is no quiet remainder when nothing was generated', firstByClass(card, 'dsse-head-note') === undefined, textOf(firstByClass(card, 'dsse-head-note')))
+  check('the native section lists exactly the delivered rows', rows.length === 3, String(rows.length))
 
   // Rows are openable because the host sent an address for a file that exists.
   // A fixture supplies that string itself; here it came from the resource

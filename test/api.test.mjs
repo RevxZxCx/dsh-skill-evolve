@@ -1467,37 +1467,21 @@ async function route(overrides, req) {
   const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/config` }))
   check('the config route answers 200', res.statusCode === 200, String(res.statusCode))
   check('the config route reports the summary switch', typeof bodyOf(res).data.panelSummary === 'boolean', String(res.body))
-  // The panel reads these to decide whether it draws at all and how wide it
-  // starts. When they were missing the client's guards never fired, so both
-  // settings were inert — and nothing failed, because the client test fakes this
-  // route rather than calling it.
   check(
-    'the config route reports the monitor column switch',
-    typeof bodyOf(res).data.monitorColumn === 'boolean',
+    'the native panel no longer reports monitorColumn',
+    bodyOf(res).data.monitorColumn === undefined,
     String(res.body),
   )
   check(
-    'and no longer reports the removed side setting',
-    bodyOf(res).data.panelSide === undefined,
+    'the native panel no longer reports monitorWidth',
+    bodyOf(res).data.monitorWidth === undefined,
     String(res.body),
   )
   check(
-    'nor the removed collapsed setting',
-    bodyOf(res).data.panelCollapsed === undefined,
+    'the native panel no longer reports showActivityCard',
+    bodyOf(res).data.showActivityCard === undefined,
     String(res.body),
   )
-}
-
-{
-  // A configured 'false' must come back as 'false', and a width as a number. A
-  // payload that hard-coded the defaults would satisfy the shape assertions
-  // above and still ignore the setting.
-  const res = await route(
-    { config: { monitorColumn: false, monitorWidth: 260 } },
-    fakeReq({ url: `${ROUTE_PREFIX}/config` }),
-  )
-  check('a switched-off column is reported as off', bodyOf(res).data.monitorColumn === false, String(res.body))
-  check('a configured width is reported', bodyOf(res).data.monitorWidth === 260, String(res.body))
 }
 
 {
@@ -1562,20 +1546,12 @@ async function route(overrides, req) {
 }
 
 {
-  // And a POST must carry the change back.
-  // The write path needs an override sink, and the sink has to be the thing
-  // config() reads: writeConfig replies with the config it re-reads, which is
-  // what makes the switches stick instead of springing back. A sink that only
-  // recorded the patch left readConfig returning the old object, so the reply
-  // said 'left' right after accepting 'right'.
   const applied = {}
   const res = await route(
     { config: () => ({ ...applied }), applyOverride: (patch) => Object.assign(applied, patch) },
-    fakeReq({ url: `${ROUTE_PREFIX}/config`, method: 'POST', body: JSON.stringify({ monitorWidth: 240 }) }),
+    fakeReq({ url: `${ROUTE_PREFIX}/config`, method: 'POST', body: JSON.stringify({ monitorWidth: 240, showActivityCard: false }) }),
   )
-  check('posting a width applies it', bodyOf(res).data.monitorWidth === 240, String(res.body))
-  check('posting a width reports success', bodyOf(res).ok === true, String(res.body))
-  check('posting a width reaches the override sink', applied.monitorWidth === 240, JSON.stringify(applied))
+  check('removed native-panel keys are refused rather than applied', bodyOf(res).data?.ok === false && String(bodyOf(res).data?.reason).includes('nothing to change') && applied.monitorWidth === undefined && applied.showActivityCard === undefined, String(res.body))
 }
 
 {
@@ -2258,188 +2234,61 @@ function heldBodyOf(res) {
   check('the host is asked exactly once', asked.length === 1, `${asked.length} ask(s)`)
 }
 
-// ---- the activity routes -------------------------------------------------
+// ---- the on-demand subagent preview route ---------------------------------
 
 {
-  const asked = []
-  const payload = { ok: true, revision: 3, items: [{ id: 's1', kind: 'subagent', title: 'child', status: 'running', live: true }] }
-  const res = await route(
-    { activity: { list: (id) => { asked.push(id); return payload }, waitAfter: async () => {} } },
-    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-1` }),
-  )
-  check('the activity route answers 200', res.statusCode === 200, String(res.statusCode))
-  check('and hands back the list', bodyOf(res).data?.items?.[0]?.id === 's1', String(res.body))
-  check('and it asks about the session in the query', asked[0] === 'agent-1', JSON.stringify(asked))
+  const missing = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview` }))
+  check('a preview without a session is a 400', missing.statusCode === 400, String(missing.statusCode))
+  check('and it names the missing agent id', bodyOf(missing).code === 'error.agent.missing', String(missing.body))
+  const empty = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=` }))
+  check('an empty session id is rejected too', empty.statusCode === 400 && bodyOf(empty).code === 'error.agent.missing', String(empty.body))
+  const badAgent = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=../escape&child=s1` }))
+  check('an unsafe session id is rejected', badAgent.statusCode === 400 && bodyOf(badAgent).code === 'error.agent.missing', String(badAgent.body))
+  const noChild = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=session-parent` }))
+  check('a preview without a child id is a 400', noChild.statusCode === 400 && bodyOf(noChild).code === 'error.subagent.missing', String(noChild.body))
+  const badChild = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=session-parent&child=../escape` }))
+  check('an unsafe child id is rejected', badChild.statusCode === 400 && bodyOf(badChild).code === 'error.subagent.missing', String(badChild.body))
 }
 
 {
-  const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/activity` }))
-  check('an activity request without a session is a 400', res.statusCode === 400, String(res.statusCode))
-  check('and it names the missing id', bodyOf(res).code === 'error.agent.missing', String(res.body))
-  const empty = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=` }))
-  check('an empty session id is rejected too', empty.statusCode === 400, String(empty.statusCode))
-}
-
-{
-  const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-1` }))
-  check('a panel without a tracker answers 200', res.statusCode === 200, String(res.statusCode))
-  check('and names the missing capability', bodyOf(res).code === 'error.activity.absent', String(res.body))
-}
-
-{
-  let asked = 0
-  const res = await route(
-    { activity: { list: () => ({ ok: true, revision: 0, items: [] }), waitAfter: async () => { asked += 1 } } },
-    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-1&after=9`, method: 'HEAD' }),
-  )
-  check('a head request to the activity route answers 200', res.statusCode === 200, String(res.statusCode))
-  check('and carries no body', res.body === '' || res.body === undefined, String(res.body))
-  check('and a probe never waits', asked === 0, String(asked))
-}
-
-{
-  const waits = []
-  const res = await route(
-    {
-      activity: {
-        list: () => ({ ok: true, revision: 9, items: [] }),
-        waitAfter: async (...args) => { waits.push(args) },
-      },
-    },
-    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-1&after=3` }),
-  )
-  check('the activity long poll is held by the tracker', res.statusCode === 200, String(res.statusCode))
-  check('and it is given the caller revision', waits[0]?.[1] === 3, JSON.stringify(waits.map((row) => row.slice(0, 3))))
-  check('and a bounded deadline', waits[0]?.[2] === 25000, String(waits[0]?.[2]))
-  check('and a signal tied to the request', waits[0]?.[3] !== undefined && typeof waits[0][3].aborted === 'boolean', String(waits[0]?.[3]))
-}
-
-{
-  // The lazy backfill: the route asks the tracker to fold the session's
-  // persisted history in before it answers, and an aborted hydration does
-  // not take the answer down with it.
-  const hydrated = []
-  const res = await route(
-    {
-      activity: {
-        list: () => ({ ok: true, revision: 0, items: [] }),
-        waitAfter: async () => {},
-        hydrate: async (agentId, signal) => { hydrated.push([agentId, typeof signal?.aborted === 'boolean']) },
-      },
-    },
-    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-9` }),
-  )
-  check('the activity route hydrates the session', hydrated.length === 1 && hydrated[0][0] === 'agent-9', JSON.stringify(hydrated))
-  check('and it passes a request-bound signal', hydrated[0]?.[1] === true, JSON.stringify(hydrated))
-  check('and the answer is still the list', res.statusCode === 200 && bodyOf(res).ok === true, String(res.body))
-
-  const aborted = await route(
-    {
-      activity: {
-        list: () => ({ ok: true, revision: 0, items: [] }),
-        waitAfter: async () => {},
-        hydrate: async () => { throw Object.assign(new Error('cancelled'), { name: 'AbortError' }) },
-      },
-    },
-    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-9` }),
-  )
-  check('an aborted hydration does not break the answer', aborted.statusCode === 200 && bodyOf(aborted).ok === true, String(aborted.body))
-
-  const refused = await route(
-    {
-      activity: {
-        list: () => ({ ok: true, revision: 0, items: [] }),
-        waitAfter: async () => {},
-        hydrate: async () => { throw new Error('disk on fire') },
-      },
-    },
-    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=agent-9` }),
-  )
-  check('a real hydration failure is still reported', refused.statusCode === 200 && bodyOf(refused).ok === false, String(refused.body))
-}
-
-{
-  const killed = []
-  const res = await route(
-    {
-      activity: { list: () => ({ ok: true, revision: 0, items: [] }), waitAfter: async () => {} },
-      killJob: (agentId, jobId) => { killed.push([agentId, jobId]); return 'requested' },
-    },
-    fakeReq({
-      url: `${ROUTE_PREFIX}/activity?agent=agent-1`,
-      method: 'POST',
-      body: JSON.stringify({ op: 'kill', jobId: 'job-1' }),
-    }),
-  )
-  check('the kill op answers 200', res.statusCode === 200, String(res.statusCode))
-  check('and reports the host outcome', bodyOf(res).data?.outcome === 'requested', String(res.body))
-  check('and it passes the session and job to the host', killed[0]?.[0] === 'agent-1' && killed[0]?.[1] === 'job-1', JSON.stringify(killed))
-}
-
-{
-  const activity = { list: () => ({ ok: true, revision: 0, items: [] }), waitAfter: async () => {} }
-  const wrongOp = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a`, method: 'POST', body: JSON.stringify({ op: 'start' }) }))
-  check('an unknown activity op is refused', bodyOf(wrongOp).ok === false && bodyOf(wrongOp).code === 'error.activity.op', String(wrongOp.body))
-  const noJob = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a`, method: 'POST', body: JSON.stringify({ op: 'kill' }) }))
-  check('a kill without a job id is refused', bodyOf(noJob).code === 'error.activity.job.missing', String(noJob.body))
-  const noService = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a`, method: 'POST', body: JSON.stringify({ op: 'kill', jobId: 'j' }) }))
-  check('a host without a jobs service says so', bodyOf(noService).code === 'error.jobs.absent', String(noService.body))
-  const refused = await route(
-    { activity, killJob: () => undefined },
-    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a`, method: 'POST', body: JSON.stringify({ op: 'kill', jobId: 'j' }) }),
-  )
-  check('a refused kill is not reported as success', bodyOf(refused).ok === false && bodyOf(refused).code === 'error.jobs.refused', String(refused.body))
-  const threw = await route(
-    { activity, killJob: () => { throw new Error('foreign job') } },
-    fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a`, method: 'POST', body: JSON.stringify({ op: 'kill', jobId: 'j' }) }),
-  )
-  check('a kill that throws is a 200 with a reason', threw.statusCode === 200 && String(bodyOf(threw).error).includes('foreign job'), String(threw.body))
+  const res = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=session-parent&child=session-child` }))
+  check('a host without the preview tracker answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and names the unavailable capability', bodyOf(res).data?.available === false && String(bodyOf(res).data?.reason).length > 0, String(res.body))
 }
 
 {
   const asked = []
   const res = await route(
-    {
-      activity: {
-        list: () => ({ ok: true, revision: 0, items: [] }),
-        waitAfter: async () => {},
-        readStream: (agentId, kind, id) => { asked.push([agentId, kind, id]); return { ok: true, item: { id }, stream: { text: 'live' } } },
-      },
-    },
-    fakeReq({ url: `${ROUTE_PREFIX}/activity-stream?agent=agent-1&kind=subagent&id=s1` }),
+    { subagentPreview: { read: (agentId, childId) => { asked.push([agentId, childId]); return { available: true, text: 'hello', reasoning: 'thinking', live: true, truncated: false } } } },
+    fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=session-parent&child=session-child` }),
   )
-  check('the activity stream route answers 200', res.statusCode === 200, String(res.statusCode))
-  check('and hands back the stream', bodyOf(res).data?.stream?.text === 'live', String(res.body))
-  check('and it passes agent, kind and id', JSON.stringify(asked[0]) === '["agent-1","subagent","s1"]', JSON.stringify(asked))
+  check('a preview read answers 200', res.statusCode === 200, String(res.statusCode))
+  check('and hands back the tracker reading', bodyOf(res).data?.text === 'hello' && bodyOf(res).data?.reasoning === 'thinking' && bodyOf(res).data?.live === true, String(res.body))
+  check('and it passes the parent and child ids', JSON.stringify(asked[0]) === '["session-parent","session-child"]', JSON.stringify(asked))
 }
 
 {
-  const activity = { list: () => ({ ok: true, revision: 0, items: [] }), waitAfter: async () => {}, readStream: () => ({ ok: false, reason: 'no such item' }) }
-  const missing = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity-stream?agent=a` }))
-  check('a stream request without an id is refused by the tracker', bodyOf(missing).ok === false && bodyOf(missing).code === 'error.activity.unknown', String(missing.body))
-  const noAgent = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity-stream` }))
-  check('a stream request without a session is a 400', noAgent.statusCode === 400, String(noAgent.statusCode))
-  const head = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity-stream?agent=a&kind=job&id=j`, method: 'HEAD' }))
-  check('a stream probe answers 200 with no body', head.statusCode === 200 && (head.body === '' || head.body === undefined), String(head.body))
-  const post = await route({ activity }, fakeReq({ url: `${ROUTE_PREFIX}/activity-stream?agent=a`, method: 'POST', body: '{}' }))
-  check('a stream route refuses POST', post.statusCode === 405, String(post.statusCode))
+  const asked = []
+  const res = await route(
+    { subagentPreview: { read: (agentId, childId) => { asked.push([agentId, childId]); return { available: false, reason: 'child belongs to another session' } } } },
+    fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=session-other&child=session-child` }),
+  )
+  check('a cross-session refusal is passed through as available false', res.statusCode === 200 && bodyOf(res).data?.available === false && String(bodyOf(res).data?.reason).includes('another session'), String(res.body))
+  check('and the route does not invent a reading for it', asked[0]?.[0] === 'session-other' && asked[0]?.[1] === 'session-child', JSON.stringify(asked))
 }
 
 {
-  const config = { showActivityCard: true }
-  const res = await route({ config: () => config }, fakeReq({ url: `${ROUTE_PREFIX}/config` }))
-  check('config reports the activity switch', bodyOf(res).data?.showActivityCard === true, String(res.body))
-  const applied = []
-  const write = await route(
-    {
-      config: () => config,
-      applyOverride: (patch) => { applied.push(patch); Object.assign(config, patch) },
-    },
-    fakeReq({ url: `${ROUTE_PREFIX}/config`, method: 'POST', body: JSON.stringify({ showActivityCard: false }) }),
-  )
-  check('the activity switch can be saved', bodyOf(write).data?.showActivityCard === false, String(write.body))
-  check('and it lands in the override', applied[0]?.showActivityCard === false, JSON.stringify(applied))
-  check('and it is remembered across restarts', String(bodyOf(write).data?.note).includes('remembered'), String(bodyOf(write).data?.note))
+  const head = await route({ subagentPreview: { read: () => ({ available: true, text: 'x' }) } }, fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=session-parent&child=session-child`, method: 'HEAD' }))
+  check('a preview probe answers 200 with no body', head.statusCode === 200 && (head.body === '' || head.body === undefined), String(head.body))
+  const post = await route({ subagentPreview: { read: () => ({ available: true }) } }, fakeReq({ url: `${ROUTE_PREFIX}/subagent-preview?agent=session-parent&child=session-child`, method: 'POST', body: '{}' }))
+  check('a preview refuses POST', post.statusCode === 405, String(post.statusCode))
+}
+
+{
+  const removed = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/activity?agent=a` }))
+  check('the removed /activity route is a 404', removed.statusCode === 404, String(removed.statusCode))
+  const removedStream = await route({}, fakeReq({ url: `${ROUTE_PREFIX}/activity-stream?agent=a&kind=job&id=j` }))
+  check('the removed /activity-stream route is a 404', removedStream.statusCode === 404, String(removedStream.statusCode))
 }
 
 {
@@ -2475,7 +2324,7 @@ function heldBodyOf(res) {
   // The gate covers every route, not only the one that lists files: `/candidates`
   // returns the queue, and `/propose` writes into the session.
   const refused = []
-  for (const path of ['/panel', '/candidates', '/models', '/config', '/speed', '/git?agent=a', '/activity?agent=a', '/activity-stream?agent=a']) {
+  for (const path of ['/panel', '/candidates', '/models', '/config', '/speed', '/git?agent=a', '/subagent-preview?agent=a&child=s1']) {
     const res = await route({ admission: () => 401 }, fakeReq({ url: `${ROUTE_PREFIX}${path}` }))
     refused.push({ path, status: res.statusCode })
   }

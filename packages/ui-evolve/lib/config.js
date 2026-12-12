@@ -2,9 +2,8 @@
  * Validated configuration for `@revxz/dsh-ui-evolve`.
  *
  * These switches describe a card, not a candidate: how the previous-turn
- * summary is produced, which gutter the cards float in, whether they start
- * collapsed, whether a finished turn offers a next step, and which card owns
- * the top slot. They lived in
+ * summary is produced, whether a finished turn offers a next step, and which
+ * card owns the top slot. They lived in
  * `@revxz/dsh-skill-evolve` before the split, where a profile that only wanted
  * the panel still had to install the whole detector to change them.
  *
@@ -64,42 +63,6 @@ export const Config = z.object({
   summaryModel: z.string().default(''),
 
   /**
-   * Draw the monitor column.
-   *
-   * The monitor column is a reserved strip inside the conversation region: the
-   * prose gives up width so the column can sit beside it, and the column stays
-   * put for as long as the conversation is open. That is the arrangement this
-   * panel was asked to match — something to glance at while working, not a
-   * drawer that covers what is underneath.
-   *
-   * On by default. The gutter layout it replaces only appeared when the window
-   * was wide enough to have empty space beside the prose, which on a 1440px
-   * window with the sidebar open left 209px — narrower than the cards, so the
-   * panel was squeezed or absent exactly where it was most wanted.
-   *
-   * This is the only layout there is: the gutter cards it replaced were removed,
-   * because a panel that changes shape when a window is dragged has to be
-   * learned twice. Turning the column off leaves no panel, which is what the
-   * switch in the session header already means.
-   */
-  monitorColumn: z.boolean().default(true),
-
-  /**
-   * Width of the monitor column, in pixels.
-   *
-   * 300 is the width the column was designed at: enough for a file path plus
-   * its state, and enough for the two-line summaries, without reading as a
-   * second conversation. The drag handle beside it writes back here, so this is
-   * both the starting width and the value a person last landed on.
-   *
-   * Clamped at both ends when used: below `MONITOR_MIN_WIDTH` the cards wrap to
-   * unreadable, and past `MONITOR_MAX_WIDTH` the column stops being something
-   * glanced at. The clamp lives in `gutter.js` beside the arithmetic that
-   * depends on it, not here, so the two cannot drift.
-   */
-  monitorWidth: z.number().default(300),
-
-  /**
    * Offer what to do next, once a turn has finished.
    *
    * Three chips under the answer and one grey line in an empty composer —
@@ -121,9 +84,8 @@ export const Config = z.object({
    *
    * Three is what the row was designed at, and the ceiling: a fourth chip is a
    * fourth decision in a place a person wants to glance at and stop. Clamped
-   * into `[2, 3]` where it is used (`lib/suggest.js`), not here, for the same
-   * reason `monitorWidth` is clamped beside its arithmetic — the constraint and
-   * the code that depends on it must not be able to drift apart.
+   * into `[2, 3]` where it is used (`lib/suggest.js`), not here, so the
+   * constraint and the code that depends on it cannot drift apart.
    */
   suggestionCount: z.number().default(3),
 
@@ -184,20 +146,6 @@ export const Config = z.object({
    * one of the keys `lib/panel-prefs.js` remembers across restarts.
    */
   showSpeedBadge: z.boolean().default(true),
-
-  /**
-   * Draw the subagent/job card ("代理与任务") in the monitor column.
-   *
-   * The card holds a request open while it is empty and while something is
-   * running, so a person who never looks at it should stop paying for the
-   * polling as well as the pixels. Off unmounts the card, which is what stops
-   * `/activity` at the source; the hover stream route is already on demand and
-   * stops with the card.
-   *
-   * No host settings row: the panel's own settings dialog is its only control,
-   * so `lib/panel-prefs.js` remembers it across restarts.
-   */
-  showActivityCard: z.boolean().default(true),
 
   /**
    * Which surface the next-step offer appears on.

@@ -10,47 +10,26 @@ window.__ModuleLoader__.load({
     /**
      * Client half of @revxz/dsh-ui-evolve.
      *
-     * Draws a column of small cards beside the conversation: what the last turn
-     * produced, what skills and MCP servers are on offer, and which files that
-     * turn touched.
+     * The panel is a set of first-class entries in the host's own Session panel
+     * (`@deepseek-ai/dsh-client-ui-session-panel`, DSH `0.3.0+`): three custom
+     * sections (`conversation.session.panel.section`), their trailing controls
+     * (`...section.actions`), a candidate capsule in the session header, two
+     * hover-card details over the official activity rows, and a modal layer in
+     * `shell.overlay` that renders nothing until a modal opens.
      *
-     * ## Why floating cards rather than a docked column
-     *
-     * The host publishes no slot that is a *column inside the conversation
-     * region*. `conversation.content` is a single-occupancy factory — taking it
-     * would replace the host's own conversation body. Everything else in the
-     * conversation is a row or a corner.
-     *
-     * The first version docked to the window's right edge and reserved width by
-     * padding `[data-conversation-content]`. That was rejected on sight: it
-     * pushed the tab strip, cost layout the host owns, and read as a drawer laid
-     * over the app rather than as part of the conversation.
-     *
-     * What the host *does* leave is empty space. The prose is centred and capped
-     * (`--dsh-chat-content-width: clamp(680px, column × 0.64, 920px)`), so on any
-     * reasonably wide window there are a few hundred pixels of nothing on each
-     * side. Cards live there, absolutely positioned inside `shell.overlay`, which
-     * is `position:absolute; inset:0; pointer-events:none` — it takes no layout
-     * at all. Nothing about the host's own arrangement changes.
-     *
-     * The geometry lives in `gutter.js` so it can be tested without a browser.
-     *
-     * ## Why one side, not both
-     *
-     * Two columns of small text flanking the prose compete with the prose. The
-     * cards are meant to be glanced at. Which side is a setting.
+     * One store per session feeds all of them: a reference-counted object that
+     * owns the single `/api/ui-evolve/events` stream and the single `/panel`
+     * read, so mounting three sections costs one connection, not three.
      *
      * ## What it may require
      *
      * Only the baseline the shared module table carries: `react` and
-     * `react/jsx-runtime`. A bundle that reaches for anything else fails to
-     * materialise, and the failure surfaces as a broken entry on the Plugins
-     * page rather than as a blank panel.
+     * `react/jsx-runtime`. Every host service is optional and reached through
+     * `ctx.slots.inject` / `ctx.inject`; a host that lacks one loses one
+     * affordance, never the panel.
      */
 
     const NS = "@revxz/dsh-ui-evolve"
-    const PANEL_ID = "@revxz/dsh-ui-evolve:cards"
-    const TOGGLE_ID = "@revxz/dsh-ui-evolve:toggle"
     const SUGGEST_ID = "@revxz/dsh-ui-evolve:suggestions"
     const GHOST_ID = "@revxz/dsh-ui-evolve:ghost"
     /**
@@ -89,37 +68,6 @@ window.__ModuleLoader__.load({
      */
     const PANEL_TIMEOUT_MS = 15000
 
-    /**
-     * How wide the monitor column starts out.
-     *
-     * The design width: 300px is the narrowest column that holds a file path and
-     * a skill name without wrapping, and it leaves 734px of prose on a 1440px
-     * window with the host sidebar open — the width the prototype was signed off
-     * at. `placeMonitor` clamps whatever is asked for; this is only the ask.
-     */
-    const MONITOR_DEFAULT_WIDTH = 300
-
-    /**
-     * The custom property the reserved column publishes to the host's scroller.
-     *
-     * The column is drawn in `shell.overlay`, which the host lays *over* the
-     * conversation rather than inside it, so nothing makes room for it on its own.
-     * The one lever that does is a margin on the host's scroll container, applied
-     * by the rule keyed on `data-dsse-monitor` in the stylesheet above. The value
-     * has to travel through a custom property on `documentElement` because that is
-     * the only node both the overlay and the host's scroller can see.
-     */
-    const MONITOR_RESERVE_PROP = "--dsse-monitor-reserve"
-
-    /**
-     * The reservation currently written, as a string, so a re-measure that
-     * produced the same number does not touch the DOM again.
-     *
-     * `element.style.setProperty` with an unchanged value still invalidates style
-     * for the whole document, and this runs on every resize frame of a window
-     * drag; the guard is what keeps a drag cheap.
-     */
-    let appliedReserve = ""
 
     /**
      * How many output files the card lists before the fold.
@@ -140,117 +88,6 @@ window.__ModuleLoader__.load({
      * How many skills/MCP pills show before offering a header toggle.
      */
     const SKILLS_FOLD_COUNT = 6
-
-    /**
-     * The cards below the header, in priority order, with the flex weights each
-     * one takes at each density.
-     *
-     * Pure data on purpose: the layout reads it, and a unit test can assert the
-     * whole table and both derivation functions without rendering a tree. The
-     * weights are written onto the card as inline custom properties, so this
-     * table is the only place that decides how tall a card may get.
-     *
-     * `hideWhenEmpty: false` means the card keeps a 29px title row when it has
-     * nothing to say; `true` is for a future secondary card that should vanish.
-     *
-     * @type {Record<string, { key: string, title: string, hideWhenEmpty: boolean, density: Record<string, { grow: number, floor: string, cap: string }> }>}
-     */
-    const CORE_CARDS = {
-      activity: {
-        key: 'activity',
-        title: '代理与任务',
-        hideWhenEmpty: false,
-        density: {
-          live: { grow: 3, floor: '89px', cap: 'none' },
-          settled: { grow: 1, floor: '59px', cap: '176px' },
-          empty: { grow: 0, floor: '29px', cap: 'none' },
-        },
-      },
-      files: {
-        key: 'files',
-        title: '产出文件',
-        hideWhenEmpty: false,
-        density: {
-          live: { grow: 2, floor: '107px', cap: '310px' },
-          settled: { grow: 1, floor: '55px', cap: '198px' },
-          empty: { grow: 0, floor: '29px', cap: 'none' },
-        },
-      },
-      skills: {
-        key: 'skills',
-        title: '技能与 MCP',
-        hideWhenEmpty: false,
-        density: {
-          normal: { grow: 1, floor: '59px', cap: '480px' },
-          empty: { grow: 0, floor: '29px', cap: 'none' },
-        },
-      },
-    }
-
-    /**
-     * The density of the activity card: something running outranks everything.
-     *
-     * @param {Array<object>} items - the activity rows.
-     * @returns {'live' | 'settled' | 'empty'} the density.
-     */
-    function activityDensity(items) {
-      const list = Array.isArray(items) ? items : []
-      if (list.length === 0) return 'empty'
-      return list.some((item) => activityLive(item) === true) ? 'live' : 'settled'
-    }
-
-    /**
-     * The density of the files card: this turn's new files outrank older ones.
-     *
-     * @param {Array<object>} delivered - every delivered document.
-     * @param {Array<object>} fresh - the ones this turn wrote.
-     * @returns {'live' | 'settled' | 'empty'} the density.
-     */
-    function filesDensity(delivered, fresh) {
-      const all = Array.isArray(delivered) ? delivered : []
-      if (all.length === 0) return 'empty'
-      return Array.isArray(fresh) && fresh.length > 0 ? 'live' : 'settled'
-    }
-
-    /**
-     * The density of the skills card: it has no live state of its own.
-     *
-     * @param {Array<object>} items - the skill and MCP pills.
-     * @returns {'normal' | 'empty'} the density.
-     */
-    function skillsDensity(items) {
-      return Array.isArray(items) && items.length > 0 ? 'normal' : 'empty'
-    }
-
-    /**
-     * The weights a card takes, with a person's own expansion outranking the data.
-     *
-     * @param {object} descriptor - one entry of `CORE_CARDS`.
-     * @param {string} density - the density derived from the data.
-     * @param {boolean} expanded - whether the reader opened this card by hand.
-     * @returns {{ grow: number, floor: string, cap: string }} the weights.
-     */
-    function cardWeights(descriptor, density, expanded) {
-      const table = descriptor?.density ?? {}
-      const base = table[density] ?? table.empty ?? { grow: 0, floor: '29px', cap: 'none' }
-      if (expanded === true) return { grow: 3, floor: base.floor, cap: 'none' }
-      return base
-    }
-
-    /**
-     * The same weights as inline custom properties, which is how the stylesheet
-     * reads them (`flex: var(--dsse-grow, 0) 1 auto` and friends).
-     *
-     * @param {{ grow: number, floor: string, cap: string }} weights - from `cardWeights`.
-     * @returns {Record<string, string>} the style object.
-     */
-    function cardStyle(weights) {
-      return {
-        '--dsse-grow': String(weights.grow),
-        '--dsse-floor': weights.floor,
-        '--dsse-cap': weights.cap,
-      }
-    }
 
     /**
      * The last config the panel read, shared by components in different slots.
@@ -287,8 +124,8 @@ window.__ModuleLoader__.load({
     function publishPanelConfig(next) {
       panelConfigStore.value = next !== null && typeof next === "object" ? next : undefined
       // `setAttribute`, not `dataset`: the same fact, and it is the shape every
-      // other root switch in this bundle uses (`data-dsse-monitor`,
-      // `data-dsse-turn-rail`). A document stub without `dataset` also made the
+      // other root switch in this bundle uses. A document stub without
+      // `dataset` also made the
       // flag unwritable, which is how a broken preference could look applied.
       try {
         const root = typeof document === "undefined" ? undefined : document.documentElement
@@ -898,30 +735,14 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 /* Motion timing tokens (GPU-composited curves) */
-.dsse-monitor,.dsse-layer,.dsse-suggest{--dsse-ease-out:cubic-bezier(0.22,1,0.36,1);--dsse-ease-spring:cubic-bezier(0.34,1.52,0.64,1);--dsse-ease-smooth:cubic-bezier(0.4,0,0.2,1)}
-/* A square glyph button, sized and padded to sit in the host's header action row
-   without changing its height. Borderless until hover, because the host's own
-   buttons in that row are borderless: a bordered box here reads as a control that
-   belongs to a different toolbar. */
-.dsse-toggle{display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font-family:var(--dsse-font-family,inherit);cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),transform 120ms cubic-bezier(0.34,1.52,0.64,1)}
-.dsse-toggle:hover{background:var(--dsw-alias-bg-layer-2,rgba(15,17,21,.06));color:var(--dsw-alias-label-primary,#0f1115)}
-.dsse-toggle:active{transform:scale(0.92)}
-.dsse-toggle[data-active="true"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12));color:var(--dsw-alias-state-business-primary,#2f4bd8)}
-/* No state-business-secondary token exists in the theme, so hover keeps the
-   tertiary fill rather than naming a variable that would fall through. */
-.dsse-toggle[data-active="true"]:hover{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
-.dsse-rail{position:absolute;display:flex;flex-direction:column;gap:8px;overflow-y:auto;overflow-x:hidden;padding:0 2px 0 0;scrollbar-width:thin;font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);color:var(--dsw-alias-label-primary,#0f1115)}
-.dsse-rail:empty{display:none}
+.dsse-sec,.dsse-sec-actions,.dsse-cap,.dsse-layer,.dsse-suggest,.dsse-ghost{--dsse-ease-out:cubic-bezier(0.22,1,0.36,1);--dsse-ease-spring:cubic-bezier(0.34,1.52,0.64,1);--dsse-ease-smooth:cubic-bezier(0.4,0,0.2,1)}
 @keyframes dsse-card-enter{from{opacity:0;transform:translateY(10px) scale(0.975)}to{opacity:1;transform:translateY(0) scale(1)}}
-.dsse-rail[data-enter="true"] > *{animation:dsse-card-enter 280ms var(--dsse-ease-out,ease-out) both}
-.dsse-rail[data-enter="true"] > *:nth-child(2){animation-delay:45ms}
-.dsse-rail[data-enter="true"] > *:nth-child(3){animation-delay:90ms}
 .dsse-spot{position:relative}
 .dsse-spot::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1;background:radial-gradient(240px circle at var(--dsse-mx,50%) var(--dsse-my,50%),color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 14%,transparent),transparent 68%);opacity:0;transition:opacity 220ms var(--dsse-ease-smooth,ease)}
 .dsse-spot:hover::before{opacity:1}
 .dsse-spot > *{position:relative;z-index:2}
-.dsse-rail::-webkit-scrollbar,.dsse-candidates::-webkit-scrollbar,.dsse-detail-body::-webkit-scrollbar{width:6px}
-.dsse-rail::-webkit-scrollbar-thumb,.dsse-candidates::-webkit-scrollbar-thumb,.dsse-detail-body::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2,rgba(15,17,21,.16));border-radius:3px}
+.dsse-candidates::-webkit-scrollbar,.dsse-detail-body::-webkit-scrollbar{width:6px}
+.dsse-candidates::-webkit-scrollbar-thumb,.dsse-detail-body::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2,rgba(15,17,21,.16));border-radius:3px}
 .dsse-top-row{flex:0 0 auto;display:flex;align-items:center;gap:4px;min-height:30px;padding:0}
 /* The queue is first in the row, so it takes the left edge; the auto margin on
    the speed badge is what pushes the three controls to the right as one group. */
@@ -1384,40 +1205,8 @@ window.__ModuleLoader__.load({
 /* The panel's own reduced-motion preference uses the same rules as the system
    query. The attribute lives on <html>, outside the three roots, so it is
    written as its own selector rather than folded into the media block. */
-html[data-dsse-reduced-motion="true"] .dsse-monitor,html[data-dsse-reduced-motion="true"] .dsse-monitor *,html[data-dsse-reduced-motion="true"] .dsse-monitor *::before,html[data-dsse-reduced-motion="true"] .dsse-monitor *::after,html[data-dsse-reduced-motion="true"] .dsse-layer,html[data-dsse-reduced-motion="true"] .dsse-layer *,html[data-dsse-reduced-motion="true"] .dsse-layer *::before,html[data-dsse-reduced-motion="true"] .dsse-layer *::after,html[data-dsse-reduced-motion="true"] .dsse-suggest,html[data-dsse-reduced-motion="true"] .dsse-suggest *,html[data-dsse-reduced-motion="true"] .dsse-ghost,html[data-dsse-reduced-motion="true"] .dsse-ghost *,html[data-dsse-reduced-motion="true"] .dsse-toggle,html[data-dsse-reduced-motion="true"] .dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
-/* The column draws no edges of its own. Earlier versions ruled the left and top
-   sides and cast a shadow leftwards; the verdict was that the ruling makes the
-   panel look like a separate window rather than part of the conversation, so
-   all three are gone and the column is told apart by its own surface and the
-   cards' outlines instead.
-   Overflow is left visible on purpose. The grab strip hangs 12px outside the
-   left edge, and overflow:hidden was clipping that half away — the strip was
-   20px wide but only 8px of it could be hit. The body below clips its own
-   overflow, so nothing escapes the column. */
-.dsse-monitor{position:absolute;display:flex;flex-direction:column;box-sizing:border-box;background:var(--dsw-alias-bg-base,#fff);border-radius:var(--dsw-radius-md,12px) 0 0 var(--dsw-radius-md,12px);color:var(--dsw-alias-label-primary,#0f1115);font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);pointer-events:auto;transition:width 200ms var(--dsse-ease-out,ease-out),left 200ms var(--dsse-ease-out,ease-out)}
-/* 窄宽度取舍不能问容器查询，只能问实际宽度——因为 container-type 会开启
-   layout containment，从而让 .dsse-monitor 成为所有 position:fixed 后代的
-   包含块。设置弹窗、候选审核、快捷编辑三个 Modal（.dsse-layer）与活动卡
-   浮层（.dsse-act-popover）都渲染在这棵子树里且没有 portal，真机上会被挤在
-   220–300 px 的监视列内、或偏移到屏幕外。
-   所以宽度信号由 JS 写在属性上：.dsse-monitor[data-narrow="true"]，拖宽时随
-   render 同步。被隐藏的只有次要文字，220 px 档仍要能读出「几处变更 / +N -M」。 */
-.dsse-monitor[data-narrow="true"] .dsse-qa-count{display:none}
-.dsse-monitor[data-narrow="true"] .dsse-git-breakdown{display:none}
-.dsse-monitor[data-narrow="true"] .dsse-git-fdir{display:none}
-/* The header is the list's first child, not a sibling above it, so it can be
-   stuck to the top of the one scroller the column has. It carries the column's
-   own surface: cards slide underneath as the list scrolls, and a transparent
-   header would let them show through the queue row and the summary at once.
-   The negative margins cancel the body's horizontal padding so the header's
-   background spans the full column width; the padding puts the insets back. */
-.dsse-col-top{position:sticky;top:0;z-index:2;flex:0 0 auto;margin:0 0 8px;padding:0;background:var(--dsw-alias-bg-base,#fff)}
-/* The header's surface is a card, not a band. It used to be stretched past the
-   body's padding with negative margins so its background covered the full
-   column width while scrolling; that made it 20px wider than the cards below
-   it, which is what the eye reads as a broken edge. The wrapper is now nothing
-   but a sticky strip that carries the column's own surface, and the card inside
-   it is sized like every other card: same width, same outline, same radius. */
+html[data-dsse-reduced-motion="true"] .dsse-sec,html[data-dsse-reduced-motion="true"] .dsse-sec *,html[data-dsse-reduced-motion="true"] .dsse-sec *::before,html[data-dsse-reduced-motion="true"] .dsse-sec *::after,html[data-dsse-reduced-motion="true"] .dsse-cap,html[data-dsse-reduced-motion="true"] .dsse-layer,html[data-dsse-reduced-motion="true"] .dsse-layer *,html[data-dsse-reduced-motion="true"] .dsse-layer *::before,html[data-dsse-reduced-motion="true"] .dsse-layer *::after,html[data-dsse-reduced-motion="true"] .dsse-suggest,html[data-dsse-reduced-motion="true"] .dsse-suggest *,html[data-dsse-reduced-motion="true"] .dsse-suggest *::before,html[data-dsse-reduced-motion="true"] .dsse-suggest *::after,html[data-dsse-reduced-motion="true"] .dsse-ghost,html[data-dsse-reduced-motion="true"] .dsse-ghost *,html[data-dsse-reduced-motion="true"] .dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
+.dsse-col-top{margin:0;padding:0}
 .dsse-col-card{border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:11px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 2px 8px rgba(15,17,21,.04);padding:8px 10px 6px}
 .dsse-col-top .dsse-top-row{margin-bottom:0}
 /* The two rows of the header are both direct children of .dsse-spot, which
@@ -1445,111 +1234,11 @@ html[data-dsse-reduced-motion="true"] .dsse-monitor,html[data-dsse-reduced-motio
 .dsse-recap .dsse-text{max-height:calc(5 * 1.55 * 1em)}
 .dsse-recap[data-expanded="true"] .dsse-text{max-height:none}
 .dsse-recap .dsse-clip[data-clipped="true"][data-expanded="false"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:30px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--dsw-alias-bg-layer-1,#fff))}
-/* The scrolling body of the column, and the rail it holds. Both were casualties
-   of the pass that deleted the old gutter layout: the body lost its own rule and
-   kept only the two descendant ones below, so the column had no scroller at all,
-   and the cards — which are a plain flex column when embedded — were cut off by
-   the column's own overflow:hidden the moment the width was dragged in. The rail
-   likewise kept its floating rule's position:absolute and collapsed. */
-.dsse-monitor-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;padding:8px 10px 10px;scrollbar-width:thin}
-.dsse-rail[data-embedded="true"]{position:static;width:auto;height:auto;max-height:none;overflow:visible;padding:0;gap:8px;flex:1 1 auto;min-height:0}
-.dsse-monitor-body .dsse-card{box-shadow:none}
-.dsse-monitor-body .dsse-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,var(--dsw-alias-border-l2,rgba(15,17,21,.12)));box-shadow:0 6px 18px rgba(15,17,21,.08);transform:translateY(-1px)}
-.dsse-monitor-body .dsse-icon-btn{width:30px;height:30px;border-radius:7px}
 .dsse-col-top .dsse-top-switch .dsse-icon-btn{width:24px;height:24px;border-radius:6px}
 .dsse-col-top .dsse-top-switch .dsse-qa-expand .dsse-icon{width:14px;height:14px;transition:transform 200ms var(--dsse-ease-spring,ease)}
 .dsse-col-top .dsse-top-switch .dsse-qa-edit .dsse-icon{width:14px;height:14px}
 .dsse-col-top .dsse-top-switch .dsse-icon-btn[data-edittoggle][aria-pressed="true"]{color:var(--dsw-alias-brand-primary, #2f4bd8);background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12))}
 .dsse-col-top .dsse-top-switch .dsse-icon-btn[data-edittoggle][aria-pressed="true"]:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 18%,transparent)}
-/* The grab strip reaches well outside the column edge and is wider than it
-   looks. At 8px it sat exactly under the border, which meant the pointer had to
-   find a line one pixel wide between two things that both look like edges; the
-   report was that dragging cards near the edge was awkward. The visible line
-   stays 3px so the edge still reads as an edge. */
-.dsse-monitor-grip{position:absolute;left:-12px;top:0;bottom:0;width:20px;cursor:col-resize;touch-action:none;display:flex;justify-content:flex-end;align-items:center}
-.dsse-monitor-grip::after{content:"";width:3px;height:34px;border-radius:999px;background:transparent;transition:background-color 160ms ease}
-.dsse-monitor-grip:hover::after,.dsse-monitor-grip[data-dragging="true"]::after{background:var(--dsw-alias-state-business-primary,rgba(77,107,254,.55))}
-html[data-dsse-monitor="1"] [data-conversation-content] [data-conversation-scroll]{margin-right:var(--dsse-monitor-reserve,0px);transition:margin-right 200ms var(--dsse-ease-out,ease-out)}
-html[data-dsse-monitor="1"] [data-conversation-content] [data-width-handle="right"]{display:none}
-/* The host hides its turn rail whenever the scrolling container is 900px or
-   narrower: @container (width<=900px){...display:none}. That container is the
-   rail's own slot, and its width is the scroll area minus 32px of padding a
-   side. The measurement is of the area, not of the room the prose leaves in it,
-   and those differ by a lot: 1160px of area with 742px of prose leaves 209px a
-   side, five times the 40 the rail spends, and the host hides it anyway.
-
-   Our column narrows that area, which is why the rail vanished the moment the
-   column was wide enough to be worth having, and came back when it was dragged
-   thin again. That report is the whole reason this rule exists.
-
-   A width query at 900px cannot answer the question either. Whether the rail
-   has room is a question about the room the prose leaves beside itself, and the
-   host's query never looks at the prose — so it hides the rail on windows that
-   have five times the space the rail needs.
-
-   An earlier version answered it anyway, measuring the gutter and publishing a
-   yes/no. That was wrong for two reasons and both of them were the same bug:
-   the measurement was taken against an area that already had this column's
-   reservation subtracted from it, so on the default column it read as "no room"
-   at every window size the panel was used at; and even measured correctly it
-   would have hidden the rail in cases where the rail fits, because the prose's
-   centred box leaves half of the leftover space a side and only the right half
-   is the rail's to use.
-
-   So this rule does not ask. While our column is on, we have already paid the
-   rail's 40px out of the column's budget in placeMonitor — the budget goes to
-   the rail first and the column takes what is left — and the rule below spends
-   that budget by showing the rail the host decided to hide. When the column is
-   off we have taken no width, the host's own threshold is the correct one, and
-   we stay out of its way.
-
-   The class is a CSS-module hash and will change when the host is rebuilt; the
-   aria-label is the stable fallback. Matching neither costs the rail, never the
-   conversation. */
-html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav[class*="SNx2jG_frame"],
-html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav[aria-label="轮次导航"],
-html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav[aria-label="Turn navigation"],
-/* Structural fallback. TurnNavigator is the only nav inside the conversation
-   scroll body (the breadcrumb nav lives in the header). The three selectors
-   above key on a CSS-module hash and two translations, any of which can differ
-   between the asar the bundle was read from and the build actually running; a
-   mismatch there leaves only the host's 900px query, which hides the rail. This
-   selector has nothing to drift, so the rule holds even when they do not match. */
-html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !important;visibility:visible !important;pointer-events:auto !important}
-
-/* Retire a stand-in rail once the host's own rail is back.
-   The claude-style theme ships a "redraw the turn rail" feature that marks the
-   host nav with data-dsh-claude-turn-nav-replaced, hides it with visibility and
-   pointer-events, and paints its own .dsh-claude-turn-rail into the same slot.
-   We re-show the host nav, so that stand-in is a second rail drawn over the
-   first — and the two do not agree on geometry. Measured in the desktop app
-   they shared x 1263..1291 but ran 281..543 against 292..532, an 11px offset
-   that reads as the rail being misaligned. The stand-in carries its own
-   @container (width<=900px){display:none}, which is why the doubling came and
-   went as the column was dragged: a 978px slot minus 64px of padding is 914,
-   just over its threshold, and narrowing the column pushed it back under.
-   Hiding the stand-in leaves exactly one rail, the host's, at every width. Its
-   own markup is aria-hidden, so nothing is lost for screen readers.
-
-   Not scoped to the column being open. "One rail, not two" is an invariant of
-   the page, not of our column: with the column closed the scroll area is back to
-   its full width, which is exactly the case where the stand-in's 900px query
-   lets it through -- and the host's own rail is visible at that width too, so
-   the theme drew its rail beside the host's again. That was reported as "two
-   rails the moment the column is closed". Scoping this rule to the column made
-   it go inert at precisely that width, so it is retired unconditionally. */
-[data-conversation-scroll] .dsh-claude-turn-rail{display:none !important}
-
-/* No stacking lift is needed, and one was tried. The column is drawn beside the
-   scroll area rather than over it: measured in a live session the scroll area
-   ran 280..475, the rail 425..453, and the column 475..695 — the rail ends
-   exactly where the column begins. An earlier rule raised the slot's z-index to
-   30 on the theory that the column covered the rail. That theory came from a
-   probe which had moved the column by hand without moving the reservation with
-   it, so the overlap it measured was an artefact of the probe rather than a
-   property of the layout. Keeping the rule would only disturb the host's
-   stacking to fix a collision that does not happen. */
-
 /* ---- next-step suggestions ------------------------------------------------
    Two surfaces over one answer: a short list above the composer (the turn just
    finished, so here is what could come next) and a ghost line inside the empty
@@ -1766,10 +1455,9 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 .dsse-git-act{flex:1;min-width:0;height:24px;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 7px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:6px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:border-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),background-color 140ms var(--dsse-ease-smooth,ease)}
 .dsse-git-act:hover{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);color:var(--dsw-alias-state-business-primary,#2f4bd8);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 8%,transparent)}
 .dsse-git-act:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-1px}
-/* 分支浮层与三个对话框。全部 position:fixed 且由 JS 夹紧到视口内：监视列在
-   220px 时只有 178px 净宽，任何以列宽为参考系的浮层都会被裁掉。
-   .dsse-monitor 上没有 contain/transform/filter，fixed 仍然锚在视口
-   （docs/35 §2.5）。 */
+/* 分支浮层与三个对话框。全部 position:fixed 且由 JS 夹紧到视口内；它们渲染在
+   shell.overlay 的模态层里，祖先链上没有 contain/transform/filter，fixed 仍然
+   锚在视口（docs/35 §2.5）。 */
 .dsse-git-layer{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,var(--dsw-alias-label-primary,#0f1115) 20%,transparent)}
 .dsse-git-dialog{width:min(420px,calc(100vw - 32px));max-height:min(560px,calc(100vh - 32px));display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:12px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 18px 48px rgba(15,17,21,.22)}
 .dsse-git-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.06));font-size:12.5px;font-weight:600}
@@ -1998,7 +1686,7 @@ html[data-dsse-turn-rail="1"] [data-conversation-scroll] nav{display:block !impo
 /* 特异性与 .dsse-btn:hover 相同，靠源序取胜太脆：写明两个类，挪位置也不会失效 */
 .dsse-quick-danger.dsse-btn:hover{background:var(--dsw-alias-interactive-bg-hover-danger, rgba(200,50,43,.08))}
 /* ==========================================================================
-   代理与任务（ActivityCard）—— 极简去框：无框图标位 + 6px 语义点 +
+   官方活动行的悬停增强 —— 极简去框：无框图标位 + 6px 语义点 +
    1px 发丝分隔线 + 纯图标操作。颜色全部走宿主 token 并带兜底色，警告色是
    --dsw-alias-state-warn-primary（不是 warning-primary）。
    ========================================================================== */
@@ -2135,7 +1823,7 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
   .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.7}
 }
 @media (prefers-reduced-motion: reduce){
-  .dsse-monitor,.dsse-monitor *,.dsse-monitor *::before,.dsse-monitor *::after,html[data-dsse-monitor="1"] [data-conversation-content] [data-conversation-scroll],.dsse-layer,.dsse-layer *,.dsse-layer *::before,.dsse-layer *::after,.dsse-suggest,.dsse-suggest *,.dsse-suggest *::before,.dsse-suggest *::after,.dsse-toggle,.dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
+  .dsse-sec,.dsse-sec *,.dsse-sec *::before,.dsse-sec *::after,.dsse-cap,.dsse-layer,.dsse-layer *,.dsse-layer *::before,.dsse-layer *::after,.dsse-suggest,.dsse-suggest *,.dsse-suggest *::before,.dsse-suggest *::after,.dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
   .dsse-spot::before,.dsse-queue[data-pending="true"]::after,.dsse-queue[data-pending="true"] .dsse-count::after,.dsse-pill::after,.dsse-spark,.dsse-ripple{display:none !important}
   .dsse-top-row .dsse-speed[data-live="true"]::before{animation:none !important}
   .dsse-card,.dsse-row-menu,.dsse-qa-agent-grid,.dsse-files[data-open="true"] .dsse-group{animation:none !important}
@@ -2165,7 +1853,6 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
 
 .dsse-skill-pop{display:flex;flex-direction:column;max-height:min(420px,calc(100vh - 24px));box-sizing:border-box;animation-fill-mode:backwards}
 .dsse-skill-counts{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);white-space:nowrap}
-.dsse-monitor[data-narrow="true"] .dsse-skill-counts{display:none}
 .dsse-skill-pop-head{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
 .dsse-skill-pop-title{min-width:0;flex:1 1 auto;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsse-skill-pop-badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
@@ -2231,12 +1918,6 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
 .dsse-archive-open svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .dsse-archive-open:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
 .dsse-archive-open:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
-.dsse-monitor[data-narrow="true"] .dsse-archive-label{display:none}
-.dsse-monitor[data-narrow="true"] .dsse-archive-open{padding:0 4px}
-/* 220px leaves 178px inside the header card. The queue button and the speed
-   badge are the two things a narrow column exists to show, so the two icon
-   buttons that act on the panel itself step aside at this width. */
-.dsse-monitor[data-narrow="true"] .dsse-propose-wrap,.dsse-monitor[data-narrow="true"] .dsse-settings-open{display:none}
 
 /* ---- error banner with its retry ---- */
 .dsse-err-row{display:flex;align-items:center;gap:8px;margin-top:8px}
@@ -2245,32 +1926,6 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
 .dsse-error-retry:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
 .dsse-error-retry:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
 
-/* ---- cards region: one flex column, weights from data ---- */
-.dsse-cards-region{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
-/* A card in the region is a flex column of its own: the header keeps its height,
-   the list takes what the weights gave the card and scrolls inside it. The three
-   weights come from the card's own descriptor as inline custom properties, so
-   there is exactly one source of truth for them (and a unit test can read it). */
-.dsse-cards-region > .dsse-card{display:flex;flex-direction:column;flex:var(--dsse-grow,0) 1 auto;min-height:var(--dsse-floor,29px);max-height:var(--dsse-cap,none)}
-.dsse-cards-region > .dsse-card > .dsse-card-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
-/* The empty placeholder is a title row and nothing else: no body, no divider.
-   Its height comes from the header alone, so nothing may cut the header: the
-   card neither shrinks below its content nor carries a cap, and the header
-   fills the card and centres its contents. A header that carries a button
-   (the skills card's 归档 entry) therefore stays fully visible at 29px. */
-.dsse-cards-region > .dsse-card[data-density="empty"]{flex:0 0 auto;max-height:none}
-.dsse-cards-region > .dsse-card[data-density="empty"] > .dsse-card-head{flex:1 1 auto;box-sizing:border-box;min-height:27px;padding:3px 10px;align-items:center;border-bottom:0}
-.dsse-cards-region > .dsse-card[data-density="empty"] .dsse-archive-open{height:20px}
-.dsse-cards-region > .dsse-card[data-density="empty"] > .dsse-card-body{display:none}
-/* The region is an ancestor of the activity popover, which is position:fixed
-   with no portal, so nothing here may ever become its containing block. The
-   column's entrance animation is the one rule that would have: it is taken off
-   the region and handed to the cards inside it, which are the popover's
-   siblings rather than its ancestors. */
-.dsse-rail[data-enter="true"] > .dsse-cards-region{animation:none}
-.dsse-rail[data-enter="true"] > .dsse-cards-region > .dsse-card{animation:dsse-card-enter 280ms var(--dsse-ease-out,ease-out) both}
-.dsse-rail[data-enter="true"] > .dsse-cards-region > .dsse-card:nth-child(2){animation-delay:45ms}
-.dsse-rail[data-enter="true"] > .dsse-cards-region > .dsse-card:nth-child(3){animation-delay:90ms}
 
 .dsse-arch-dialog{width:min(560px,calc(100vw - 32px));max-height:min(520px,calc(100vh - 32px))}
 .dsse-arch{display:flex;flex-direction:column;gap:10px;min-height:0;overflow-y:auto;padding:12px 14px}
@@ -2293,6 +1948,36 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
 .dsse-arch-msg{margin:0;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1)}
 .dsse-arch-msg[data-tone="error"]{color:var(--dsw-alias-state-error-primary,#c8322b)}
 
+
+/* ---- DSH 0.3.0+ native session-panel sections ---- */
+.dsse-sec{display:flex;flex-direction:column;gap:6px;min-width:0;color:var(--dsw-alias-label-primary,#0f1115);font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit)}
+.dsse-sec-actions{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.dsse-sec .dsse-card{box-shadow:none}
+.dsse-sec .dsse-icon-btn{width:24px;height:24px;border-radius:6px}
+.dsse-cap{position:relative;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:max(.78em,11px);cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),transform 120ms var(--dsse-ease-spring,ease)}
+.dsse-cap:hover{background:var(--dsw-alias-bg-layer-2,rgba(15,17,21,.06));color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-cap:active{transform:scale(0.95)}
+.dsse-cap[data-pending="true"]{color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-cap[data-pending="true"]::after{content:"";position:absolute;inset:-4px;width:44%;background:linear-gradient(105deg,transparent,var(--dsw-alias-bg-layer-1,rgba(255,255,255,.55)),transparent);opacity:.45;transform:translateX(-180%) skewX(-18deg);animation:dsse-btn-sheen 4.8s ease-in-out infinite;pointer-events:none}
+.dsse-cap[data-pending="true"] .dsse-count::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid var(--dsw-alias-state-business-primary,#2f4bd8);opacity:0;animation:dsse-ping 2.8s cubic-bezier(0,0,.2,1) infinite}
+.dsse-skills-empty{width:100%;min-height:28px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#8b92a1);font:inherit;text-align:start;cursor:pointer}
+.dsse-skills-empty:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-propose-note-inline{position:static;pointer-events:auto;max-width:none;margin:0 0 6px;padding:4px 8px;box-shadow:none;white-space:normal}
+.dsse-git-menu{margin-left:auto;display:inline-flex;align-items:center}
+.dsse-sub-preview{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:340px;max-height:260px;overflow-y:auto;overscroll-behavior:contain;font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-sub-reasoning{border-left:2px solid var(--dsw-alias-border-l2,rgba(15,17,21,.16));padding-left:8px;color:var(--dsw-alias-label-tertiary,#8b92a1);overflow-wrap:anywhere;white-space:pre-wrap}
+.dsse-sub-prose{min-width:0;overflow-wrap:anywhere}
+.dsse-job-details{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:340px}
+.dsse-job-command{display:block;max-width:100%;overflow-x:auto;font-family:var(--dsse-font-mono,ui-monospace,monospace);font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary,#5b6270);white-space:pre-wrap;overflow-wrap:anywhere}
+.dsse-job-bar{position:relative;height:3px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 14%,transparent);overflow:hidden}
+.dsse-job-bar-fill{height:100%;border-radius:inherit;background:var(--dsw-alias-state-business-primary,#2f4bd8);transition:width 200ms var(--dsse-ease-out,ease-out)}
+.dsse-job-meta{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-tertiary,#8b92a1);font-variant-numeric:tabular-nums}
+.dsse-job-tail{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b92a1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (prefers-reduced-motion: reduce){
+  .dsse-cap[data-pending="true"]::after,.dsse-cap[data-pending="true"] .dsse-count::after{animation:none !important;display:none !important}
+  .dsse-job-bar-fill{transition:none !important}
+}
+html[data-dsse-reduced-motion="true"] .dsse-cap[data-pending="true"]::after,html[data-dsse-reduced-motion="true"] .dsse-cap[data-pending="true"] .dsse-count::after{animation:none !important;display:none !important}
 `
     let typographyObserver = null
     let typographyContent = null
@@ -2380,7 +2065,7 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
      * re-reads it on every fetch, and a stale id would only cost one discarded
      * response.
      */
-    const bridge = { sessionId: "", open: true, monitorWidth: 0, listeners: new Set(), actions: undefined, gates: undefined, notify: undefined }
+    const bridge = { sessionId: "", listeners: new Set(), actions: undefined, gates: undefined, notify: undefined }
 
     /**
      * Where output-file rows ask for a preview.
@@ -2414,31 +2099,6 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
     let hasSidebarTab = undefined
 
     /**
-     * Where a subagent row asks the host to switch to the child conversation.
-     *
-     * The host's own `dsh-client-ui-subagent` calls
-     * `ctx.uiWorkspace.openSession(address)`; publishing it here keeps this
-     * card on the same code path instead of inventing a second navigation.
-     * Absent on a host without the service, which is why the row falls back to
-     * the sidebar route.
-     *
-     * @type {((address: { parentSessionId: string, childSessionId: string, mode: string }) => void) | undefined}
-     */
-    let openSession = undefined
-
-    /**
-     * Where the kill control asks the host to stop a background job.
-     *
-     * `jobs.kill(jobId, caller)` checks ownership against the calling session,
-     * so this is a capability rather than a raw service handle. When absent,
-     * the card falls back to `POST /activity { op: 'kill' }`, which goes
-     * through the same check on the server.
-     *
-     * @type {((sessionId: string, jobId: string) => any) | undefined}
-     */
-    let killJob = undefined
-
-    /**
      * Where a shortcut of kind `web` asks the host to open a tab.
      *
      * Published the same way as {@link openResource}, because opening the in-app
@@ -2465,761 +2125,6 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
     function notify() {
       for (const listener of bridge.listeners) listener()
     }
-
-    /**
-     * Which conversation the host is actually showing, read from the page.
-     *
-     * `bridge.sessionId` is written by the header button, which is a
-     * session-scoped seat: its effect runs when its `sessionId` prop changes.
-     * That is one render behind whatever the reader just clicked, and the
-     * column reads the same variable from its own closure — so a switch that
-     * did not produce a fresh render of the column left it polling the session
-     * the reader had already left. The symptom is specific and was reproduced
-     * on a live host: the conversation changes, the column keeps showing the
-     * old one, and clicking the header button once fixes it (that click writes
-     * `bridge.sessionId` directly).
-     *
-     * The host publishes the answer itself: the conversation body carries
-     * `data-conversation-session`. Reading it is one `querySelector` on the
-     * path that is about to make a request, which is the cheapest possible
-     * place to be correct, and it does not depend on any effect having run.
-     *
-     * Returns `""` when the attribute is absent (launcher, a settling
-     * conversation, or a test harness), which callers treat as "no opinion"
-     * and fall back to `bridge.sessionId`.
-     *
-     * @returns {string} the session id on screen, or `""`.
-     */
-    function liveSessionId() {
-      if (typeof document === "undefined" || typeof document.querySelector !== "function") return ""
-      const node = document.querySelector("[data-conversation-session]")
-      if (node === null || typeof node.getAttribute !== "function") return ""
-      const value = node.getAttribute("data-conversation-session")
-      return typeof value === "string" ? value : ""
-    }
-
-    /**
-     * Hand prose width to the monitor column, or take it back.
-     *
-     * The column is drawn in `shell.overlay`, which the host lays *over* the
-     * conversation rather than inside it, so nothing makes room for it on its own.
-     * The one lever that does is a margin on the host's scroll container, applied
-     * by the rule keyed on `data-dsse-monitor` in the stylesheet above; the value
-     * travels through a custom property because that is the only thing both the
-     * overlay and the host's scroller can see.
-     *
-     * Both writes are guarded. The attribute comes from `setAttribute`, which a
-     * non-element root may not have — a Host (or a test harness) whose
-     * `documentElement` carries only `style` still draws the column, it just
-     * covers the prose instead of reserving room. The property is skipped when the
-     * number did not change, because re-setting an identical custom property still
-     * invalidates style for the document and this runs on every frame of a resize.
-     *
-     * The turn-rail attribute rides on the same write and is the column's own
-     * state, not a second measurement: while there is a column, its width budget
-     * has already been reduced to leave the rail its 40px, so the rail is shown.
-     * See the rule keyed on `data-dsse-turn-rail` in the stylesheet for why the
-     * bundle must answer that and the host's 900px query must not.
-     *
-     * @param {number} reserve - pixels of prose to hand over; 0 releases them.
-     */
-    function applyMonitorReserve(reserve) {
-      if (typeof document === "undefined") return
-      const root = document.documentElement
-      if (root === undefined || root === null) return
-      const width = Number.isFinite(reserve) && reserve > 0 ? Math.round(reserve) : 0
-      if (typeof root.setAttribute === "function") {
-        const wanted = width > 0 ? "1" : "0"
-        if (typeof root.getAttribute !== "function" || root.getAttribute("data-dsse-monitor") !== wanted) {
-          root.setAttribute("data-dsse-monitor", wanted)
-        }
-        // Same value as the reservation, so the two cannot disagree about whether
-        // we are the reason the scroll area is narrow.
-        if (typeof root.getAttribute !== "function" || root.getAttribute("data-dsse-turn-rail") !== wanted) {
-          root.setAttribute("data-dsse-turn-rail", wanted)
-        }
-      }
-      const value = `${width}px`
-      if (value === appliedReserve) return
-      appliedReserve = value
-      if (root.style !== undefined && root.style !== null) root.style.setProperty(MONITOR_RESERVE_PROP, value)
-    }
-
-    /**
-     * Force the host's turn rail to stay visible while our column is open.
-     *
-     * The stylesheet carries three selectors for this (plus a structural one),
-     * but isolation proved the cascade is fine and the real GUI still hid the
-     * rail: the running build's CSS-module hash or aria-label translation did
-     * not match what the bundle was authored against, so only the host's own
-     * 900px container query answered and the rail vanished until the column was
-     * narrowed. An inline style wins over that non-important query regardless
-     * of how the host hashes its classes or translates its labels, and searching
-     * the document rather than a CSS selector removes the last thing that could
-     * drift. TurnNavigator is the only nav inside the conversation scroll body;
-     * the breadcrumb nav is in the header and is deliberately left alone.
-     *
-     * @param {boolean} visible - true to hold the rail open, false to release it.
-     * @returns {number} how many rail nodes were touched (useful to tests).
-     */
-    /**
-     * Whether the host has its right column open.
-     *
-     * The host publishes both facts on the frame, written with the
-     * `flag || void 0` idiom -- React drops an `undefined` attribute -- so the
-     * attribute's *absence* is what says "open":
-     *
-     *   data-sidebar-collapsed   the LEFT column, the session list
-     *   data-rightbar-collapsed  the RIGHT column, where previews open
-     *
-     * This has to read the right one. The left column is open in the default
-     * layout, so `data-sidebar-collapsed` is absent on an ordinary screen, and
-     * binding to it answered "the sidebar is open" everywhere -- which skipped
-     * the column on every render and is why the panel went missing in the
-     * desktop app *and* in the browser.
-     *
-     * The right column is also the one that competes for the space: it takes
-     * 400-570px out of the centre, which is the room this column wanted. The
-     * left column costs nothing here; the conversation was never going to use
-     * it.
-     *
-     * The frame has no stable class or id, so it is reached through the overlay
-     * layer, which is a literal `data-shell-overlay` member of it.
-     *
-     * A frame that cannot be reached reads as "not open", which is the answer
-     * that changes nothing: this overlay is mounted *inside* that layer, so its
-     * absence means the host is not the one we know, and closing the panel on
-     * that guess would hide it for reasons the reader could never see.
-     *
-     * @returns {boolean} true when the host's right column is open.
-     */
-    function sidebarOpen() {
-      if (typeof document === "undefined") return false
-      if (typeof document.querySelector !== "function") return false
-      const overlay = document.querySelector("[data-shell-overlay]")
-      if (overlay === null || overlay === undefined) return false
-      const frame = overlay.parentElement
-      if (frame === null || frame === undefined) return false
-      if (typeof frame.hasAttribute !== "function") return false
-      // The newer host publishes the right column's open state as its own
-      // attribute (`data-dsh-header-rightbar-open`) and is not guaranteed to
-      // drop `data-rightbar-collapsed` while it is open. Either signal means
-      // "step aside": a column that stayed would be squeezed into the middle of
-      // a conversation the sidebar has already taken half of, which is the
-      // report this second check exists for.
-      if (frame.hasAttribute("data-dsh-header-rightbar-open") === true) return true
-      return frame.hasAttribute("data-rightbar-collapsed") === false
-    }
-
-    function forceTurnRail(visible) {
-      if (typeof document === "undefined") return 0
-      if (typeof document.querySelectorAll !== "function") return 0
-      const nodes = document.querySelectorAll("[data-conversation-scroll] nav")
-      let touched = 0
-      for (const node of nodes) {
-        if (node === null || node === undefined) continue
-        // Leave the header breadcrumb nav alone even if a host nests one here.
-        const label = typeof node.getAttribute === "function" ? (node.getAttribute("aria-label") ?? "") : ""
-        if (/hierarchy|breadcrumb/i.test(label)) continue
-        if (node.style === undefined || node.style === null) continue
-        if (visible === true) {
-          node.style.display = "block"
-          node.style.zIndex = "21"
-          // The host can hide the whole conversation subtree with
-          // visibility:hidden, and visibility inherits: a nav carrying
-          // display:block and full size is still invisible when an ancestor
-          // says hidden. That is exactly what the desktop app showed — the rail
-          // measured 28x192 with 19 marks and correct ::before colours, yet
-          // elementFromPoint fell through to the scroll body. Declaring
-          // visibility here re-shows the rail without touching the ancestor,
-          // which may be hiding other things on purpose.
-          node.style.visibility = "visible"
-          // The rail also has to take the mouse back. Its parent slot is
-          // pointer-events:none on purpose — the slot spans the whole scroll
-          // area and must not swallow clicks meant for the conversation — and
-          // the rail only becomes clickable because the host's own stylesheet
-          // sets pointer-events:auto on it. On the desktop build that computed
-          // to none anyway: the rail measured 28x222, hover previews only
-          // appeared for synthesized events, and elementFromPoint fell through
-          // to the scroll body, so the rail could not be hovered or clicked
-          // with a real mouse. Declaring it here restores the behaviour the
-          // host intended without making the slot opaque to the pointer.
-          node.style.pointerEvents = "auto"
-          touched++
-        } else {
-          // `delete node.style.display` is a no-op in a real browser: the style
-          // declaration object is a proxy over the CSSOM, and `delete` removes a
-          // JS property that was never an own property. It returns true and
-          // leaves `display:block` in the inline style -- measured on the real
-          // page, where a nav closed with the column kept its forced display and
-          // the theme's stand-in rail came back beside it, giving two rails.
-          // `removeProperty` is the call that actually clears the declaration.
-          if (node.style.display === "block") node.style.removeProperty("display")
-          if (node.style.zIndex === "21") node.style.removeProperty("z-index")
-          if (node.style.visibility === "visible") node.style.removeProperty("visibility")
-          if (node.style.pointerEvents === "auto") node.style.removeProperty("pointer-events")
-        }
-      }
-      return touched
-    }
-
-    // <gutter>
-    // Generated from lib/gutter.js by scripts/sync-gutter.mjs. Do not edit here:
-    // edit the module, re-run the sync, and the drift test will confirm the two
-    // agree. The bundle cannot import because it is a browser script.
-    /**
-     * Space kept between any popover and the edge of the viewport.
-     *
-     * Named for the edge rather than for a box: the cards, the list and the detail
-     * layer all use it, and it reads wrong on three of those if it is called a
-     * bubble's margin.
-     */
-    const EDGE_MARGIN = 8
-
-    /**
-     * Width of the candidate review list.
-     *
-     * Wide enough for a kebab-case skill name plus a one-line description, which
-     * is what the list row shows. Narrower and every row truncates the name, which
-     * is the one field a person needs in order to decide.
-     *
-     * Named for the panel, not for a control that opens it. An earlier version named
-     * a button that has since been deleted, and the sentence outlived it: the comment
-     * kept pointing at something the code no longer had, and it survived review
-     * because a stale noun is not a behavior. A comment that names no trigger cannot
-     * go stale when the trigger is renamed or removed.
-     */
-    const PANEL_WIDTH = 320
-
-    /** Width of the detail card that opens off a list row. */
-    const DETAIL_WIDTH = 380
-
-    /**
-     * Gap between two layers of popover.
-     *
-     * Small on purpose. The pointer has to cross it to reach the second layer, and
-     * the client gives the crossing a grace period — but a wide gap plus a slow
-     * move still closes the card, so this is a compromise between "visibly two
-     * cards" and "reachable".
-     */
-    const POPOVER_GAP = 8
-
-    /**
-     * A rect is only usable when all four edges are real numbers.
-     *
-     * The alternative — defaulting a missing edge — reads well and is wrong: `right`
-     * missing means the measurement failed, not that the box is zero-wide, and the
-     * two callers below used to fill that gap differently (`gutters` fell back to
-     * `left`, `placeCards` to `0`). The result was a card that the gutter arithmetic
-     * believed had 1420px of room on the right and that the placement arithmetic put
-     * at x=16 — a card on the wrong side of the window, which is exactly the class of
-     * bug this module exists to prevent. One rule, checked once.
-     *
-     * @param {unknown} rect - the candidate.
-     * @param {string[]} edges - which edges this caller actually needs.
-     * @returns {boolean} whether every required edge is a finite number.
-     */
-    function usableRect(rect, edges) {
-      if (rect === null || typeof rect !== 'object') return false
-      return edges.every((edge) => Number.isFinite(rect[edge]))
-    }
-
-    /** All four edges, which is what a placement needs. */
-    const ALL_EDGES = ['left', 'right', 'top', 'bottom']
-
-    const floorTo = (value) => (Number.isFinite(value) ? Math.floor(value) : value)
-    const ceilTo = (value) => (Number.isFinite(value) ? Math.ceil(value) : value)
-
-    /**
-     * Whole-pixel copies of a measurement, rounded so that every derived box stays put.
-     *
-     * The browser reports fractional layout coordinates. Rounding the *inputs* is the
-     * only way to keep the arithmetic integer, but which way to round each edge is not
-     * a style choice — it is what makes "inside the column" true rather than nearly
-     * true. There are two rects, and they round towards each other:
-     *
-     * - **The prose rounds outward.** Its left edge goes down, its right edge goes up.
-     *   The rounded prose is never narrower than the real one, so a box placed beside
-     *   it never lands on a word.
-     * - **The column rounds inward.** Its left edge goes up, its right edge goes down.
-     *   The rounded column is never wider than the real one, so a box placed inside it
-     *   never spills onto host UI.
-     *
-     * Both directions shrink the measured gutter, which is the safe direction: the
-     * number can understate the space, never overstate it. That is what lets
-     * `gutter >= HANDLE_WIDTH` mean the handle really fits.
-     *
-     * The first version of this file rounded everything the same way. It looked
-     * tidier and was wrong twice: `column.left = 0.4, prose.left = 16.8` rounded to
-     * `0` and `16`, measuring a 16px gutter and then anchoring the handle at x=0 —
-     * 0.4px outside the column the measurement had just called wide enough — and
-     * `column.right = 890.4, prose.right = 689.0` measured a 201px gutter for a card
-     * that ended at 891, 0.6px onto the host's side. Both cases are pinned in
-     * `test/gutter-fractional.test.mjs`.
-     *
-     * @param {{ left: number, top: number, right: number, bottom: number }} rect - the prose measurement.
-     * @param {{ left: number, top: number, right: number, bottom: number }} column - the column measurement.
-     * @returns {{ prose: object, column: object }} rounded copies.
-     */
-    function snap(rect, column) {
-      return {
-        prose: { left: floorTo(rect.left), top: floorTo(rect.top), right: ceilTo(rect.right), bottom: ceilTo(rect.bottom) },
-        column: { left: ceilTo(column.left), top: floorTo(column.top), right: floorTo(column.right), bottom: ceilTo(column.bottom) },
-      }
-    }
-
-
-    /**
-     * Settle a vertical position inside the viewport.
-     *
-     * Shared by both popover layers. The three branches are the same for both, and a
-     * second copy of this arithmetic is how the previous hover bubble ended up with a
-     * clamp the list and the detail card did not share.
-     *
-     * @param {number} desired - where the caller would put the box if it fit.
-     * @param {number} height - the box height.
-     * @param {number | undefined} viewportHeight - the window height, if measurable.
-     * @returns {number} the settled top edge.
-     */
-    function clampTop(desired, height, viewportHeight) {
-      const foot = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : undefined
-      // Tall enough to hold the box: clamp both edges.
-      if (foot !== undefined && foot >= height + EDGE_MARGIN * 2) {
-        return Math.max(EDGE_MARGIN, Math.min(desired, foot - height - EDGE_MARGIN))
-      }
-      // Too short to hold it: some of it must hang out. Keep the *top* edge on
-      // screen, because the first line is the part that says what the box is.
-      // Without the inner guard the two bounds invert below 2 * EDGE_MARGIN and
-      // Math.min silently picks the negative one; the outer max then repairs it,
-      // which is why the inner one is defensive rather than load-bearing.
-      if (foot !== undefined) {
-        return Math.max(EDGE_MARGIN, Math.min(desired, Math.max(EDGE_MARGIN, foot - EDGE_MARGIN)))
-      }
-      // No measurable height: the only boundary left is the top margin. Treating
-      // "unknown" as "no limit" is what puts a box above the viewport.
-      return Math.max(EDGE_MARGIN, desired)
-    }
-
-    /**
-     * Whether a box covers any part of a rectangle.
-     *
-     * @param {number} left - box left.
-     * @param {number} top - box top.
-     * @param {number} width - box width.
-     * @param {number} height - box height.
-     * @param {{left: number, right: number, top: number, bottom: number} | undefined} rect - the rectangle, if any.
-     * @returns {boolean} true when the two intersect.
-     */
-    function covers(left, top, width, height, rect) {
-      if (rect === undefined || rect === null) return false
-      if (!Number.isFinite(rect.left) || !Number.isFinite(rect.top)) return false
-      const right = Number.isFinite(rect.right) ? rect.right : rect.left
-      const bottom = Number.isFinite(rect.bottom) ? rect.bottom : rect.top
-      return left < right && left + width > rect.left && top < bottom && top + height > rect.top
-    }
-
-    /**
-     * Place a popover beside an anchor.
-     *
-     * The requested side is a preference, not a constraint. If it does not fit, the
-     * other side is tried before the box is allowed to leave the viewport — and if
-     * neither fits, the side with more room wins and the box is clamped into the
-     * window. For a hover card that is the right trade: covering the conversation is
-     * allowed (it is not permanent content).
-     *
-     * Horizontally the box stays on screen. Vertically it may not: a window shorter
-     * than the box has nowhere to put it, and `clampTop` keeps the top visible rather
-     * than pretending otherwise. That asymmetry is deliberate — a box that starts
-     * above the viewport is unreachable, one that runs past the bottom is merely cut.
-     *
-     * `avoid` is the one rectangle the box must not cover when that is possible. The
-     * detail card uses it for the list it hangs off: without it, a narrow window
-     * clamped the detail card back over the list's own approve/ignore column, so
-     * hovering a row to read it made that row impossible to press.
-     *
-     * @param {object} input - the placement input.
-     * @param {{left: number, right: number, top: number, bottom: number}} input.anchor - the anchor box, in viewport coordinates.
-     * @param {number} input.width - the popover width.
-     * @param {number} input.height - the popover height, for the vertical settle.
-     * @param {'left'|'right'|'auto'} [input.side] - the preferred side.
-     * @param {{left: number, right: number, top: number, bottom: number}} [input.avoid] - a rectangle to keep clear when any arrangement allows it.
-     * @param {number | undefined} input.viewportWidth - the window width, if measurable.
-     * @param {number | undefined} input.viewportHeight - the window height, if measurable.
-     * @returns {{visible: boolean, left: number, top: number, width: number, side: 'left'|'right'}} the box.
-     */
-    function placeNear(input) {
-      const anchor = input?.anchor
-      const width = Number.isFinite(input?.width) && input.width > 0 ? input.width : PANEL_WIDTH
-      const fallback = { visible: false, left: 0, top: 0, width, side: 'right' }
-      // `right` is required as well: both candidate sides are measured from it, so an
-      // anchor known only by its left edge would produce a box at `left: NaN` that
-      // the browser silently drops. Hiding is the honest answer to "I cannot see
-      // where this goes".
-      if (
-        anchor === null ||
-        anchor === undefined ||
-        !Number.isFinite(anchor.left) ||
-        !Number.isFinite(anchor.right) ||
-        !Number.isFinite(anchor.top)
-      ) {
-        return fallback
-      }
-
-      const measured = input?.viewportWidth
-      const edge = Number.isFinite(measured) && measured > 0 ? measured : undefined
-      const preferred = input?.side === 'left' || input?.side === 'right' ? input.side : 'auto'
-
-      // Room is measured to the viewport edge, because the box only has to clear
-      // the screen — the conversation underneath is fair game.
-      const roomRight = edge === undefined ? Number.POSITIVE_INFINITY : edge - anchor.right - EDGE_MARGIN - POPOVER_GAP
-      const roomLeft = anchor.left - EDGE_MARGIN - POPOVER_GAP
-      const fitsRight = roomRight >= width
-      const fitsLeft = roomLeft >= width
-
-      // Two branches, not four. Written the long way there were also
-      // `else if (fitsRight)` and `else if (fitsLeft)` before this tiebreak, and a
-      // mutation deleting either one changed nothing: when the preference has not
-      // already decided, the side with more room is necessarily the one that fits,
-      // because both sides were measured against the same width. Removing them is
-      // honest — a branch no input can distinguish is not a branch.
-      let side
-      if (preferred === 'right' && fitsRight) side = 'right'
-      else if (preferred === 'left' && fitsLeft) side = 'left'
-      else side = roomRight >= roomLeft ? 'right' : 'left'
-
-      let left = side === 'right' ? anchor.right + POPOVER_GAP : anchor.left - POPOVER_GAP - width
-      if (edge !== undefined) left = Math.max(EDGE_MARGIN, Math.min(left, edge - width - EDGE_MARGIN))
-      else left = Math.max(EDGE_MARGIN, left)
-
-      // One settle, not two. There used to be an `alignTop` parameter choosing
-      // between "start at the anchor's top" and "settle first"; both arms passed
-      // through this same call, so the parameter could not be observed. A popover
-      // that opens BESIDE its anchor has no "below" to align with.
-      const height = Number.isFinite(input?.height) ? input.height : 0
-      let top = clampTop(anchor.top, height, input?.viewportHeight)
-
-      // Step out of the way of `avoid`, vertically. The side is already decided and
-      // staying on it matters — the detail card belongs next to the list, not on the
-      // other side of the window — so the escape is up or down past the rectangle.
-      // When neither clears it (a window barely taller than the two boxes) the plain
-      // placement stands: covering the list is bad, drawing the card off screen or
-      // not at all is worse.
-      const avoid = input?.avoid
-      if (covers(left, top, width, height, avoid) === true) {
-        // Same tolerance `covers` applies: a rectangle missing its bottom edge is
-        // treated as a point, so the escape arithmetic must not read `undefined` and
-        // hand back `top: NaN`.
-        const foot = Number.isFinite(avoid.bottom) ? avoid.bottom : avoid.top
-        const above = avoid.top - POPOVER_GAP - height
-        const below = foot + POPOVER_GAP
-        const options = [
-          clampTop(above, height, input?.viewportHeight),
-          clampTop(below, height, input?.viewportHeight),
-        ]
-        const clear = options.find((candidate) => covers(left, candidate, width, height, avoid) === false)
-        if (clear !== undefined) top = clear
-      }
-
-      return { visible: true, left, top, width, side }
-    }
-
-
-    /**
-     * The narrowest monitor column that still reads.
-     *
-     * Below this the cards' own padding and a file path's two halves stop fitting on
-     * one line each, and a column that wraps every row is worse than no column: it
-     * costs the prose width and gives back noise. Higher than `MIN_CARD_WIDTH`
-     * because this column also carries its own header row.
-     */
-    const MONITOR_MIN_WIDTH = 220
-
-    /**
-     * The widest monitor column before it stops reading as an annotation.
-     *
-     * Past this the column competes with the prose for attention, which is the thing
-     * the gutter layout was already careful about. 460 is the widest the prototype
-     * was measured at.
-     */
-    const MONITOR_MAX_WIDTH = 460
-
-    /**
-     * Discrete width tiers offered when dragging the monitor column's resize grip.
-     *
-     * The middle tier is the width the column is configured to open at
-     * (`monitorWidth`'s default, and `MONITOR_DEFAULT_WIDTH` in the client). That
-     * equality is the point: a person who never touches the grip must not have their
-     * width moved by the first drag, and `snapMonitorWidth` used to pull the 300px
-     * default up to a 340px middle tier the moment anything snapped.
-     *
-     * The steps are therefore not symmetrical — narrow (220px), default (300px),
-     * wide (460px) — and the tie midpoints are 260px and 380px.
-     */
-    const MONITOR_WIDTH_TIERS = Object.freeze([MONITOR_MIN_WIDTH, 300, MONITOR_MAX_WIDTH])
-
-    /**
-     * Snap an arbitrary requested drag width to the nearest discrete tier.
-     *
-     * Ties at exact midpoints (260px, 380px) resolve toward the wider tier so
-     * dragging right/expanding feels responsive. Non-finite inputs fall back
-     * to the middle tier, which is the default width.
-     *
-     * @param {number} asked - candidate width in px.
-     * @returns {number} one of {@link MONITOR_WIDTH_TIERS}.
-     */
-    function snapMonitorWidth(asked) {
-      if (!Number.isFinite(asked)) return MONITOR_WIDTH_TIERS[1]
-      let best = MONITOR_WIDTH_TIERS[0]
-      let bestDist = Math.abs(asked - best)
-      for (let index = 1; index < MONITOR_WIDTH_TIERS.length; index += 1) {
-        const tier = MONITOR_WIDTH_TIERS[index]
-        const dist = Math.abs(asked - tier)
-        if (dist <= bestDist) {
-          best = tier
-          bestDist = dist
-        }
-      }
-      return best
-    }
-
-    /**
-     * The prose width the column refuses to go below.
-     *
-     * The host's own clamp bottoms out at 680px (`--dsh-chat-content-width:
-     * clamp(680px, ...)`), and 560 is deliberately under that: on a window narrow
-     * enough to matter, taking the column down to its minimum and keeping 560 of
-     * prose is a better trade than dropping the column, because dropping it is what
-     * left the panel invisible on the windows where it was wanted.
-     */
-    const MONITOR_MIN_PROSE = 560
-
-    /**
-     * The width the host's own turn rail takes at the right edge of the scroll area.
-     *
-     * The rail's frame is 28px wide and sits 12px in from that edge, so its left
-     * edge is 40px from it. The prose is centred in the scroll area, so each side
-     * gets half of what the prose does not use and the rail sits on the right one —
-     * which is why the column's budget below subtracts twice this number.
-     *
-     * This is a budget, not a measurement. The rail's visibility is not decided from
-     * it: see the note on `placeMonitor`.
-     */
-    const TURN_RAIL_WIDTH = 40
-
-    /**
-     * Work out the monitor column's box, and how much the prose must give up.
-     *
-     * The column is pinned to the conversation column's right edge and the prose is
-     * asked to narrow by exactly the column's width, so the two never compete.
-     *
-     * The prose is measured by its *centred box*, so the caller implements the
-     * reservation as `margin-right` on the scrolling container rather than as
-     * padding: padding on a centred box only moves it left by half the amount, which
-     * made an earlier version subtract the width twice and look correct in one
-     * screenshot while being wrong at every other width. `reserve` below is the
-     * number that goes into that margin, and it is the column width — not double.
-     *
-     * Three budgets decide the width, and the column takes the smallest:
-     *
-     * 1. What the person asked for, clamped to `[MONITOR_MIN_WIDTH, MONITOR_MAX_WIDTH]`.
-     * 2. `MONITOR_MIN_PROSE` — the prose keeps a floor.
-     * 3. The turn rail. The host's rail sits at the scroll area's right edge, which
-     *    is exactly where this column starts, so a column that eats the whole area
-     *    leaves the rail nowhere regardless of what the host's own query says. Where
-     *    the two disagree, the rail wins the argument down to `MONITOR_MIN_WIDTH`:
-     *    a slightly narrower column is worth having and a missing rail is not.
-     *
-     *    This is a *budget*, not a verdict: it decides how wide the column may be,
-     *    never whether the rail is shown. The rail's visibility is decided in the
-     *    bundle, which forces it on whenever this column is; asking here whether it
-     *    "fits" and then hiding it on a no was the bug that kept it invisible.
-     *
-     * The column is *not* dropped when the budgets run out. It used to be, and that
-     * was wrong twice over: it made the panel disappear on the windows where a
-     * narrow column would still have been readable, and it handed the user a second
-     * layout to be confused by — the one this column replaced. Below
-     * `MONITOR_MIN_WIDTH` of available area there is genuinely nothing to draw, and
-     * that is the only case that reports `visible: false`.
-     *
-     * @param {object} input - the measurement.
-     * @param {{ left: number, top: number, right: number, bottom: number }} input.columnRect - the conversation column.
-     * @param {number} [input.width] - the width the person last chose.
-     * @param {number} [input.proseWidth] - the prose's measured width, if known.
-     * @param {number} [input.scrollbarWidth] - the scroll area's scrollbar, if any.
-     * @returns {{ visible: boolean, left: number, top: number, width: number, height: number, reserve: number, reason?: string }}
-     *   the column's box relative to its own origin, and the width the prose must give up.
-     */
-    function placeMonitor(input) {
-      const column = input?.columnRect
-      const idle = { visible: false, left: 0, top: 0, width: 0, height: 0, reserve: 0 }
-
-      // A column missing an edge is a failed measurement, not a box at zero — the
-      // same rule the placement functions above follow, for the same reason.
-      if (!usableRect(column, ALL_EDGES)) return { ...idle, reason: 'no-conversation' }
-
-      const { column: snapped } = snap(column, column)
-      const full = Math.max(0, snapped.right - snapped.left)
-      const height = Math.max(0, snapped.bottom - snapped.top)
-      if (full <= 0 || height <= 0) return { ...idle, reason: 'no-conversation' }
-      // The one case with no answer: an area narrower than the narrowest column.
-      if (full < MONITOR_MIN_WIDTH) return { ...idle, reason: 'too-narrow' }
-
-      // What the person asked for. `wanted` cannot be trusted to be a width: a NaN
-      // passes every comparison untouched and reaches the DOM as `width:NaNpx`, which
-      // the browser discards, leaving a column that collapsed to its content.
-      const asked = Number(input?.width)
-      const wanted = Number.isFinite(asked) && asked > 0 ? asked : MONITOR_MAX_WIDTH
-
-      // The prose's own width when it was measurable, and the floor when it was not.
-      // The larger of the two is the one the column has to respect.
-      const measured = Number(input?.proseWidth)
-      const prose = Math.max(MONITOR_MIN_PROSE, Number.isFinite(measured) && measured > 0 ? measured : 0)
-      const scrollbar = Number(input?.scrollbarWidth)
-      const bar = Number.isFinite(scrollbar) && scrollbar > 0 ? scrollbar : 0
-
-      // Budget 2 and budget 3, both as the widest column that leaves what they need.
-      const forProse = full - prose
-      const forRail = full - bar - prose - TURN_RAIL_WIDTH * 2
-
-      let width = Math.floor(Math.min(MONITOR_MAX_WIDTH, wanted, forProse))
-      // Give the rail its room back. Only downwards: a column narrower than the rail
-      // needs does not make the rail need more.
-      if (Number.isFinite(forRail) && width > forRail) width = Math.floor(forRail)
-      // The floor wins over both budgets. A column at its minimum that pushes the
-      // prose under its own floor is the lesser evil: the prose re-wraps, the panel
-      // would otherwise vanish. At that size the rail may well sit on the gutter's
-      // last few pixels, which is the trade the caller makes deliberately — see the
-      // turn-rail rule in the bundle.
-      if (width < MONITOR_MIN_WIDTH) width = MONITOR_MIN_WIDTH
-
-      return {
-        visible: true,
-        left: snapped.right - width,
-        top: snapped.top,
-        width,
-        height,
-        // Not `width * 2`. See the doc comment: the prose is centred, so one
-        // margin of exactly this much is what actually narrows it by this much.
-        reserve: width,
-      }
-    }
-    // </gutter>
-
-    /**
-     * The conversation's geometry, in the overlay's own coordinates.
-     *
-     * Two boxes matter and they are not the same box:
-     *  - `content` is `[data-conversation-content]`, the full width the
-     *    conversation was given. Its left/right edges are the outermost a card
-     *    may reach — beyond that is the host's sidebar, which the cards must not
-     *    sit on top of.
-     *  - `prose` is where the text actually is, centred within `content` at
-     *    `--dsh-chat-content-width`.
-     *
-     * Reading the custom property rather than recomputing the clamp means a user
-     * who drags the host's width handle is tracked exactly, including the
-     * `--dsh-chat-user-width` override that the drag writes.
-     *
-     * @param {Element | null} host - the overlay's own container, for the origin.
-     * @returns {object | null} the measurement, or null when there is no conversation.
-     */
-    function measure(host) {
-      if (typeof document === "undefined") return null
-      const content = document.querySelector("[data-conversation-content]")
-      if (content === null || content === undefined) return null
-      const contentRect = content.getBoundingClientRect()
-      if (contentRect.width <= 0 || contentRect.height <= 0) return null
-
-      let proseWidth = 0
-      try {
-        const declared = getComputedStyle(content).getPropertyValue("--dsh-chat-content-width")
-        proseWidth = Math.round(Number.parseFloat(declared))
-      } catch {
-        proseWidth = 0
-      }
-      if (Number.isFinite(proseWidth) === false || proseWidth <= 0) {
-        // The property is always set on this element by the host's own
-        // stylesheet; if it is missing we are on a version whose layout we do
-        // not know, so fall back to the same clamp the host documents.
-        //
-        // But the documented clamp only bottoms out at 680px on a column wide
-        // enough to hold it. At 1264px wide the conversation column is 460px,
-        // so `max(680, 460 * 0.64)` claimed the prose needed 680px inside a box
-        // that only has 460: `forProse` went negative, the rail was floored at
-        // MONITOR_MIN_WIDTH, and the panel sat at its narrowest width -- 3 grid
-        // columns instead of the 5 the prototype draws at 300px -- on every
-        // window narrower than the host's own floor. A prose cannot need more
-        // room than the box it is in; clamp the fallback to the box.
-        const fallback = Math.min(920, Math.max(680, Math.round(contentRect.width * 0.64)))
-        proseWidth = Math.min(Math.round(contentRect.width), fallback)
-      }
-
-      // The scrolling area, which is the box the prose is centred in and the box
-      // the host's turn rail positions itself against. It is *not* the same as the
-      // conversation column: the column carries a two-pixel scroll gutter and the
-      // area carries the scrollbar, and both are width the rail cannot use. An
-      // earlier version of the rail test read the column's border-box width, over-
-      // reported the gutter by half a scrollbar, and called a 38px gutter "40" —
-      // the rail it then drew sat on the last line of the reply.
-      const scrollArea = document.querySelector("[data-conversation-scroll]")
-      let scrollClientWidth = 0
-      let scrollbarWidth = 0
-      if (scrollArea !== null && scrollArea !== undefined) {
-        const areaNode = scrollArea
-        const areaWidth = Number(areaNode.getBoundingClientRect().width)
-        const inner = Number(areaNode.clientWidth)
-        if (Number.isFinite(inner) && inner > 0) {
-          scrollClientWidth = inner
-          // `clientWidth` excludes the scrollbar and the border, `getBounding-
-          // ClientRect().width` includes both. The difference is exactly what the
-          // rail loses, and it is zero on a host that is not rendering one.
-          if (Number.isFinite(areaWidth) && areaWidth > inner) {
-            scrollbarWidth = Math.max(0, Math.round(areaWidth - inner))
-          }
-        } else if (Number.isFinite(areaWidth) && areaWidth > 0) {
-          scrollClientWidth = Math.round(areaWidth)
-        }
-      }
-
-      const inset = Math.max(0, Math.round((contentRect.width - proseWidth) / 2))
-      const frame = host === null || host === undefined ? null : host.getBoundingClientRect()
-      const originLeft = frame === null ? contentRect.left : contentRect.left - frame.left
-      const originTop = frame === null ? contentRect.top : contentRect.top - frame.top
-
-      // The host's `data-content-phase` is deliberately not read here. It
-      // distinguishes a live conversation from a settling one and from the
-      // new-session hero, but all three are pages this column belongs on; the
-      // pages it does not belong on draw no conversation body at all, which the
-      // caller answers by measuring nothing. The attribute stays in the
-      // overlay's observer filter because a phase change moves the layout.
-
-      return {
-        // The area's inner width, with the scrollbar already taken out. It feeds
-        // the column's width budget, which spends part of it on the rail. Zero
-        // when the host did not publish an area, which callers read as "cannot
-        // tell".
-        scrollWidth: scrollClientWidth,
-        scrollbarWidth,
-        // Relative to the overlay container, which is what absolute positioning
-        // inside it uses.
-        chatRect: {
-          left: originLeft + inset,
-          right: originLeft + inset + proseWidth,
-          top: originTop,
-          bottom: originTop + contentRect.height,
-        },
-        // The column, not the frame. Cards may only occupy the space between the
-        // prose and this box; outside it the host draws its own sidebar and tab
-        // strip, and plugin UI on top of those is a bug, not a layout choice.
-        columnRect: {
-          left: originLeft,
-          right: originLeft + contentRect.width,
-          top: originTop,
-          bottom: originTop + contentRect.height,
-        },
-      }
-    }
-
 
     /**
      * Cap the summary and fade only the part that is actually hidden.
@@ -4837,7 +3742,7 @@ function openQuickUrl(value) {
      *
      * The candidate body is a skill procedure, so headings, numbered steps and
      * fenced commands are the shapes that matter. Deliberately no parser and no
-     * `innerHTML`: every node here is created by React with text children, so a
+     * HTML string at all: every node here is created by React with text children, so a
      * candidate that contains markup draws as text instead of executing.
      *
      * @param {string} body - the Markdown text.
@@ -4999,1116 +3904,6 @@ function openQuickUrl(value) {
      * @param {string} props.sessionId - the conversation to measure.
      * @returns {object} the element, or nothing on a host that cannot measure.
      */
-    // ------------------------------------------------------- 代理与任务 --
-    //
-    // The card and its popover. The data comes from `/activity` (a long poll)
-    // and `/activity-stream` (asked only while a row is hovered or pinned); the
-    // component owns presentation and the two host actions, never a second
-    // source of truth about what is running.
-
-    /** A stopped job's duration, in the panel's compact form. */
-    function activityDuration(ms) {
-      const seconds = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000))
-      if (seconds < 60) return `${seconds}s`
-      const minutes = Math.floor(seconds / 60)
-      return `${minutes}m${String(seconds % 60).padStart(2, '0')}s`
-    }
-
-    /**
-     * The duration to draw for an item that has already ended, or '' when there
-     * is none worth drawing.
-     *
-     * A cold refill after a host restart hands back `finishedAt: null` (nobody
-     * timed the run), and an older payload may carry no `startedAt` at all.
-     * Formatting either as a span gives `0s`, which says "this took no time"
-     * where the truth is "nobody measured it". A finished item therefore needs
-     * two real timestamps and at least a second between them; a live item is the
-     * caller's business, because its clock is still running.
-     *
-     * @param {object} item - one list item.
-     * @returns {string} the duration, or '' to draw nothing.
-     */
-    function activityFinishedDuration(item) {
-      if (item === null || typeof item !== 'object') return ''
-      const startedAt = item.startedAt
-      const finishedAt = item.finishedAt
-      if (Number.isFinite(startedAt) === false || startedAt <= 0) return ''
-      if (Number.isFinite(finishedAt) === false) return ''
-      const span = finishedAt - startedAt
-      if (Number.isFinite(span) === false || span < 1000) return ''
-      return activityDuration(span)
-    }
-
-    function ActivityGlyph(props) {
-      if (props?.kind === 'subagent') {
-        return jsxs('svg', {
-          viewBox: '0 0 24 24',
-          'aria-hidden': 'true',
-          children: [
-            jsx('circle', { cx: '6', cy: '6', r: '2.5' }),
-            jsx('circle', { cx: '18', cy: '6', r: '2.5' }),
-            jsx('circle', { cx: '12', cy: '18', r: '2.5' }),
-            jsx('path', { d: 'M6 8.5v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2' }),
-            jsx('path', { d: 'M12 13.5v2' }),
-          ],
-        })
-      }
-      return jsxs('svg', {
-        viewBox: '0 0 24 24',
-        'aria-hidden': 'true',
-        children: [
-          jsx('rect', { x: '3', y: '4', width: '18', height: '16', rx: '2.5' }),
-          jsx('path', { d: 'M7 9l3 3-3 3' }),
-          jsx('path', { d: 'M12 15h5' }),
-        ],
-      })
-    }
-
-    function ActivityAsideGlyph() {
-      return jsxs('svg', {
-        viewBox: '0 0 24 24',
-        'aria-hidden': 'true',
-        children: [
-          jsx('rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }),
-          jsx('path', { d: 'M15 4v16' }),
-        ],
-      })
-    }
-
-    function ActivityStopGlyph() {
-      return jsx('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('rect', { x: '6', y: '6', width: '12', height: '12', rx: '2' }) })
-    }
-
-    function ActivityOpenGlyph() {
-      return jsxs('svg', {
-        viewBox: '0 0 24 24',
-        'aria-hidden': 'true',
-        children: [
-          jsx('path', { d: 'M14 5h5v5' }),
-          jsx('path', { d: 'M10 14L19 5' }),
-          jsx('path', { d: 'M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5' }),
-        ],
-      })
-    }
-
-    function ActivityPinGlyph() {
-      return jsxs('svg', {
-        viewBox: '0 0 24 24',
-        'aria-hidden': 'true',
-        children: [
-          jsx('path', { d: 'M12 17v5' }),
-          jsx('path', { d: 'M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z' }),
-        ],
-      })
-    }
-
-    function ActivityCloseGlyph() {
-      return jsxs('svg', {
-        viewBox: '0 0 24 24',
-        'aria-hidden': 'true',
-        children: [
-          jsx('path', { d: 'M18 6L6 18' }),
-          jsx('path', { d: 'M6 6l12 12' }),
-        ],
-      })
-    }
-
-    function ActivityFollowGlyph() {
-      return jsxs('svg', {
-        viewBox: '0 0 24 24',
-        'aria-hidden': 'true',
-        children: [
-          jsx('path', { d: 'M12 5v14' }),
-          jsx('path', { d: 'M19 12l-7 7-7-7' }),
-        ],
-      })
-    }
-
-    /**
-     * The one-line summary a row shows under its title.
-     *
-     * @param {object} item - one list item.
-     * @param {number} now - the render clock.
-     * @returns {{ text: string, mono: boolean, pulse: boolean, stall: boolean } | null} the subline.
-     */
-    function activitySubline(item, now) {
-      if (item.kind === 'subagent') {
-        if (item.phase === 'tool' && typeof item.activeTool === 'string' && item.activeTool.length > 0) {
-          return { text: `▸ ${item.activeTool}`, mono: true, pulse: false, stall: false }
-        }
-        return { text: item.summary === undefined || item.summary === '' ? '…' : item.summary, mono: false, pulse: false, stall: false }
-      }
-      const progress = item.progress ?? { mode: 'indeterminate' }
-      if (item.status === 'stopping') return { text: '终止中…', mono: false, pulse: true, stall: true }
-      if (progress.mode === 'determinate') {
-        // With a bar on the row, the percentage is drawn — printing it again
-        // beside the title is the redundancy the card removes. The fraction,
-        // the transferred bytes or the phase label say more than `45%`, and
-        // the newest output line is the honest fallback when none of them
-        // exist (no more `${progress.percent}%`).
-        const fraction = typeof progress.current === 'number' && typeof progress.total === 'number'
-          ? `${progress.current}/${progress.total}`
-          : ''
-        const ratio = typeof progress.transferredText === 'string' ? progress.transferredText : ''
-        const label = typeof progress.label === 'string' && progress.label.length > 0 ? progress.label : ''
-        const latest = typeof item.latestLine === 'string' && item.latestLine.length > 0 ? item.latestLine : ''
-        // The phase label and the fraction are different facts and both fit:
-        // `数据扫描 · 2/20`, not one replacing the other.
-        const detail = fraction.length > 0 ? fraction : ratio.length > 0 ? ratio : ''
-        const body = detail.length > 0
-          ? (label.length > 0 ? `${label} · ${detail}` : detail)
-          : label.length > 0 ? label : latest
-        return { text: body.length > 0 ? body : '…', mono: body === latest, pulse: false, stall: false }
-      }
-      const silentSeconds = Math.floor((Number.isFinite(progress.silentMs) ? progress.silentMs : now - item.lastActivityAt) / 1000)
-      const latest = typeof item.latestLine === 'string' && item.latestLine.length > 0 ? item.latestLine : `${silentSeconds}s`
-      return { text: latest, mono: true, pulse: true, stall: silentSeconds >= 60 }
-    }
-
-    /**
-     * The right-hand reading: a duration, a percentage, or an outcome.
-     *
-     * @param {object} item - one list item.
-     * @param {number} now - the render clock.
-     * @returns {{ text: string, tone: string }} the metric.
-     */
-    function activityMetric(item, now) {
-      const live = item.live === true
-      if (item.kind === 'subagent') {
-        if (live === true) return { text: activityDuration(now - item.startedAt), tone: '' }
-        return { text: activityFinishedDuration(item), tone: '' }
-      }
-      const progress = item.progress ?? {}
-      if (live === true) {
-        if (item.status === 'stopping') return { text: '终止中', tone: 'warning' }
-        // A determinate job draws its bar; the number beside the title is
-        // then the *rate* (and the ETA), not a second copy of the percentage.
-        if (progress.mode === 'determinate' && typeof progress.percent === 'number') {
-          const rate = typeof progress.rateText === 'string' && progress.rateText.length > 0 ? progress.rateText : ''
-          const eta = typeof progress.etaMs === 'number' && progress.etaMs > 0 ? ` · ~${activityDuration(progress.etaMs)}` : ''
-          if (rate.length > 0) return { text: `${rate}${eta}`, tone: '' }
-          if (eta.length > 0) return { text: `~${activityDuration(progress.etaMs)}`, tone: '' }
-          return { text: activityDuration(now - item.startedAt), tone: '' }
-        }
-        const silent = Number.isFinite(progress.silentMs) ? progress.silentMs : now - item.lastActivityAt
-        return { text: activityDuration(now - item.startedAt), tone: silent >= 60000 ? 'warning' : '' }
-      }
-      // An ended job that was never timed (a cold refill) draws no duration at
-      // all rather than `0s`; `detail` still speaks for the outcome.
-      const duration = activityFinishedDuration(item)
-      return {
-        text: item.detail === undefined || item.detail === '' ? duration : item.detail,
-        tone: item.status === 'failed' ? 'danger' : item.status === 'killed' ? 'warning' : '',
-      }
-    }
-
-    /**
-     * The tone a progress bar draws in.
-     *
-     * `stopping` is amber and `failed` red, as before; on top of those the OSC
-     * 9;4 state colours the bar: 2 is the producer's error signal, 4 its
-     * warning. A bar that keeps drawing brand blue while the tool is reporting
-     * a problem is a bar that lies.
-     *
-     * @param {object} item - the item.
-     * @param {object} progress - its progress snapshot.
-     * @returns {string | undefined} the tone.
-     */
-    function activityBarTone(item, progress) {
-      if (item.status === 'stopping') return 'warning'
-      if (item.status === 'failed') return 'danger'
-      if (progress?.oscState === 2) return 'danger'
-      if (progress?.oscState === 4) return 'warning'
-      return undefined
-    }
-
-    /**
-     * Whether this item is still moving.
-     *
-     * @param {object} item - one list item.
-     * @returns {boolean} true for running/stopping.
-     */
-    function activityLive(item) {
-      return item.live === true || item.status === 'running' || item.status === 'stopping'
-    }
-
-    /**
-     * The address and sidebar URI a subagent row opens.
-     *
-     * The host's own subagent client builds exactly these two values; copying
-     * the construction here keeps this card on the host's navigation path.
-     *
-     * @param {object} item - the item.
-     * @param {string} parentSessionId - the conversation the card belongs to.
-     * @returns {{ address: object, uri: string }} both forms.
-     */
-    function activityTarget(item, parentSessionId) {
-      const parent = typeof item.parentSessionId === 'string' && item.parentSessionId.length > 0
-        ? item.parentSessionId
-        : parentSessionId
-      const mode = typeof item.mode === 'string' && (item.mode === 'one-shot' || item.mode === 'continuable')
-        ? item.mode
-        : 'unknown'
-      return {
-        address: { parentSessionId: parent, childSessionId: item.id, mode },
-        uri: `dsh-resource://subagentchat/session/${encodeURIComponent(item.id)}?parent=${encodeURIComponent(parent)}&mode=${encodeURIComponent(mode)}`,
-      }
-    }
-
-    /**
-     * The subagent/job card.
-     *
-     * Three deliberate constraints, all from `docs/35`:
-     *   - off is off at the source: `enabled === false` returns before any
-     *     request is made, so no timer or long poll survives the switch;
-     *   - empty is absent: a session with nothing running draws no card, not an
-     *     empty one;
-     *   - text is text: every streamed fragment and log line is a JSX text
-     *     node, never `innerHTML`.
-     *
-     * @param {object} props - props.
-     * @param {string} props.sessionId - the conversation to describe.
-     * @param {boolean} [props.enabled] - the `showActivityCard` setting.
-     * @returns {any} the card and its popover, or null.
-     */
-    function ActivityCard(props) {
-      const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
-      const enabled = props.enabled !== false
-      const [model, setModel] = React.useState({ items: [], revision: null })
-      const [expanded, setExpanded] = React.useState(false)
-      const [hoverId, setHoverId] = React.useState(null)
-      const [pinnedId, setPinnedId] = React.useState(null)
-      const [armedKillId, setArmedKillId] = React.useState(null)
-      const [stream, setStream] = React.useState(undefined)
-      const [follow, setFollow] = React.useState(false)
-      const [pos, setPos] = React.useState({ left: 12, top: 12, width: 360 })
-      const [, setClock] = React.useState(0)
-      const cardRef = React.useRef(null)
-      const popoverRef = React.useRef(null)
-      const anchorRef = React.useRef(null)
-      const streamBoxRef = React.useRef(null)
-      const requestRef = React.useRef(0)
-      const revisionRef = React.useRef(null)
-      const askRef = React.useRef(null)
-      const openTimer = React.useRef(null)
-      const closeTimer = React.useRef(null)
-      const armTimer = React.useRef(null)
-      const userScrolled = React.useRef(false)
-
-      const cancelHoverTimers = () => {
-        if (openTimer.current !== null) { clearTimeout(openTimer.current); openTimer.current = null }
-        if (closeTimer.current !== null) { clearTimeout(closeTimer.current); closeTimer.current = null }
-      }
-      const clearArmedKill = () => {
-        if (armTimer.current !== null) { clearTimeout(armTimer.current); armTimer.current = null }
-        setArmedKillId(null)
-      }
-
-      // The list: a long poll while there is something to watch, and a plain
-      // read every five seconds while the card is empty (the only way to learn
-      // that something started). A background tab does neither.
-      React.useEffect(() => {
-        if (enabled === false || sessionId === '') {
-          setModel({ items: [], revision: null })
-          return undefined
-        }
-        let live = true
-        let timer = null
-        let pending = null
-        const hiddenNow = () => {
-          try {
-            return typeof document !== 'undefined' && document.visibilityState === 'hidden'
-          } catch {
-            return false
-          }
-        }
-        let hidden = hiddenNow()
-        revisionRef.current = null
-        setModel({ items: [], revision: null })
-        setExpanded(false)
-        setHoverId(null)
-        setPinnedId(null)
-        setStream(undefined)
-        setFollow(false)
-        userScrolled.current = false
-        cancelHoverTimers()
-
-        const schedule = (ms) => {
-          if (live === false || hidden === true) return
-          if (timer !== null) { clearTimeout(timer); timer = null }
-          timer = setTimeout(ask, ms)
-        }
-        const ask = async () => {
-          if (live === false || hidden === true) return
-          if (timer !== null) { clearTimeout(timer); timer = null }
-          const ticket = ++requestRef.current
-          const after = revisionRef.current
-          const query = after === null ? '' : `&after=${after}`
-          const controller = new AbortController()
-          pending = controller
-          try {
-            const answer = await call(`/activity?agent=${encodeURIComponent(sessionId)}${query}`, { signal: controller.signal })
-            if (live === false || ticket !== requestRef.current) return
-            const items = Array.isArray(answer?.items) ? answer.items : []
-            if (typeof answer?.revision === 'number' && Number.isFinite(answer.revision)) revisionRef.current = answer.revision
-            setModel({ items, revision: revisionRef.current })
-            schedule(items.length > 0 && typeof revisionRef.current === 'number' ? 0 : 5000)
-          } catch {
-            if (live === true) schedule(4000)
-          } finally {
-            if (pending === controller) pending = null
-          }
-        }
-        askRef.current = ask
-        const onVisibility = () => {
-          hidden = hiddenNow()
-          if (hidden === true) {
-            if (timer !== null) { clearTimeout(timer); timer = null }
-            if (pending !== null) { pending.abort(); pending = null }
-            return
-          }
-          ask()
-        }
-        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-          document.addEventListener('visibilitychange', onVisibility)
-        }
-        if (hidden === false) ask()
-        return () => {
-          live = false
-          if (timer !== null) clearTimeout(timer)
-          if (pending !== null) pending.abort()
-          if (askRef.current === ask) askRef.current = null
-          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-            document.removeEventListener('visibilitychange', onVisibility)
-          }
-        }
-      }, [sessionId, enabled])
-
-      // A second-resolution clock only while there is a card to date. Nothing
-      // in the data changes, so a duration would otherwise freeze between list
-      // reads — and a frozen stopwatch reads as a hung job.
-      const visibleCount = model.items.length
-      React.useEffect(() => {
-        if (enabled === false || visibleCount === 0) return undefined
-        const timer = setInterval(() => setClock((value) => value + 1), 1000)
-        return () => clearInterval(timer)
-      }, [enabled, visibleCount])
-
-      React.useEffect(() => () => {
-        cancelHoverTimers()
-        if (armTimer.current !== null) clearTimeout(armTimer.current)
-      }, [])
-
-      const targetId = pinnedId !== null ? pinnedId : hoverId
-      const target = targetId === null ? null : (model.items.find((item) => item.id === targetId) ?? null)
-
-      // A pinned item can be evicted by the server's own FIFO or TTL. Leaving
-      // the id pinned would block every later hover (the hover guard reads
-      // "something is pinned"), so the pin is released with its subject.
-      React.useEffect(() => {
-        if (pinnedId !== null && model.items.some((item) => item.id === pinnedId) === false) {
-          setPinnedId(null)
-          setHoverId(null)
-        }
-        if (hoverId !== null && model.items.some((item) => item.id === hoverId) === false) {
-          setHoverId(null)
-        }
-      }, [model.items, pinnedId, hoverId])
-
-      // Escape and a click outside the card/popover close the preview. The
-      // dialog is pinned by design, so without these two the only way out is
-      // the small close icon — the prototype and docs/35 both ask for the
-      // keyboard/click-away pair. A click on a row is left to the row: it
-      // already means "pin this one" or "open this subagent".
-      React.useEffect(() => {
-        if (target === null) return undefined
-        const close = () => {
-          setPinnedId(null)
-          setHoverId(null)
-          clearArmedKill()
-        }
-        const onKeyDown = (event) => {
-          if (event?.key !== 'Escape') return
-          // The host's own Escape shortcut stops the running turn from a
-          // `window` bubble-phase listener that honours `defaultPrevented`.
-          // This dialog is not `aria-modal`, so the host does not treat it as
-          // a modal: without consuming the key, closing the preview while the
-          // composer has focus would also cancel the turn.
-          if (typeof event.preventDefault === 'function') event.preventDefault()
-          if (typeof event.stopPropagation === 'function') event.stopPropagation()
-          close()
-        }
-        const onPointerDown = (event) => {
-          const node = event?.target
-          const popover = popoverRef.current
-          const card = cardRef.current
-          if (popover !== null && popover !== undefined && typeof popover.contains === 'function' && popover.contains(node) === true) return
-          if (card !== null && card !== undefined && typeof card.contains === 'function' && card.contains(node) === true) return
-          close()
-        }
-        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-          document.addEventListener('keydown', onKeyDown)
-          document.addEventListener('pointerdown', onPointerDown)
-        }
-        return () => {
-          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-            document.removeEventListener('keydown', onKeyDown)
-            document.removeEventListener('pointerdown', onPointerDown)
-          }
-        }
-      }, [target === null ? '' : target.id])
-
-      // The stream route is asked only while there is a target. It returns the
-      // full capped tail; the list route deliberately does not.
-      React.useEffect(() => {
-        if (enabled === false || target === null) {
-          setStream(undefined)
-          return undefined
-        }
-        let live = true
-        let timer = null
-        let pending = null
-        const itemId = target.id
-        const kind = target.kind
-        const hiddenNow = () => {
-          try {
-            return typeof document !== 'undefined' && document.visibilityState === 'hidden'
-          } catch {
-            return false
-          }
-        }
-        let hidden = hiddenNow()
-        userScrolled.current = false
-        setFollow(false)
-        // A re-run for the same row (the list just learned it settled) keeps
-        // the tail already on screen; a different row starts blank.
-        setStream((previous) => (previous !== undefined && previous.id === itemId ? previous : undefined))
-        const schedule = (ms) => {
-          if (live === false || hidden === true) return
-          if (timer !== null) clearTimeout(timer)
-          timer = setTimeout(tick, ms)
-        }
-        const tick = async () => {
-          if (live === false || hidden === true) return
-          if (timer !== null) {
-            clearTimeout(timer)
-            timer = null
-          }
-          const controller = new AbortController()
-          pending = controller
-          try {
-            const answer = await call(
-              `/activity-stream?agent=${encodeURIComponent(sessionId)}&kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(itemId)}`,
-              { signal: controller.signal },
-            )
-            if (live === false) return
-            setStream({ id: itemId, ...answer })
-          } catch {
-            /* a card that cannot read its stream keeps its summary */
-          } finally {
-            if (pending === controller) pending = null
-          }
-          if (live === false || hidden === true) return
-          // A stopped row will not change again. One read is the whole answer,
-          // and a 500ms poll on it would be traffic nobody can use.
-          if (target.live === false) return
-          schedule(500)
-        }
-        const onVisibility = () => {
-          const next = hiddenNow()
-          if (next === true) {
-            hidden = true
-            if (timer !== null) {
-              clearTimeout(timer)
-              timer = null
-            }
-            if (pending !== null) { pending.abort(); pending = null }
-            return
-          }
-          if (hidden === true) {
-            hidden = false
-            tick()
-          }
-        }
-        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-          document.addEventListener('visibilitychange', onVisibility)
-        }
-        if (hidden === false) tick()
-        return () => {
-          live = false
-          if (timer !== null) clearTimeout(timer)
-          if (pending !== null) pending.abort()
-          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-            document.removeEventListener('visibilitychange', onVisibility)
-          }
-        }
-      }, [
-        target === null ? '' : target.id,
-        target === null ? '' : target.kind,
-        target === null ? '' : String(target.live),
-        sessionId,
-        enabled,
-      ])
-
-      // Position the fixed popover to the left of the column, clamped to the
-      // viewport. Re-run on every list update because a row's top moves with
-      // the fold and with rows above it arriving.
-      React.useEffect(() => {
-        if (target === null) return
-        const anchor = anchorRef.current
-        const card = cardRef.current
-        let anchorRect
-        let cardRect
-        try {
-          anchorRect = anchor?.getBoundingClientRect?.()
-          cardRect = card?.getBoundingClientRect?.()
-        } catch {
-          return
-        }
-        const leftEdge = Number.isFinite(cardRect?.left) ? cardRect.left : 360
-        const width = Math.max(260, Math.min(360, leftEdge - 24))
-        const left = Math.max(12, leftEdge - width - 10)
-        const viewport = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 800
-        const top = Math.max(12, Math.min(viewport - 340, Number.isFinite(anchorRect?.top) ? anchorRect.top - 10 : 12))
-        setPos((previous) => (
-          previous.left === left && previous.top === top && previous.width === width
-            ? previous
-            : { left, top, width }
-        ))
-      }, [target === null ? '' : target.id, model.items, expanded, pinnedId])
-
-      // Keep the stream pinned to its newest line unless the reader scrolled up.
-      React.useEffect(() => {
-        const box = streamBoxRef.current
-        if (box === null || box === undefined) return
-        if (userScrolled.current === false) box.scrollTop = box.scrollHeight
-      }, [stream])
-
-      // The setting still wins outright: a reader who turned this card off gets
-      // no card and no `/activity` request, whatever the data says.
-      if (enabled === false) return null
-
-      // Nothing to show is not the same as nothing to say. The card stays as a
-      // title row so the column keeps its shape and the reader keeps their
-      // bearings; the body and its divider are simply not drawn.
-      if (model.items.length === 0) {
-        return jsxs('section', {
-          className: 'dsse-card dsse-spot dsse-act-card',
-          'aria-label': '代理与任务',
-          'data-density': 'empty',
-          'data-badge': 'false',
-          style: cardStyle(cardWeights(CORE_CARDS.activity, 'empty', false)),
-          children: jsxs('header', {
-            className: 'dsse-card-head',
-            children: [
-              jsx('h3', { className: 'dsse-card-title', children: '代理与任务' }, 'title'),
-              jsx('span', { className: 'dsse-card-meta', children: '0' }, 'meta'),
-            ],
-          }),
-        })
-      }
-
-      const now = Date.now()
-      const active = model.items.filter(activityLive).sort((a, b) => a.startedAt - b.startedAt)
-      const settled = model.items.filter((item) => activityLive(item) === false).sort((a, b) => {
-        const aAt = Number.isFinite(a.finishedAt) ? a.finishedAt : a.startedAt
-        const bAt = Number.isFinite(b.finishedAt) ? b.finishedAt : b.startedAt
-        return bAt - aAt
-      })
-      const total = active.length + settled.length
-      const folded = total > 4 && expanded === false
-
-      const openTarget = (item, aside) => {
-        if (item.external === true) return
-        const { address, uri } = activityTarget(item, sessionId)
-        if (aside === true) {
-          if (typeof openResource !== 'function') return
-          try { openResource(uri, { kind: 'subagentchat', preferNewPane: true }) } catch { /* a sidebar with no adopted conversation */ }
-          return
-        }
-        if (typeof openSession === 'function') {
-          try { openSession(address); return } catch { /* fall through to the sidebar */ }
-        }
-        if (typeof openResource !== 'function') return
-        try { openResource(uri, { kind: 'subagentchat', preferNewPane: true }) } catch { /* nothing else to try */ }
-      }
-
-      const handleRowClick = (item, element) => {
-        if (item.kind === 'subagent') {
-          openTarget(item, false)
-          setPinnedId(null)
-          setHoverId(null)
-          clearArmedKill()
-          return
-        }
-        if (pinnedId === item.id) {
-          setPinnedId(null)
-          setHoverId(null)
-          clearArmedKill()
-          return
-        }
-        cancelHoverTimers()
-        anchorRef.current = element
-        setPinnedId(item.id)
-        setHoverId(item.id)
-        userScrolled.current = false
-        clearArmedKill()
-      }
-
-      const scheduleHoverOpen = (item, element) => {
-        cancelHoverTimers()
-        if (pinnedId !== null && pinnedId !== item.id) return
-        if (hoverId === item.id) {
-          anchorRef.current = element
-          return
-        }
-        openTimer.current = setTimeout(() => {
-          openTimer.current = null
-          anchorRef.current = element
-          userScrolled.current = false
-          setHoverId(item.id)
-        }, 150)
-      }
-      const scheduleHoverClose = () => {
-        cancelHoverTimers()
-        if (pinnedId !== null) return
-        closeTimer.current = setTimeout(() => {
-          closeTimer.current = null
-          setHoverId(null)
-        }, 180)
-      }
-      const doKill = async (item) => {
-        clearArmedKill()
-        if (item.status !== 'running') return
-        setModel((previous) => ({
-          ...previous,
-          items: previous.items.map((entry) => (entry.id === item.id ? { ...entry, status: 'stopping', live: true } : entry)),
-        }))
-        try {
-          if (typeof killJob === 'function') {
-            // The browser-side `jobs` service takes `(sessionId, jobId)` and
-            // returns a promise; an unhandled rejection here would surface as
-            // an uncaught promise rather than as a failed kill.
-            const request = killJob(sessionId, item.id)
-            if (request !== null && typeof request?.catch === 'function') request.catch(() => {})
-          } else {
-            // The route reads its session from the query, not from the body:
-            // the same `agent` requirement every other route has.
-            await call(`/activity?agent=${encodeURIComponent(sessionId)}`, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ op: 'kill', agent: sessionId, jobId: item.id }),
-            })
-          }
-        } catch {
-          /* the next read tells the truth; a failed kill leaves the row live */
-        }
-        if (typeof askRef.current === 'function') askRef.current()
-      }
-      const armKill = (item) => {
-        if (armedKillId !== item.id) {
-          clearArmedKill()
-          setArmedKillId(item.id)
-          armTimer.current = setTimeout(() => {
-            armTimer.current = null
-            setArmedKillId(null)
-          }, 2500)
-          return
-        }
-        void doKill(item)
-      }
-
-      const row = (item) => {
-        const live = activityLive(item)
-        const metric = activityMetric(item, now)
-        const subline = live ? activitySubline(item, now) : null
-        const progress = item.progress ?? {}
-        // A determinate job draws its progress as a wash behind the whole row.
-        // Anything else (indeterminate jobs, subagents, stopped history) keeps a
-        // transparent row, because a fill that cannot mean a fraction is a lie.
-        const determinate = item.kind === 'job' && live === true && progress.mode === 'determinate'
-        return jsxs('div', {
-          key: item.id,
-          className: 'dsse-act-row',
-          role: 'button',
-          tabIndex: 0,
-          'data-id': item.id,
-          'data-kind': item.kind,
-          'data-settled': live ? 'false' : 'true',
-          'data-determinate': determinate ? 'true' : 'false',
-          'data-external': item.external === true ? 'true' : 'false',
-          'data-pinned': pinnedId === item.id ? 'true' : 'false',
-          onPointerEnter: (event) => {
-            if (event?.pointerType === 'touch') return
-            scheduleHoverOpen(item, event.currentTarget)
-          },
-          onPointerLeave: (event) => {
-            if (event?.pointerType === 'touch') return
-            scheduleHoverClose()
-          },
-          onClick: (event) => handleRowClick(item, event?.currentTarget),
-          onKeyDown: (event) => {
-            if (event?.key !== 'Enter' && event?.key !== ' ' && event?.key !== 'Spacebar') return
-            if (typeof event.preventDefault === 'function') event.preventDefault()
-            handleRowClick(item, event?.currentTarget)
-          },
-          children: [
-            determinate
-              ? jsx('div', {
-                  className: 'dsse-act-bg',
-                  'aria-hidden': 'true',
-                  children: jsx('div', {
-                    className: 'dsse-act-bg-fill',
-                    'data-tone': activityBarTone(item, progress),
-                    style: { width: `${Math.max(2, Math.min(100, Number.isFinite(progress.percent) ? progress.percent : 0))}%` },
-                  }),
-                })
-              : null,
-            jsxs('span', {
-              className: 'dsse-act-ico',
-              'data-kind': item.kind,
-              'data-live': live ? 'true' : 'false',
-              'data-status': item.status,
-              children: [
-                jsx(ActivityGlyph, { kind: item.kind }),
-                jsx('span', { className: 'dsse-act-dot', 'data-status': item.status }),
-              ],
-            }),
-            jsxs('div', {
-              className: 'dsse-act-main',
-              children: [
-                jsxs('div', {
-                  className: 'dsse-act-top',
-                  children: [
-                    jsx('span', { className: 'dsse-act-title', title: item.title, children: item.title }),
-                    jsx('span', {
-                      className: 'dsse-act-metric',
-                      'data-live': live ? 'true' : 'false',
-                      'data-tone': metric.tone === '' ? undefined : metric.tone,
-                      children: metric.text,
-                    }),
-                    item.kind === 'subagent' && item.external !== true
-                      ? jsx('button', {
-                          type: 'button',
-                          className: 'dsse-act-aside-btn',
-                          title: '在右侧分栏打开',
-                          'aria-label': `在右侧分栏打开 ${item.title}`,
-                          onClick: (event) => {
-                            if (typeof event?.stopPropagation === 'function') event.stopPropagation()
-                            openTarget(item, true)
-                          },
-                          children: jsx(ActivityAsideGlyph, {}),
-                        })
-                      : null,
-                  ],
-                }),
-                subline === null
-                  ? null
-                  : jsxs('div', {
-                      className: 'dsse-act-sub',
-                      children: [
-                        subline.pulse === true
-                          ? jsx('span', { className: 'dsse-act-pulse', 'data-stall': subline.stall ? 'true' : 'false' })
-                          : null,
-                        jsx('span', {
-                          className: 'dsse-act-sub-text',
-                          'data-mono': subline.mono ? 'true' : 'false',
-                          children: subline.text,
-                        }),
-                      ],
-                    }),
-              ],
-            }),
-          ],
-        })
-      }
-
-      const rows = []
-      for (const item of active) rows.push(row(item))
-      if (active.length > 0 && settled.length > 0) {
-        rows.push(jsx('div', { key: 'divider', className: 'dsse-act-divider' }))
-      }
-      for (const item of settled) rows.push(row(item))
-
-      const card = jsxs('section', {
-        ref: cardRef,
-        className: 'dsse-card dsse-spot dsse-act-card',
-        'aria-label': '代理与任务',
-        'data-density': activityDensity(model.items),
-        'data-expanded': total > 4 && expanded === true ? 'true' : undefined,
-        'data-badge': 'false',
-        style: cardStyle(cardWeights(CORE_CARDS.activity, activityDensity(model.items), total > 4 && expanded === true)),
-        children: [
-          jsxs('header', {
-            className: 'dsse-card-head',
-            children: [
-              jsx('h3', { className: 'dsse-card-title', children: '代理与任务' }),
-              jsx('span', {
-                className: 'dsse-card-meta',
-                children: active.length > 0 ? `${active.length} 运行` : `${settled.length} 条`,
-              }),
-              total > 4
-                ? jsxs('button', {
-                    type: 'button',
-                    className: 'dsse-head-toggle',
-                    'aria-expanded': expanded ? 'true' : 'false',
-                    title: expanded ? '收起停用项' : `展开全部 ${total} 项`,
-                    onClick: () => setExpanded((value) => value === false),
-                    children: [
-                      jsx('span', { children: expanded ? '收起' : `+${total - 4}` }),
-                      jsx(Icon, { name: 'chevron', up: expanded }),
-                    ],
-                  })
-                : null,
-            ],
-          }),
-          jsx('div', {
-            className: 'dsse-card-body',
-            'data-flush': 'true',
-            children: jsx('div', {
-              className: 'dsse-act-wrap',
-              'data-open': folded ? 'false' : 'true',
-              'data-has-more': folded ? 'true' : 'false',
-              children: jsx('div', { className: 'dsse-act-list', children: rows }),
-            }),
-          }),
-        ],
-      })
-
-      if (target === null) return card
-
-      // The stream payload's own item is only trusted when it names the same
-      // row: a late answer for a row the reader has already left must not turn
-      // a job's popover into a subagent's (or the other way round).
-      const view = stream !== undefined && stream.id === target.id && stream.item?.id === target.id ? stream.item : target
-      const viewStream = stream !== undefined && stream.id === target.id ? stream.stream : undefined
-      const live = activityLive(view)
-      const isPinned = pinnedId === view.id
-      const popProgress = view.kind === 'job'
-        ? (viewStream?.progress ?? view.progress ?? { mode: 'indeterminate' })
-        : null
-      // A finished item that was never timed (cold refill) has no duration to
-      // draw; the footer then says only what `detail` says, and never an
-      // orphan separator with nothing on either side of it.
-      const duration = live === true ? activityDuration(now - view.startedAt) : activityFinishedDuration(view)
-      const detail = view.kind === 'job' && live === false && typeof view.detail === 'string' && view.detail.length > 0 ? view.detail : ''
-      const footMeta = duration.length > 0 && detail.length > 0 ? `${duration} · ${detail}` : duration.length > 0 ? duration : detail
-
-      const strip = []
-      if (view.kind === 'subagent') {
-        if (live === true && view.phase === 'tool' && typeof view.activeTool === 'string' && view.activeTool.length > 0) {
-          strip.push(jsx('div', { key: 'tool', className: 'dsse-act-pop-chip', children: `▸ ${view.activeTool}` }))
-        }
-      } else if (popProgress !== null) {
-        if (popProgress.mode === 'determinate' && typeof popProgress.percent === 'number') {
-          // The bar below is the percentage. The row beside it is the fraction
-          // or the transferred bytes; the right side is the rate and the ETA —
-          // never a second copy of the number the bar already draws.
-          const fraction = typeof popProgress.current === 'number' && typeof popProgress.total === 'number'
-            ? `${popProgress.current}/${popProgress.total}`
-            : ''
-          const ratio = typeof popProgress.transferredText === 'string' ? popProgress.transferredText : ''
-          const label = typeof popProgress.label === 'string' && popProgress.label.length > 0 ? popProgress.label : ''
-          const left = fraction.length > 0 ? fraction : ratio.length > 0 ? ratio : label
-          const rate = typeof popProgress.rateText === 'string' && popProgress.rateText.length > 0 ? popProgress.rateText : ''
-          const eta = live === true && typeof popProgress.etaMs === 'number' && popProgress.etaMs > 0 ? `~${activityDuration(popProgress.etaMs)}` : ''
-          const right = rate.length > 0 && eta.length > 0 ? `${rate} · ${eta}` : rate.length > 0 ? rate : eta
-          strip.push(jsxs('div', {
-            key: 'kv',
-            className: 'dsse-act-pop-kv',
-            children: [
-              jsx('span', { className: 'dsse-act-pop-k', children: left }),
-              jsx('span', { className: 'dsse-act-pop-v', children: right }),
-            ],
-          }))
-          strip.push(jsx('div', {
-            key: 'bar',
-            className: 'dsse-act-pop-bar',
-            children: jsx('div', {
-              className: 'dsse-act-pop-bar-fill',
-              'data-tone': activityBarTone(view, popProgress),
-              style: { width: `${Math.max(0, Math.min(100, popProgress.percent))}%` },
-            }),
-          }))
-        } else if (live === true) {
-          const silentSeconds = Math.floor((Number.isFinite(popProgress.silentMs) ? popProgress.silentMs : now - view.lastActivityAt) / 1000)
-          strip.push(jsxs('div', {
-            key: 'kv',
-            className: 'dsse-act-pop-kv',
-            children: [
-              jsx('span', {
-                className: 'dsse-act-pop-k',
-                'data-tone': silentSeconds >= 60 ? 'warning' : undefined,
-                children: silentSeconds >= 60 ? `静默 ${silentSeconds}s` : `${silentSeconds}s 前输出`,
-              }),
-              jsx('span', {
-                className: 'dsse-act-pop-v',
-                children: typeof popProgress.historyMedianMs === 'number' ? `上次 ~${activityDuration(popProgress.historyMedianMs)}` : '',
-              }),
-            ],
-          }))
-        }
-      }
-
-      const streamChildren = []
-      if (view.kind === 'subagent') {
-        if (view.streamAvailable !== true) {
-          streamChildren.push(jsx('p', { key: 'empty', className: 'dsse-act-pop-empty', children: '无本地实时流' }))
-        } else {
-          const reasoning = viewStream?.reasoning ?? ''
-          const text = viewStream?.text ?? ''
-          if (reasoning.length > 0) {
-            streamChildren.push(jsx('p', { key: 'reasoning', className: 'dsse-act-pop-reasoning', children: reasoning }))
-          }
-          // The answer is Markdown, drawn through the same zero-HTML renderer
-          // the candidate dialog uses: every node is a React element with text
-          // children. Half-arrived input degrades to text instead of throwing,
-          // and the caret keeps blinking after the last block while it streams.
-          streamChildren.push(jsxs('div', {
-            key: 'prose',
-            className: 'dsse-act-pop-prose',
-            children: [
-              ...(text.length > 0
-                ? renderMarkdownNodes(text, { compact: true })
-                : [jsx('span', { key: 'empty', children: '…' })]),
-              live === true && view.phase === 'writing'
-                ? jsx('span', { key: 'caret', className: 'dsse-act-pop-caret', 'aria-hidden': 'true' })
-                : null,
-            ],
-          }))
-        }
-      } else {
-        const lines = Array.isArray(viewStream?.lines) ? viewStream.lines : []
-        streamChildren.push(jsx('pre', {
-          key: 'log',
-          className: 'dsse-act-pop-log',
-          children: lines.length > 0 ? lines.join('\n') : '…',
-        }))
-      }
-
-      const popover = jsxs('div', {
-        ref: popoverRef,
-        className: 'dsse-act-popover',
-        role: 'dialog',
-        'aria-label': '代理与任务详情',
-        style: { left: `${pos.left}px`, top: `${pos.top}px`, width: `${pos.width}px` },
-        onPointerEnter: () => cancelHoverTimers(),
-        onPointerLeave: () => scheduleHoverClose(),
-        children: [
-          jsxs('header', {
-            className: 'dsse-act-pop-head',
-            children: [
-              jsx('span', { className: 'dsse-act-pop-dot', 'data-status': view.status }),
-              jsx('div', { className: 'dsse-act-pop-title', title: view.title, children: view.title }),
-              jsxs('div', {
-                className: 'dsse-act-pop-actions',
-                children: [
-                  view.kind === 'subagent' && view.external !== true
-                    ? jsx('button', {
-                        type: 'button',
-                        className: 'dsse-act-pop-ico',
-                        title: '打开子代理会话',
-                        'aria-label': '打开子代理会话',
-                        onClick: () => openTarget(view, false),
-                        children: jsx(ActivityOpenGlyph, {}),
-                      })
-                    : null,
-                  jsx('button', {
-                    type: 'button',
-                    className: 'dsse-act-pop-ico',
-                    'aria-pressed': isPinned ? 'true' : 'false',
-                    title: isPinned ? '取消钉住' : '钉住',
-                    'aria-label': isPinned ? '取消钉住' : '钉住',
-                    onClick: () => {
-                      if (isPinned === true) {
-                        setPinnedId(null)
-                        setHoverId(null)
-                        clearArmedKill()
-                      } else {
-                        cancelHoverTimers()
-                        anchorRef.current = cardRef.current?.querySelector?.(`[data-id="${view.id}"]`) ?? anchorRef.current
-                        setPinnedId(view.id)
-                        setHoverId(view.id)
-                        userScrolled.current = false
-                      }
-                    },
-                    children: jsx(ActivityPinGlyph, {}),
-                  }),
-                  jsx('button', {
-                    type: 'button',
-                    className: 'dsse-act-pop-ico',
-                    title: '关闭',
-                    'aria-label': '关闭',
-                    onClick: () => {
-                      setPinnedId(null)
-                      setHoverId(null)
-                      clearArmedKill()
-                    },
-                    children: jsx(ActivityCloseGlyph, {}),
-                  }),
-                ],
-              }),
-            ],
-          }),
-          strip.length === 0 ? null : jsx('div', { className: 'dsse-act-pop-strip', children: strip }),
-          jsxs('div', {
-            className: 'dsse-act-pop-viewport',
-            children: [
-              jsx('div', {
-                ref: streamBoxRef,
-                className: 'dsse-act-pop-stream',
-                onScroll: (event) => {
-                  const box = event?.currentTarget
-                  if (box === null || box === undefined) return
-                  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 18
-                  userScrolled.current = atBottom === false
-                  setFollow(atBottom === false)
-                },
-                children: streamChildren,
-              }),
-              follow === false
-                ? null
-                : jsx('button', {
-                    type: 'button',
-                    className: 'dsse-act-pop-follow',
-                    title: '回到底部',
-                    'aria-label': '回到底部',
-                    onClick: () => {
-                      userScrolled.current = false
-                      setFollow(false)
-                      const box = streamBoxRef.current
-                      if (box !== null && box !== undefined) box.scrollTop = box.scrollHeight
-                    },
-                    children: jsx(ActivityFollowGlyph, {}),
-                  }),
-            ],
-          }),
-          jsxs('footer', {
-            className: 'dsse-act-pop-foot',
-            children: [
-              footMeta.length > 0 ? jsx('span', { children: footMeta }) : null,
-              view.kind === 'job' && view.status === 'running'
-                ? jsxs('button', {
-                    type: 'button',
-                    className: 'dsse-act-kill',
-                    'data-armed': armedKillId === view.id ? 'true' : 'false',
-                    title: armedKillId === view.id ? '再次点击确认终止' : '终止任务',
-                    'aria-label': armedKillId === view.id ? '再次点击确认终止' : '终止任务',
-                    onClick: () => armKill(view),
-                    children: [
-                      jsx(ActivityStopGlyph, {}),
-                      armedKillId === view.id ? jsx('span', { children: '确认' }) : null,
-                    ],
-                  })
-                : null,
-            ],
-          }),
-        ],
-      })
-
-      return jsxs(React.Fragment, { children: [card, popover] })
-    }
-
     /**
      * How often the Git card re-reads while it is on screen.
      *
@@ -6268,8 +4063,8 @@ function openQuickUrl(value) {
     /**
      * The shell every Git dialog shares.
      *
-     * `position: fixed` inside `.dsse-monitor` is anchored to the viewport: that
-     * column carries no `contain`/`transform`/`filter`, which is the rule
+     * `position: fixed` inside the modal layer is anchored to the viewport: that
+     * layer carries no `contain`/`transform`/`filter`, which is the rule
      * `docs/35` §2.5 records. The click-outside handler is skipped while a write
      * is in flight — a stray click must not hide the panel that is about to report
      * whether the commit landed.
@@ -6507,6 +4302,27 @@ function openQuickUrl(value) {
       const isRepo = value?.isRepo === true
       const files = Array.isArray(value?.files) ? value.files : []
       const commits = Array.isArray(value?.commits) ? value.commits : []
+      // The working directory and the host's own directory menu, read from the
+      // standard props the panel hands every section. A host that does not merge
+      // them simply gets a row without a menu.
+      const host = props.host !== null && typeof props.host === 'object' ? props.host : {}
+      const useProjection = typeof host.useProjection === 'function' ? host.useProjection : () => undefined
+      const useSessions = typeof host.useSessions === 'function' ? host.useSessions : () => undefined
+      const useWorkspaces = typeof host.useWorkspaces === 'function' ? host.useWorkspaces : () => undefined
+      const useContextMenu = typeof host.useContextMenu === 'function' ? host.useContextMenu : () => ({ getTriggerProps: () => ({}) })
+      const projectedDir = useProjection('workingDirectory')
+      const createdInDir = useSessions((snapshot) => snapshot?.byId?.[sessionId]?.cwd)
+      const workspaceDir = useWorkspaces((snapshot) => snapshot?.items?.find((item) => Array.isArray(item?.sessionIds) && item.sessionIds.includes(sessionId))?.path)
+      const dirPath = projectedDir ?? createdInDir ?? workspaceDir ?? (typeof value?.cwd === 'string' && value.cwd !== '' ? value.cwd : undefined)
+      const contextMenu = useContextMenu()
+      const dirTarget = dirPath === undefined ? undefined : { kind: 'directory', value: { sessionId, path: dirPath } }
+      const dirTrigger = dirTarget === undefined ? {} : (contextMenu?.getTriggerProps?.(dirTarget) ?? {})
+      const dirMenu = dirTarget === undefined || typeof host.renderFactorySlot !== 'function'
+        ? null
+        : host.renderFactorySlot('contextMenu.button', { target: dirTarget, label: '目录操作' })
+      const dirName = dirPath === undefined
+        ? ''
+        : (String(dirPath).split(/[\\/]/).filter((part) => part !== '').pop() ?? '')
       const hasDetails = isRepo === true && (files.length > 0 || commits.length > 0)
       React.useEffect(() => {
         if (onDetails !== null) onDetails(hasDetails)
@@ -6586,43 +4402,61 @@ function openQuickUrl(value) {
         return () => { live = false; clearTimeout(timer) }
       }, [panel?.kind, branchQuery, sessionId])
 
-      // While a review this card started is running, watch the activity list for
-      // its terminal state. This is the only read the actions add, and it exists
-      // only between the click and the child settling.
+      // While a review this card started is running, follow the child through the
+      // host's own session-status table. Nothing polls in the ordinary case: the
+      // table pushes, and a child the table has never heard of is asked for once
+      // through the light preview route rather than through an activity list.
       React.useEffect(() => {
         if (reviewLive === null || sessionId === '') return undefined
         let live = true
-        let timer = null
         let misses = 0
+        let seenRunning = false
+        let timer = null
+        const source = sessionStatus
+        const childId = String(reviewLive.childId ?? '')
+        const readRunning = () => {
+          try {
+            const row = source?.getSnapshot?.()?.get?.(childId)
+            return typeof row?.running === 'boolean' ? row.running : undefined
+          } catch {
+            return undefined
+          }
+        }
+        const settle = () => { if (live === true) setReviewLive(null) }
         const check = async () => {
           if (live === false) return
-          try {
-            const answer = await call(`/activity?agent=${encodeURIComponent(sessionId)}`)
-            const items = Array.isArray(answer?.items) ? answer.items : []
-            const row = items.find((item) => String(item?.id ?? '') === String(reviewLive.childId ?? ''))
-            if (row === undefined) {
-              // A just-started child takes a moment to reach the activity
-              // catalog. Treating the first empty look as "it finished" cleared
-              // `reviewLive` before the row appeared, so the button snapped back
-              // to 审查变更 while the review was still running.
-              misses += 1
-              if (misses < 3) {
-                if (live === true) timer = setTimeout(check, 2500)
-                return
-              }
-              if (live === true) setReviewLive(null)
-              return
-            }
+          const running = readRunning()
+          if (running === true) {
+            seenRunning = true
             misses = 0
-            const ended = row.live === false || ['completed', 'stopped', 'failed'].includes(String(row.status ?? '')) === true
-            if (ended === true) { if (live === true) setReviewLive(null); return }
-          } catch {
-            /* the list is a convenience; the review itself is unaffected */
+          } else if (running === false && seenRunning === true) {
+            settle()
+            return
+          } else {
+            try {
+              const answer = await call(`/subagent-preview?agent=${encodeURIComponent(sessionId)}&child=${encodeURIComponent(childId)}`)
+              if (live === false) return
+              if (answer?.available === true && answer.live === true) {
+                seenRunning = true
+                misses = 0
+              } else {
+                misses += 1
+                if (misses >= 3) { settle(); return }
+              }
+            } catch {
+              misses += 1
+              if (misses >= 3) { settle(); return }
+            }
           }
-          if (live === true) timer = setTimeout(check, 2500)
+          if (live === true) timer = setTimeout(() => { void check() }, 2500)
         }
-        timer = setTimeout(check, 1200)
-        return () => { live = false; if (timer !== null) clearTimeout(timer) }
+        const off = typeof source?.subscribe === 'function' ? source.subscribe(() => { void check() }) : undefined
+        timer = setTimeout(() => { void check() }, 1200)
+        return () => {
+          live = false
+          if (timer !== null) clearTimeout(timer)
+          if (typeof off === 'function') off()
+        }
       }, [reviewLive, sessionId])
 
       if (value === undefined) {
@@ -6657,15 +4491,33 @@ function openQuickUrl(value) {
       }
 
       if (isRepo !== true) {
-        return jsx('div', {
+        // Not a repository, but still a directory: the first row keeps the same
+        // shape as the repository case, and the second line says what is missing.
+        return jsxs('div', {
           className: 'dsse-git',
-          children: jsxs('div', {
-            className: 'dsse-git-empty',
-            children: [
-              gitIcon('repo'),
-              jsx('span', { title: String(value.cwd ?? ''), children: '当前目录未关联 Git 仓库' }),
-            ],
-          }),
+          children: [
+            jsxs('div', {
+              className: 'dsse-git-row',
+              ...dirTrigger,
+              children: [
+                gitIcon('repo'),
+                jsx('span', {
+                  className: 'dsse-git-repo',
+                  title: String(dirPath ?? value?.cwd ?? ''),
+                  children: dirName !== '' ? dirName : (String(value?.cwd ?? '') || '工作区'),
+                }),
+                jsxs('div', {
+                  className: 'dsse-git-badges',
+                  children: [jsx('span', { className: 'dsse-git-pill', 'data-tone': 'neutral', children: '本地' })],
+                }),
+                dirMenu === null ? null : jsx('span', { className: 'dsse-git-menu', children: dirMenu }, 'menu'),
+              ],
+            }),
+            jsxs('div', {
+              className: 'dsse-git-row',
+              children: [jsx('span', { className: 'dsse-git-empty', children: '当前目录未关联 Git 仓库' })],
+            }),
+          ],
         })
       }
 
@@ -7322,6 +5174,7 @@ function openQuickUrl(value) {
         children: [
           jsxs('div', {
             className: 'dsse-git-row',
+            ...dirTrigger,
             children: [
               gitIcon('repo'),
               // `repoName` is the basename of the repository root, which is empty
@@ -7346,6 +5199,7 @@ function openQuickUrl(value) {
                     : jsx('span', { className: 'dsse-git-pill', 'data-tone': 'warn', children: stateLabel }),
                 ],
               }),
+              dirMenu === null ? null : jsx('span', { className: 'dsse-git-menu', children: dirMenu }, 'menu'),
             ],
           }),
           jsxs('div', {
@@ -7702,7 +5556,13 @@ function openQuickUrl(value) {
     }
 
     function Checklist(props) {
-      const [open, setOpen] = React.useState(false)
+      const [openState, setOpenState] = React.useState(false)
+      // The modal layer drives this one; a trigger button drives itself.
+      const controlled = typeof props.open === 'boolean'
+      const open = controlled ? props.open === true : openState
+      const setOpen = controlled
+        ? (next) => { if (next !== true && typeof props.onClose === 'function') props.onClose() }
+        : setOpenState
       const [epoch, setEpoch] = React.useState(0)
       const [rows, setRows] = React.useState({ status: 'idle', list: [], reason: '' })
       const [selected, setSelected] = React.useState('')
@@ -8068,6 +5928,19 @@ function openQuickUrl(value) {
           unlockRow(id)
         }
       }, [props, flashStatus, lockRow, unlockRow])
+
+      // Controlled by the modal layer: mounting it is the first read.
+      React.useEffect(() => {
+        if (controlled === false || open === false) return
+        setEpoch((current) => current + 1)
+        setFailure('')
+        setConfirming('')
+        setLeaving([])
+        setFilter('all')
+        setQuery('')
+        setStatus({ text: '', tone: 'ok', show: false })
+        load()
+      }, [controlled, open, load])
 
       const choose = React.useCallback((id) => {
         setSelected(id)
@@ -8718,127 +6591,6 @@ function openQuickUrl(value) {
       })
     }
 
-    function Card(props) {
-      // Only 上一轮 passes these; the other two cards leave them undefined, which
-      // React treats as "no listener" instead of a prop to forward.
-      //
-      // `clickable` is the caller saying there is something to reveal. A card whose
-      // summary already fits gets no pointer cursor, no tab stop and no role, so the
-      // panel never invites a click that would change nothing visible.
-      //
-      // `onClick` is gated too, and that is not tidiness. Forwarding it while the rest
-      // of the interaction was suppressed let a click on a short summary flip the
-      // caller's pin with nothing on screen to show for it; the pin outlived the turn,
-      // and the next turn's long summary arrived already open but impossible to close
-      // (no pointer cursor, no tab stop, no role) — the same dead end the measurement
-      // guard exists to prevent, reached through the other door. A control that looks
-      // inert has to be inert.
-      const interactive = typeof props.onClick === 'function' && props.clickable === true
-      return jsxs('section', {
-        className: 'dsse-card dsse-spot',
-        'data-clickable': interactive === true ? 'true' : 'false',
-        // The layout weights, written by the caller from `CORE_CARDS`. The
-        // stylesheet reads them as custom properties, so the table stays the one
-        // source of truth for how tall a card may get.
-        'data-density': props.density,
-        'data-expanded': props.expandedByHand === true ? 'true' : undefined,
-        style: props.cardStyle,
-        // Whether the expand button is on screen. The attribute is what the tests
-        // read; the button itself is mounted and unmounted with `expandHint` above.
-        // Showing it costs no layout — it is positioned against the card, not placed
-        // under the summary — so the old trade-off this comment used to explain
-        // (twenty-six pixels of growth was tolerable) no longer applies to a hover.
-        // The one case that does reserve space is the open card, and that height is
-        // already changing for reasons of its own.
-        'data-hint': props.expandHint === undefined ? 'false' : 'true',
-        // The reserved strip at the bottom belongs to the badge, so it is on only
-        // while a badge is drawn. A card that fits needs none of it.
-        'data-badge': props.badgeAction === undefined ? 'false' : 'true',
-        // Where the badge goes, which is not the same convention in both states.
-        // It has to be an attribute of its own rather than aria-expanded: the
-        // files card hands its expansion to a real button, which means its own
-        // `interactive` is false and aria-expanded is never written to the card.
-        // Rules keyed off aria-expanded matched nothing on the one card that
-        // needed them, and the badge stayed where the shared rule put it.
-        'data-open': (props.badgeAction === undefined ? props.expanded : props.badgeAction.open) === true ? 'true' : 'false',
-        onMouseEnter: props.onMouseEnter,
-        onMouseLeave: props.onMouseLeave,
-        onPointerMove: trackSpotlight,
-        onClick: interactive === true ? props.onClick : undefined,
-        // A card that answers only to a mouse is unreachable for anyone driving
-        // this panel from the keyboard. Enter and Space are what a button answers
-        // to, so the same handler runs for both.
-        onKeyDown: interactive === false
-          ? undefined
-          : (event) => {
-              if (event === null || event === undefined) return
-              if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return
-              if (typeof event.preventDefault === 'function') event.preventDefault()
-              props.onClick()
-            },
-        tabIndex: interactive === true ? 0 : undefined,
-        role: interactive === true ? 'button' : undefined,
-        'aria-expanded': interactive === true ? props.expanded : undefined,
-        children: [
-          jsxs('header', {
-            className: 'dsse-card-head',
-            children: [
-              jsx('h3', { className: 'dsse-card-title', children: props.title }),
-              props.head === undefined || props.head === null
-                ? (props.meta === undefined || props.meta === '' ? null : jsx('span', { className: 'dsse-card-meta', children: props.meta }))
-                : props.head,
-              props.headAction ?? null,
-            ],
-          }),
-          // An empty core card is a title row and nothing else: no body node at
-          // all, so there is no empty band and no divider under the title.
-          props.density === 'empty'
-            ? null
-            : jsx('div', { className: 'dsse-card-body', 'data-flush': props.flush === true ? 'true' : undefined, children: props.children }),
-          // A round button centred on the card's bottom edge, showing a chevron that
-          // points down when there is more to read and up once the card is open.
-          //
-          // Two shapes, because two cards need two different things. The 上一轮 card
-          // lets the whole card take the click, so its badge is decoration:
-          // `pointer-events` off, no tab stop, `role="img"`. The 产出文件 card cannot
-          // do that — every row in it is already a button, and a card that also
-          // answered clicks would swallow the row presses. So that card passes
-          // `badgeAction` and the badge becomes the control itself: a real
-          // `<button>` with its own focus ring and its own `aria-expanded`.
-          //
-          // Either way it is one badge in the same place with the same geometry,
-          // which is the point: the two cards should read as the same object.
-          props.badgeAction === undefined
-            ? (props.expandHint === undefined
-              ? null
-              : jsxs('div', {
-                  className: 'dsse-expand',
-                  // Named for a screen reader: the badge is the only visual cue that
-                  // something is folded away, and a decorative div announces nothing.
-                  // No `title`: `pointer-events` is off, so this element is never hit
-                  // and the browser has nothing to hang a native tooltip on. A `title`
-                  // here would be a line of code that reads as a feature and does
-                  // nothing — the card owns the pointer, so the card would have to
-                  // carry it, and `aria-label` already says the same words.
-                  role: 'img',
-                  'aria-label': props.expandHint,
-                  children: jsx(Icon, { name: 'chevron', up: props.expanded === true }),
-                }))
-            : jsx('button', {
-                className: 'dsse-expand dsse-expand-action',
-                type: 'button',
-                // A live hit target, so the tooltip works here and is worth having:
-                // the chevron alone says "there is a direction", not how many rows
-                // are behind it.
-                title: props.badgeAction.label,
-                onClick: props.badgeAction.onClick,
-                'aria-label': props.badgeAction.label,
-                'aria-expanded': props.badgeAction.open === true,
-                children: jsx(Icon, { name: 'chevron', up: props.badgeAction.open === true }),
-              }),
-        ],
-      })
-    }
 
     /**
      * One line for what `POST /propose` answered.
@@ -9766,2819 +7518,7 @@ function openQuickUrl(value) {
       })
     }
 
-    /**
-     * The three cards plus the chrome around them.
-     *
-     * Every field is read from one `/panel` response on purpose: the summary
-     * belongs to a turn, and fetching the modules separately would let the
-     * column show turn 4's summary beside turn 3's files.
-     *
-     * @param {object} props - injected props.
-     * @param {object} props.place - where to draw, from `gutter.js`.
-     * @returns {object} the element.
-     */
-    function Cards(props) {
-      // The rail never positions itself any more: the monitor column owns the
-      // geometry and hands the rail a box to fill. It stays a separate element
-      // because the scroll container inside it is what keeps the top row stuck to
-      // the column's top edge, and that is a job the column's own box cannot do.
-      const railBox = { 'data-embedded': 'true' }
-      const [state, setState] = React.useState({ status: "loading" })
-      // Seeded from the store the always-mounted header button fills: a column
-      // that is reopened after `showSpeedBadge` was turned off used to mount the
-      // badge for one render (and one `/speed` request) before its own read
-      // arrived.
-      const [config, setConfig] = React.useState(() => readPanelConfig())
-      const [models, setModels] = React.useState([])
-      const [error, setError] = React.useState("")
-      // Two write-paths, not one, because hover and click are independent reasons for
-      // the 上一轮 card to be open and a click must not disturb the pointer's reason.
-      // The pointer writes only `turnHover`, the click writes only `pinnedTurn`. A
-      // single slot would make a click while hovering close the card under the
-      // pointer — exactly the conflict this split exists to prevent.
-      //
-      // Every one of these three is stored *with the turn it describes* rather than
-      // as a bare boolean, and that includes the pointer. A reason for being open
-      // that outlives the text it was about opens something nobody asked for — and
-      // when the next measurement says that text had nothing to reveal, it opens on
-      // a card with no pointer cursor, no tab stop and no click handler: open, with
-      // no way to close it.
-      //
-      // Hover needs the tag for the same reason as the click, and the reason is not
-      // obvious: the pointer cannot un-hover a card it is no longer over. Refreshing
-      // unmounts the 上一轮 card while `status` is `loading`, so the `onMouseLeave`
-      // that would have cleared a bare boolean never fires, and the next turn's card
-      // arrived already open under a pointer that had left long ago.
-      //
-      // `clippedTurn` is a measurement, not a reason to expand: it only says whether
-      // expanding would reveal anything, and which turn it looked at. "Measured and
-      // nothing hidden" is stored as no tag at all, so one string carries both facts
-      // and they cannot disagree.
-      const [hoverTurn, setHoverTurn] = React.useState("")
-      const [pinnedTurn, setPinnedTurn] = React.useState("")
-      const [clippedTurn, setClippedTurn] = React.useState("")
-      // `null` means the reader has not touched the badge, which is a different
-      // fact from "they opened it" or "they closed it". The card needs that third
-      // state to open itself when the alternative is showing no rows at all —
-      // see `filesExpanded` below — without overriding a reader who then closes it.
-      const [filesOpen, setFilesOpen] = React.useState(null)
-      const [skillsOpen, setSkillsOpen] = React.useState(false)
-      // The skill whose lifecycle popover is open, and the pill that opened it.
-      // Nothing is fetched until one is opened: the lifecycle view is never part
-      // of `/panel`, so an idle column pays nothing for it.
-      const [skillOpen, setSkillOpen] = React.useState(null)
-      // The archive dialog. Opening it is the only thing that reads the
-      // governance half of `/skills`; the card itself never fetches.
-      const [archiveOpen, setArchiveOpen] = React.useState(false)
-      const [, bumpSkillMeta] = React.useState(0)
-      const [pendingTopCard, setPendingTopCard] = React.useState(undefined)
-      const [entered, setEntered] = React.useState(false)
-      const [settingsOpen, setSettingsOpen] = React.useState(false)
-      const [settingsEpoch, setSettingsEpoch] = React.useState(0)
-      const [settingsTab, setSettingsTab] = React.useState("appearance")
-      // One receipt line in the dialog head, and one row that shakes when its
-      // write is refused. Both are driven by the same save path; a status that
-      // outlived the dialog would need a timer nobody clears on unmount.
-      const [saveStatus, setSaveStatus] = React.useState({ text: "", tone: "ok", show: false })
-      const [shakeKey, setShakeKey] = React.useState("")
-      const [resetConfirm, setResetConfirm] = React.useState(false)
-      const statusTimer = React.useRef(null)
-      const shakeTimer = React.useRef(null)
-      const resetTimer = React.useRef(null)
-      const gitSpinTimer = React.useRef(null)
-      const enterTimer = React.useRef(null)
-      const enteredForRef = React.useRef('')
-      const [quickModel, setQuickModel] = React.useState(EMPTY_QUICK_MODEL)
-      const [quickEdit, setQuickEdit] = React.useState(null)
-      const [quickExpanded, setQuickExpanded] = React.useState(() => readStoredFlag("dsse.quick.expanded") === "true")
-      const [quickEditing, setQuickEditing] = React.useState(false)
-      const [quickRows, setQuickRows] = React.useState(1)
-      // The Git card's expanded list lives here rather than inside the card, so
-      // the header's arrow — which is drawn by the column, beside the segment
-      // control — can open it. The card owns everything else about itself.
-      // `gitHasDetails` is what makes that arrow honest: with no changed file and
-      // no commit there is nothing to unfold, and a visible dead arrow reads as
-      // a broken button.
-      const [gitExpanded, setGitExpanded] = React.useState(false)
-      const [gitHasDetails, setGitHasDetails] = React.useState(false)
-      const [gitRefresh, setGitRefresh] = React.useState(0)
-      // A non-forced nudge: an SSE frame means the payload moved, which is also
-      // when the working tree usually moved (the agent just wrote files). The
-      // card re-reads through the server's two-second cache, so a burst of frames
-      // costs at most one probe per window.
-      const [gitPulse, setGitPulse] = React.useState(0)
-      const [gitSpin, setGitSpin] = React.useState(false)
-      const quickRequest = React.useRef(0)
-      const quickSessionRef = React.useRef("")
-      React.useEffect(() => {
-        writeStoredFlag("dsse.quick.expanded", quickExpanded === true ? "true" : "false")
-      }, [quickExpanded])
-      const panelRequest = React.useRef(0)
-      const configRequest = React.useRef(0)
-      const topCardRequest = React.useRef(0)
-      // The ticket of the `/panel` request that is out right now, or null. A ref,
-      // not state: it must be set the instant the request starts, not one render
-      // later, or two refreshes in the same tick both read "idle" and both go out.
-      //
-      // Any request in flight blocks a new one, whatever session it belongs to.
-      // A session switch is not rescued by this guard but by the reset effect
-      // below, which clears the ref on every session change -- so the new
-      // session's fetch goes out immediately instead of waiting for the
-      // abandoned one. The ticket then keeps that abandoned request from
-      // clearing the marker of whoever replaced it.
-      const panelBusyRequest = React.useRef(null)
-      // Set when a refresh arrives while one is already out. The answer in flight
-      // was computed before this request existed, so waiting for it would leave the
-      // panel one whole cycle behind. The interval tick does not care -- it is
-      // asking the same question again -- but an approval that just returned and a
-      // refresh the reader clicked do: for those the answer is from before the thing
-      // they just did, so it has to be asked for again.
-      const panelRefreshWanted = React.useRef(false)
-      // The signature of the payload currently on screen, so an unchanged answer
-      // can skip the render entirely. Null means "no comparable answer yet".
-      const panelSignatureRef = React.useRef(null)
 
-      // The host's attribute is the authority, and it is read here rather than
-      // trusted from `bridge`. `bridge` only moves when an observer fires, and
-      // the observer that watches for a swap can be parked above the node the
-      // host actually replaces, so a switch can land with no notification at
-      // all while this column keeps rendering. Reading on every render costs
-      // one attribute query and cannot disagree with `load`, which reads the
-      // same thing before every request.
-      const liveId = liveSessionId()
-      // `""` means the host is between conversations -- it removed the node and
-      // has not mounted the next one yet. Falling back to `bridge` keeps this
-      // render a no-op instead of a flicker to a third state, and the render
-      // that follows the mount reads the new id for itself.
-      const sessionId = liveId === "" ? bridge.sessionId : liveId
-      const closeSettings = React.useCallback(() => {
-        setSettingsOpen(false)
-        setResetConfirm(false)
-        // The receipt and the shake belong to the dialog that produced them.
-        // They live in this component rather than in the modal, so a reopen
-        // inside the 1.4 s receipt window would otherwise show "已保存" for a
-        // save nobody just made.
-        setSaveStatus({ text: "", tone: "ok", show: false })
-        setShakeKey("")
-        if (statusTimer.current !== null) {
-          clearTimeout(statusTimer.current)
-          statusTimer.current = null
-        }
-        if (shakeTimer.current !== null) {
-          clearTimeout(shakeTimer.current)
-          shakeTimer.current = null
-        }
-        if (resetTimer.current !== null) {
-          clearTimeout(resetTimer.current)
-          resetTimer.current = null
-        }
-      }, [])
-
-      React.useEffect(() => () => {
-        if (statusTimer.current !== null) clearTimeout(statusTimer.current)
-        if (shakeTimer.current !== null) clearTimeout(shakeTimer.current)
-        if (resetTimer.current !== null) clearTimeout(resetTimer.current)
-      }, [])
-
-      /**
-       * Pull the current card payload.
-       *
-       * Failures are shown rather than swallowed: a column that silently renders
-       * "nothing yet" when the route is unreachable is indistinguishable from a
-       * session that genuinely produced nothing, and that ambiguity is worse
-       * than a visible error.
-       *
-       * @param {boolean} quiet - suppress the loading state on a background refresh.
-       * @param {boolean} [mustAsk] - re-ask if a request is already out. For a call
-       *   made in response to something the reader just did, the answer in flight
-       *   predates it, so dropping the call shows the state before their action.
-       *   A periodic tick can be dropped: it asks the same question again.
-       */
-      const load = React.useCallback(
-        async (quiet, mustAsk) => {
-          // One request at a time. Two things can ask at once now: the minute
-          // clock, which is predictable, and an `EventSource` frame, which is
-          // not -- it arrives whenever something happened, including while an
-          // answer is still out. Each request holds the server's mutation lock
-          // for part of its life, so overlapping reads do not run in parallel,
-          // they queue.
-          //
-          // The marker holds the ticket of the request that owns it, not the
-          // session name. A name cannot tell two requests for the same session
-          // apart: leave A for B and come back, and the abandoned A request's
-          // finally sees its own name again and unlocks the new A request while
-          // that one is still out -- exactly the stacking this guard prevents.
-          // The ticket is unique per request, so it can only ever unlock itself.
-          if (panelBusyRequest.current !== null) {
-            // A clock tick can be dropped outright: it asks the same question
-            // the request already out is asking, and the next tick is a minute
-            // away. A call made in response to something the reader did cannot --
-            // it follows an approval that has already returned, a saved setting or a
-            // click on the button, and the answer in flight predates all of them.
-            // Marking it wanted re-asks the moment the request out finishes.
-            // That is also why a frame sets it: dropping a tick costs a minute,
-            // dropping a frame loses the last change until something else
-            // happens to announce itself, which may be never.
-            //
-            // The distinction is `mustAsk`, not `quiet`: quiet only decides whether
-            // to show the loading state, and the approval callback is quiet because
-            // the panel is already on screen -- which is exactly the call that must
-            // not be dropped.
-            if (mustAsk === true) panelRefreshWanted.current = true
-            return
-          }
-          const request = ++panelRequest.current
-          // Read the session now, not from the render that built this closure.
-          // `sessionId` below is the value captured when this callback was
-          // created; a switch that re-rendered the header but not this column
-          // would leave it asking about the session the reader already left.
-          // The host's own attribute is the authority; `bridge.sessionId` is
-          // the fallback for a page that does not publish one.
-          const target = liveSessionId() || bridge.sessionId
-          if (target === "") {
-            setState({ status: "no-session" })
-            return
-          }
-          // A refresh keeps whatever is already on screen. The loading state is for
-          // a session whose answer has never arrived; dropping the payload on a
-          // manual refresh emptied the whole rail for the length of the request, and
-          // the open settings dialog went with it.
-          if (quiet !== true) setState((prior) => (prior.status === "ready" ? prior : { ...prior, status: "loading" }))
-          try {
-            // Claimed inside the try, not before it: the marker is what silences
-            // every later poll, so anything that threw while it was set and before
-            // the finally would freeze the column for good. The finally is the only
-            // place the guard needs to hold, so the assignment lives inside the
-            // same block the finally covers.
-            panelBusyRequest.current = request
-            // The timeout is not belt-and-braces: `fetch` has no default one, so
-            // without this a request against a socket that never speaks keeps the
-            // busy marker held and the column frozen. `AbortController` also makes
-            // the abandonment observable — the `catch` below turns it into the same
-            // visible error any other failure produces.
-            const flight = new AbortController()
-            const deadline = setTimeout(() => flight.abort(), PANEL_TIMEOUT_MS)
-            let data
-            try {
-              data = await call(`/panel?agent=${encodeURIComponent(target)}`, { signal: flight.signal })
-            } finally {
-              clearTimeout(deadline)
-            }
-            // Two independent reasons to drop an answer. The first is that a
-            // newer request has been issued. The second is that the reader has
-            // moved to another conversation while this one was out — and that
-            // is checked against the page, not against the variable this
-            // closure captured, because the whole point is that the captured
-            // value can be stale.
-            if (request !== panelRequest.current) return
-            if ((liveSessionId() || bridge.sessionId) !== target) return
-            // A sanity assert, not the cross-session guard — that is the check
-            // above. This server echoes the query string back as `agent`
-            // (`api.js` reads `searchParams.get('agent')` and returns it as
-            // `id`), so today the two always agree and this never fires. It is
-            // kept for a server that normalises ids: silently painting such an
-            // answer would be worse than dropping it.
-            if (typeof data?.agent === "string" && data.agent !== "" && data.agent !== target) return
-            // An unchanged answer keeps the object it already had. React compares
-            // state by identity, so a fresh object with identical contents
-            // re-renders the whole column: one hundred and fifty `jsx` calls to
-            // produce exactly the same output. Under the eight-second clock an
-            // unchanged answer was the common case, because the clock asked
-            // whether or not anything had happened. A read now follows a bump,
-            // so the answer has usually moved -- and the case this saves is the
-            // one that remains: coalesced frames, floor ticks, and coming back
-            // to a page that was hidden.
-            //
-            // The signature is the payload serialised. It costs a stringify of the
-            // answer (the large field is the file list, bounded by MAX_PATHS) and
-            // saves a full render of it, which is the cheaper side of that trade by
-            // a wide margin.
-            const signature = panelSignature(data)
-            if (signature !== null && signature === panelSignatureRef.current) {
-              // Nothing on screen changes, but a failed state has to clear: an
-              // error that has since healed must not stay pinned above a fresh
-              // answer. Setting the same empty string is a no-op for React, so
-              // this costs nothing on the ordinary path.
-              setError("")
-              return
-            }
-            panelSignatureRef.current = signature
-            setState({ status: "ready", data, sessionId: target })
-            setError("")
-          } catch (failure) {
-            // Same two checks as the success path, for the same reason: this
-            // closure's `sessionId` may name a conversation the reader left.
-            // Reporting its failure would put an error banner over a session
-            // that is working.
-            if (request !== panelRequest.current) return
-            if ((liveSessionId() || bridge.sessionId) !== target) return
-            // A failed poll invalidates the signature: the next success must be
-            // rendered even if it happens to match the last good payload, because
-            // the error banner in between is what changed.
-            panelSignatureRef.current = null
-            setState((prior) => ({ status: "ready", data: prior.data }))
-            setError(String(failure?.message ?? failure))
-          } finally {
-            // Only clear the marker this call set. A response for a session that
-            // has since been left must not unlock the session now on screen while
-            // its own request is still out. Comparing the ticket rather than the
-            // session name is what makes that true even for two requests on the
-            // same session.
-            if (panelBusyRequest.current === request) panelBusyRequest.current = null
-            // A refresh that arrived while this one was out now gets the answer it
-            // was asking for. Dropped instead, an approval would leave the panel
-            // showing the queue from before it and a click would do nothing at all
-            // until the next tick. The marker is already clear, so this call is the
-            // one that owns the next ticket.
-            if (panelRefreshWanted.current) {
-              panelRefreshWanted.current = false
-              load(false)
-            }
-          }
-        },
-        [sessionId],
-      )
-
-      React.useEffect(() => {
-        ensureStyle()
-      }, [])
-
-      React.useEffect(() => {
-        setState((prior) => ({ ...prior, status: 'loading' }))
-        setError('')
-        // The three turn tags are scoped by name, and a turn number is only unique
-        // inside its own session: each transcript counts from zero, so two sessions
-        // at turn 7 is ordinary. Left alone, a tag written in one session matches a
-        // turn in the next and opens a card for a conversation nobody is looking at
-        // — and since an open card skips the measurement, that stale tag is never
-        // measured away. Clearing here is not the "compare against last render" that
-        // D-23 ruled out: switching sessions is one event, not a per-render question.
-        setHoverTurn("")
-        setPinnedTurn("")
-        setClippedTurn("")
-        // The payload signature belongs to one session as much as the turn tags
-        // do. Two sessions whose cards happen to render identically are entirely
-        // ordinary -- a fresh conversation and an idle one look the same -- so
-        // keeping the signature across a switch would let the new session's first
-        // answer be judged "unchanged" and skipped, leaving the column on the
-        // loading state it just entered.
-        panelSignatureRef.current = null
-        // Clearing the marker here is what lets a session switch proceed while a
-        // request for the previous session is still out -- see the guard above.
-        panelBusyRequest.current = null
-        // A refresh wanted for the session being left must not fire against the
-        // one being entered.
-        panelRefreshWanted.current = false
-        setSkillsOpen(false)
-        setPendingTopCard(undefined)
-        setGitSpin(false)
-        if (gitSpinTimer.current !== null) {
-          clearTimeout(gitSpinTimer.current)
-          gitSpinTimer.current = null
-        }
-        setEntered(false)
-        enteredForRef.current = ''
-        if (enterTimer.current !== null) {
-          clearTimeout(enterTimer.current)
-          enterTimer.current = null
-        }
-      }, [sessionId])
-
-      React.useEffect(() => {
-        if (state.status !== 'ready' || state.data === undefined) return
-        const activeSid = liveSessionId() || bridge.sessionId || sessionId
-        const sid = activeSid || '__default__'
-        if (typeof state.sessionId === 'string' && activeSid !== '' && state.sessionId !== activeSid) return
-        if (enteredForRef.current === sid) return
-        enteredForRef.current = sid
-        setEntered(true)
-        if (enterTimer.current !== null) clearTimeout(enterTimer.current)
-        enterTimer.current = setTimeout(() => {
-          enterTimer.current = null
-          setEntered(false)
-        }, 520)
-      }, [state.status, state.data, state.sessionId, sessionId])
-
-      React.useEffect(() => () => {
-        if (enterTimer.current !== null) {
-          clearTimeout(enterTimer.current)
-          enterTimer.current = null
-        }
-        // The Git refresh pulse is the one timer this column starts from a click
-        // in the card rather than from its own effects; left alone it fires
-        // setState on a component that is already gone.
-        if (gitSpinTimer.current !== null) {
-          clearTimeout(gitSpinTimer.current)
-          gitSpinTimer.current = null
-        }
-      }, [])
-
-      React.useEffect(() => {
-        load(false)
-        // One push stream, one slow clock, and neither runs while the page is
-        // hidden.
-        //
-        // The stream is the fast path. The host knows when a turn ends, a skill is
-        // used or an MCP server is called, and this plugin owns the only place
-        // that knows the panel's payload changes at those moments (`Revisions`,
-        // bumped at the six session-event sites on the plugin side, plus one for an
-        // approval and one for a summary landing). So the page opens one
-        // `EventSource` and the
-        // server writes a frame when it has something to say. That is what the
-        // host's own `/plugins/events` channel does, and matching its shape means
-        // one long-lived-connection protocol in the page rather than two.
-        //
-        // This replaced a twenty-five-second parked request, which replaced an
-        // eight-second timer. Both were polls: they had to be re-asked after every
-        // answer, and the timer spent four hundred and fifty round trips an hour
-        // to hear "still the same". A stream is opened once.
-        //
-        // `EventSource` reconnects on its own, so there is no retry logic here --
-        // except that its first attempt is what discovers a host too old to serve
-        // the route, and a failed `EventSource` retries on the browser's own
-        // schedule. That is why the fallback below is not "retry the stream
-        // often": it is the ordinary slow clock, which was always there for the
-        // three things no event announces (the global candidate queue, file
-        // sizes read with `stat`, and the skill directory).
-        //
-        // The interval is that slow clock: sixty seconds. See `REFRESH_MS`.
-        //
-        // Neither runs while the page is hidden. A backgrounded window is not
-        // reading the column, and the honest cost of an answer is a full queue
-        // read -- paying that for a tab nobody is looking at is the kind of quiet
-        // expense that shows up as battery drain and as a host that never idles.
-        // Coming back asks once, immediately, because the numbers on screen are
-        // from before the tab went away.
-        let stream = null
-        // Which session the open stream is bound to. `stream` alone cannot say:
-        // a stream bound to the session the reader left stays open, healthy and
-        // silent, so `stream === null` never becomes true and the line that
-        // reopens it never runs. Remembering the name is what lets the slow
-        // clock and the visibility handler notice that the *binding*, not the
-        // connection, is the thing that went stale.
-        let streamFor = ""
-
-        // The session on screen right now, by the same rule `load` uses.
-        const watchTarget = () => liveSessionId() || bridge.sessionId
-
-        const stopStream = () => {
-          if (stream === null) return
-          stream.close()
-          stream = null
-          streamFor = ""
-        }
-
-        const startStream = () => {
-          if (typeof document !== 'undefined' && document.hidden === true) return
-          // No `EventSource` in this environment (a headless renderer, an older
-          // browser, a test harness): the slow clock still keeps the column
-          // working, and starting a stream is not worth a polyfill.
-          if (typeof EventSource !== 'function') return
-          // No empty-id guard here: this effect lives in the card column, which
-          // the overlay does not render at all until it has a session id, so a
-          // blank target cannot reach this line. A guard that cannot fire is one
-          // more branch to keep honest, and this one survived a mutation run
-          // with the check deleted -- unreachable code looks identical to
-          // untested code from the outside.
-          const target = watchTarget()
-          stopStream()
-          // Through `resolveUrl` like every other request: the GUI can be
-          // mounted under a path prefix, and a root-relative URL would miss the
-          // route entirely. That failure is invisible -- a 404 makes
-          // `EventSource` give up for good, so the panel would quietly fall back
-          // to the minute clock while looking perfectly healthy.
-          const opened = new EventSource(resolveUrl(`/api/ui-evolve/events?agent=${encodeURIComponent(target)}`))
-          stream = opened
-          streamFor = target
-          // A notice means the payload could have changed, so fetch it. Not
-          // droppable: this is the whole point of the stream.
-          opened.addEventListener('message', () => {
-            load(true, true)
-            // The Git card is not part of the panel payload, so a frame has to
-            // tell it too: the agent that just finished a turn is the reason the
-            // working tree changed, and waiting for the fifteen-second fallback
-            // would make the card the slowest thing on screen. Non-forced — the
-            // server's two-second cache absorbs a burst of frames.
-            setGitPulse((count) => count + 1)
-          })
-          // `error` covers two different outcomes, and they need opposite
-          // handling. A dropped connection leaves `readyState` CONNECTING and
-          // the browser retries by itself -- closing here would put a stop to
-          // the only fast path there is. A fatal failure (a 404 from a host that
-          // does not serve this route, a response that is not
-          // `text/event-stream`) leaves it CLOSED and the browser never comes
-          // back. That distinction is `readyState`, and getting it wrong is what
-          // D-73 recorded the first time this route lost its stream: the panel
-          // stayed on stale data until the reader switched conversations.
-          opened.addEventListener('error', () => {
-            if (opened.readyState !== 2) return
-            // Only ever close the stream this handler was registered for. A
-            // handler fires on its own source, but by the time it runs this may
-            // no longer be the open one: a rebind closes `opened` and opens a
-            // replacement, and a handler that then called `stopStream()` would
-            // close the healthy new stream and drop the panel back to the slow
-            // clock -- the same symptom this whole change exists to remove.
-            if (stream !== opened) return
-            // Given up for good, so give the slot back and let the slow clock
-            // retry it rather than spinning here: the route may come back when
-            // the plugin reloads, and a reconnect storm costs more than the
-            // minute it was meant to replace.
-            stopStream()
-          })
-        }
-
-        const timer = setInterval(() => {
-          if (typeof document !== 'undefined' && document.hidden === true) return
-          load(true)
-          // A stream that gave up is retried here rather than left dead. Without
-          // this, a fatal failure -- a host that had not loaded the plugin yet,
-          // a reload in progress -- cost the fast path for the rest of the
-          // session, which is exactly the outcome `error` was written to avoid.
-          if (stream === null || streamFor !== watchTarget()) startStream()
-        }, REFRESH_MS)
-
-        const onVisible = () => {
-          if (typeof document !== 'undefined' && document.hidden === true) {
-            // Going away: close the stream rather than leave a server slot
-            // writing frames to a page nobody is looking at. Coming back reopens
-            // it, and the first read on the way back catches up.
-            stopStream()
-            return
-          }
-          // Coming back is a reader action, and the numbers on screen are from
-          // before the tab went away. Not droppable.
-          load(true, true)
-          // Two reasons to reopen, and both are checked before anything is
-          // torn down. `stream === null`: it was closed on the way out, or never
-          // opened, and the fast path would otherwise stay dead for the rest of
-          // the session. `streamFor !== watchTarget()`: it is open and healthy
-          // but bound to a conversation the reader has left -- the case a page
-          // that never went away still hits, because `visibilitychange` also
-          // fires for a window that is merely uncovered. A healthy stream bound
-          // to the right session is left alone either way: tearing it down would
-          // cost the frame it was about to deliver.
-          if (stream === null || streamFor !== watchTarget()) startStream()
-        }
-        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-          document.addEventListener('visibilitychange', onVisible)
-        }
-
-        startStream()
-
-        return () => {
-          clearInterval(timer)
-          stopStream()
-          // A switch between conversations already clears this; unmounting did
-          // not. Without it, a frame that arrives while a request is out leaves
-          // the flag set, and that request's `finally` then asks once more for a
-          // column that is no longer on screen -- one wasted queue read and a
-          // `setState` on an unmounted component.
-          panelRefreshWanted.current = false
-          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-            document.removeEventListener('visibilitychange', onVisible)
-          }
-        }
-        // `load` already depends on `sessionId`, so it is a new function on
-        // every switch and this effect would rerun for that reason alone. The
-        // name is kept because the effect reads `sessionId` directly as well,
-        // and a list that omits something the body reads is a bug waiting for
-        // the next person to trust it.
-      }, [load, sessionId])
-
-      // Every open of the settings dialog asks again. The panel can change
-      // `topCard`, and the drag handle writes `monitorWidth`, so a dialog that
-      // reused the values from mount showed a control the panel had already
-      // moved away from -- the reported symptom was "reopening settings shows
-      // the old card".
-      const configReadRequest = React.useRef(0)
-      const refreshConfigAndModels = React.useCallback(async () => {
-        const request = ++configReadRequest.current
-        // A read that started before a write is older than that write, even
-        // though it finishes later. `configRequest` is the write ticket: if it
-        // moved while `/config` and `/models` were in flight, painting this
-        // answer would revert the switch the person just pressed and leave
-        // `confirmedConfig` stale for the next rollback.
-        const writesAtStart = configRequest.current
-        try {
-          const [nextConfig, catalogue] = await Promise.all([call("/config"), call("/models")])
-          if (request !== configReadRequest.current) return
-          if (configRequest.current !== writesAtStart) return
-          if (nextConfig !== null && typeof nextConfig === "object") {
-            publishPanelConfig(nextConfig)
-            setConfig(nextConfig)
-            confirmedConfig.current = nextConfig
-          }
-          const providers = Array.isArray(catalogue?.providers) ? catalogue.providers : []
-          setModels(providers)
-        } catch {
-          // The cards work without them; only the settings controls are
-          // unavailable, and they render disabled rather than missing.
-        }
-      }, [])
-
-      React.useEffect(() => {
-        void refreshConfigAndModels()
-        return () => {
-          configReadRequest.current += 1
-        }
-      }, [refreshConfigAndModels])
-
-      // Number keys move between the dialog's three pages, but only when the
-      // person is not typing into a control: a model search that swallows "2"
-      // would make the shortcut useless exactly where it is most likely used.
-      // This handler rides the modal's own keydown listener (see `Modal`);
-      // adding a second window listener made two answers to one Escape.
-      const settingsKeys = (event) => {
-        const tag = String(event?.target?.tagName ?? "").toUpperCase()
-        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
-        if (event.key === "1") setSettingsTab("appearance")
-        if (event.key === "2") setSettingsTab("ai")
-        if (event.key === "3") setSettingsTab("shortcuts")
-      }
-
-      /**
-       * Persist one setting.
-       *
-       * @param {object} patch - the fields to change.
-       */
-      // The last configuration the server confirmed, which is the only value a
-      // failed write may roll back to. `config` itself is the optimistic copy:
-      // two quick toggles make the second click's `config` the first click's
-      // guess, so rolling back to it would leave the panel on a value nobody
-      // saved.
-      const confirmedConfig = React.useRef(null)
-
-      const saveConfig = async (patch) => {
-        const request = ++configRequest.current
-        const isTopCardPatch = patch.topCard !== undefined
-        const topReq = isTopCardPatch ? ++topCardRequest.current : 0
-        const prior = confirmedConfig.current ?? config
-        if (topReq !== 0) {
-          setPendingTopCard({ value: patch.topCard, req: topReq, settled: false })
-        }
-        setConfig({ ...(config ?? {}), ...patch })
-        try {
-          // The reply is the config itself, so it replaces the optimistic
-          // patch. Storing a receipt here would blank every field it omitted.
-          const saved = await call("/config", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(patch),
-          })
-          if (saved?.ok === false) throw new Error(String(saved.reason ?? saved.error ?? 'the setting was refused'))
-          if (topReq !== 0 && topReq === topCardRequest.current) {
-            setPendingTopCard((curr) => (curr && curr.req === topReq ? { ...curr, settled: true } : curr))
-          }
-          if (request !== configRequest.current) {
-            if (topReq !== 0 && topReq === topCardRequest.current) load(true, true)
-            return undefined
-          }
-          const next = saved && typeof saved === "object" ? saved : { ...prior, ...patch }
-          confirmedConfig.current = next
-          setConfig(next)
-          // Everything in this document reads the same store: the badge's
-          // on/off, the two suggestion surfaces, and the reduced-motion flag.
-          publishPanelConfig(next)
-          // The monitor column is drawn by `Overlay`, outside this component's
-          // tree, from the same bridge the drag handle writes. Without this a
-          // width chosen in settings would only take effect after a reload.
-          if (Number.isFinite(patch.monitorWidth) && patch.monitorWidth > 0) {
-            bridge.monitorWidth = patch.monitorWidth
-            if (typeof notify === "function") notify()
-          }
-          if (typeof patch.monitorColumn === "boolean") {
-            bridge.open = patch.monitorColumn
-            if (typeof notify === "function") notify()
-          }
-          setError("")
-          // A setting just changed, so the answer in flight describes the panel as
-          // it was configured before -- not droppable.
-          load(true, true)
-          return true
-        } catch (failure) {
-          if (topReq !== 0 && topReq === topCardRequest.current) {
-            setPendingTopCard(undefined)
-          }
-          if (request !== configRequest.current) return undefined
-          setConfig(prior)
-          setError(String(failure?.message ?? failure))
-          return false
-        }
-      }
-
-      /**
-       * A save with the dialog's own receipt.
-       *
-       * The write itself stays in `saveConfig`; this only turns its outcome into
-       * the two pieces of feedback the dialog promises -- a short line in the
-       * head and, when the row was named, a small shake so the eye knows which
-       * control was refused.
-       *
-       * @param {object} patch - the fields to change.
-       * @param {string} [rowKey] - the row to shake on failure.
-       * @param {string} [label] - the receipt text on success.
-       * @returns {Promise<boolean|undefined>} what `saveConfig` answered.
-       */
-      const settingsSave = async (patch, rowKey = "", label = "已保存") => {
-        const ok = await saveConfig(patch)
-        if (ok === true) flashStatus(label, label === "已应用" ? "muted" : "ok")
-        if (ok === false) {
-          flashStatus("保存失败", "error")
-          shakeSetting(rowKey)
-        }
-        return ok
-      }
-
-      const flashStatus = (text, tone = "ok") => {
-        setSaveStatus({ text, tone, show: true })
-        if (statusTimer.current !== null) clearTimeout(statusTimer.current)
-        statusTimer.current = setTimeout(() => {
-          statusTimer.current = null
-          setSaveStatus((current) => ({ ...current, show: false }))
-        }, 1400)
-      }
-
-      const shakeSetting = (rowKey) => {
-        if (rowKey === "") return
-        setShakeKey(rowKey)
-        if (shakeTimer.current !== null) clearTimeout(shakeTimer.current)
-        shakeTimer.current = setTimeout(() => {
-          shakeTimer.current = null
-          setShakeKey("")
-        }, 250)
-      }
-
-      /**
-       * Read the shortcuts for `target`.
-       *
-       * A request of its own rather than a field of `/panel`, because the two have
-       * different sizes and different clocks. `/panel` is polled every eight
-       * seconds and must stay the same size whatever the person has saved; this
-       * is read when the card mounts and after every write.
-       */
-      const quickLoad = async (target) => {
-        const request = ++quickRequest.current
-        try {
-          const answer = await call(`/quick-actions?agent=${encodeURIComponent(target)}&filter=all`)
-          if (request !== quickRequest.current) return
-          if (answer?.available === false) {
-            setQuickModel({ ...EMPTY_QUICK_MODEL })
-            return
-          }
-          setQuickModel({
-            available: true,
-            items: Array.isArray(answer?.items) ? answer.items : [],
-            agentItems: Array.isArray(answer?.agent?.items) ? answer.agent.items : [],
-            agentCap: Number.isFinite(answer?.agent?.cap) ? answer.agent.cap : 5,
-            projectKey: typeof answer?.projectKey === "string" ? answer.projectKey : "",
-            mutating: false,
-          })
-        } catch {
-          if (request === quickRequest.current) setQuickModel((prior) => ({ ...prior, available: false }))
-        }
-      }
-
-      const quickWrite = async (input) => {
-        const target = liveSessionId() || bridge.sessionId
-        if (target === "") return { ok: false, reason: "没有会话" }
-        try {
-          const answer = await call(`/quick-actions?agent=${encodeURIComponent(target)}`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(input),
-          })
-          await quickLoad(target)
-          return answer ?? { ok: true }
-        } catch (failure) {
-          return { ok: false, reason: String(failure?.message ?? failure) }
-        }
-      }
-
-      // The shortcut band's way into a skill. The route queues a hint for the
-      // next step and the model decides whether anything is worth submitting, so
-      // this never writes a candidate itself.
-      const propose = React.useCallback(async (skill) => {
-        const target = liveSessionId() || bridge.sessionId
-        if (target === "") return { ok: false, reason: "没有会话" }
-        try {
-          const answer = await call("/propose", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(typeof skill === "string" && skill !== "" ? { agent: target, skill } : { agent: target }),
-          })
-          return answer ?? { ok: true }
-        } catch (failure) {
-          return { ok: false, reason: String(failure?.message ?? failure) }
-        }
-      }, [])
-
-      // The tag that scopes every reason for being open to one turn. An empty
-      // string never matches, so a session that has not reported a turn yet cannot
-      // inherit anything from the one before it.
-      const turnId = state.status === "ready" ? String(state.data?.turn ?? "") : ""
-      const turnHovered = turnId !== "" && hoverTurn === turnId
-      const turnPinned = turnId !== "" && pinnedTurn === turnId
-      const turnExpandable = turnId !== "" && clippedTurn === turnId
-      // Only the click opens the card now. Pointing at it used to open it, which
-      // made the card jump in height whenever the pointer crossed the column —
-      // motion the reader did not ask for and could not stop without moving away.
-      // Hover now offers instead of acting: it reveals a label on the card, and the
-      // card still has to be clicked.
-      //
-      // Expanded is still gated on the measurement, not just on the click. Without
-      // that gate the two channels disagree: `turnExpandable` alone decides whether
-      // the card gets a click handler, so any stale reason for being open would
-      // produce a card that rendered open and offered nothing to close it with.
-      // Requiring the measurement makes "open implies closable" hold by construction
-      // rather than by every write path staying correct. A card with nothing hidden
-      // loses nothing: expanding it would not have revealed anything.
-      const expanded = turnExpandable === true && turnPinned === true
-      // The hint exists only where it would lead somewhere: over a card with
-      // something hidden. An open card keeps its badge regardless of the pointer —
-      // closing has to stay reachable, and the pointer is exactly the thing that
-      // may already have left by the time the reader wants out. A closed one still
-      // waits to be hovered, because an offer to open is not news on every card in
-      // the column.
-      const turnHinted = turnExpandable === true && (turnPinned === true || turnHovered === true)
-
-      const data = state.status === "ready" ? state.data : undefined
-      const summary = data?.summary
-      const skills = Array.isArray(data?.skills?.skills) ? data.skills.skills : []
-      const mcp = Array.isArray(data?.mcp) ? data.mcp : []
-      const files = Array.isArray(data?.files) ? data.files : []
-      // The workspace the paths are relative to. The server sends it once per
-      // payload rather than turning every path into a relative one, because the
-      // absolute path is also what the row's tooltip shows and what the copy
-      // action would need. Absent on an older server, in which case the row falls
-      // back to the last three directory segments.
-      const cwd = typeof data?.cwd === "string" ? data.cwd : ""
-      // The order is the one the conversation wrote them in, newest first, and it
-      // arrives that way — `pathsSeen` walks session state's path map backwards.
-      // Sorting by mtime here was a second answer to the same question and a
-      // different one: a build step touching an old file would jump it to the top
-      // of a list about editing.
-      const ordered = files
-      // Three groups, because the card is asked three different questions and
-      // answers the narrowest one first. `fresh` is the turn that just ended —
-      // "what did you just do". `earlier` is the rest of the session — "what has
-      // this conversation produced". `noisy` is what a tool wrote rather than a
-      // person: lockfiles, build output, dependency trees.
-      //
-      // Noise is separated rather than dropped. A turn that runs `npm install`
-      // can record two hundred files, and they would push the three that matter
-      // out of the four rows on screen; but a session that only ever touched a
-      // lockfile still has to say so, and being able to look is what makes the
-      // filtering trustworthy. So the fold counts people's files, and opening the
-      // card shows everything with the generated ones labelled in their own
-      // group.
-      // One filter, and it is the whole design: a row is drawn only when the model
-      // said it was delivering a document. `deliverable` is the whitelist verdict
-      // -- markdown, images, office files, pdf, video -- and it is computed in
-      // `api.js` from the suffix, not here, so the rule has one home.
-      //
-      // Everything else the session touched is still stored and still counted, in
-      // one quiet line. A turn that delivered two documents and rewrote thirty
-      // source files delivered two documents, and the card says that rather than
-      // listing thirty-two rows nobody would open.
-      const delivered = ordered.filter((file) => file.deliverable === true)
-      // A delivered document that has since been deleted is still something the
-      // turn delivered, so it keeps its row -- struck through and not clickable,
-      // the way Qoder draws a missing artifact. Dropping it would rewrite history:
-      // the reader would see a card that never mentioned the file they remember.
-      const gone = delivered.filter((file) => file.status === 'missing')
-      const live = delivered.filter((file) => file.status !== 'missing')
-      // Two groups, because the card answers two questions: what did this turn
-      // hand me, and what has this conversation handed me. The turn that just
-      // ended comes first -- that is the sentence the card exists to say.
-      const fresh = live.filter((file) => file.turn === true)
-      const earlier = live.filter((file) => file.turn !== true)
-      // A card whose only rows are deleted ones has nothing to put behind a
-      // disclosure: folded, it draws the first four of `fresh.concat(earlier)`,
-      // which is empty, so the reader gets a header naming a number and no rows
-      // under it. So when the live list is empty the card opens. The reader can
-      // fold it back; `filesOpen` remembers that and wins.
-      const nothingStillStands = live.length === 0 && delivered.length > 0
-      const filesExpanded = filesOpen === null ? nothingStillStands : filesOpen === true
-      const groups = filesExpanded === true
-        ? [
-            { key: 'fresh', label: '', files: fresh },
-            { key: 'earlier', label: earlier.length > 0 && fresh.length > 0 ? '更早' : '', files: earlier },
-            { key: 'gone', label: gone.length > 0 ? '已不存在' : '', files: gone },
-          ]
-        : [{ key: 'folded', label: '', files: fresh.concat(earlier).slice(0, FOLDED_FILES) }]
-      // What the header promises: one number, how many documents this session
-      // delivered.
-      //
-      // It used to count everything the session touched, which was truthful about
-      // the collector and a lie to the reader: one real session showed `200 个文件`
-      // above four rows, and 197 of those rows were a reviewer's copy of the
-      // repository. Then a grey line said how many were left out, and a badge said
-      // how many were folded. The card answers one question now, and a remainder
-      // was a sentence about the filter rather than about the delivery: the reader
-      // who wants to know what the model handed over is not helped by learning how
-      // many source files it did not hand over.
-      // How many rows the folded card actually draws. Equality with
-      // `FOLDED_FILES` is not assumed: a session with two documents shows two.
-      const foldedRows = fresh.concat(earlier).slice(0, FOLDED_FILES).length
-      // Still counted against the whole list, not against the header's number.
-      // The badge answers "how much of this list am I not seeing", and the list is
-      // every row the card holds.
-      const hiddenFiles = delivered.length - (filesExpanded === true ? delivered.length : foldedRows)
-      // How many files the turn that just ended wrote. `files` is the whole
-      // session's work now, so it cannot answer that question, and the two other
-      // numbers on the same row are turn-scoped.
-      const turnFiles = Number.isFinite(data?.turnFiles) ? data.turnFiles : 0
-
-      // Opening a preview is a side effect on someone else's surface, so a throw
-      // from the sidebar must not take the whole card column down with it. The
-      // Host's own `openResource` throws when no conversation is adopted yet —
-      // which is a normal state for a panel that outlives a session switch.
-      const openFile = (address) => {
-        if (typeof openResource !== 'function') return
-        try {
-          openResource(address)
-        } catch {}
-      }
-      // Whether this Host can preview at all. It is read here, in the closure that
-      // owns the channel, rather than in the `Card` body: `Card` never receives the
-      // opener as a prop, so a row that tested its own props for one would answer
-      // "no" on every Host and quietly render plain text everywhere.
-      const canPreview = typeof openResource === 'function'
-
-      // Whether this Host can put text on the clipboard at all. Answered here, in
-      // the closure that owns the channel, for the same reason `canPreview` is: a
-      // row that tested for it itself would need to reach outside its props, so
-      // every row would repeat the same lookup and they could disagree.
-      //
-      // This is evaluated on each render, not once per mount — it is a plain
-      // expression, not a hook. That is deliberate and costs nothing: the answer
-      // cannot change without a new document, and there is no state derived from it
-      // that would need to be kept in step.
-      //
-      // Not absent in practice: `navigator.clipboard` needs a secure context, and
-      // browsers treat a loopback address as a trustworthy origin even over plain
-      // http — measured on this listener, `window.isSecureContext` is true and
-      // `writeText` exists. So this guard is a fallback, not the normal path: it
-      // covers a Host reached through something that is not a secure context (a
-      // relay, a LAN address). When it is missing the buttons are not drawn — a
-      // control that cannot do its job is worse than no control, because it takes
-      // the click and says nothing.
-      const clipboard = (() => {
-        try {
-          const nav = window.navigator
-          if (nav === undefined || nav === null) return undefined
-          return typeof nav.clipboard?.writeText === 'function' ? nav.clipboard : undefined
-        } catch {
-          return undefined
-        }
-      })()
-      const [copied, setCopied] = React.useState(undefined)
-      const [menuFor, setMenuFor] = React.useState(undefined)
-      const menuRef = React.useRef(null)
-      const copyRef = React.useRef(null)
-      const copyTimer = React.useRef(null)
-      React.useEffect(() => {
-        if (menuFor === undefined) return
-        const node = menuRef.current
-        if (node === null || typeof node.scrollIntoView !== 'function') return
-        node.scrollIntoView({ block: 'nearest' })
-      }, [menuFor])
-      React.useEffect(() => {
-        if (menuFor === undefined) return undefined
-        const onDown = (event) => {
-          const target = event?.target
-          const node = menuRef.current
-          const inside = node !== null && typeof node.contains === 'function' && node.contains(target) === true
-          const onButton = target !== null && target !== undefined && (
-            typeof target.closest === 'function'
-              ? target.closest('[data-dsse-copy="true"]') !== null
-              : target?.dataset?.dsseCopy === 'true'
-          )
-          if (inside === false && onButton === false) setMenuFor(undefined)
-        }
-        const onKey = (event) => {
-          if (event?.key === 'Escape') setMenuFor(undefined)
-        }
-        window.addEventListener('mousedown', onDown)
-        window.addEventListener('keydown', onKey)
-        return () => {
-          window.removeEventListener('mousedown', onDown)
-          window.removeEventListener('keydown', onKey)
-        }
-      }, [menuFor])
-      const copyPath = (key, text, anchorEl) => {
-        if (clipboard === undefined) return
-        const settle = (ok) => {
-          setCopied({ key, ok })
-          if (ok === true) spawnSparks(anchorEl ?? copyRef.current)
-          if (copyTimer.current !== null) clearTimeout(copyTimer.current)
-          copyTimer.current = setTimeout(() => {
-            copyTimer.current = null
-            setCopied(undefined)
-          }, 1500)
-        }
-        let answer
-        try {
-          answer = clipboard.writeText(text)
-        } catch {
-          settle(false)
-          return
-        }
-        if (answer !== undefined && answer !== null && typeof answer.then === 'function') {
-          answer.then(() => settle(true), () => settle(false))
-          return
-        }
-        settle(true)
-      }
-      React.useEffect(() => () => {
-        if (copyTimer.current !== null) {
-          clearTimeout(copyTimer.current)
-          copyTimer.current = null
-        }
-      }, [])
-
-      // Three cases, and the third is why this is not a one-line ternary.
-      //
-      // A `reason` is a log line, not a sentence for a reader: it is English,
-      // it names the failing subsystem, and several of them are conditions the
-      // person can fix in the settings dialog next to this card. `summaryReason`
-      // translates them and keeps the original for the row's `title`.
-      const hasSummaryText = summary?.text !== undefined && String(summary.text).length > 0
-      const summaryReason = hasSummaryText
-        ? { text: "", detail: "" }
-        : summaryReasonText(summary?.reason ?? (state.status === "no-session" ? "open a conversation first" : "no completed turn yet"))
-      const summaryText = state.status === 'loading'
-        ? '正在读取本轮数据…'
-        : hasSummaryText
-          ? String(summary.text)
-          : summaryReason.text
-      // Only a summary that exists has a time. A failure reason is not dated:
-      // "生成失败 · 3 分钟前" would imply the retry is stale.
-      const summaryAgo = hasSummaryText ? formatAgo(summary?.at) : ""
-
-      // Provider-grouped options for the settings picker. The empty value is the
-      // default ("follow this session") and is a group of its own so it is never
-      // filtered out by a provider search.
-      const modelGroups = React.useMemo(() => {
-        const groups = [{ name: '默认', options: [{ value: '', label: '跟随当前会话' }] }]
-        for (const provider of models) {
-          const id = String(provider?.provider ?? provider?.id ?? "")
-          const modelList = Array.isArray(provider?.models) ? provider.models : []
-          if (id === "") continue
-          const options = []
-          for (const model of modelList) {
-            const modelId = String(model?.id ?? model?.model ?? "")
-            if (modelId === "") continue
-            options.push({ value: `${id}\u0000${modelId}`, label: String(model?.name ?? modelId) })
-          }
-          if (options.length > 0) groups.push({ name: id, options })
-        }
-        return groups
-      }, [models])
-
-      const monitorWidthValue = snapMonitorWidth(Number.isFinite(config?.monitorWidth) ? config.monitorWidth : MONITOR_DEFAULT_WIDTH)
-      const settingsTabIndex = settingsTab === 'ai' ? 1 : settingsTab === 'shortcuts' ? 2 : 0
-      const settingsTabs = [
-        { id: 'appearance', label: '外观' },
-        { id: 'ai', label: '智能辅助' },
-        { id: 'shortcuts', label: '快捷操作' },
-      ]
-
-      const selectedModel =
-        typeof config?.panelSummaryProvider === "string" && config.panelSummaryProvider.length > 0
-          ? `${config.panelSummaryProvider}\u0000${String(config.panelSummaryModel ?? "")}`
-          : ""
-
-      const commands = Array.isArray(data?.commands) ? data.commands.length : 0
-      const quickDialog =
-        quickEdit === null
-          ? null
-          : jsx(QuickDialog, {
-              // Remounting on a different item is what clears the fields: the dialog
-              // keeps its answers in state, and reusing the instance would show the
-              // previous shortcut's name in the box for the next one.
-              key: quickEdit?.id ?? "new",
-              item: quickEdit?.id === undefined ? undefined : quickEdit,
-              onClose: () => setQuickEdit(null),
-              onSave: quickWrite,
-            })
-
-      const resetAllSettings = () => {
-        if (resetConfirm !== true) {
-          setResetConfirm(true)
-          if (resetTimer.current !== null) clearTimeout(resetTimer.current)
-          resetTimer.current = setTimeout(() => {
-            resetTimer.current = null
-            setResetConfirm(false)
-          }, 2500)
-          return
-        }
-        if (resetTimer.current !== null) clearTimeout(resetTimer.current)
-        resetTimer.current = null
-        setResetConfirm(false)
-        void settingsSave({
-          topCard: 'recap',
-          monitorWidth: MONITOR_DEFAULT_WIDTH,
-          panelSummary: true,
-          summaryProvider: '',
-          summaryModel: '',
-          panelSuggestions: true,
-          suggestionCount: 3,
-          showSpeedBadge: true,
-          showActivityCard: true,
-          suggestSurface: 'both',
-          reducedMotion: false,
-          agentShortcuts: true,
-        }, '', '已恢复默认')
-      }
-
-      const settingRow = (key, label, control, options = {}) => jsxs('div', {
-        className: 'dsse-srow',
-        'data-disabled': options.disabled === true ? 'true' : 'false',
-        'data-shake': shakeKey === key ? 'true' : 'false',
-        children: [
-          jsxs('div', {
-            className: 'dsse-row-text',
-            children: [
-              jsx('span', { className: 'dsse-label', children: label }),
-              options.sub === undefined ? null : jsx('span', { className: 'dsse-sub', children: options.sub }),
-            ],
-          }),
-          control,
-        ],
-      }, key)
-
-      const topCardOption = (value, label) => jsxs('button', {
-        className: 'dsse-vcard',
-        type: 'button',
-        'aria-pressed': config?.topCard === value ? 'true' : 'false',
-        disabled: config === undefined,
-        onClick: () => {
-          if (config?.topCard !== value) void settingsSave({ topCard: value }, 'topCard', '已保存')
-        },
-        children: [
-          jsx('div', {
-            className: 'dsse-wire',
-            children: value === 'recap'
-              ? [
-                  jsx('div', { className: 'dsse-wire-bar dsse-wire-lead', style: { width: '38%' } }, 'a'),
-                  jsx('div', { className: 'dsse-wire-bar', style: { width: '88%' } }, 'b'),
-                  jsx('div', { className: 'dsse-wire-bar', style: { width: '66%' } }, 'c'),
-                ]
-              // The Git card's own shape: a repository line, a branch line, a
-              // change summary. Drawn as bars rather than an icon so the three
-              // choices are compared at the same level of abstraction.
-              : value === 'git'
-                ? [
-                    jsx('div', { className: 'dsse-wire-bar dsse-wire-lead', style: { width: '62%' } }, 'a'),
-                    jsx('div', { className: 'dsse-wire-bar', style: { width: '44%' } }, 'b'),
-                    jsx('div', { className: 'dsse-wire-bar', style: { width: '82%' } }, 'c'),
-                  ]
-                : jsx('div', {
-                    className: 'dsse-wire-tiles',
-                    children: [0, 1, 2, 3].map((tile) => jsx('span', { className: 'dsse-wire-tile' }, `t${tile}`)),
-                  }),
-          }),
-          jsxs('div', {
-            className: 'dsse-vcard-name',
-            children: [
-              jsx('span', { children: label }),
-              jsx('span', { className: 'dsse-vcard-dot', 'aria-hidden': 'true' }),
-            ],
-          }),
-        ],
-      }, value)
-
-      // Any card other than the summary pauses it, and the dialog has to name
-      // which one. "已随快捷卡暂停" under a Git card would send the person to a
-      // card they never chose, and the link beside it is the only way back.
-      //
-      // Normalized rather than compared raw: an older server (or a fixture) that
-      // omits `topCard` means the summary, and a bare `!== 'recap'` would
-      // otherwise disable the switch and claim a pause that is not happening.
-      const summaryPaused = config !== undefined && topCardOf(config?.topCard) !== 'recap'
-      const summaryPauseLabel = topCardOf(config?.topCard) === 'git' ? '已随 Git 卡暂停' : '已随快捷卡暂停'
-
-      const settings = settingsOpen === false ? null : jsx(Modal, {
-        key: settingsEpoch,
-        id: 'dsse-settings-dialog',
-        className: 'dsse-settings-dialog',
-        title: '面板设置',
-        onClose: closeSettings,
-        onKeyDown: settingsKeys,
-        renderHeader: ({ requestClose }) => jsxs('header', {
-          className: 'dsse-dialog-head dsse-settings-head',
-          children: [
-            jsx('h2', { className: 'dsse-dialog-title', id: 'dsse-settings-dialog-title', children: '面板设置' }),
-            jsxs('div', {
-              className: 'dsse-head-right',
-              children: [
-                jsx('span', {
-                  className: 'dsse-status',
-                  'data-show': saveStatus.show === true ? 'true' : 'false',
-                  'data-tone': saveStatus.tone,
-                  role: 'status',
-                  'aria-live': 'polite',
-                  children: saveStatus.text,
-                }),
-                jsx('button', {
-                  className: 'dsse-icon-btn',
-                  type: 'button',
-                  'aria-label': '关闭',
-                  title: '关闭',
-                  onClick: requestClose,
-                  children: jsx(Icon, { name: 'close' }),
-                }),
-              ],
-            }),
-          ],
-        }),
-        children: jsxs('div', {
-          className: 'dsse-settings-shell',
-          children: [
-            error === '' ? null : jsx('p', { className: 'dsse-err', role: 'alert', children: error }),
-            jsxs('div', {
-              className: 'dsse-settings-grid',
-              children: [
-                jsx('nav', {
-                  className: 'dsse-nav',
-                  'aria-label': '设置分类',
-                  children: jsxs('div', {
-                    className: 'dsse-nav-list',
-                    role: 'tablist',
-                    children: [
-                      jsx('span', {
-                        className: 'dsse-nav-pill',
-                        'data-index': String(settingsTabIndex),
-                        'aria-hidden': 'true',
-                      }),
-                      ...settingsTabs.map((tab) => jsx('button', {
-                        className: 'dsse-nav-btn',
-                        type: 'button',
-                        role: 'tab',
-                        'data-tab': tab.id,
-                        'aria-selected': settingsTab === tab.id ? 'true' : 'false',
-                        onClick: () => setSettingsTab(tab.id),
-                        children: tab.label,
-                      }, tab.id)),
-                    ],
-                  }),
-                }),
-                jsxs('main', {
-                  className: 'dsse-pane',
-                  children: [
-                    jsxs('section', {
-                      className: 'dsse-tabpanel',
-                      'data-tab': 'appearance',
-                      hidden: settingsTab !== 'appearance',
-                      children: [
-                        jsx('h3', { className: 'dsse-sec-title', children: '顶部主卡' }),
-                        jsxs('div', {
-                          className: 'dsse-card-grid dsse-card-grid-3',
-                          children: [
-                            topCardOption('recap', '上一轮总结'),
-                            topCardOption('quick', '快捷操作'),
-                            topCardOption('git', 'Git 概览'),
-                          ],
-                        }),
-                        settingRow('width', '监视列宽度', jsx(SettingsSeg, {
-                          value: monitorWidthValue,
-                          disabled: config === undefined,
-                          ariaLabel: '监视列宽度',
-                          options: [
-                            { value: 220, label: '窄', title: '220 px' },
-                            { value: 300, label: '标准', title: '300 px' },
-                            { value: 460, label: '宽', title: '460 px' },
-                          ],
-                          onChange: (value) => { void settingsSave({ monitorWidth: value }, 'width', '已应用') },
-                        })),
-                        settingRow('speed', '顶栏速度胶囊', jsx(SettingsSwitch, {
-                          name: 'showSpeedBadge',
-                          label: '顶栏速度胶囊',
-                          checked: config?.showSpeedBadge !== false,
-                          disabled: config === undefined,
-                          onChange: (checked) => { void settingsSave({ showSpeedBadge: checked }, 'speed', '已保存') },
-                        })),
-                        settingRow('activity', '代理与任务卡片', jsx(SettingsSwitch, {
-                          name: 'showActivityCard',
-                          label: '代理与任务卡片',
-                          checked: config?.showActivityCard !== false,
-                          disabled: config === undefined,
-                          onChange: (checked) => { void settingsSave({ showActivityCard: checked }, 'activity', '已保存') },
-                        })),
-                        settingRow('motion', '精简动效', jsx(SettingsSwitch, {
-                          name: 'reducedMotion',
-                          label: '精简动效',
-                          checked: config?.reducedMotion === true,
-                          disabled: config === undefined,
-                          onChange: (checked) => { void settingsSave({ reducedMotion: checked }, 'motion', '已保存') },
-                        })),
-                      ],
-                    }),
-                    jsxs('section', {
-                      className: 'dsse-tabpanel',
-                      'data-tab': 'ai',
-                      hidden: settingsTab !== 'ai',
-                      children: [
-                        settingRow('summary', '每轮自动总结', jsx(SettingsSwitch, {
-                          name: 'panelSummary',
-                          label: '每轮自动总结',
-                          // Shown as off while any other card owns the top
-                          // slot, because the server derives `panelSummary:
-                          // false` for as long as `topCard` is not `recap`. A
-                          // ticked box would claim a setting that is not in force.
-                          checked: summaryPaused === true ? false : config?.panelSummary === true,
-                          disabled: config === undefined || summaryPaused === true,
-                          onChange: (checked) => { void settingsSave({ panelSummary: checked }, 'summary', '已应用') },
-                        }), { disabled: summaryPaused === true }),
-                        jsx('div', {
-                          className: 'dsse-fold',
-                          'data-open': summaryPaused === true ? 'true' : 'false',
-                          // A row folded to 0fr is still in the tab order.
-                          // `inert` (not `hidden`) takes it out of both the tab
-                          // order and the accessibility tree while keeping the
-                          // grid-rows animation: `hidden` would be display:none
-                          // and the fold would stop animating.
-                          inert: summaryPaused === true ? undefined : '',
-                          'aria-hidden': summaryPaused === true ? 'false' : 'true',
-                          children: jsx('div', {
-                            className: 'dsse-fold-inner',
-                            children: jsxs('div', {
-                              className: 'dsse-inline-action',
-                              children: [
-                                jsx('span', { children: summaryPauseLabel }),
-                                jsx('button', {
-                                  className: 'dsse-text-link',
-                                  type: 'button',
-                                  onClick: () => { void settingsSave({ topCard: 'recap', panelSummary: true }, 'summary', '已保存') },
-                                  children: '切回总结',
-                                }),
-                              ],
-                            }),
-                          }),
-                        }),
-                        settingRow('suggest', '下一轮建议', jsx(SettingsSwitch, {
-                          name: 'panelSuggestions',
-                          label: '下一轮建议',
-                          checked: config?.panelSuggestions !== false,
-                          disabled: config === undefined,
-                          onChange: (checked) => { void settingsSave({ panelSuggestions: checked }, 'suggest', '已应用') },
-                        })),
-                        jsx('div', {
-                          className: 'dsse-fold',
-                          'data-open': config?.panelSuggestions === false ? 'false' : 'true',
-                          inert: config?.panelSuggestions === false ? '' : undefined,
-                          'aria-hidden': config?.panelSuggestions === false ? 'true' : 'false',
-                          children: jsx('div', {
-                            className: 'dsse-fold-inner',
-                            children: jsxs('div', {
-                              className: 'dsse-sublist',
-                              children: [
-                                settingRow('count', '建议条数', jsx(SettingsSeg, {
-                                  value: config?.suggestionCount === 2 ? 2 : 3,
-                                  disabled: config === undefined,
-                                  ariaLabel: '建议条数',
-                                  options: [
-                                    { value: 2, label: '2 条' },
-                                    { value: 3, label: '3 条' },
-                                  ],
-                                  onChange: (value) => { void settingsSave({ suggestionCount: value }, 'count', '已应用') },
-                                })),
-                                settingRow('surface', '展示方式', jsx(SettingsSeg, {
-                                  value: config?.suggestSurface === 'chips' || config?.suggestSurface === 'ghost' ? config.suggestSurface : 'both',
-                                  disabled: config === undefined,
-                                  ariaLabel: '展示方式',
-                                  options: [
-                                    { value: 'both', label: '全部' },
-                                    { value: 'chips', label: '芯片' },
-                                    { value: 'ghost', label: '幽灵' },
-                                  ],
-                                  onChange: (value) => { void settingsSave({ suggestSurface: value }, 'surface', '已保存') },
-                                })),
-                              ],
-                            }),
-                          }),
-                        }),
-                        settingRow('model', '辅助模型', jsx(ModelCombobox, {
-                          value: selectedModel,
-                          groups: modelGroups,
-                          disabled: config === undefined,
-                          onChange: (raw) => {
-                            if (raw === '') {
-                              void settingsSave({ summaryProvider: '', summaryModel: '' }, 'model', '已应用')
-                              return
-                            }
-                            const [provider, model] = raw.split('\u0000')
-                            void settingsSave({ summaryProvider: provider, summaryModel: model }, 'model', '已应用')
-                          },
-                        }), { sub: '摘要与建议共用 · 默认沿用当前会话路由' }),
-                      ],
-                    }),
-                    jsxs('section', {
-                      className: 'dsse-tabpanel',
-                      'data-tab': 'shortcuts',
-                      hidden: settingsTab !== 'shortcuts',
-                      children: [
-                        settingRow('agent', '允许模型推荐快捷方式', jsx(SettingsSwitch, {
-                          name: 'agentShortcuts',
-                          label: '允许模型推荐快捷方式',
-                          checked: config?.agentShortcuts !== false,
-                          disabled: config === undefined,
-                          onChange: (checked) => { void settingsSave({ agentShortcuts: checked }, 'agent', '已应用') },
-                        }), { sub: '写入会话建议带 · 工具注册需重启' }),
-                        jsx('p', {
-                          className: 'dsse-hint',
-                          children: '技能检测相关设置位于 @revxz/dsh-skill-evolve',
-                        }),
-                      ],
-                    }),
-                  ],
-                }),
-              ],
-            }),
-            jsxs('footer', {
-              className: 'dsse-settings-foot',
-              children: [
-                jsx('span', { className: 'dsse-settings-note', children: '部分设置重启后恢复' }),
-                jsxs('div', {
-                  className: 'dsse-foot-btns',
-                  children: [
-                    jsx('button', {
-                      className: 'dsse-btn dsse-btn-ghost',
-                      type: 'button',
-                      'data-confirm': resetConfirm === true ? 'true' : 'false',
-                      onClick: resetAllSettings,
-                      children: resetConfirm === true ? '确认恢复？' : '恢复默认',
-                    }),
-                    jsx('button', {
-                      className: 'dsse-btn dsse-btn-primary',
-                      type: 'button',
-                      onClick: closeSettings,
-                      children: '完成',
-                    }),
-                  ],
-                }),
-              ],
-            }),
-          ],
-        }),
-      })
-
-      const activity = [
-        ...skills.map((skill) => ({ kind: 'skill', name: skill.name, owned: skill.owned === true, lastUsed: skill.lastUsed ?? 0 })),
-        ...mcp.map((server) => ({ kind: 'mcp', name: server.server, tools: server.tools, lastUsed: server.lastUsed ?? 0 })),
-      ].sort((a, b) => b.lastUsed - a.lastUsed)
-      // Lifecycle counts, drawn only from what a popover has already read. They
-      // never cause a fetch of their own, and the narrow column hides them.
-      const skillStageCounts = (() => {
-        const cached = skillsMetaCache.skills
-        if (Array.isArray(cached) === false) return null
-        const owned = cached.filter((row) => row?.owned === true)
-        if (owned.length === 0) return null
-        const tally = new Map()
-        for (const row of owned) {
-          const stage = typeof row?.stage === 'string' && row.stage !== '' ? row.stage : 'unknown'
-          tally.set(stage, (tally.get(stage) ?? 0) + 1)
-        }
-        return [...tally.entries()].map(([stage, count]) => `${stage} ${count}`).join(' · ')
-      })()
-      // A card is drawn only when it has something to say. Loading used to count
-      // as content, which meant switching to a session with nothing in it showed a
-      // column of empty cards with a "reading…" line, then hid them a moment later
-      // — a flash that reads as a glitch. Waiting costs nothing: the cards appear
-      // when the answer arrives, and a session that produced nothing shows nothing.
-      const turnHasContent =
-        data !== undefined &&
-        ((summary?.text !== undefined && String(summary.text).length > 0) || (data.calls ?? 0) > 0 || (data.failed ?? 0) > 0 || turnFiles > 0)
-      const topCard = pendingTopCard?.value ?? topCardOf(data?.topCard)
-      React.useEffect(() => {
-        if (pendingTopCard !== undefined && pendingTopCard.settled === true && data?.topCard === pendingTopCard.value) {
-          setPendingTopCard(undefined)
-        }
-      }, [pendingTopCard, data?.topCard])
-      // The two cards share one slot and only one of them is drawn. Which one is
-      // `topCard` in the config, not a second switch: the server already reads that
-      // same field to decide whether the summary is worth paying for, and two
-      // switches that could disagree would let the card be hidden while the money
-      // is still spent.
-      const showTurn = turnHasContent && topCard === "recap"
-
-      // Kept below `topCard` on purpose: a hook that read it from above the
-      // declaration would be in its temporal dead zone and throw on the first
-      // render, which takes the whole column down and looks like "no panel".
-      React.useEffect(() => {
-        const target = liveSessionId() || bridge.sessionId
-        if (quickSessionRef.current !== target) {
-          quickSessionRef.current = target
-          setQuickEdit(null)
-          setQuickEditing(false)
-          if (topCard !== "quick") setQuickRows(1)
-        }
-        if (topCard !== "quick") {
-          setQuickEditing(false)
-          return undefined
-        }
-        if (target === "") return undefined
-        void quickLoad(target)
-        return undefined
-      }, [topCard, bridge.sessionId, liveSessionId()])
-      // A different conversation is a different repository, so the expanded list
-      // and the "there is something to expand" flag both belong to the session
-      // that produced them. The card itself unmounts when its segment is left,
-      // which is what takes its request and its timer with it.
-      React.useEffect(() => {
-        setGitExpanded(false)
-        setGitHasDetails(false)
-      }, [liveSessionId() || bridge.sessionId])
-      const quickItems = Array.isArray(quickModel.items) ? quickModel.items : []
-      const quickAgentItems = Array.isArray(quickModel.agentItems) ? quickModel.agentItems : []
-      const quickFilled = Math.min(quickItems.length, QUICK_LIMIT)
-      const quickFoldable = quickRows > 1 || quickAgentItems.length > 0
-      const quickFolded = quickRows > 1 && quickExpanded === false
-      const recapFoldable = showTurn === true && turnExpandable === true
-      const recapFolded = recapFoldable === true && expanded !== true
-      const pendingCandidates = Number.isFinite(data?.pendingCandidates) ? data.pendingCandidates : 0
-      // The activity card is mounted whatever the other cards hold: a background
-      // job started before the first reply finishes is exactly the moment it is
-      // most useful. Its own setting still decides whether it draws at all.
-      const activityCard = jsx(ActivityCard, {
-        key: 'activity',
-        sessionId: liveSessionId() || bridge.sessionId,
-        enabled: config !== undefined && config?.showActivityCard !== false,
-      })
-
-      // The skills card. It is drawn even with nothing to show: an empty core
-      // card is a title row, not a hole in the column.
-      const skillsCard = (() => {
-                const skillsFoldable = activity.length > SKILLS_FOLD_COUNT
-                const skillsExpanded = skillsOpen === true || skillsFoldable === false
-                const skillsDensityValue = skillsDensity(activity)
-                // Only a fold the reader opened by hand outranks the data; a list
-                // that simply fits is not an expansion.
-                const skillsManual = skillsFoldable === true && skillsOpen === true
-                return jsxs(Card, {
-                  title: '技能与 MCP',
-                  meta: activity.length > 0 ? `${skills.length} 技能 · ${mcp.length} 服务` : '0',
-                  flush: true,
-                  density: skillsDensityValue,
-                  expandedByHand: skillsManual,
-                  cardStyle: cardStyle(cardWeights(CORE_CARDS.skills, skillsDensityValue, skillsManual)),
-                  headAction: jsxs('span', {
-                    className: 'dsse-card-actions',
-                    children: [
-                      // The archive box and the deterministic curator. Opening it
-                      // is the only thing that reads `/skills` here: the card
-                      // itself never fetches, so an idle column pays nothing.
-                      jsx('button', {
-                        className: 'dsse-archive-open',
-                        type: 'button',
-                        'data-action': 'open-archive',
-                        title: '已归档技能与清理治理',
-                        'aria-label': '已归档技能与清理治理',
-                        onClick: () => setArchiveOpen(true),
-                        children: [
-                          jsxs('svg', {
-                            className: 'dsse-icon',
-                            viewBox: '0 0 24 24',
-                            'aria-hidden': 'true',
-                            children: [
-                              jsx('path', { d: 'M3 7h18v4H3z', key: 'lid' }),
-                              jsx('path', { d: 'M5 11v9h14v-9', key: 'body' }),
-                              jsx('path', { d: 'M10 15h4', key: 'grip' }),
-                            ],
-                          }, 'icon'),
-                          jsx('span', { className: 'dsse-archive-label', children: '归档' }, 'label'),
-                        ],
-                      }, 'open-archive'),
-                      skillsFoldable === false
-                        ? null
-                        : jsxs('button', {
-                            type: 'button',
-                            className: 'dsse-head-toggle',
-                            'aria-expanded': skillsOpen === true,
-                            title: skillsOpen === true ? '收起技能与服务' : `展开全部 ${activity.length} 项`,
-                            onClick: () => setSkillsOpen((open) => !open),
-                            children: [
-                              jsx('span', { children: skillsOpen === true ? '收起' : `展开全部 (${activity.length})` }, 'label'),
-                              jsx(Icon, { name: 'chevron', up: skillsOpen === true }, 'chevron'),
-                            ],
-                          }, 'toggle'),
-                    ],
-                  }),
-                  children: [
-                    skillStageCounts === null
-                      ? null
-                      : jsx('div', { className: 'dsse-skill-counts', children: skillStageCounts }, 'counts'),
-                    jsx('div', {
-                      className: 'dsse-pill-wrap',
-                      'data-open': skillsExpanded === true ? 'true' : 'false',
-                      'data-has-more': skillsFoldable === true && skillsOpen === false ? 'true' : 'false',
-                      children: jsx('div', {
-                        className: 'dsse-list dsse-pill-flow',
-                        children: activity.map((item) => {
-                          const isSkill = item.kind === 'skill'
-                          const open = skillOpen !== null && skillOpen.name === item.name
-                          const pill = [
-                            jsx('span', { className: 'dsse-row-icon', 'data-kind': item.kind, children: jsx(Icon, { name: item.kind }) }, 'icon'),
-                            jsx('span', { className: 'dsse-name', children: item.name }, 'name'),
-                            isSkill
-                              ? (item.owned === true ? jsx('span', { className: 'dsse-badge dsse-badge-own', children: '本插件' }, 'own') : null)
-                              : jsx('span', { className: 'dsse-badge', children: `${item.tools} 工具` }, 'tools'),
-                          ]
-                          // A skill pill is a button: it opens that skill's
-                          // lifecycle, feedback and governance. An MCP server
-                          // has none of those, so it stays inert.
-                          return isSkill
-                            ? jsxs('button', {
-                                className: 'dsse-pill',
-                                type: 'button',
-                                'data-clickable': 'true',
-                                'data-own': item.owned === true ? 'true' : 'false',
-                                'aria-expanded': open ? 'true' : 'false',
-                                title: String(item.name),
-                                onClick: (event) => setSkillOpen({ name: item.name, anchor: event?.currentTarget ?? null }),
-                                children: pill,
-                              }, `skill:${item.name}`)
-                            : jsxs('div', {
-                                className: 'dsse-pill',
-                                'data-own': 'false',
-                                title: `${item.name} · ${item.tools} 工具`,
-                                children: pill,
-                              }, `mcp:${item.name}`)
-                        }),
-                      }),
-                    }),
-                  ],
-                })
-      })()
-
-      // The files card, second in the region: this turn's new files outrank the
-      // pills but never the thing that is running right now.
-      const filesDensityValue = filesDensity(delivered, fresh)
-      // `filesOpen` is the reader's own choice. The card also opens by itself when
-      // everything it holds has been deleted, and that is not an expansion.
-      const filesManual = filesOpen === true
-      const filesCard = jsxs(Card, {
-                title: '产出文件',
-                flush: true,
-                density: filesDensityValue,
-                expandedByHand: filesManual,
-                cardStyle: cardStyle(cardWeights(CORE_CARDS.files, filesDensityValue, filesManual)),
-                // Two numbers and a quieter pair, in the header where they cannot be
-                // scrolled out of view — that was the whole of DEF-51.
-                //
-                // One number, and it answers one question: how many documents did
-                // this conversation hand over. It used to sit beside two grey
-                // remainders that split the rest into "generated" and "older", and
-                // the three of them added up to every row the card held. Those two
-                // are gone: they described the filter, and the badge already says
-                // how many rows are folded. A reader who wants the whole list opens
-                // the card, which is one gesture and no arithmetic.
-                //
-                // With nothing delivered the head says `0` and the card keeps its
-                // title row; with rows that are all struck through it still counts
-                // them, because a document that was delivered and then deleted is
-                // still something this turn handed over.
-                head: delivered.length === 0
-                  ? jsx('span', { className: 'dsse-card-meta', children: '0' }, 'empty-count')
-                  : jsxs('div', {
-                      className: 'dsse-head-stats',
-                      children: [
-                        jsxs('span', { className: 'dsse-head-stat', children: [jsx('b', { children: String(delivered.length) }), jsx('span', { children: '个文件' })] }),
-                      ],
-                    }),
-                // The fold's control is the same round badge the 上一轮 card uses,
-                // in the same place and the same size — two cards in one column
-                // should not teach the reader two shapes for one gesture. It has to
-                // be a real button here rather than card decoration: the rows are
-                // buttons too, and a card that swallowed clicks would eat them.
-                //
-                // It appears while the generated files are hidden too, even when
-                // people's files fit in four rows. A filter with no route to the
-                // filtered thing is indistinguishable from deletion, and the header
-                // would be naming a number the reader cannot reach.
-                //
-                // Its label answers a different question from the header now: the
-                // header says how much was produced, the badge says how many rows
-                // are missing from what is on screen. Those are the two things a
-                // reader of a folded list wants, and "展开全部 7 个" answered
-                // neither — it repeated the header's total in a control whose job
-                // was the remainder.
-                headAction: hiddenFiles > 0 || filesExpanded
-                  ? jsxs('button', {
-                      type: 'button',
-                      className: 'dsse-head-toggle dsse-expand-action',
-                      title: filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,
-                      'aria-label': filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,
-                      'aria-expanded': filesExpanded === true,
-                      onClick: () => setFilesOpen(filesExpanded === false),
-                      children: [
-                        jsx('span', { children: filesExpanded ? '收起' : `+${hiddenFiles}` }),
-                        jsx(Icon, { name: 'chevron', up: filesExpanded === true }),
-                      ],
-                    })
-                  : undefined,
-                children: [
-                  jsx('div', {
-                    className: 'dsse-list dsse-files',
-                    'data-open': filesExpanded === true ? 'true' : 'false',
-                    'data-has-more': hiddenFiles > 0 && filesExpanded === false ? 'true' : 'false',
-                    children: groups.map((group) => group.files.length === 0 ? null : jsxs('div', {
-                      className: 'dsse-group',
-                      'data-group': group.key,
-                      children: [
-                        group.label === '' ? null : jsx('p', { className: 'dsse-group-label', children: group.label }),
-                        group.files.map((file) => {
-                          const parts = fileParts(file.path, cwd)
-                          // The row is a container, not a button. It holds two
-                          // siblings that each do one thing: the big one opens the
-                          // file, the small ones copy its path. Nesting a button
-                          // inside a button is not valid HTML, and the alternative
-                          // — one button with a click target inside it — makes the
-                          // inner control unreachable by keyboard and swallows its
-                          // clicks in some browsers.
-                          //
-                          // These children are built in `Cards` and passed down, so
-                          // `props` in this closure is `Cards`' own — not `Card`'s.
-                          // Reading the opener off props here is how the first draft
-                          // made every row inert on every Host.
-                          const status = typeof file.status === 'string' ? file.status : 'available'
-                          // Only the states this build knows how to explain count as
-                          // gone. A fifth name from a newer server would otherwise render
-                          // a row with no reason, no size and no click — the worst of both
-                          // outcomes — so it falls back to what every row meant before the
-                          // states existed.
-                          //
-                          // `unresolved` belongs on this side of the line for the same
-                          // reason `missing` does: there is nothing here to open. What it
-                          // does not share is the conclusion — the file may be right
-                          // where the turn left it, and only the record lost the base.
-                          // `folder` belongs on this side of the line for the same
-                          // reason the others do: there is nothing here to open. What it
-                          // does not share is the verdict. The path was found, and what
-                          // was found is a directory — not a file that went away.
-                          const gone =
-                            status === 'missing' || status === 'invalid' || status === 'unresolved' || status === 'folder'
-                          // A row is openable only when the file is really there.
-                          // `missing` and `invalid` both mean "the thing you edited is
-                          // not a file I can open right now", and a row that looks
-                          // clickable but does nothing is worse than one that says so.
-                          // An absent status means available: that is what every row
-                          // meant before the three states existed, and a client may
-                          // talk to an older server.
-                          const openable = gone === false && canPreview === true && typeof file.address === 'string' && file.address.length > 0
-                          const note =
-                            status === 'missing'
-                              ? '文件已被删除或移动'
-                              : status === 'invalid'
-                                ? '文件存在但无法读取'
-                                : status === 'unresolved'
-                                  ? '这条记录只存了相对路径，无法定位到具体文件'
-                                  : status === 'folder'
-                                    ? '这是一个目录，不是一个文件'
-                                    : ''
-                          const absolute = String(file.path)
-                          // The description the model delivered the file with. It is the
-                          // one field this build has that Qoder does not -- the Host sends
-                          // it with the delivery, so it costs nothing and it says what the
-                          // file is for rather than what it is called.
-                          //
-                          // It goes in the tooltip, not on a second line. The row is 28px
-                          // and the card can be 168px wide; a description long enough to be
-                          // useful would wrap, and one short enough not to wrap would be a
-                          // worse name. Qoder makes the same choice for the same reason:
-                          // its artifact row shows the label and keeps the path in the
-                          // accessible text.
-                          //
-                          // One place assembles the tooltip, because the row and the opener
-                          // are separate elements and each shows its own title. The opener
-                          // covers most of the row's width, so anything added only to the
-                          // row would be invisible over the part people actually point at.
-                          // Empty parts are dropped rather than joined: a plain join would
-                          // leave the path followed by a blank line.
-                          const said = typeof file.description === 'string' ? file.description.trim() : ''
-                          const hint = [absolute, said, note].filter((part) => part !== '').join('\n')
-                          // Undefined for a file outside the workspace, which is what
-                          // makes the second copy button disappear rather than copy a
-                          // path with `..` in it that no build system ever wrote.
-                          const relative = relativePath(absolute, cwd)
-                          const key = `file:${file.path}`
-                          const body = [
-                            jsx(FileIcon, { name: parts.name }),
-                            jsx('span', {
-                              className: 'dsse-row-main',
-                              children: [
-                                jsx('span', { className: 'dsse-name', children: parts.name }),
-                                parts.where === '' ? null : jsx('span', { className: 'dsse-where', children: parts.where }),
-                              ],
-                            }),
-                            jsx('span', {
-                              className: gone === true ? 'dsse-size dsse-size-gone' : 'dsse-size',
-                              children:
-                                status === 'missing'
-                                  ? '已删除'
-                                  : status === 'invalid'
-                                    ? '无法读取'
-                                    : status === 'unresolved'
-                                      ? '无法定位'
-                                      : status === 'folder'
-                                        ? '目录'
-                                        : formatBytes(file.bytes),
-                            }),
-                          ]
-                          const open = menuFor === key
-                          const copiedHere = copied !== undefined && copied.key === key
-                          const copyTitle = copiedHere === false
-                            ? '复制路径'
-                            : copied.ok === true ? '已复制' : '复制失败，剪贴板不可写'
-                          const copyButton = clipboard === undefined ? null : jsx('button', {
-                            ref: open === true ? copyRef : undefined,
-                            className: 'dsse-row-copy',
-                            type: 'button',
-                            'data-dsse-copy': 'true',
-                            'aria-expanded': open === true ? 'true' : 'false',
-                            'data-ok': copiedHere === false ? undefined : (copied.ok === true ? 'true' : 'false'),
-                            'aria-label': copiedHere === false
-                              ? '复制路径'
-                              : copied.ok === true ? '已复制路径' : '复制路径失败',
-                            title: copyTitle,
-                            onClick: () => setMenuFor(open === true ? undefined : key),
-                            children: jsx(Icon, { name: 'copy' }),
-                          }, `${key}:copy`)
-                          const menuItem = (which, label, target) => {
-                            if (target === undefined) return null
-                            return jsx('button', {
-                              className: 'dsse-row-menuitem',
-                              type: 'button',
-                              onClick: () => {
-                                copyPath(key, target, copyRef.current)
-                                setMenuFor(undefined)
-                                if (copyRef.current !== null) copyRef.current.focus()
-                              },
-                              children: jsx('span', { className: 'dsse-row-menuitem-label', children: label }),
-                            }, `${key}:${which}`)
-                          }
-                          const menuItems = [
-                            menuItem('abs', '绝对路径', absolute),
-                            menuItem('rel', '相对路径', relative),
-                          ].filter(Boolean)
-                          const menu = open === false ? null : jsx('div', {
-                            ref: menuRef,
-                            className: 'dsse-row-menu',
-                            role: 'group',
-                            'aria-label': `复制 ${parts.name} 的路径`,
-                            children: menuItems,
-                          }, `${key}:menu`)
-                          return [jsxs('div', {
-                            className: 'dsse-row',
-                            'data-status': status,
-                            'data-actions': copyButton === null ? 'false' : 'true',
-                            'data-menu': open === true ? 'true' : 'false',
-                            'data-copied': copiedHere === true ? 'true' : 'false',
-                            title: hint,
-                            children: [
-                              openable === true
-                                ? jsx('button', {
-                                    className: 'dsse-row-open',
-                                    type: 'button',
-                                    title: `${hint}\n点击在侧栏预览`,
-                                    onClick: (event) => {
-                                      spawnRipple(event?.currentTarget?.parentElement, event)
-                                      openFile(file.address)
-                                    },
-                                    children: body,
-                                  })
-                                : jsx('div', { className: 'dsse-row-body', children: body }),
-                              jsx('div', { className: 'dsse-row-actions', children: copyButton }),
-                            ],
-                          }, key), menu]
-                        }),
-                      ],
-                    }, group.key)),
-                  }),
-                ],
-      })
-
-
-      // There is no "nothing to show" branch any more: the three core cards are
-      // always drawn, so an empty column is a header and three title rows — the
-      // shape a reader learns once, and the one the card heads keep their actions
-      // in. The only thing still worth saying out loud is that the first answer
-      // has not arrived yet.
-      const stillLoading = data === undefined
-
-      return jsxs('div', {
-        className: 'dsse-rail',
-        'data-dsse-rail': '1',
-        'data-enter': entered === true ? 'true' : 'false',
-        ...railBox,
-        children: [
-          // The header and the list share one scroll container, and the header
-          // is that container's first child, stuck to the top. One scroller
-          // instead of two keeps a single scrollbar and lets the header's own
-          // surface cover the cards sliding beneath it; putting the list in a
-          // scroller of its own would draw a clip edge right under the header
-          // and read as a seam.
-          jsx('div', {
-            className: 'dsse-col-top',
-            children: jsxs('div', {
-              className: 'dsse-col-card dsse-spot',
-              onPointerMove: trackSpotlight,
-              children: [
-          jsxs('div', {
-            className: 'dsse-top-row',
-            children: [
-              // Reading order runs from what you look at to what you press: the
-              // queue is the thing the panel exists to report, so it goes first
-              // and takes the left edge where the eye lands. The two controls
-              // sit together on the right (speed, settings) because they are
-              // both "how am I doing" / "act on the panel", and separating them
-              // by the counter would put a number between two buttons a person
-              // aims at.
-              jsx(Checklist, {
-                sessionId,
-                // Quiet (no loading state, the panel is on screen) but not
-                // droppable: the approval has already returned, so an answer in
-                // flight predates it.
-                onDecided: () => load(true, true),
-                children: jsxs('button', {
-                  className: 'dsse-queue',
-                  type: 'button',
-                  'data-pending': pendingCandidates > 0 ? 'true' : 'false',
-                  'aria-label': '建议 技能候选',
-                  title: '技能候选',
-                  children: [
-                    jsx('span', { children: '建议' }),
-                    jsx('span', { className: 'dsse-count', children: String(data?.pendingCandidates ?? 0) }),
-                  ],
-                }),
-              }),
-              // "Turn what just happened into a skill", on the panel's own
-              // behalf. The route only queues a hint for the model -- a button
-              // that filed a candidate itself would produce an empty skill -- so
-              // the answer is reported inline and never blocks.
-              jsx(ProposeButton, { sessionId: liveSessionId() || bridge.sessionId }),
-              // The stretch between the queue and the controls is the only place
-              // a width-varying number can appear without moving anything a person
-              // aims at.
-              // Off is off at the source: unmounting the badge takes its timers
-              // and its long poll with it, so `/speed` stops receiving requests
-              // instead of receiving answers nobody draws.
-              config?.showSpeedBadge === false ? null : jsx(SpeedBadge, { sessionId }),
-              jsx('button', {
-                className: 'dsse-icon-btn dsse-settings-open',
-                type: 'button',
-                'aria-label': '面板设置',
-                title: '面板设置',
-                onClick: () => {
-                  setSettingsEpoch((current) => current + 1)
-                  setSettingsOpen(true)
-                  setResetConfirm(false)
-                  // The panel may have changed `topCard` or the dragged width
-                  // since the dialog last opened; read before drawing it.
-                  void refreshConfigAndModels()
-                },
-                children: jsx(Icon, { name: 'settings' }),
-              }),
-            ],
-          }),
-              jsxs('div', {
-                className: 'dsse-top-switch',
-                children: [
-                  // Three cards, one slot, and a compact segment control built
-                  // for this row rather than the dialog's `.dsse-seg-3`: that one
-                  // is 162px wide, which alone exceeds the 178px a 220px column
-                  // has left inside this card once padding and borders are paid.
-                  jsxs('div', {
-                    className: 'dsse-top-seg',
-                    'data-index': topCard === 'git' ? '2' : (topCard === 'quick' ? '1' : '0'),
-                    role: 'group',
-                    'aria-label': '顶部卡片模式',
-                    children: [
-                      jsx('span', { className: 'dsse-seg-thumb', 'aria-hidden': 'true' }),
-                      jsx('button', {
-                        type: 'button',
-                        'data-top': 'recap',
-                        'aria-pressed': topCard === 'recap' ? 'true' : 'false',
-                        onClick: () => { if (topCard !== 'recap') saveConfig({ topCard: 'recap' }) },
-                        children: '总结',
-                      }),
-                      jsx('button', {
-                        type: 'button',
-                        'data-top': 'quick',
-                        'aria-pressed': topCard === 'quick' ? 'true' : 'false',
-                        onClick: () => { if (topCard !== 'quick') saveConfig({ topCard: 'quick' }) },
-                        children: '快捷',
-                      }),
-                      jsx('button', {
-                        type: 'button',
-                        'data-top': 'git',
-                        'aria-pressed': topCard === 'git' ? 'true' : 'false',
-                        onClick: () => { if (topCard !== 'git') saveConfig({ topCard: 'git' }) },
-                        children: 'Git',
-                      }),
-                    ],
-                  }),
-                  jsxs('div', {
-                    className: 'dsse-top-actions',
-                    children: topCard === 'quick'
-                      ? [
-                          quickFilled > 0
-                            ? jsx('span', {
-                                className: 'dsse-qa-count',
-                                'data-count': '1',
-                                title: `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                                'aria-label': `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                                children: `${quickFilled}/${QUICK_SLOTS}`,
-                              }, 'count')
-                            : null,
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-edit',
-                            'data-edittoggle': '1',
-                            'aria-pressed': quickEditing === true ? 'true' : 'false',
-                            title: quickEditing === true ? '完成编辑' : '编辑快捷方式',
-                            'aria-label': quickEditing === true ? '完成编辑' : '编辑快捷方式',
-                            onClick: () => setQuickEditing((prior) => prior !== true),
-                            children: jsx('svg', {
-                              className: 'dsse-icon',
-                              viewBox: '0 0 24 24',
-                              'aria-hidden': 'true',
-                              children: [
-                                jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }),
-                                jsx('path', { d: 'M13.5 6.5l4 4' }),
-                              ],
-                            }),
-                          }, 'edit'),
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-expand',
-                            'aria-expanded': quickExpanded === true ? 'true' : 'false',
-                            'data-foldable': quickFoldable === true ? 'true' : 'false',
-                            'data-sweep': quickFolded === true ? 'true' : 'false',
-                            title: quickExpanded === true ? '收起快捷方式' : '展开全部快捷方式',
-                            'aria-label': quickExpanded === true ? '收起快捷操作' : '展开快捷操作',
-                            onClick: () => setQuickExpanded((prior) => prior !== true),
-                            children: jsx(Icon, { name: 'chevron', up: quickExpanded === true }),
-                          }, 'expand'),
-                        ]
-                      : topCard === 'git'
-                      ? [
-                          // Refresh asks for a forced read (`refresh=1`), which
-                          // skips the server's two-second cache but not its
-                          // failure cooldown: a person pressing refresh in a
-                          // broken workspace is the caller most likely to press
-                          // it again and again.
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-git-refresh',
-                            'data-spinning': gitSpin === true ? 'true' : 'false',
-                            title: '刷新 Git 工作区状态',
-                            'aria-label': '刷新 Git 状态',
-                            onClick: () => {
-                              // Same 520 ms pulse as the panel's refresh button: the
-                              // answer usually arrives from a warm cache, so the
-                              // spin is the only acknowledgement a click gets.
-                              setGitSpin(true)
-                              if (gitSpinTimer.current !== null) clearTimeout(gitSpinTimer.current)
-                              gitSpinTimer.current = setTimeout(() => {
-                                gitSpinTimer.current = null
-                                setGitSpin(false)
-                              }, 520)
-                              setGitRefresh((count) => count + 1)
-                            },
-                            children: jsx(Icon, { name: 'refresh' }),
-                          }, 'refresh'),
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-expand dsse-git-expand',
-                            'aria-expanded': gitExpanded === true ? 'true' : 'false',
-                            'data-foldable': gitHasDetails === true ? 'true' : 'false',
-                            'data-sweep': gitHasDetails === true && gitExpanded !== true ? 'true' : 'false',
-                            title: gitExpanded === true ? '收起变更清单' : '展开变更与提交',
-                            'aria-label': gitExpanded === true ? '收起变更清单' : '展开变更与提交',
-                            onClick: () => setGitExpanded((prior) => prior !== true),
-                            children: jsx(Icon, { name: 'chevron', up: gitExpanded === true }),
-                          }, 'expand'),
-                        ]
-                      : [
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-expand dsse-recap-expand',
-                            'aria-expanded': expanded === true ? 'true' : 'false',
-                            'data-foldable': recapFoldable === true ? 'true' : 'false',
-                            'data-sweep': recapFolded === true ? 'true' : 'false',
-                            title: expanded === true ? '点击收起全文' : '点击展开全文',
-                            'aria-label': expanded === true ? '点击收起全文' : '点击展开全文',
-                            onClick: () => setPinnedTurn(turnPinned === true ? '' : turnId),
-                            children: jsx(Icon, { name: 'chevron', up: expanded === true }),
-                          }, 'expand'),
-                        ],
-                  }),
-                ],
-              }),
-              error === '' ? null : jsxs('div', {
-                className: 'dsse-err-row',
-                children: [
-                  jsx('p', { className: 'dsse-err', role: 'alert', children: error }, 'err'),
-                  // The header has no refresh button any more, so the one place
-                  // a reader can force the panel to ask again is where the panel
-                  // says something went wrong.
-                  jsx('button', {
-                    className: 'dsse-error-retry',
-                    type: 'button',
-                    onClick: () => { void load(false, true) },
-                    children: '重试',
-                  }, 'retry'),
-                ],
-              }, 'err-row'),
-              // The previous turn, written into the header rather than drawn as a
-              // card of its own. The card used to lead the list, which meant the
-              // thing you read first scrolled away first. In the header it stays
-              // put, and the list below it is only what changed since.
-              topCard === "quick"
-                ? jsx('div', {
-                    className: 'dsse-morph',
-                    children: jsx(QuickCard, {
-                      key: `quick:${liveSessionId() || bridge.sessionId}`,
-                      model: quickModel,
-                      sessionId: liveSessionId() || bridge.sessionId,
-                      projectKey: quickModel.projectKey,
-                      expanded: quickExpanded,
-                      editing: quickEditing,
-                      onExpandedChange: setQuickExpanded,
-                      onRows: setQuickRows,
-                      onWrite: quickWrite,
-                      onPropose: propose,
-                      onEdit: (item) => setQuickEdit(item === undefined ? {} : item),
-                    }),
-                  }, 'quick')
-                : topCard === "git"
-                ? jsx('div', {
-                    className: 'dsse-morph',
-                    // Mounted here and nowhere else, which is the whole cost
-                    // model: leaving this segment unmounts the card, and
-                    // unmounting aborts its request and clears its timer. A
-                    // person on the summary or the shortcuts pays nothing --
-                    // not even a cheaper poll.
-                    children: jsx(GitTopCard, {
-                      sessionId: liveSessionId() || bridge.sessionId,
-                      expanded: gitExpanded,
-                      refresh: gitRefresh,
-                      pulse: gitPulse,
-                      onDetails: setGitHasDetails,
-                      // A write changed the checkout the card is describing. The
-                      // fallback poll would catch it in fifteen seconds; the person
-                      // who just committed is looking at it now.
-                      onChanged: () => setGitRefresh((value) => value + 1),
-                    }),
-                  }, 'git')
-                : showTurn === false
-                ? null
-                : jsx('div', {
-                    className: 'dsse-morph',
-                    children: jsx(Recap, {
-                      ago: summaryAgo,
-                      detail: summaryReason.detail,
-                      expanded,
-                      clickable: turnExpandable,
-                      hint: turnHinted === true ? (expanded === true ? '点击收起全文' : '点击展开全文') : undefined,
-                      // Only dated when dated. The stamp is the tooltip on the
-                      // relative time, so it is meaningless without one.
-                      stamp: summaryAgo === '' ? undefined : `摘要生成于 ${new Date(summary.at).toLocaleString()}`,
-                      text: summaryText,
-                      onMouseEnter: () => setHoverTurn(turnId),
-                      onMouseLeave: () => setHoverTurn(""),
-                      onClick: () => setPinnedTurn(turnPinned === true ? "" : turnId),
-                      onClipped: (hidden) => {
-                        setClippedTurn(hidden === true ? turnId : "")
-                      },
-                    }),
-                  }, 'recap'),
-            ],
-          }),
-          }),
-          // One line while the first answer is still out. The cards below are
-          // already drawn at their empty size, so nothing jumps when it lands.
-          stillLoading === true && error === ''
-            ? jsx('p', { className: 'dsse-loading', role: 'status', children: '正在加载…' }, 'loading')
-            : null,
-          // The region holds the three core cards in priority order: what is
-          // running now, what this turn handed over, what is on offer. Every
-          // fixed layer — the skill popover, the archive dialog, the review and
-          // settings dialogs — stays outside it, so nothing in here can clip them.
-          jsx('div', {
-            className: 'dsse-cards-region',
-            children: [activityCard, filesCard, skillsCard],
-          }, 'cards-region'),
-          skillOpen === null
-            ? null
-            : jsx(SkillPopover, {
-                key: `skill:${skillOpen.name}`,
-                name: skillOpen.name,
-                sessionId: liveSessionId() || bridge.sessionId,
-                anchor: skillOpen.anchor,
-                onClose: () => setSkillOpen(null),
-                onChanged: () => bumpSkillMeta((value) => value + 1),
-              }),
-          archiveOpen === false
-            ? null
-            : jsx(ArchiveDialog, {
-                key: 'archive',
-                sessionId: liveSessionId() || bridge.sessionId,
-                onClose: () => setArchiveOpen(false),
-                onChanged: () => bumpSkillMeta((value) => value + 1),
-              }),
-          quickDialog,
-          settings,
-        ],
-      })
-    }
-
-    /**
-     * Draw the cards, or the handle, or nothing.
-     *
-     * Mounted in `shell.overlay`, which is a root-scope layer: it renders whether
-     * or not a conversation is open, so this wrapper is what keeps the cards from
-     * floating over the launcher.
-     *
-     * The measurement is re-run on every frame that could have moved the layout —
-     * window resize, the host's own sidebar collapsing, the width handle being
-     * dragged — because a hard-coded pixel offset would be wrong on the next
-     * window size. `ResizeObserver` on the conversation body covers all three
-     * without listening to any of them individually.
-     *
-     * @returns {object | null} the element, or null when there is nothing to draw.
-     */
-    function Overlay() {
-      const hostRef = React.useRef(null)
-      const [place, setPlace] = React.useState({ visible: false })
-      const [monitor, setMonitor] = React.useState({ visible: false })
-      const [, bump] = React.useState(0)
-      // The column the reader is currently dragging, if any. Deliberately a ref:
-      // the drag is a run of pointer events between two renders, and re-rendering
-      // on every one of them to store a number the next event overwrites would put
-      // a full column of cards through reconciliation sixty times a second.
-      const drag = React.useRef(null)
-      const [dragging, setDragging] = React.useState(false)
-      // Re-point the geometry observers at whatever nodes exist now. The mount
-      // effect fills this in; `remeasure` runs from several places, including a
-      // ResizeObserver on a node the host may already have replaced, and the
-      // next measurement is only trustworthy once the live node is the one
-      // being watched.
-      const reattachRef = React.useRef(null)
-
-      const remeasure = React.useCallback(() => {
-        // No early return on a null ref: React attaches refs after render, so the
-        // first pass always has none, and bailing here left both boxes invisible
-        // for good. `measure` treats a missing host as a zero origin, which is
-        // right because this wrapper spans the overlay with `inset: 0`.
-        syncHostTypography()
-        if (reattachRef.current !== null) reattachRef.current()
-        const host = hostRef.current
-        const geometry = measure(host)
-        if (geometry === null) {
-          setPlace({ visible: false })
-          setMonitor({ visible: false })
-          applyMonitorReserve(0)
-          forceTurnRail(false)
-          return
-        }
-
-        const prose = geometry.chatRect.right - geometry.chatRect.left
-        const column = placeMonitor({
-          columnRect: geometry.columnRect,
-          width: bridge.monitorWidth > 0 ? bridge.monitorWidth : MONITOR_DEFAULT_WIDTH,
-          proseWidth: prose,
-          scrollbarWidth: geometry.scrollbarWidth,
-        })
-        // The rail needs no second look here. `placeMonitor` already spent 40px
-        // of the column's budget on it, so a drawn column is a column that left
-        // the rail its room — the reservation and the rail's visibility are the
-        // same fact, which is why `applyMonitorReserve` writes both attributes
-        // from one number instead of measuring a second time.
-        // An open sidebar takes the width the panel would have used, so the
-        // panel steps aside rather than squeezing the prose under its documented
-        // minimum. Closed, not narrowed: a half-width panel is a panel the reader
-        // would have to re-learn every time they open the sidebar, and the header
-        // switch is still there waiting for them.
-        const on = bridge.open === true && column.visible === true && sidebarOpen() === false
-        if (on) {
-          applyMonitorReserve(column.reserve)
-          forceTurnRail(true)
-          setMonitor(column)
-          setPlace({ visible: false })
-          return
-        }
-        // Off, or a conversation column genuinely too narrow to hold the column.
-        // There is no second layout to fall back to any more: the gutter cards
-        // were removed with the reservation, because a panel that changes shape
-        // when someone drags a handle is a panel that has to be learned twice.
-        applyMonitorReserve(0)
-        forceTurnRail(false)
-        setMonitor({ visible: false })
-        setPlace({ visible: false })
-      }, [])
-
-      // Re-measure on every notification, not just re-render. The notification
-      // fires when the session switches, which changes what the geometry should
-      // say — bumping a counter alone redrew the same box.
-      React.useEffect(() =>
-        subscribe(() => {
-          remeasure()
-          bump((value) => value + 1)
-        }),
-      [remeasure])
-
-      React.useEffect(() => {
-        ensureStyle()
-        remeasure()
-
-        const host = hostRef.current
-        // Re-observe whichever node is the conversation *now*. The host replaces
-        // the conversation body when it switches pages or sessions, and a
-        // ResizeObserver parked on the old node stops reporting for good: the
-        // column then keeps the box it had before the swap. That is the report
-        // that arrived as "opened the right sidebar, the column stayed in the
-        // middle of the window and closing it did not bring it back" — the
-        // width transition fired on a node nothing was watching any more.
-        //
-        // Identity-checked because `remeasure` runs on every observed frame of
-        // a resize: recreating the observer there would swallow the very
-        // notifications it is meant to receive.
-        let observer = null
-        let observedContent = null
-        const attachContentObserver = () => {
-          if (typeof ResizeObserver === "undefined" || typeof document === "undefined") return
-          const content = document.querySelector("[data-conversation-content]")
-          if (content === observedContent && observer !== null) return
-          if (observer !== null) observer.disconnect()
-          observer = null
-          observedContent = content
-          if (content === null) return
-          observer = new ResizeObserver(() => remeasure())
-          observer.observe(content)
-          if (host !== null) observer.observe(host)
-        }
-        attachContentObserver()
-
-        const onResize = () => remeasure()
-        if (typeof window !== "undefined") window.addEventListener("resize", onResize)
-
-        // The host publishes which page it is on as an attribute of the
-        // conversation body. The column is drawn on every page that has a
-        // conversation body — including the new-session page, whose quick card
-        // and pending queue are worth seeing before the first turn — and is not
-        // drawn on pages that have none (plugins, the MCP manager, …), a fact
-        // the page observer below answers. What this attribute still does here
-        // is move the layout: switching between a hero and a live conversation
-        // can restyle the body without resizing it, and the columns beside it
-        // have to be re-measured when that happens.
-        //
-        // Attributes only. A `childList` observer here would fire on every
-        // streamed token, which is the one thing this overlay must not pay for.
-        //
-        // `data-rightbar-collapsed` and `data-dsh-header-rightbar-open` are on
-        // the list because the host's right column decides whether this one may
-        // be drawn. They live on the frame, a parent of the element above, so
-        // `subtree` is what makes them visible from here — and their arrival and
-        // removal are the two moments the panel has to change, neither of which
-        // changes any box this overlay measures. The second name is the newer
-        // host's own open flag; some builds no longer clear the first while the
-        // sidebar is open.
-        // `data-conversation-session` is the host's own statement of which
-        // conversation is on screen, and it is the only one that is always
-        // current: the header button publishes `bridge.sessionId` from an
-        // effect, so a switch that does not re-render that button leaves the
-        // whole column on the previous session. Reading the attribute here,
-        // in root scope and on every change of it, puts the authority where
-        // the fact lives. The observer is attributes-only and clustered with
-        // the phase observer below for the same reason: a `childList`
-        // observer would fire on every streamed token.
-        //
-        // Publishing through `notify()` (rather than only assigning) is what
-        // makes the switch reach the column's session-scoped effects, which
-        // key on this value. `anchor` starts empty on purpose: seeding it with
-        // `liveSessionId()` would make the mount-time call below compare the
-        // attribute with itself and return, so the first publish could never
-        // happen — every observer after it would be the only way in, and there
-        // is no observer until a switch replaces the subtree.
-        let anchor = ""
-        const syncSession = () => {
-          const now = liveSessionId()
-          if (now === "" || now === anchor) return
-          anchor = now
-          bridge.sessionId = now
-          // Notify on every change of the attribute, not only when `bridge` had
-          // to move. `bridge` can already hold this id: `Toggle` publishes the
-          // session the host handed it as a prop, and the host hands that over
-          // before it replaces the conversation element. That earlier notify
-          // reaches a `Cards` whose render still reads the *old* attribute, so
-          // its `sessionId` never changed and no effect reran. By the time the
-          // attribute catches up, `bridge` matches and this used to stay silent,
-          // leaving the column on the previous conversation until some unrelated
-          // render happened to save it. The attribute changing is the event; what
-          // `bridge` already says is not a reason to swallow it.
-          notify()
-        }
-
-        let phaseObserver = null
-        if (typeof MutationObserver !== "undefined" && typeof document !== "undefined" && document.documentElement) {
-          phaseObserver = new MutationObserver(() => {
-            syncSession()
-            remeasure()
-          })
-          phaseObserver.observe(document.documentElement, {
-            attributes: true,
-            attributeFilter: ["data-content-phase", "data-rightbar-collapsed", "data-dsh-header-rightbar-open", "data-conversation-session"],
-            subtree: true,
-          })
-        }
-
-        // The attribute observer above only fires if the host *edits* the
-        // conversation element in place. The live host does not: it unmounts
-        // `[data-conversation-content]` and mounts a new one, so a switch shows
-        // up as `childList` records and as zero attribute records anywhere. A
-        // column that watched only the attribute kept asking the previous
-        // session until something else re-rendered it — the reported bug, and
-        // the reason this second observer exists.
-        //
-        // Which node receives that record depends on how much the host
-        // replaces, and both depths were measured on the running page: once the
-        // whole subtree below the slot was swapped and the slot saw two records
-        // (one removed, one added); once only the content node was replaced,
-        // three wrappers down, and the slot saw **nothing at all**. Watching the
-        // slot alone is what let that second case go unnoticed until the slow
-        // clock came round, so this watches the slot *and* the content's own
-        // parent — see the comment where it is attached.
-        //
-        // It watches nodes rather than the document: the slot is the nearest
-        // ancestor the host does not replace, so a swap is one record instead of
-        // one per streamed token. `subtree` stays off for the same reason, and
-        // `childList` alone is what an unmount/remount produces.
-        let slotObserver = null
-        let slotNode = null
-        let parentNode = null
-        const attachSlotObserver = () => {
-          if (typeof MutationObserver === "undefined" || typeof document === "undefined") return
-          const content = document.querySelector("[data-conversation-content]")
-          if (content === null) return
-          let slot = content
-          // `hasAttribute` is not on every node a test double exposes, and a
-          // missing one must mean "keep climbing", not "throw out of a mutation
-          // callback" — the column would then never recover from the switch.
-          while (slot !== null && slot !== undefined && typeof slot.hasAttribute === "function" && slot.hasAttribute("data-slot") !== true) {
-            slot = slot.parentElement
-          }
-          if (slot === null || slot === undefined || typeof slot.hasAttribute !== "function") return
-          // Two targets, because they catch two different replacements and
-          // neither covers both. The slot is the nearest ancestor the host
-          // keeps across a switch, so watching it survives a replacement of any
-          // wrapper in between. The content's own parent is where the swap
-          // actually happens: measured on the live page the tree is
-          // `[data-slot="main.conversation"] > .root > .body >
-          // [data-conversation-content]`, three levels apart, so a host that
-          // replaces only the content writes one record on the parent and
-          // nothing at all on the slot. Watching the slot alone is what let a
-          // switch go unnoticed until the slow clock came round.
-          const parent = content.parentElement ?? null
-          if (slot === slotNode && parent === parentNode) return
-          if (slotObserver !== null) slotObserver.disconnect()
-          slotNode = slot
-          parentNode = parent
-          slotObserver = new MutationObserver(() => {
-            syncSession()
-            // The replacement also invalidates every measurement and both
-            // observers attached to the old node, so the next pass has to
-            // re-find them rather than trust what it attached before.
-            remeasure()
-            attachSlotObserver()
-            attachPageObserver()
-            attachContentObserver()
-          })
-          slotObserver.observe(slot, { childList: true })
-          // In a tree where the content really does sit directly under the slot
-          // these are the same node, and observing one node twice buys nothing.
-          if (parent !== null && parent !== slot) slotObserver.observe(parent, { childList: true })
-        }
-        // The slot observer above only lives as long as a conversation does:
-        // a page swap replaces the whole conversation subtree, that slot
-        // included. The host keeps one stable slot above it for whatever page
-        // is on screen, and that node's direct children are exactly what a page
-        // change replaces — the conversation wrapper on one page, the page's own
-        // section on the next. Watching *that* is what lets the column notice it
-        // has left a conversation at all; the observers below cannot, because
-        // the nodes they watched are gone.
-        //
-        // Direct children only. A `subtree` observer here would fire on every
-        // streamed token, which is the cost this overlay cannot pay.
-        let pageObserver = null
-        let pageSlot = null
-        const pageSlotOf = (content, frame) => {
-          let node = content
-          let highest = null
-          // `hasAttribute` is not on every node a test double exposes, and a
-          // missing one must mean "keep climbing", not "throw out of a mutation
-          // callback". The highest slot *below the app frame* is the stable one:
-          // on the live page the tree is `… > [data-slot="main"] > … >
-          // [data-slot="main.conversation"] > … > [data-conversation-content]`,
-          // and only the outer one survives a page change. Climbing past the
-          // frame would reach `[data-slot="root"]`, whose children never change
-          // and which therefore watches nothing useful.
-          while (node !== null && node !== undefined && typeof node.hasAttribute === "function") {
-            if (frame !== null && node === frame) break
-            if (node.hasAttribute("data-slot") === true) highest = node
-            node = node.parentElement
-          }
-          return highest
-        }
-        const findPageSlot = () => {
-          const content = typeof document === "undefined" ? null : document.querySelector("[data-conversation-content]")
-          let frame = null
-          try {
-            frame = typeof document !== "undefined" && typeof document.querySelector === "function"
-              ? document.querySelector("[data-shell-overlay]")?.parentElement ?? null
-              : null
-          } catch {
-            frame = null
-          }
-          const fromContent = content === null ? null : pageSlotOf(content, frame)
-          // The climb is only trustworthy when it had a boundary. Without the
-          // frame it would reach the app's outermost slot (`[data-slot="root"]`
-          // on the live page), whose direct children never change — an observer
-          // there would never hear a page swap. So the explicit main-slot query
-          // wins whenever there is no frame to stop the climb, and is the
-          // fallback when there is no conversation to climb from.
-          if (frame !== null && fromContent !== null) return fromContent
-          try {
-            const direct = typeof document !== "undefined" && typeof document.querySelector === "function"
-              ? document.querySelector('[data-slot="main"]')
-              : null
-            if (direct !== null && direct !== undefined) return direct
-          } catch {
-            /* a host whose slots cannot be queried keeps the last one it had */
-          }
-          if (fromContent !== null) return fromContent
-          return pageSlot
-        }
-        const attachPageObserver = () => {
-          if (typeof MutationObserver === "undefined" || typeof document === "undefined") return
-          const next = findPageSlot()
-          if (next === null || next === undefined) return
-          if (next === pageSlot && pageObserver !== null) return
-          if (pageObserver !== null) pageObserver.disconnect()
-          pageSlot = next
-          pageObserver = new MutationObserver(() => {
-            syncSession()
-            // The swap replaces every node below this slot, so every observer
-            // parked inside it has to be re-attached before the next frame can
-            // be believed.
-            remeasure()
-            attachPageObserver()
-            attachSlotObserver()
-            attachContentObserver()
-          })
-          pageObserver.observe(pageSlot, { childList: true })
-        }
-        // Every measurement is also a chance to find the node that replaced the
-        // one observed last time. The checks inside are identity comparisons, so
-        // the ordinary case — a resize on the same node — costs three queries.
-        reattachRef.current = () => {
-          attachContentObserver()
-          attachSlotObserver()
-          attachPageObserver()
-        }
-        // The attribute can also be right already at mount — a reload, or a
-        // conversation that was open before this overlay existed.
-        syncSession()
-        attachSlotObserver()
-        attachPageObserver()
-
-        // The conversation can appear after this mounts (launcher -> session),
-        // and none of the observers above can watch an element that did not
-        // exist yet. A slow poll is the cheap, boring answer; it costs one
-        // layout read per second and stops as soon as a stable slot is watched,
-        // because everything after that is a child-list record rather than a
-        // size to poll for.
-        let timer = setInterval(() => {
-          remeasure()
-          attachRailObserver()
-          attachSlotObserver()
-          attachPageObserver()
-          attachContentObserver()
-          if (pageObserver !== null) {
-            // Something stable is observed now, so the per-second layout read
-            // has done its job.
-            clearInterval(timer)
-            timer = null
-          }
-        }, 1000)
-
-        // The rail is mounted by the host only once a conversation holds enough
-        // turns, which is usually later than this overlay's first measurement.
-        // Nothing `ResizeObserver` watches changes size when a nav appears, so
-        // the inline hold written during `remeasure` could never reach a rail
-        // that arrived afterwards: it waited for an unrelated resize, and the
-        // reported symptom was exactly that — the rail came back only once the
-        // column was dragged. Observe the scroll body's children instead, which
-        // is the direct signal, and coalesce to one pass per frame so a
-        // streaming conversation costs a membership test rather than a layout
-        // read per token.
-        let railObserver = null
-        let railFrame = 0
-        // Attached lazily: this effect runs while the overlay is still waiting
-        // for a session, and the scroll body belongs to the conversation that
-        // mounts afterwards. `attachRailObserver` is therefore called once here
-        // and again from the poll below until it finds something to watch.
-        const attachRailObserver = () => {
-          if (railObserver !== null) return
-          if (typeof MutationObserver === "undefined" || typeof document === "undefined") return
-          if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") return
-          const scrollBody = document.querySelector("[data-conversation-scroll]")
-          if (scrollBody === null) return
-          railObserver = new MutationObserver(() => {
-            if (railFrame !== 0) return
-            railFrame = window.requestAnimationFrame(() => {
-              railFrame = 0
-              if (bridge.open !== true) return
-              forceTurnRail(true)
-            })
-          })
-          railObserver.observe(scrollBody, { childList: true, subtree: true })
-        }
-        attachRailObserver()
-
-        return () => {
-          reattachRef.current = null
-          if (observer !== null) observer.disconnect()
-          if (phaseObserver !== null) phaseObserver.disconnect()
-          if (slotObserver !== null) slotObserver.disconnect()
-          if (pageObserver !== null) pageObserver.disconnect()
-          if (railObserver !== null) railObserver.disconnect()
-          if (railFrame !== 0 && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
-            window.cancelAnimationFrame(railFrame)
-            railFrame = 0
-          }
-          if (typeof window !== "undefined") window.removeEventListener("resize", onResize)
-          if (timer !== null) clearInterval(timer)
-        }
-      }, [remeasure])
-
-      // Re-place when the setting changes side or the column is collapsed.
-      React.useEffect(() => {
-        remeasure()
-      }, [remeasure, place.side])
-
-      // A closed panel reserves nothing. This return is the only path that draws
-      // nothing at all, so it is also the only one where nothing else hands the
-      // width back: leaving the reservation in place would narrow the
-      // conversation for the rest of the session because someone used the
-      // switch. `applyMonitorReserve` compares before writing, so the repeated
-      // call during a re-render costs nothing.
-      if (bridge.open !== true || bridge.sessionId === "") {
-        applyMonitorReserve(0)
-        forceTurnRail(false)
-        return null
-      }
-
-      // The overlay is mounted at the shell, so it is on screen on every page the
-      // host has. Whether a column is drawn is decided by `measure`: a page with
-      // a conversation body has one, and the pages that are not conversations
-      // (plugins, the MCP manager, the settings surfaces) have none. The
-      // new-session page does have one, and the quick card and pending queue are
-      // worth seeing there before the first turn, so it draws too.
-      //
-      // This used to be gated on `data-content-phase === "hero"`, which conflated
-      // "the launcher" with "a new session" and took the column away from exactly
-      // the page this plugin is meant to sit beside. Presence of the body is the
-      // question the layout can actually answer; the phase is not.
-
-      // The column belongs to one conversation, so it is keyed by the one on
-      // screen. A switch then remounts it instead of asking React to notice a
-      // changed dependency: a render whose effects never commit -- which React is
-      // free to do -- would otherwise leave the column showing the previous
-      // conversation, fetched under the previous `sessionId`, with nothing
-      // scheduled to try again. Remounting does exactly the work those effects
-      // would have done (fetch, open a stream, reset the turn tags), so this is
-      // not a second code path, only a guarantee that the first one runs.
-      const monitorKey = liveSessionId() || bridge.sessionId
-
-      // The monitor column, when it is on and has room, is the whole panel: the
-      // header toggle opened it, so there is no second thing to open. `collapsed`
-      // is deliberately not read here — it started life as "the cards are folded
-      // into a 16px handle at the edge of the prose", and a column that reserves
-      // its own width has nothing to fold into; the header icon is its switch.
-      if (monitor.visible === true) {
-        const stopDrag = (event) => finishDrag(event)
-        const onGripDown = (event) => {
-          const current = monitor.width
-          if (!Number.isFinite(current)) return
-          const startTier = snapMonitorWidth(bridge.monitorWidth > 0 ? bridge.monitorWidth : current)
-          drag.current = { startX: event?.clientX ?? 0, startWidth: startTier, pointerId: event?.pointerId }
-          setDragging(true)
-          event?.preventDefault?.()
-          try {
-            event?.currentTarget?.setPointerCapture?.(event?.pointerId)
-          } catch {
-            // Not every pointer is capturable (and a synthetic one never is).
-          }
-        }
-        const onGripMove = (event) => {
-          const state = drag.current
-          if (state === null) return
-          const dx = (event?.clientX ?? 0) - state.startX
-          const asked = state.startWidth - dx
-          const snapped = snapMonitorWidth(asked)
-          if (snapped === bridge.monitorWidth) return
-          bridge.monitorWidth = snapped
-          remeasure()
-        }
-        const finishDrag = (event) => {
-          if (drag.current === null) return
-          drag.current = null
-          setDragging(false)
-          try {
-            event?.currentTarget?.releasePointerCapture?.(event?.pointerId)
-          } catch {
-            // Released already, or never captured. Nothing to undo.
-          }
-          const rawWidth = bridge.monitorWidth > 0 ? bridge.monitorWidth : monitor.width
-          if (!Number.isFinite(rawWidth) || rawWidth <= 0) return
-          const width = snapMonitorWidth(rawWidth)
-          bridge.monitorWidth = width
-          call("/config", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ monitorWidth: width }),
-          }).catch(() => {
-            // A refused width is not worth a visible error: the drag already took
-            // effect in this window, and the next mount re-reads the saved value.
-          })
-        }
-        const tierIndex = Math.max(0, MONITOR_WIDTH_TIERS.indexOf(snapMonitorWidth(monitor.width)))
-        return jsx("div", {
-          ref: hostRef,
-          style: { position: "absolute", inset: 0, pointerEvents: "none" },
-          children: jsxs("div", {
-            className: "dsse-monitor",
-            "data-dsse-monitor": "1",
-            // The width signal the stylesheet hides secondary text on. Written
-            // here rather than read by a container query: `container-type` would
-            // make this element the containing block for every `position: fixed`
-            // descendant, and the dialogs plus the activity popover are rendered
-            // inside this subtree without a portal.
-            'data-narrow': monitor.width <= 245 ? 'true' : 'false',
-            "data-reduced-motion": reducedMotion() ? "true" : "false",
-            style: {
-              left: `${monitor.left}px`,
-              top: `${monitor.top}px`,
-              width: `${monitor.width}px`,
-              height: `${monitor.height}px`,
-            },
-            children: [
-              jsx("div", {
-                className: "dsse-monitor-grip",
-                "data-dragging": dragging === true ? "true" : "false",
-                "data-tier": String(tierIndex),
-                role: "separator",
-                "aria-orientation": "vertical",
-                "aria-label": "拖动调整监控列宽度",
-                title: "拖动切换三档宽度（窄 220 / 中 300 / 宽 460）",
-                onPointerDown: onGripDown,
-                onPointerMove: onGripMove,
-                onPointerUp: stopDrag,
-                onPointerCancel: stopDrag,
-                onLostPointerCapture: stopDrag,
-              }, "grip"),
-              // No column header. A title saying "monitor" on a column whose only
-              // content is the monitor is a caption on the obvious, and at 220px
-              // the width it costs is a row of a card. The panel's switch is in
-              // the session header, so closing does not need a control in here
-              // either. What the old header carried — nothing but a label and a
-              // close button — is exactly what the top row of the cards already
-              // is once you stop separating them.
-              jsx("div", { className: "dsse-monitor-body", children: jsx(Cards, { key: monitorKey, place: monitor, embedded: true }) }),
-            ],
-          }),
-        })
-      }
-
-      // Nothing to draw, and no second layout to fall back to: the old gutter cards
-      // and the 16px handle they folded into are gone with the reservation. A
-      // conversation column too narrow to hold the column now simply has no panel,
-      // which is the honest version of "there is not room" — a panel that changes
-      // shape when someone drags a window edge has to be learned twice.
-      if (place.visible === false) return jsx("div", { ref: hostRef, style: { display: "none" } })
-
-      return jsx("div", {
-        ref: hostRef,
-        style: { position: "absolute", inset: 0, pointerEvents: "none" },
-        children: jsx("div", {
-          style: { pointerEvents: "auto", display: "contents" },
-          children: jsx(Cards, { key: monitorKey, place }),
-        }),
-      })
-    }
 
     /* -----------------------------------------------------------------------
      * Next-step suggestions (docs/29).
@@ -13656,241 +8596,2153 @@ function openQuickUrl(value) {
       })
     }
 
-    /**
-     * The header button that opens the cards.
-     *
-     * Session-scoped, so it exists only while a conversation is on screen — the
-     * cards describe a conversation and have nothing to say on the launcher.
-     *
-     * @param {object} props - injected props.
-     * @param {string} props.sessionId - the conversation this button belongs to.
-     * @returns {object} the element.
-     */
-    function Toggle(props) {
-      const sessionId = typeof props?.sessionId === "string" ? props.sessionId : ""
-      const [, force] = React.useState(0)
 
+    /* ======================================================================
+     * DSH 0.3.0+ native session-panel slots (docs/47).
+     *
+     * The panel is no longer a column this bundle positions itself. It is a set
+     * of first-class entries in the host's own `SessionPanel`: three custom
+     * sections, a header capsule, two hover-card details, and a modal layer
+     * that renders nothing until something opens it.
+     * ==================================================================== */
+
+    /** The slot ids, orders and keys this bundle registers. Pure data, so a test can assert the manifest without a host. */
+    const SLOT_MANIFEST = Object.freeze({
+      environmentRows: Object.freeze(['project', 'forge.checkout', 'forge.local']),
+      environmentRowPriority: -10,
+      headerQueue: Object.freeze({ id: `${NS}:queue`, order: -5 }),
+      sections: Object.freeze([
+        Object.freeze({ id: 'ui-evolve.workbench', order: 10, label: '进化工作台' }),
+        Object.freeze({ id: 'ui-evolve.files', order: 50, label: '产出文件' }),
+        Object.freeze({ id: 'ui-evolve.skills', order: 60, label: '技能与 MCP' }),
+      ]),
+      activityDetails: Object.freeze([
+        Object.freeze({ key: 'subagents', priority: 0 }),
+        Object.freeze({ key: 'background-jobs', priority: -10 }),
+      ]),
+      turnTail: Object.freeze({ id: SUGGEST_ID, order: 30 }),
+      inputOverlay: Object.freeze({ id: GHOST_ID, order: 10 }),
+      modals: Object.freeze({ id: `${NS}:modals`, order: 60 }),
+    })
+
+    /* ----------------------------------------------------------------------
+     * One store per session, shared by every slot that reads the payload.
+     *
+     * The three sections, the header capsule and the modal layer live in
+     * different slot subtrees, so a component-local fetch would open one SSE
+     * stream and one `/panel` request per mounted section. The store is
+     * reference-counted by session id instead: the first mount starts the
+     * stream, the clock and the first read, and the last unmount stops them.
+     * -------------------------------------------------------------------- */
+
+    const SESSION_STORES = new Map()
+
+    function createSessionStore(sessionId) {
+      const store = {
+        sessionId,
+        refs: 0,
+        status: 'loading',
+        data: undefined,
+        error: '',
+        signature: null,
+        gitPulse: 0,
+        listeners: new Set(),
+        request: 0,
+        busy: null,
+        wanted: false,
+        stream: null,
+        timer: null,
+        onVisibility: null,
+        running: false,
+      }
+
+      const publish = () => {
+        for (const listener of Array.from(store.listeners)) {
+          try {
+            listener()
+          } catch {
+            // One stale subscriber must not stop the others updating.
+          }
+        }
+      }
+
+      const load = async (quiet, mustAsk) => {
+        if (store.busy !== null) {
+          // A clock tick asks the same question the request in flight is asking
+          // and can be dropped; a frame or a reader's action cannot, because the
+          // answer in flight predates it.
+          if (mustAsk === true) store.wanted = true
+          return
+        }
+        const request = ++store.request
+        if (quiet !== true && store.status !== 'ready') {
+          store.status = 'loading'
+          publish()
+        }
+        try {
+          store.busy = request
+          const flight = new AbortController()
+          const deadline = setTimeout(() => flight.abort(), PANEL_TIMEOUT_MS)
+          let data
+          try {
+            data = await call(`/panel?agent=${encodeURIComponent(sessionId)}`, { signal: flight.signal })
+          } finally {
+            clearTimeout(deadline)
+          }
+          if (request !== store.request) return
+          if (typeof data?.agent === 'string' && data.agent !== '' && data.agent !== sessionId) return
+          const signature = panelSignature(data)
+          if (signature !== null && signature === store.signature) {
+            if (store.error !== '') {
+              store.error = ''
+              publish()
+            }
+            return
+          }
+          store.signature = signature
+          store.data = data
+          store.status = 'ready'
+          store.error = ''
+          publish()
+        } catch (failure) {
+          if (request !== store.request) return
+          // A failed read invalidates the signature, and the last good payload
+          // stays on screen: an error banner over a working panel is honest, an
+          // emptied panel is not.
+          store.signature = null
+          store.error = String(failure?.message ?? failure)
+          publish()
+        } finally {
+          if (store.busy === request) store.busy = null
+          if (store.wanted) {
+            store.wanted = false
+            void load(false)
+          }
+        }
+      }
+
+      const stopStream = () => {
+        if (store.stream === null) return
+        store.stream.close()
+        store.stream = null
+      }
+
+      const startStream = () => {
+        if (typeof document !== 'undefined' && document.hidden === true) return
+        if (typeof EventSource !== 'function') return
+        stopStream()
+        const opened = new EventSource(resolveUrl(`/api/ui-evolve/events?agent=${encodeURIComponent(sessionId)}`))
+        store.stream = opened
+        opened.addEventListener('message', () => {
+          void load(true, true)
+          store.gitPulse += 1
+          publish()
+        })
+        opened.addEventListener('error', () => {
+          if (opened.readyState !== 2) return
+          if (store.stream !== opened) return
+          // Given up for good; the minute clock retries it rather than spinning.
+          stopStream()
+        })
+      }
+
+      store.load = load
+      store.refresh = (mustAsk) => { void load(true, mustAsk === true) }
+
+      store.start = () => {
+        if (store.running === true) return
+        store.running = true
+        void load(false)
+        startStream()
+        store.timer = setInterval(() => {
+          if (typeof document !== 'undefined' && document.hidden === true) return
+          void load(true)
+          if (store.stream === null) startStream()
+        }, REFRESH_MS)
+        store.onVisibility = () => {
+          if (typeof document !== 'undefined' && document.hidden === true) {
+            stopStream()
+            return
+          }
+          void load(true, true)
+          if (store.stream === null) startStream()
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', store.onVisibility)
+        }
+      }
+
+      store.stop = () => {
+        if (store.running === false) return
+        store.running = false
+        if (store.timer !== null) {
+          clearInterval(store.timer)
+          store.timer = null
+        }
+        stopStream()
+        if (store.onVisibility !== null && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+          document.removeEventListener('visibilitychange', store.onVisibility)
+        }
+        store.onVisibility = null
+        store.wanted = false
+        store.listeners.clear()
+      }
+
+      store.subscribe = (listener) => {
+        store.listeners.add(listener)
+        return () => store.listeners.delete(listener)
+      }
+
+      return store
+    }
+
+    function acquireSessionStore(sessionId) {
+      let store = SESSION_STORES.get(sessionId)
+      if (store === undefined) {
+        store = createSessionStore(sessionId)
+        SESSION_STORES.set(sessionId, store)
+      }
+      store.refs += 1
+      store.start()
+      return store
+    }
+
+    function releaseSessionStore(sessionId) {
+      const store = SESSION_STORES.get(sessionId)
+      if (store === undefined) return
+      store.refs -= 1
+      if (store.refs > 0) return
+      store.stop()
+      SESSION_STORES.delete(sessionId)
+    }
+
+    /**
+     * The shared payload for one session, or `undefined` before the first mount.
+     *
+     * @param {string} sessionId - the session the slot belongs to.
+     * @returns {object | undefined} the live store.
+     */
+    function useSessionPanel(sessionId) {
+      const id = typeof sessionId === 'string' ? sessionId : ''
+      const [, force] = React.useState(0)
       React.useEffect(() => {
-        ensureStyle()
-        return subscribe(() => force((value) => value + 1))
+        if (id === '') return undefined
+        const store = acquireSessionStore(id)
+        const off = store.subscribe(() => force((value) => value + 1))
+        force((value) => value + 1)
+        return () => {
+          off()
+          releaseSessionStore(id)
+        }
+      }, [id])
+      return id === '' ? undefined : SESSION_STORES.get(id)
+    }
+
+    /** The panel config, kept in step with whatever wrote it last. */
+    function usePanelConfig() {
+      const [, force] = React.useState(0)
+      React.useEffect(() => subscribePanelConfig(() => force((value) => value + 1)), [])
+      return readPanelConfig()
+    }
+
+    /* ----------------------------------------------------------------------
+     * The modal router. One value, one layer: `shell.overlay` renders nothing
+     * at all until something opens a modal.
+     * -------------------------------------------------------------------- */
+
+    const modalStore = { value: null, listeners: new Set() }
+
+    function notifyModal() {
+      for (const listener of Array.from(modalStore.listeners)) {
+        try {
+          listener()
+        } catch {
+          // A stale subscriber must not stop the layer closing.
+        }
+      }
+    }
+
+    function openModal(sessionId, modal) {
+      modalStore.value = { sessionId: typeof sessionId === 'string' ? sessionId : '', modal }
+      notifyModal()
+    }
+
+    function closeModal() {
+      if (modalStore.value === null) return
+      modalStore.value = null
+      notifyModal()
+    }
+
+    function useModalState() {
+      const [, force] = React.useState(0)
+      React.useEffect(() => {
+        const listener = () => force((value) => value + 1)
+        modalStore.listeners.add(listener)
+        return () => modalStore.listeners.delete(listener)
+      }, [])
+      return modalStore.value
+    }
+
+    /** The note `POST /propose` leaves behind, drawn at the top of the workbench body. */
+    const proposeNoteStore = { value: null, listeners: new Set() }
+
+    function publishProposeNote(note) {
+      proposeNoteStore.value = note
+      for (const listener of Array.from(proposeNoteStore.listeners)) {
+        try {
+          listener()
+        } catch {
+          // A stale subscriber must not swallow the note.
+        }
+      }
+    }
+
+    function useProposeNote() {
+      const [, force] = React.useState(0)
+      React.useEffect(() => {
+        const listener = () => force((value) => value + 1)
+        proposeNoteStore.listeners.add(listener)
+        return () => proposeNoteStore.listeners.delete(listener)
+      }, [])
+      return proposeNoteStore.value
+    }
+
+    /** Write a config patch and publish the server's answer. */
+    let configWriteTicket = 0
+    async function savePanelConfig(patch) {
+      const ticket = ++configWriteTicket
+      const saved = await call('/config', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(patch),
+      })
+      if (saved?.ok === false) throw new Error(String(saved.reason ?? saved.error ?? 'the setting was refused'))
+      const next = saved !== null && typeof saved === 'object' ? saved : { ...(readPanelConfig() ?? {}), ...patch }
+      if (ticket === configWriteTicket) publishPanelConfig(next)
+      return next
+    }
+
+    /** Read `/config` and `/models` again; used when the settings dialog opens. */
+    async function refreshConfigAndModels() {
+      const [nextConfig, catalogue] = await Promise.all([call('/config'), call('/models')])
+      if (nextConfig !== null && typeof nextConfig === 'object') publishPanelConfig(nextConfig)
+      return { config: nextConfig, providers: Array.isArray(catalogue?.providers) ? catalogue.providers : [] }
+    }
+
+    /* ----------------------------------------------------------------------
+     * Background-job progress: a small stateless parser (L1/L2/L3).
+     * -------------------------------------------------------------------- */
+
+    const JOB_COMMAND_MAX_CHARS = 200
+
+    /**
+     * The command as the hover card shows it: 200 characters, then an ellipsis.
+     *
+     * @param {string} label - the job's command line.
+     * @returns {string} the truncated command.
+     */
+    function jobCommandPreview(label) {
+      const text = typeof label === 'string' ? label : ''
+      return text.length <= JOB_COMMAND_MAX_CHARS ? text : `${text.slice(0, JOB_COMMAND_MAX_CHARS)}…`
+    }
+
+    /** Strip ANSI escapes (including OSC 9;4 progress) and carriage returns. */
+    function stripAnsi(text) {
+      return String(text ?? '').replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '').replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')
+    }
+
+    const OSC_PROGRESS = /\u001b\]9;4;(\d);(\d+)(?:\u0007|\u001b\\)/
+    const NOISE_TOKEN = /(https?:\/\/|\bwww\.)|[A-Za-z]:[\\/]|(^|\s)[~.]?[\\/]|\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\bv?\d+\.\d+\.\d+\b|\bHTTP\s*\d{3}\b/i
+
+    /**
+     * A job's progress, from what the host and the output actually say.
+     *
+     * L1 is the host's own progress string or an OSC 9;4 sequence. L2 is a
+     * fraction or percentage found in the output, with dates, versions, URLs,
+     * paths and HTTP status codes filtered out so a version number is never read
+     * as "3 of 4". L3 has no denominator at all, and says so: it returns the
+     * cleaned tail line and no fraction rather than inventing one.
+     *
+     * @param {string} text - the observed output so far.
+     * @param {string} [hostProgress] - the host's own progress label.
+     * @param {number} [startedAt] - epoch milliseconds the job started at.
+     * @param {number} [now] - epoch milliseconds now.
+     * @returns {{ level: 1 | 2 | 3, fraction: number | null, label: string, detail: string, tail: string, etaMs: number | null }} the reading.
+     */
+    function parseJobProgress(text, hostProgress, startedAt, now) {
+      const raw = typeof text === 'string' ? text : ''
+      const clean = stripAnsi(raw).replace(/\r/g, '\n')
+      const lines = clean.split('\n').map((line) => line.trim()).filter((line) => line !== '')
+      const tail = lines.length === 0 ? '' : lines[lines.length - 1].slice(0, 160)
+      const reading = { level: 3, fraction: null, label: '', detail: '', tail, etaMs: null }
+
+      const eta = (fraction) => {
+        const from = Number.isFinite(startedAt) ? startedAt : NaN
+        const at = Number.isFinite(now) ? now : Date.now()
+        if (!Number.isFinite(from) || !(at > from) || !(fraction > 0) || fraction >= 1) return null
+        const elapsed = at - from
+        const remaining = Math.round((elapsed * (1 - fraction)) / fraction)
+        return Number.isFinite(remaining) && remaining > 0 ? remaining : null
+      }
+
+      const fromPercent = (value) => {
+        const percent = Number(value)
+        if (!Number.isFinite(percent) || percent < 0 || percent > 100) return null
+        return percent / 100
+      }
+
+      // L1a — the host's own progress label.
+      if (typeof hostProgress === 'string' && hostProgress.trim() !== '') {
+        const label = hostProgress.trim()
+        const percent = /(\d+(?:\.\d+)?)\s*%/.exec(label)
+        const fraction = percent === null ? null : fromPercent(percent[1])
+        reading.level = 1
+        reading.label = label
+        reading.fraction = fraction
+        reading.detail = fraction === null ? label : `${Math.round(fraction * 100)}%`
+        reading.etaMs = fraction === null ? null : eta(fraction)
+        return reading
+      }
+
+      // L1b — OSC 9;4 progress in the raw stream.
+      const osc = OSC_PROGRESS.exec(raw)
+      if (osc !== null) {
+        const state = Number(osc[1])
+        const fraction = fromPercent(osc[2])
+        reading.level = 1
+        reading.label = state === 2 ? '出错' : state === 4 ? '暂停' : '进行中'
+        reading.fraction = fraction
+        reading.detail = fraction === null ? reading.label : `${Math.round(fraction * 100)}%`
+        reading.etaMs = fraction === null ? null : eta(fraction)
+        return reading
+      }
+
+      // L2 — a fraction or percentage in the output, newest line first.
+      for (let index = lines.length - 1; index >= 0; index -= 1) {
+        const line = lines[index]
+        if (NOISE_TOKEN.test(line) === true) continue
+        const bracketed = /[([{]\s*(\d+)\s*\/\s*(\d+)\s*[)\]}]/.exec(line)
+        if (bracketed !== null) {
+          const current = Number(bracketed[1])
+          const total = Number(bracketed[2])
+          if (total > 0 && current >= 0 && current <= total) {
+            const fraction = current / total
+            reading.level = 2
+            reading.fraction = fraction
+            reading.label = `${current}/${total}`
+            reading.detail = `${Math.round(fraction * 100)}%`
+            reading.etaMs = eta(fraction)
+            return reading
+          }
+        }
+        const labelled = /([A-Za-z\u4e00-\u9fa5][\w\u4e00-\u9fa5 .-]{0,24}?)\s+(\d+)\s*\/\s*(\d+)/.exec(line)
+        if (labelled !== null) {
+          const current = Number(labelled[2])
+          const total = Number(labelled[3])
+          if (total > 0 && current >= 0 && current <= total) {
+            const fraction = current / total
+            reading.level = 2
+            reading.fraction = fraction
+            reading.label = labelled[1].trim()
+            reading.detail = `${current}/${total}`
+            reading.etaMs = eta(fraction)
+            return reading
+          }
+        }
+        const percent = /(?:^|\s)(\d{1,3}(?:\.\d+)?)\s*%/.exec(line)
+        if (percent !== null) {
+          const fraction = fromPercent(percent[1])
+          if (fraction !== null) {
+            reading.level = 2
+            reading.fraction = fraction
+            reading.label = line.slice(0, 60)
+            reading.detail = `${Math.round(fraction * 100)}%`
+            reading.etaMs = eta(fraction)
+            return reading
+          }
+        }
+      }
+
+      // L3 — no denominator. Say what the last line says, and nothing more.
+      return reading
+    }
+
+    /* ----------------------------------------------------------------------
+     * Slot components.
+     * -------------------------------------------------------------------- */
+
+    /** Shadows one official environment row: the host hides the empty section itself. */
+    function EmptyRow() {
+      return null
+    }
+
+    /** The header capsule: how many candidates are waiting, and one press to review them. */
+    function QueueCapsule(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const store = useSessionPanel(sessionId)
+      React.useEffect(() => { ensureStyle() }, [])
+      const pending = Number.isFinite(store?.data?.pendingCandidates) ? store.data.pendingCandidates : 0
+      return jsxs('button', {
+        className: 'dsse-cap',
+        type: 'button',
+        'data-pending': pending > 0 ? 'true' : 'false',
+        'aria-haspopup': 'dialog',
+        'aria-label': '建议 技能候选',
+        title: '技能候选',
+        onClick: () => openModal(sessionId, 'queue'),
+        children: [
+          jsx('span', { children: '建议' }, 'label'),
+          jsx('span', { className: 'dsse-count', children: String(pending) }, 'count'),
+        ],
+      })
+    }
+
+    /** The workbench title's trailing controls: propose, live speed, settings. */
+    function WorkbenchActions(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const config = usePanelConfig()
+      const [sending, setSending] = React.useState(false)
+      const timer = React.useRef(null)
+      React.useEffect(() => { ensureStyle() }, [])
+      React.useEffect(() => () => {
+        if (timer.current !== null) clearTimeout(timer.current)
       }, [])
 
+      const propose = async () => {
+        if (sending === true || sessionId === '') return
+        setSending(true)
+        try {
+          const outcome = await call('/propose', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ agent: sessionId }),
+          })
+          const line = proposeStatusLabel(outcome)
+          publishProposeNote(line)
+        } catch (thrown) {
+          publishProposeNote({ text: String(thrown?.message ?? thrown), tone: 'error' })
+        } finally {
+          setSending(false)
+          if (timer.current !== null) clearTimeout(timer.current)
+          timer.current = setTimeout(() => {
+            timer.current = null
+            publishProposeNote(null)
+          }, 2400)
+        }
+      }
+
+      return jsxs('span', {
+        className: 'dsse-sec-actions',
+        children: [
+          jsx('button', {
+            className: 'dsse-top-propose',
+            type: 'button',
+            'data-action': 'propose',
+            disabled: sending === true || sessionId === '',
+            title: '将当前对话沉淀为技能',
+            'aria-label': '沉淀为技能',
+            onClick: () => { void propose() },
+            children: jsx('svg', {
+              viewBox: '0 0 16 16',
+              'aria-hidden': 'true',
+              children: [jsx('path', { d: 'M8 2.2l1.5 3.5 3.5 1.5-3.5 1.5L8 12.2 6.5 8.7 3 7.2l3.5-1.5z', key: 'spark' })],
+            }),
+          }, 'propose'),
+          config?.showSpeedBadge === false ? null : jsx(SpeedBadge, { sessionId }, 'speed'),
+          jsx('button', {
+            className: 'dsse-icon-btn dsse-settings-open',
+            type: 'button',
+            'aria-label': '面板设置',
+            title: '面板设置',
+            onClick: () => openModal(sessionId, 'settings'),
+            children: jsx(Icon, { name: 'settings' }),
+          }, 'settings'),
+        ],
+      })
+    }
+
+    /** The workbench body: error banner, then `总结 | 快捷 | Git`. */
+    function WorkbenchSection(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const store = useSessionPanel(sessionId)
+      const config = usePanelConfig()
+      const note = useProposeNote()
+      const [pendingTopCard, setPendingTopCard] = React.useState(undefined)
+      const [hoverTurn, setHoverTurn] = React.useState('')
+      const [pinnedTurn, setPinnedTurn] = React.useState('')
+      const [clippedTurn, setClippedTurn] = React.useState('')
+      const [quickModel, setQuickModel] = React.useState(EMPTY_QUICK_MODEL)
+      const [quickExpanded, setQuickExpanded] = React.useState(() => readStoredFlag('dsse.quick.expanded') === 'true')
+      const [quickEditing, setQuickEditing] = React.useState(false)
+      const [quickRows, setQuickRows] = React.useState(1)
+      const [gitExpanded, setGitExpanded] = React.useState(false)
+      const [gitHasDetails, setGitHasDetails] = React.useState(false)
+      const [gitRefresh, setGitRefresh] = React.useState(0)
+      const [gitSpin, setGitSpin] = React.useState(false)
+      const quickRequest = React.useRef(0)
+      const gitSpinTimer = React.useRef(null)
+
+      React.useEffect(() => { ensureStyle() }, [])
       React.useEffect(() => {
-        // The cards are mounted outside the conversation, so the header is where
-        // they learn which session is on screen. Doing this on render rather
-        // than on click keeps the cards correct when the user switches
-        // conversation with them already open.
-        if (sessionId !== "" && bridge.sessionId !== sessionId) {
-          bridge.sessionId = sessionId
-          notify()
+        writeStoredFlag('dsse.quick.expanded', quickExpanded === true ? 'true' : 'false')
+      }, [quickExpanded])
+      React.useEffect(() => () => {
+        if (gitSpinTimer.current !== null) clearTimeout(gitSpinTimer.current)
+      }, [])
+
+      const data = store?.status === 'ready' ? store.data : undefined
+      const error = store?.error ?? ''
+      const topCard = pendingTopCard?.value ?? topCardOf(data?.topCard)
+
+      React.useEffect(() => {
+        if (pendingTopCard !== undefined && pendingTopCard.settled === true && data?.topCard === pendingTopCard.value) {
+          setPendingTopCard(undefined)
+        }
+      }, [pendingTopCard, data?.topCard])
+
+      const quickLoad = React.useCallback(async () => {
+        if (sessionId === '') return
+        const request = ++quickRequest.current
+        try {
+          const answer = await call(`/quick-actions?agent=${encodeURIComponent(sessionId)}&filter=all`)
+          if (request !== quickRequest.current) return
+          if (answer?.available === false) {
+            setQuickModel({ ...EMPTY_QUICK_MODEL })
+            return
+          }
+          setQuickModel({
+            available: true,
+            items: Array.isArray(answer?.items) ? answer.items : [],
+            agentItems: Array.isArray(answer?.agent?.items) ? answer.agent.items : [],
+            agentCap: Number.isFinite(answer?.agent?.cap) ? answer.agent.cap : 5,
+            projectKey: typeof answer?.projectKey === 'string' ? answer.projectKey : '',
+            mutating: false,
+          })
+        } catch {
+          if (request === quickRequest.current) setQuickModel((prior) => ({ ...prior, available: false }))
         }
       }, [sessionId])
 
-      React.useEffect(() => {
-        let live = true
-        call("/config")
-          .then((next) => {
-            if (live === false) return
-            // The monitor column is on by default; only an explicit `false` in the
-            // saved config turns it off, which is also how `readConfig` reports it
-            // (`monitorColumn: config.monitorColumn !== false`).
-            //
-            // This sets `bridge.open`, the same flag the switch in the header
-            // flips. There were two flags until the card rail was removed — one
-            // for "did the person turn the panel on", one for "is the column the
-            // layout" — and with the cards gone they mean the same thing. Keeping
-            // both is what let a saved "off" draw nothing while the switch stayed
-            // lit, which is a worse lie than either state on its own.
-            if (typeof next?.monitorColumn === "boolean") bridge.open = next.monitorColumn
-            if (Number.isFinite(next?.monitorWidth) && next.monitorWidth > 0) bridge.monitorWidth = next.monitorWidth
-            // The header button is the one reader that is always mounted: the
-            // cards only exist while the monitor column is drawn. Publishing from
-            // here is what makes `showSpeedBadge`, `suggestSurface` and
-            // `reducedMotion` reach the seats that live outside the column — a
-            // saved surface was ignored on any load where the column was hidden.
-            // Only the first answer publishes; a later one from the cards is
-            // fresher, and overwriting it with this mount-time read would undo a
-            // switch the person just made.
-            if (readPanelConfig() === undefined) publishPanelConfig(next)
-            else notify()
+      const quickWrite = React.useCallback(async (input) => {
+        if (sessionId === '') return { ok: false, reason: '没有会话' }
+        try {
+          const answer = await call(`/quick-actions?agent=${encodeURIComponent(sessionId)}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(input),
           })
-          .catch(() => {
-            // Opening the panel still works; it just uses the defaults.
-          })
-        return () => {
-          live = false
+          await quickLoad()
+          return answer ?? { ok: true }
+        } catch (failure) {
+          return { ok: false, reason: String(failure?.message ?? failure) }
         }
-      }, [])
+      }, [sessionId, quickLoad])
 
-      const open = bridge.open === true && bridge.sessionId === sessionId
+      const propose = React.useCallback(async (skill) => {
+        if (sessionId === '') return { ok: false, reason: '没有会话' }
+        try {
+          const answer = await call('/propose', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(typeof skill === 'string' && skill !== '' ? { agent: sessionId, skill } : { agent: sessionId }),
+          })
+          return answer ?? { ok: true }
+        } catch (failure) {
+          return { ok: false, reason: String(failure?.message ?? failure) }
+        }
+      }, [sessionId])
 
-      // A 24px glyph in the header's action row, not a labelled button. The row
-      // already holds the host's sidebar toggle and whatever other plugins add,
-      // and a word with a count badge reads as a tab beside icons for panels.
-      // The count went with the label: the column shows the queue itself, and a
-      // number that repeats it is the part that made the old button look busy.
-      const label = open === true ? "收起任务监控" : "打开任务监控"
-      return jsx("button", {
-        className: "dsse-toggle",
-        type: "button",
-        "data-active": String(open),
-        "aria-pressed": String(open),
-        "aria-label": label,
-        title: label,
-        onClick: () => {
-          bridge.sessionId = sessionId
-          bridge.open = open === false
-          notify()
-        },
-        children: jsx(Icon, { name: "monitor" }),
+      // The shortcuts are read only while their segment is on screen.
+      React.useEffect(() => {
+        if (topCard !== 'quick' || sessionId === '') {
+          setQuickEditing(false)
+          return undefined
+        }
+        void quickLoad()
+        return undefined
+      }, [topCard, sessionId, quickLoad])
+
+      React.useEffect(() => {
+        setGitExpanded(false)
+        setGitHasDetails(false)
+      }, [sessionId])
+
+      const switchTopCard = async (value) => {
+        if (topCard === value) return
+        const req = Date.now()
+        setPendingTopCard({ value, req, settled: false })
+        try {
+          await savePanelConfig({ topCard: value })
+          setPendingTopCard((current) => (current !== undefined && current.req === req ? { ...current, settled: true } : current))
+          store?.refresh?.(true)
+        } catch {
+          setPendingTopCard(undefined)
+        }
+      }
+
+      const turnId = data === undefined ? '' : String(data?.turn ?? '')
+      const turnExpandable = turnId !== '' && clippedTurn === turnId
+      const turnPinned = turnId !== '' && pinnedTurn === turnId
+      const expanded = turnExpandable === true && turnPinned === true
+      const turnHinted = turnExpandable === true && (turnPinned === true || hoverTurn === turnId)
+
+      const summary = data?.summary
+      const hasSummaryText = summary?.text !== undefined && String(summary.text).length > 0
+      const summaryReason = hasSummaryText
+        ? { text: '', detail: '' }
+        : summaryReasonText(summary?.reason ?? (store?.status === 'no-session' ? 'open a conversation first' : 'no completed turn yet'))
+      const summaryText = store?.status === 'loading' && data === undefined
+        ? '正在读取本轮数据…'
+        : hasSummaryText
+          ? String(summary.text)
+          : summaryReason.text
+      const summaryAgo = hasSummaryText ? formatAgo(summary?.at) : ''
+
+      const quickItems = Array.isArray(quickModel.items) ? quickModel.items : []
+      const quickAgentItems = Array.isArray(quickModel.agentItems) ? quickModel.agentItems : []
+      const quickFilled = Math.min(quickItems.length, QUICK_LIMIT)
+      const quickFoldable = quickRows > 1 || quickAgentItems.length > 0
+      const quickFolded = quickRows > 1 && quickExpanded === false
+
+      return jsxs('div', {
+        className: 'dsse-sec dsse-col-top',
+        children: [
+          jsxs('div', {
+            className: 'dsse-col-card dsse-spot',
+            onPointerMove: trackSpotlight,
+            children: [
+              note === null
+                ? null
+                : jsx('p', {
+                    className: 'dsse-propose-note dsse-propose-note-inline',
+                    'data-tone': note.tone,
+                    role: 'status',
+                    children: note.text,
+                  }, 'propose-note'),
+              error === '' ? null : jsxs('div', {
+                className: 'dsse-err-row',
+                children: [
+                  jsx('p', { className: 'dsse-err', role: 'alert', children: error }, 'err'),
+                  jsx('button', {
+                    className: 'dsse-error-retry',
+                    type: 'button',
+                    onClick: () => { store?.load?.(false, true) },
+                    children: '重试',
+                  }, 'retry'),
+                ],
+              }, 'err-row'),
+              jsxs('div', {
+                className: 'dsse-top-switch',
+                children: [
+                  jsxs('div', {
+                    className: 'dsse-top-seg',
+                    'data-index': topCard === 'git' ? '2' : (topCard === 'quick' ? '1' : '0'),
+                    role: 'group',
+                    'aria-label': '顶部卡片模式',
+                    children: [
+                      jsx('span', { className: 'dsse-seg-thumb', 'aria-hidden': 'true' }),
+                      jsx('button', {
+                        type: 'button',
+                        'data-top': 'recap',
+                        'aria-pressed': topCard === 'recap' ? 'true' : 'false',
+                        onClick: () => { void switchTopCard('recap') },
+                        children: '总结',
+                      }, 'recap'),
+                      jsx('button', {
+                        type: 'button',
+                        'data-top': 'quick',
+                        'aria-pressed': topCard === 'quick' ? 'true' : 'false',
+                        onClick: () => { void switchTopCard('quick') },
+                        children: '快捷',
+                      }, 'quick'),
+                      jsx('button', {
+                        type: 'button',
+                        'data-top': 'git',
+                        'aria-pressed': topCard === 'git' ? 'true' : 'false',
+                        onClick: () => { void switchTopCard('git') },
+                        children: 'Git',
+                      }, 'git'),
+                    ],
+                  }),
+                  jsxs('div', {
+                    className: 'dsse-top-actions',
+                    children: topCard === 'quick'
+                      ? [
+                          quickFilled > 0
+                            ? jsx('span', {
+                                className: 'dsse-qa-count',
+                                'data-count': '1',
+                                title: `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+                                'aria-label': `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+                                children: `${quickFilled}/${QUICK_SLOTS}`,
+                              }, 'count')
+                            : null,
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-edit',
+                            'data-edittoggle': '1',
+                            'aria-pressed': quickEditing === true ? 'true' : 'false',
+                            title: quickEditing === true ? '完成编辑' : '编辑快捷方式',
+                            'aria-label': quickEditing === true ? '完成编辑' : '编辑快捷方式',
+                            onClick: () => setQuickEditing((prior) => prior !== true),
+                            children: jsx('svg', {
+                              className: 'dsse-icon',
+                              viewBox: '0 0 24 24',
+                              'aria-hidden': 'true',
+                              children: [
+                                jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }),
+                                jsx('path', { d: 'M13.5 6.5l4 4' }),
+                              ],
+                            }),
+                          }, 'edit'),
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-expand',
+                            'aria-expanded': quickExpanded === true ? 'true' : 'false',
+                            'data-foldable': quickFoldable === true ? 'true' : 'false',
+                            'data-sweep': quickFolded === true ? 'true' : 'false',
+                            title: quickExpanded === true ? '收起快捷方式' : '展开全部快捷方式',
+                            'aria-label': quickExpanded === true ? '收起快捷操作' : '展开快捷操作',
+                            onClick: () => setQuickExpanded((prior) => prior !== true),
+                            children: jsx(Icon, { name: 'chevron', up: quickExpanded === true }),
+                          }, 'expand'),
+                        ]
+                      : topCard === 'git'
+                      ? [
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-git-refresh',
+                            'data-spinning': gitSpin === true ? 'true' : 'false',
+                            title: '刷新 Git 工作区状态',
+                            'aria-label': '刷新 Git 状态',
+                            onClick: () => {
+                              setGitSpin(true)
+                              if (gitSpinTimer.current !== null) clearTimeout(gitSpinTimer.current)
+                              gitSpinTimer.current = setTimeout(() => {
+                                gitSpinTimer.current = null
+                                setGitSpin(false)
+                              }, 520)
+                              setGitRefresh((count) => count + 1)
+                            },
+                            children: jsx(Icon, { name: 'refresh' }),
+                          }, 'refresh'),
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-expand dsse-git-expand',
+                            'aria-expanded': gitExpanded === true ? 'true' : 'false',
+                            'data-foldable': gitHasDetails === true ? 'true' : 'false',
+                            'data-sweep': gitHasDetails === true && gitExpanded !== true ? 'true' : 'false',
+                            title: gitExpanded === true ? '收起变更清单' : '展开变更与提交',
+                            'aria-label': gitExpanded === true ? '收起变更清单' : '展开变更与提交',
+                            onClick: () => setGitExpanded((prior) => prior !== true),
+                            children: jsx(Icon, { name: 'chevron', up: gitExpanded === true }),
+                          }, 'expand'),
+                        ]
+                      : [
+                          jsx('button', {
+                            type: 'button',
+                            className: 'dsse-icon-btn dsse-qa-expand dsse-recap-expand',
+                            'aria-expanded': expanded === true ? 'true' : 'false',
+                            'data-foldable': turnExpandable === true ? 'true' : 'false',
+                            'data-sweep': turnExpandable === true && expanded !== true ? 'true' : 'false',
+                            title: expanded === true ? '点击收起全文' : '点击展开全文',
+                            'aria-label': expanded === true ? '点击收起全文' : '点击展开全文',
+                            onClick: () => setPinnedTurn(turnPinned === true ? '' : turnId),
+                            children: jsx(Icon, { name: 'chevron', up: expanded === true }),
+                          }, 'expand'),
+                        ],
+                  }),
+                ],
+              }),
+              topCard === 'quick'
+                ? jsx('div', {
+                    className: 'dsse-morph',
+                    children: jsx(QuickCard, {
+                      key: `quick:${sessionId}`,
+                      model: quickModel,
+                      sessionId,
+                      projectKey: quickModel.projectKey,
+                      expanded: quickExpanded,
+                      editing: quickEditing,
+                      onExpandedChange: setQuickExpanded,
+                      onRows: setQuickRows,
+                      onWrite: quickWrite,
+                      onPropose: propose,
+                      onEdit: (item) => openModal(sessionId, { kind: 'quick-edit', item: item === undefined ? {} : item }),
+                    }),
+                  }, 'quick')
+                : topCard === 'git'
+                ? jsx('div', {
+                    className: 'dsse-morph',
+                    children: jsx(GitTopCard, {
+                      sessionId,
+                      host: props,
+                      expanded: gitExpanded,
+                      refresh: gitRefresh,
+                      pulse: store?.gitPulse ?? 0,
+                      onDetails: setGitHasDetails,
+                      onChanged: () => setGitRefresh((value) => value + 1),
+                    }),
+                  }, 'git')
+                : jsx('div', {
+                    className: 'dsse-morph',
+                    children: jsx(Recap, {
+                      ago: summaryAgo,
+                      detail: summaryReason.detail,
+                      expanded,
+                      clickable: turnExpandable,
+                      hint: turnHinted === true ? (expanded === true ? '点击收起全文' : '点击展开全文') : undefined,
+                      stamp: summaryAgo === '' ? undefined : `摘要生成于 ${new Date(summary.at).toLocaleString()}`,
+                      text: summaryText,
+                      onMouseEnter: () => setHoverTurn(turnId),
+                      onMouseLeave: () => setHoverTurn(''),
+                      onClick: () => setPinnedTurn(turnPinned === true ? '' : turnId),
+                      onClipped: (hidden) => { setClippedTurn(hidden === true ? turnId : '') },
+                    }),
+                  }, 'recap'),
+            ],
+          }),
+        ],
       })
     }
+
+    /** The files title's trailing count. */
+    function FilesActions(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const store = useSessionPanel(sessionId)
+      React.useEffect(() => { ensureStyle() }, [])
+      const files = Array.isArray(store?.data?.files) ? store.data.files : []
+      const delivered = files.filter((file) => file?.deliverable === true).length
+      return jsx('span', { className: 'dsse-sec-actions', children: jsx('span', { className: 'dsse-card-meta', children: String(delivered) }) })
+    }
+
+    /** The files body: this turn's deliveries, then earlier ones, then what is gone. */
+    function FilesSection(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const store = useSessionPanel(sessionId)
+      const [filesOpen, setFilesOpen] = React.useState(null)
+      const [copied, setCopied] = React.useState(undefined)
+      const [menuFor, setMenuFor] = React.useState(undefined)
+      const menuRef = React.useRef(null)
+      const copyRef = React.useRef(null)
+      const copyTimer = React.useRef(null)
+
+      React.useEffect(() => { ensureStyle() }, [])
+      React.useEffect(() => {
+        if (menuFor === undefined) return
+        const node = menuRef.current
+        if (node === null || typeof node.scrollIntoView !== 'function') return
+        node.scrollIntoView({ block: 'nearest' })
+      }, [menuFor])
+      React.useEffect(() => {
+        if (menuFor === undefined) return undefined
+        const onDown = (event) => {
+          const target = event?.target
+          const node = menuRef.current
+          const inside = node !== null && typeof node.contains === 'function' && node.contains(target) === true
+          const onButton = target !== null && target !== undefined && (
+            typeof target.closest === 'function'
+              ? target.closest('[data-dsse-copy="true"]') !== null
+              : target?.dataset?.dsseCopy === 'true'
+          )
+          if (inside === false && onButton === false) setMenuFor(undefined)
+        }
+        const onKey = (event) => {
+          if (event?.key === 'Escape') setMenuFor(undefined)
+        }
+        window.addEventListener('mousedown', onDown)
+        window.addEventListener('keydown', onKey)
+        return () => {
+          window.removeEventListener('mousedown', onDown)
+          window.removeEventListener('keydown', onKey)
+        }
+      }, [menuFor])
+      React.useEffect(() => () => {
+        if (copyTimer.current !== null) clearTimeout(copyTimer.current)
+      }, [])
+
+      const clipboard = (() => {
+        try {
+          const nav = typeof window === 'undefined' ? undefined : window.navigator
+          if (nav === undefined || nav === null) return undefined
+          return typeof nav.clipboard?.writeText === 'function' ? nav.clipboard : undefined
+        } catch {
+          return undefined
+        }
+      })()
+
+      const copyPath = (key, text, anchorEl) => {
+        if (clipboard === undefined) return
+        const settle = (ok) => {
+          setCopied({ key, ok })
+          if (ok === true) spawnSparks(anchorEl ?? copyRef.current)
+          if (copyTimer.current !== null) clearTimeout(copyTimer.current)
+          copyTimer.current = setTimeout(() => {
+            copyTimer.current = null
+            setCopied(undefined)
+          }, 1500)
+        }
+        let answer
+        try {
+          answer = clipboard.writeText(text)
+        } catch {
+          settle(false)
+          return
+        }
+        if (answer !== undefined && answer !== null && typeof answer.then === 'function') {
+          answer.then(() => settle(true), () => settle(false))
+          return
+        }
+        settle(true)
+      }
+
+      const data = store?.status === 'ready' ? store.data : undefined
+      const files = Array.isArray(data?.files) ? data.files : []
+      const cwd = typeof data?.cwd === 'string' ? data.cwd : ''
+      const delivered = files.filter((file) => file?.deliverable === true)
+      // Nothing delivered: the host hides a section whose body rendered nothing.
+      if (delivered.length === 0) return null
+
+      const gone = delivered.filter((file) => file.status === 'missing')
+      const live = delivered.filter((file) => file.status !== 'missing')
+      const fresh = live.filter((file) => file.turn === true)
+      const earlier = live.filter((file) => file.turn !== true)
+      const nothingStillStands = live.length === 0 && delivered.length > 0
+      const filesExpanded = filesOpen === null ? nothingStillStands : filesOpen === true
+      const groups = filesExpanded === true
+        ? [
+            { key: 'fresh', label: '', files: fresh },
+            { key: 'earlier', label: earlier.length > 0 && fresh.length > 0 ? '更早' : '', files: earlier },
+            { key: 'gone', label: gone.length > 0 ? '已不存在' : '', files: gone },
+          ]
+        : [{ key: 'folded', label: '', files: fresh.concat(earlier).slice(0, FOLDED_FILES) }]
+      const foldedRows = fresh.concat(earlier).slice(0, FOLDED_FILES).length
+      const hiddenFiles = delivered.length - (filesExpanded === true ? delivered.length : foldedRows)
+
+      const openFile = (address) => {
+        if (typeof openResource !== 'function') return
+        try {
+          openResource(address)
+        } catch {}
+      }
+      const canPreview = typeof openResource === 'function'
+
+      return jsxs('div', {
+        className: 'dsse-sec',
+        children: [
+          hiddenFiles > 0 || filesExpanded
+            ? jsxs('button', {
+                type: 'button',
+                className: 'dsse-head-toggle dsse-expand-action',
+                title: filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,
+                'aria-label': filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,
+                'aria-expanded': filesExpanded === true,
+                onClick: () => setFilesOpen(filesExpanded === false),
+                children: [
+                  jsx('span', { children: filesExpanded ? '收起' : `+${hiddenFiles}` }),
+                  jsx(Icon, { name: 'chevron', up: filesExpanded === true }),
+                ],
+              })
+            : null,
+          jsx('div', {
+            className: 'dsse-list dsse-files',
+            'data-open': filesExpanded === true ? 'true' : 'false',
+            'data-has-more': hiddenFiles > 0 && filesExpanded === false ? 'true' : 'false',
+            children: groups.map((group) => group.files.length === 0 ? null : jsxs('div', {
+              className: 'dsse-group',
+              'data-group': group.key,
+              children: [
+                group.label === '' ? null : jsx('p', { className: 'dsse-group-label', children: group.label }),
+                group.files.map((file) => {
+                  const parts = fileParts(file.path, cwd)
+                  const status = typeof file.status === 'string' ? file.status : 'available'
+                  const isGone =
+                    status === 'missing' || status === 'invalid' || status === 'unresolved' || status === 'folder'
+                  const openable = isGone === false && canPreview === true && typeof file.address === 'string' && file.address.length > 0
+                  const note2 =
+                    status === 'missing'
+                      ? '文件已被删除或移动'
+                      : status === 'invalid'
+                        ? '文件存在但无法读取'
+                        : status === 'unresolved'
+                          ? '这条记录只存了相对路径，无法定位到具体文件'
+                          : status === 'folder'
+                            ? '这是一个目录，不是一个文件'
+                            : ''
+                  const absolute = String(file.path)
+                  const said = typeof file.description === 'string' ? file.description.trim() : ''
+                  const hint = [absolute, said, note2].filter((part) => part !== '').join('\n')
+                  const relative = relativePath(absolute, cwd)
+                  const key = `file:${file.path}`
+                  const body = [
+                    jsx(FileIcon, { name: parts.name }),
+                    jsx('span', {
+                      className: 'dsse-row-main',
+                      children: [
+                        jsx('span', { className: 'dsse-name', children: parts.name }),
+                        parts.where === '' ? null : jsx('span', { className: 'dsse-where', children: parts.where }),
+                      ],
+                    }),
+                    jsx('span', {
+                      className: isGone === true ? 'dsse-size dsse-size-gone' : 'dsse-size',
+                      children:
+                        status === 'missing'
+                          ? '已删除'
+                          : status === 'invalid'
+                            ? '无法读取'
+                            : status === 'unresolved'
+                              ? '无法定位'
+                              : status === 'folder'
+                                ? '目录'
+                                : formatBytes(file.bytes),
+                    }),
+                  ]
+                  const open = menuFor === key
+                  const copiedHere = copied !== undefined && copied.key === key
+                  const copyTitle = copiedHere === false
+                    ? '复制路径'
+                    : copied.ok === true ? '已复制' : '复制失败，剪贴板不可写'
+                  const copyButton = clipboard === undefined ? null : jsx('button', {
+                    ref: open === true ? copyRef : undefined,
+                    className: 'dsse-row-copy',
+                    type: 'button',
+                    'data-dsse-copy': 'true',
+                    'aria-expanded': open === true ? 'true' : 'false',
+                    'data-ok': copiedHere === false ? undefined : (copied.ok === true ? 'true' : 'false'),
+                    'aria-label': copiedHere === false
+                      ? '复制路径'
+                      : copied.ok === true ? '已复制路径' : '复制路径失败',
+                    title: copyTitle,
+                    onClick: () => setMenuFor(open === true ? undefined : key),
+                    children: jsx(Icon, { name: 'copy' }),
+                  }, `${key}:copy`)
+                  const menuItem = (which, label, target) => {
+                    if (target === undefined) return null
+                    return jsx('button', {
+                      className: 'dsse-row-menuitem',
+                      type: 'button',
+                      onClick: () => {
+                        copyPath(key, target, copyRef.current)
+                        setMenuFor(undefined)
+                        if (copyRef.current !== null) copyRef.current.focus()
+                      },
+                      children: jsx('span', { className: 'dsse-row-menuitem-label', children: label }),
+                    }, `${key}:${which}`)
+                  }
+                  const menuItems = [
+                    menuItem('abs', '绝对路径', absolute),
+                    menuItem('rel', '相对路径', relative),
+                  ].filter(Boolean)
+                  const menu = open === false ? null : jsx('div', {
+                    ref: menuRef,
+                    className: 'dsse-row-menu',
+                    role: 'group',
+                    'aria-label': `复制 ${parts.name} 的路径`,
+                    children: menuItems,
+                  }, `${key}:menu`)
+                  return [jsxs('div', {
+                    className: 'dsse-row',
+                    'data-status': status,
+                    'data-actions': copyButton === null ? 'false' : 'true',
+                    'data-menu': open === true ? 'true' : 'false',
+                    'data-copied': copiedHere === true ? 'true' : 'false',
+                    title: hint,
+                    children: [
+                      openable === true
+                        ? jsx('button', {
+                            className: 'dsse-row-open',
+                            type: 'button',
+                            title: `${hint}\n点击在侧栏预览`,
+                            onClick: (event) => {
+                              spawnRipple(event?.currentTarget?.parentElement, event)
+                              openFile(file.address)
+                            },
+                            children: body,
+                          })
+                        : jsx('div', { className: 'dsse-row-body', children: body }),
+                      jsx('div', { className: 'dsse-row-actions', children: copyButton }),
+                    ],
+                  }, key), menu]
+                }),
+              ],
+            }, group.key)),
+          }),
+        ],
+      })
+    }
+
+    /** The skills title's trailing controls: the archive box and the count. */
+    function SkillsActions(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const store = useSessionPanel(sessionId)
+      React.useEffect(() => { ensureStyle() }, [])
+      const data = store?.status === 'ready' ? store.data : undefined
+      const skills = Array.isArray(data?.skills?.skills) ? data.skills.skills : []
+      const mcp = Array.isArray(data?.mcp) ? data.mcp : []
+      return jsxs('span', {
+        className: 'dsse-sec-actions',
+        children: [
+          jsx('button', {
+            className: 'dsse-archive-open',
+            type: 'button',
+            'data-action': 'open-archive',
+            title: '已归档技能与清理治理',
+            'aria-label': '已归档技能与清理治理',
+            onClick: () => openModal(sessionId, 'archive'),
+            children: [
+              jsxs('svg', {
+                className: 'dsse-icon',
+                viewBox: '0 0 24 24',
+                'aria-hidden': 'true',
+                children: [
+                  jsx('path', { d: 'M3 7h18v4H3z', key: 'lid' }),
+                  jsx('path', { d: 'M5 11v9h14v-9', key: 'body' }),
+                  jsx('path', { d: 'M10 15h4', key: 'grip' }),
+                ],
+              }, 'icon'),
+              jsx('span', { className: 'dsse-archive-label', children: '归档' }, 'label'),
+            ],
+          }, 'open-archive'),
+          jsx('span', { className: 'dsse-card-meta', children: String(skills.length + mcp.length) }, 'count'),
+        ],
+      })
+    }
+
+    /** The skills body: the pill flow, or one 28px row that reaches the archive box. */
+    function SkillsSection(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const store = useSessionPanel(sessionId)
+      const [skillsOpen, setSkillsOpen] = React.useState(false)
+      React.useEffect(() => { ensureStyle() }, [])
+
+      const data = store?.status === 'ready' ? store.data : undefined
+      const skills = Array.isArray(data?.skills?.skills) ? data.skills.skills : []
+      const mcp = Array.isArray(data?.mcp) ? data.mcp : []
+      const items = [
+        ...skills.map((skill) => ({ kind: 'skill', name: skill.name, owned: skill.owned === true, lastUsed: skill.lastUsed ?? 0 })),
+        ...mcp.map((server) => ({ kind: 'mcp', name: server.server, tools: server.tools, lastUsed: server.lastUsed ?? 0 })),
+      ].sort((a, b) => b.lastUsed - a.lastUsed)
+
+      // The host hides a section whose body rendered nothing, so an empty skills
+      // list still draws one row: the archive box has to stay reachable.
+      if (items.length === 0) {
+        return jsx('div', {
+          className: 'dsse-sec',
+          children: jsx('button', {
+            className: 'dsse-row dsse-skills-empty',
+            type: 'button',
+            'data-action': 'open-archive',
+            title: '暂无活跃技能 · 归档箱',
+            onClick: () => openModal(sessionId, 'archive'),
+            children: [
+              jsx('span', { className: 'dsse-row-icon', 'data-kind': 'skill', children: jsx(Icon, { name: 'skill' }) }, 'icon'),
+              jsx('span', { className: 'dsse-name', children: '暂无活跃技能 · 归档箱' }, 'name'),
+            ],
+          }),
+        })
+      }
+
+      const skillsFoldable = items.length > SKILLS_FOLD_COUNT
+      const skillsExpanded = skillsOpen === true || skillsFoldable === false
+
+      return jsxs('div', {
+        className: 'dsse-sec',
+        children: [
+          skillsFoldable === false
+            ? null
+            : jsxs('button', {
+                type: 'button',
+                className: 'dsse-head-toggle',
+                'aria-expanded': skillsOpen === true,
+                title: skillsOpen === true ? '收起技能与服务' : `展开全部 ${items.length} 项`,
+                onClick: () => setSkillsOpen((open) => !open),
+                children: [
+                  jsx('span', { children: skillsOpen === true ? '收起' : `展开全部 (${items.length})` }, 'label'),
+                  jsx(Icon, { name: 'chevron', up: skillsOpen === true }, 'chevron'),
+                ],
+              }, 'toggle'),
+          jsx('div', {
+            className: 'dsse-pill-wrap',
+            'data-open': skillsExpanded === true ? 'true' : 'false',
+            'data-has-more': skillsFoldable === true && skillsOpen === false ? 'true' : 'false',
+            children: jsx('div', {
+              className: 'dsse-list dsse-pill-flow',
+              children: items.map((item) => {
+                const isSkill = item.kind === 'skill'
+                const pill = [
+                  jsx('span', { className: 'dsse-row-icon', 'data-kind': item.kind, children: jsx(Icon, { name: item.kind }) }, 'icon'),
+                  jsx('span', { className: 'dsse-name', children: item.name }, 'name'),
+                  isSkill
+                    ? (item.owned === true ? jsx('span', { className: 'dsse-badge dsse-badge-own', children: '本插件' }, 'own') : null)
+                    : jsx('span', { className: 'dsse-badge', children: `${item.tools} 工具` }, 'tools'),
+                ]
+                return isSkill
+                  ? jsxs('button', {
+                      className: 'dsse-pill',
+                      type: 'button',
+                      'data-clickable': 'true',
+                      'data-own': item.owned === true ? 'true' : 'false',
+                      'aria-expanded': 'false',
+                      title: String(item.name),
+                      onClick: (event) => {
+                        const anchor = event?.currentTarget
+                        const rect = typeof anchor?.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : undefined
+                        openModal(sessionId, { kind: 'skill', skill: item.name, anchorRect: rect })
+                      },
+                      children: pill,
+                    }, `skill:${item.name}`)
+                  : jsxs('div', {
+                      className: 'dsse-pill',
+                      'data-own': 'false',
+                      title: `${item.name} · ${item.tools} 工具`,
+                      children: pill,
+                    }, `mcp:${item.name}`)
+              }),
+            }),
+          }),
+        ],
+      })
+    }
+
+    /** The hover card of one official subagent row: a live preview, fetched only while hovered. */
+    function SubagentDetails(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const itemId = typeof props?.itemId === 'string' ? props.itemId : ''
+      const [view, setView] = React.useState(null)
+      React.useEffect(() => { ensureStyle() }, [])
+
+      React.useEffect(() => {
+        if (sessionId === '' || itemId === '') return undefined
+        let live = true
+        let timer = null
+        const controller = new AbortController()
+        const ask = async () => {
+          try {
+            const answer = await call(
+              `/subagent-preview?agent=${encodeURIComponent(sessionId)}&child=${encodeURIComponent(itemId)}`,
+              { signal: controller.signal },
+            )
+            if (live === false) return
+            setView(answer ?? null)
+            if (answer?.available === true && answer.live === true) timer = setTimeout(() => { void ask() }, 600)
+          } catch {
+            // The hover card is a convenience; a refused read draws nothing.
+          }
+        }
+        void ask()
+        return () => {
+          live = false
+          if (timer !== null) clearTimeout(timer)
+          controller.abort()
+        }
+      }, [sessionId, itemId])
+
+      if (view?.available !== true) return null
+      const text = typeof view.text === 'string' ? view.text : ''
+      const reasoning = typeof view.reasoning === 'string' ? view.reasoning : ''
+      if (text === '' && reasoning === '') return null
+      return jsxs('div', {
+        className: 'dsse-sub-preview',
+        'data-live': view.live === true ? 'true' : 'false',
+        children: [
+          reasoning === '' ? null : jsx('div', { className: 'dsse-sub-reasoning', children: reasoning }),
+          text === '' ? null : jsx('div', { className: 'dsse-sub-prose', children: renderMarkdownNodes(text, { compact: true }) }),
+        ],
+      })
+    }
+
+    /** The hover card of one official background-job row: the command, then a determinate bar when there is one. */
+    function JobDetails(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const itemId = typeof props?.itemId === 'string' ? props.itemId : ''
+      const useJobs = typeof props?.useJobs === 'function' ? props.useJobs : null
+      const observe = typeof props?.observe === 'function' ? props.observe : null
+      const [tick, setTick] = React.useState(0)
+      React.useEffect(() => { ensureStyle() }, [])
+
+      const job = useJobs === null
+        ? undefined
+        : useJobs((state) => state?.rows?.[sessionId]?.find((candidate) => String(candidate?.id) === itemId))
+      const observed = useJobs === null ? undefined : useJobs((state) => state?.observed?.[itemId])
+      const jobId = job === undefined ? undefined : job.id
+
+      React.useEffect(() => {
+        if (observe === null || jobId === undefined) return undefined
+        const stop = observe(sessionId, jobId)
+        const timer = setInterval(() => setTick((value) => value + 1), 1000)
+        return () => {
+          if (typeof stop === 'function') stop()
+          clearInterval(timer)
+        }
+      }, [observe, sessionId, jobId])
+
+      if (job === undefined) return null
+      const reading = parseJobProgress(observed?.text ?? '', job.progress, job.startedAt, Date.now())
+      const determinate = reading.fraction !== null
+      return jsxs('div', {
+        className: 'dsse-job-details',
+        'data-determinate': determinate ? 'true' : 'false',
+        children: [
+          jsx('code', { className: 'dsse-job-command', children: jobCommandPreview(job.label) }, 'command'),
+          determinate === false
+            ? (reading.tail === '' ? null : jsx('div', { className: 'dsse-job-tail', children: reading.tail }, 'tail'))
+            : jsxs('div', {
+                className: 'dsse-job-bar',
+                children: [
+                  jsx('div', {
+                    className: 'dsse-job-bar-fill',
+                    style: { width: `${Math.round(Math.max(0, Math.min(1, reading.fraction)) * 100)}%` },
+                  }, 'fill'),
+                ],
+              }, 'bar'),
+          determinate === false
+            ? null
+            : jsxs('div', {
+                className: 'dsse-job-meta',
+                children: [
+                  reading.label === '' ? null : jsx('span', { children: reading.label }, 'label'),
+                  jsx('span', { children: reading.detail }, 'detail'),
+                  reading.etaMs === null ? null : jsx('span', { children: `~${Math.max(1, Math.round(reading.etaMs / 1000))}s` }, 'eta'),
+                ],
+              }, 'meta'),
+        ],
+      })
+    }
+
+    /** The settings dialog: preferences only, with the column geometry long gone. */
+    function SettingsDialog(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const onClose = typeof props?.onClose === 'function' ? props.onClose : () => {}
+      const [config, setConfig] = React.useState(() => readPanelConfig())
+      const [models, setModels] = React.useState([])
+      const [error, setError] = React.useState('')
+      const [tab, setTab] = React.useState('appearance')
+      const [saveStatus, setSaveStatus] = React.useState({ text: '', tone: 'ok', show: false })
+      const [shakeKey, setShakeKey] = React.useState('')
+      const [resetConfirm, setResetConfirm] = React.useState(false)
+      const statusTimer = React.useRef(null)
+      const shakeTimer = React.useRef(null)
+      const resetTimer = React.useRef(null)
+
+      React.useEffect(() => () => {
+        if (statusTimer.current !== null) clearTimeout(statusTimer.current)
+        if (shakeTimer.current !== null) clearTimeout(shakeTimer.current)
+        if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+      }, [])
+
+      React.useEffect(() => {
+        let live = true
+        void refreshConfigAndModels()
+          .then((answer) => {
+            if (live === false) return
+            if (answer.config !== null && typeof answer.config === 'object') setConfig(answer.config)
+            setModels(answer.providers)
+          })
+          .catch(() => {
+            // The dialog still works; only the model picker stays empty.
+          })
+        return () => { live = false }
+      }, [])
+
+      const flashStatus = (text, tone = 'ok') => {
+        setSaveStatus({ text, tone, show: true })
+        if (statusTimer.current !== null) clearTimeout(statusTimer.current)
+        statusTimer.current = setTimeout(() => {
+          statusTimer.current = null
+          setSaveStatus((current) => ({ ...current, show: false }))
+        }, 1400)
+      }
+
+      const shakeSetting = (rowKey) => {
+        if (rowKey === '') return
+        setShakeKey(rowKey)
+        if (shakeTimer.current !== null) clearTimeout(shakeTimer.current)
+        shakeTimer.current = setTimeout(() => {
+          shakeTimer.current = null
+          setShakeKey('')
+        }, 250)
+      }
+
+      const save = async (patch, rowKey = '', label = '已保存') => {
+        const prior = config
+        setConfig({ ...(config ?? {}), ...patch })
+        try {
+          const next = await savePanelConfig(patch)
+          setConfig(next)
+          setError('')
+          flashStatus(label, label === '已应用' ? 'muted' : 'ok')
+          return true
+        } catch (failure) {
+          setConfig(prior)
+          setError(String(failure?.message ?? failure))
+          flashStatus('保存失败', 'error')
+          shakeSetting(rowKey)
+          return false
+        }
+      }
+
+      const resetAll = () => {
+        if (resetConfirm !== true) {
+          setResetConfirm(true)
+          if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+          resetTimer.current = setTimeout(() => {
+            resetTimer.current = null
+            setResetConfirm(false)
+          }, 2500)
+          return
+        }
+        if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+        resetTimer.current = null
+        setResetConfirm(false)
+        void save({
+          topCard: 'recap',
+          panelSummary: true,
+          summaryProvider: '',
+          summaryModel: '',
+          panelSuggestions: true,
+          suggestionCount: 3,
+          showSpeedBadge: true,
+          suggestSurface: 'both',
+          reducedMotion: false,
+          agentShortcuts: true,
+        }, '', '已恢复默认')
+      }
+
+      const settingRow = (key, label, control, options = {}) => jsxs('div', {
+        className: 'dsse-srow',
+        'data-disabled': options.disabled === true ? 'true' : 'false',
+        'data-shake': shakeKey === key ? 'true' : 'false',
+        children: [
+          jsxs('div', {
+            className: 'dsse-row-text',
+            children: [
+              jsx('span', { className: 'dsse-label', children: label }),
+              options.sub === undefined ? null : jsx('span', { className: 'dsse-sub', children: options.sub }),
+            ],
+          }),
+          control,
+        ],
+      }, key)
+
+      const topCardOption = (value, label) => jsxs('button', {
+        className: 'dsse-vcard',
+        type: 'button',
+        'aria-pressed': config?.topCard === value ? 'true' : 'false',
+        disabled: config === undefined,
+        onClick: () => {
+          if (config?.topCard !== value) void save({ topCard: value }, 'topCard', '已保存')
+        },
+        children: [
+          jsx('div', {
+            className: 'dsse-wire',
+            children: value === 'recap'
+              ? [
+                  jsx('div', { className: 'dsse-wire-bar dsse-wire-lead', style: { width: '38%' } }, 'a'),
+                  jsx('div', { className: 'dsse-wire-bar', style: { width: '88%' } }, 'b'),
+                  jsx('div', { className: 'dsse-wire-bar', style: { width: '66%' } }, 'c'),
+                ]
+              : value === 'git'
+                ? [
+                    jsx('div', { className: 'dsse-wire-bar dsse-wire-lead', style: { width: '62%' } }, 'a'),
+                    jsx('div', { className: 'dsse-wire-bar', style: { width: '44%' } }, 'b'),
+                    jsx('div', { className: 'dsse-wire-bar', style: { width: '82%' } }, 'c'),
+                  ]
+                : jsx('div', {
+                    className: 'dsse-wire-tiles',
+                    children: [0, 1, 2, 3].map((tile) => jsx('span', { className: 'dsse-wire-tile' }, `t${tile}`)),
+                  }),
+          }),
+          jsxs('div', {
+            className: 'dsse-vcard-name',
+            children: [
+              jsx('span', { children: label }),
+              jsx('span', { className: 'dsse-vcard-dot', 'aria-hidden': 'true' }),
+            ],
+          }),
+        ],
+      }, value)
+
+      const modelGroups = React.useMemo(() => {
+        const groups = [{ name: '默认', options: [{ value: '', label: '跟随当前会话' }] }]
+        for (const provider of models) {
+          const id = String(provider?.provider ?? provider?.id ?? '')
+          const modelList = Array.isArray(provider?.models) ? provider.models : []
+          if (id === '') continue
+          const options = []
+          for (const model of modelList) {
+            const modelId = String(model?.id ?? model?.model ?? '')
+            if (modelId === '') continue
+            options.push({ value: `${id}\u0000${modelId}`, label: String(model?.name ?? modelId) })
+          }
+          if (options.length > 0) groups.push({ name: id, options })
+        }
+        return groups
+      }, [models])
+
+      const selectedModel =
+        typeof config?.panelSummaryProvider === 'string' && config.panelSummaryProvider.length > 0
+          ? `${config.panelSummaryProvider}\u0000${String(config.panelSummaryModel ?? '')}`
+          : ''
+
+      const summaryPaused = config !== undefined && topCardOf(config?.topCard) !== 'recap'
+      const summaryPauseLabel = topCardOf(config?.topCard) === 'git' ? '已随 Git 卡暂停' : '已随快捷卡暂停'
+      const tabIndex = tab === 'ai' ? 1 : tab === 'shortcuts' ? 2 : 0
+      const tabs = [
+        { id: 'appearance', label: '外观' },
+        { id: 'ai', label: '智能辅助' },
+        { id: 'shortcuts', label: '快捷操作' },
+      ]
+      const settingsKeys = (event) => {
+        const tag = String(event?.target?.tagName ?? '').toUpperCase()
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+        if (event.key === '1') setTab('appearance')
+        if (event.key === '2') setTab('ai')
+        if (event.key === '3') setTab('shortcuts')
+      }
+
+      return jsx(Modal, {
+        id: 'dsse-settings-dialog',
+        className: 'dsse-settings-dialog',
+        title: '面板设置',
+        onClose,
+        onKeyDown: settingsKeys,
+        renderHeader: ({ requestClose }) => jsxs('header', {
+          className: 'dsse-dialog-head dsse-settings-head',
+          children: [
+            jsx('h2', { className: 'dsse-dialog-title', id: 'dsse-settings-dialog-title', children: '面板设置' }),
+            jsxs('div', {
+              className: 'dsse-head-right',
+              children: [
+                jsx('span', {
+                  className: 'dsse-status',
+                  'data-show': saveStatus.show === true ? 'true' : 'false',
+                  'data-tone': saveStatus.tone,
+                  role: 'status',
+                  'aria-live': 'polite',
+                  children: saveStatus.text,
+                }),
+                jsx('button', {
+                  className: 'dsse-icon-btn',
+                  type: 'button',
+                  'aria-label': '关闭',
+                  title: '关闭',
+                  onClick: requestClose,
+                  children: jsx(Icon, { name: 'close' }),
+                }),
+              ],
+            }),
+          ],
+        }),
+        children: jsxs('div', {
+          className: 'dsse-settings-shell',
+          children: [
+            error === '' ? null : jsx('p', { className: 'dsse-err', role: 'alert', children: error }),
+            jsxs('div', {
+              className: 'dsse-settings-grid',
+              children: [
+                jsx('nav', {
+                  className: 'dsse-nav',
+                  'aria-label': '设置分类',
+                  children: jsxs('div', {
+                    className: 'dsse-nav-list',
+                    role: 'tablist',
+                    children: [
+                      jsx('span', { className: 'dsse-nav-pill', 'data-index': String(tabIndex), 'aria-hidden': 'true' }),
+                      ...tabs.map((entry) => jsx('button', {
+                        className: 'dsse-nav-btn',
+                        type: 'button',
+                        role: 'tab',
+                        'data-tab': entry.id,
+                        'aria-selected': tab === entry.id ? 'true' : 'false',
+                        onClick: () => setTab(entry.id),
+                        children: entry.label,
+                      }, entry.id)),
+                    ],
+                  }),
+                }),
+                jsxs('main', {
+                  className: 'dsse-pane',
+                  children: [
+                    jsxs('section', {
+                      className: 'dsse-tabpanel',
+                      'data-tab': 'appearance',
+                      hidden: tab !== 'appearance',
+                      children: [
+                        jsx('h3', { className: 'dsse-sec-title', children: '工作台主视图' }),
+                        jsxs('div', {
+                          className: 'dsse-card-grid dsse-card-grid-3',
+                          children: [
+                            topCardOption('recap', '上一轮总结'),
+                            topCardOption('quick', '快捷操作'),
+                            topCardOption('git', 'Git 概览'),
+                          ],
+                        }),
+                        settingRow('speed', '实时速率胶囊', jsx(SettingsSwitch, {
+                          name: 'showSpeedBadge',
+                          label: '实时速率胶囊',
+                          checked: config?.showSpeedBadge !== false,
+                          disabled: config === undefined,
+                          onChange: (checked) => { void save({ showSpeedBadge: checked }, 'speed', '已保存') },
+                        })),
+                        settingRow('motion', '精简动效', jsx(SettingsSwitch, {
+                          name: 'reducedMotion',
+                          label: '精简动效',
+                          checked: config?.reducedMotion === true,
+                          disabled: config === undefined,
+                          onChange: (checked) => { void save({ reducedMotion: checked }, 'motion', '已保存') },
+                        })),
+                      ],
+                    }),
+                    jsxs('section', {
+                      className: 'dsse-tabpanel',
+                      'data-tab': 'ai',
+                      hidden: tab !== 'ai',
+                      children: [
+                        settingRow('summary', '每轮自动总结', jsx(SettingsSwitch, {
+                          name: 'panelSummary',
+                          label: '每轮自动总结',
+                          checked: summaryPaused === true ? false : config?.panelSummary === true,
+                          disabled: config === undefined || summaryPaused === true,
+                          onChange: (checked) => { void save({ panelSummary: checked }, 'summary', '已应用') },
+                        }), { disabled: summaryPaused === true }),
+                        jsx('div', {
+                          className: 'dsse-fold',
+                          'data-open': summaryPaused === true ? 'true' : 'false',
+                          inert: summaryPaused === true ? undefined : '',
+                          'aria-hidden': summaryPaused === true ? 'false' : 'true',
+                          children: jsx('div', {
+                            className: 'dsse-fold-inner',
+                            children: jsxs('div', {
+                              className: 'dsse-inline-action',
+                              children: [
+                                jsx('span', { children: summaryPauseLabel }),
+                                jsx('button', {
+                                  className: 'dsse-text-link',
+                                  type: 'button',
+                                  onClick: () => { void save({ topCard: 'recap', panelSummary: true }, 'summary', '已保存') },
+                                  children: '切回总结',
+                                }),
+                              ],
+                            }),
+                          }),
+                        }),
+                        settingRow('suggest', '下一轮建议', jsx(SettingsSwitch, {
+                          name: 'panelSuggestions',
+                          label: '下一轮建议',
+                          checked: config?.panelSuggestions !== false,
+                          disabled: config === undefined,
+                          onChange: (checked) => { void save({ panelSuggestions: checked }, 'suggest', '已应用') },
+                        })),
+                        jsx('div', {
+                          className: 'dsse-fold',
+                          'data-open': config?.panelSuggestions === false ? 'false' : 'true',
+                          inert: config?.panelSuggestions === false ? '' : undefined,
+                          'aria-hidden': config?.panelSuggestions === false ? 'true' : 'false',
+                          children: jsx('div', {
+                            className: 'dsse-fold-inner',
+                            children: jsxs('div', {
+                              className: 'dsse-sublist',
+                              children: [
+                                settingRow('count', '建议条数', jsx(SettingsSeg, {
+                                  value: config?.suggestionCount === 2 ? 2 : 3,
+                                  disabled: config === undefined,
+                                  ariaLabel: '建议条数',
+                                  options: [
+                                    { value: 2, label: '2 条' },
+                                    { value: 3, label: '3 条' },
+                                  ],
+                                  onChange: (value) => { void save({ suggestionCount: value }, 'count', '已应用') },
+                                })),
+                                settingRow('surface', '展示方式', jsx(SettingsSeg, {
+                                  value: config?.suggestSurface === 'chips' || config?.suggestSurface === 'ghost' ? config.suggestSurface : 'both',
+                                  disabled: config === undefined,
+                                  ariaLabel: '展示方式',
+                                  options: [
+                                    { value: 'both', label: '全部' },
+                                    { value: 'chips', label: '芯片' },
+                                    { value: 'ghost', label: '幽灵' },
+                                  ],
+                                  onChange: (value) => { void save({ suggestSurface: value }, 'surface', '已保存') },
+                                })),
+                              ],
+                            }),
+                          }),
+                        }),
+                        settingRow('model', '辅助模型', jsx(ModelCombobox, {
+                          value: selectedModel,
+                          groups: modelGroups,
+                          disabled: config === undefined,
+                          onChange: (raw) => {
+                            if (raw === '') {
+                              void save({ summaryProvider: '', summaryModel: '' }, 'model', '已应用')
+                              return
+                            }
+                            const [provider, model] = raw.split('\u0000')
+                            void save({ summaryProvider: provider, summaryModel: model }, 'model', '已应用')
+                          },
+                        }), { sub: '摘要与建议共用 · 默认沿用当前会话路由' }),
+                      ],
+                    }),
+                    jsxs('section', {
+                      className: 'dsse-tabpanel',
+                      'data-tab': 'shortcuts',
+                      hidden: tab !== 'shortcuts',
+                      children: [
+                        settingRow('agent', '允许模型推荐快捷方式', jsx(SettingsSwitch, {
+                          name: 'agentShortcuts',
+                          label: '允许模型推荐快捷方式',
+                          checked: config?.agentShortcuts !== false,
+                          disabled: config === undefined,
+                          onChange: (checked) => { void save({ agentShortcuts: checked }, 'agent', '已应用') },
+                        }), { sub: '写入会话建议带 · 工具注册需重启' }),
+                        jsx('p', {
+                          className: 'dsse-hint',
+                          children: '技能检测相关设置位于 @revxz/dsh-skill-evolve',
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+              ],
+            }),
+            jsxs('footer', {
+              className: 'dsse-settings-foot',
+              children: [
+                jsx('span', { className: 'dsse-settings-note', children: '部分设置重启后恢复' }),
+                jsxs('div', {
+                  className: 'dsse-foot-btns',
+                  children: [
+                    jsx('button', {
+                      className: 'dsse-btn dsse-btn-ghost',
+                      type: 'button',
+                      'data-confirm': resetConfirm === true ? 'true' : 'false',
+                      onClick: resetAll,
+                      children: resetConfirm === true ? '确认恢复？' : '恢复默认',
+                    }),
+                    jsx('button', {
+                      className: 'dsse-btn dsse-btn-primary',
+                      type: 'button',
+                      onClick: onClose,
+                      children: '完成',
+                    }),
+                  ],
+                }),
+              ],
+            }),
+          ],
+        }),
+      })
+    }
+
+    /** The modal layer: nothing at all until something opens a modal. */
+    function ModalsLayer() {
+      const open = useModalState()
+      React.useEffect(() => { ensureStyle() }, [])
+      if (open === null) return null
+      const sessionId = open.sessionId
+      const modal = open.modal
+      const kind = typeof modal === 'string' ? modal : modal?.kind
+      if (kind === 'queue') {
+        return jsx(Checklist, { sessionId, open: true, onClose: closeModal })
+      }
+      if (kind === 'settings') {
+        return jsx(SettingsDialog, { sessionId, onClose: closeModal })
+      }
+      if (kind === 'archive') {
+        return jsx(ArchiveDialog, { key: 'archive', sessionId, onClose: closeModal, onChanged: () => {} })
+      }
+      if (kind === 'quick-edit') {
+        const item = typeof modal === 'string' ? undefined : modal?.item
+        return jsx(QuickDialog, {
+          key: item?.id ?? 'new',
+          item: item?.id === undefined ? undefined : item,
+          onClose: closeModal,
+          onSave: async (input) => {
+            if (sessionId === '') return { ok: false, reason: '没有会话' }
+            try {
+              const answer = await call(`/quick-actions?agent=${encodeURIComponent(sessionId)}`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(input),
+              })
+              SESSION_STORES.get(sessionId)?.refresh?.(true)
+              return answer ?? { ok: true }
+            } catch (failure) {
+              return { ok: false, reason: String(failure?.message ?? failure) }
+            }
+          },
+        })
+      }
+      if (kind === 'skill') {
+        const rect = typeof modal === 'string' ? undefined : modal?.anchorRect
+        const anchor = {
+          getBoundingClientRect: () => rect ?? { left: 360, top: 12, right: 360, bottom: 12, width: 0, height: 0 },
+          focus: () => {},
+        }
+        return jsx(SkillPopover, {
+          key: `skill:${modal?.skill ?? ''}`,
+          name: typeof modal === 'string' ? '' : String(modal?.skill ?? ''),
+          sessionId,
+          anchor,
+          onClose: closeModal,
+          onChanged: () => {},
+        })
+      }
+      return null
+    }
+
+    /** The host's session status table, published by `apply` for the Git card's review tracking. */
+    let sessionStatus = undefined
 
     const inject = ["slots"]
 
     /**
-     * Register both seats.
+     * Register the native DSH `0.3.0+` seats.
+     *
+     * Nothing here positions anything: every entry is a first-class member of a
+     * host slot, and the host lays them out, folds them and reorders them.
      *
      * @param {any} ctx - the client plugin context.
      */
     function apply(ctx) {
-      // `utilities`, not `actions`.
-      //
-      // `actions` ends before the header's flexible middle, so a switch
-      // registered there lands among the conversation's own controls and reads
-      // as one of them. `utilities` is the right-aligned run whose slot contract
-      // calls it "session utilities in ascending order"; after it comes the
-      // corner seat the sidebar-right package took for its expand button, and
-      // after that the native window buttons. Registering here with a high order
-      // puts the switch at the right edge of the document, one seat short of the
-      // window controls — as close to them as a renderer-side plugin can get,
-      // because those three buttons are drawn by Electron's titleBarOverlay and
-      // are not elements in the DOM at all.
+      // The official Environment section repeats what the Git top bar already
+      // says. Shadowing its three local rows at a lower priority leaves the
+      // remote rows alone, and the host's own CSS hides the section once no row
+      // renders.
+      ctx.effect(
+        () =>
+          ctx.slots.inject("conversation.session.panel.environment.row", () => {
+            const offs = SLOT_MANIFEST.environmentRows.map((id) =>
+              ctx.slots.register(
+                {
+                  name: "conversation.session.panel.environment.row",
+                  id,
+                  priority: SLOT_MANIFEST.environmentRowPriority,
+                  registrant: NS,
+                },
+                EmptyRow,
+              ),
+            )
+            return () => {
+              for (const off of offs) off()
+            }
+          }),
+        "ui-evolve: environment row shadows",
+      )
+
+      // The candidate capsule, right of the host's own island toggle.
       ctx.effect(
         () =>
           ctx.slots.inject("conversation.session.header.utilities", () =>
             ctx.slots.register(
               {
                 name: "conversation.session.header.utilities",
-                id: TOGGLE_ID,
-                order: 40,
+                id: SLOT_MANIFEST.headerQueue.id,
+                order: SLOT_MANIFEST.headerQueue.order,
                 registrant: NS,
-                inject: (sessionId) => ({ sessionId }),
               },
-              Toggle,
+              QueueCapsule,
             ),
           ),
-        "skill-evolve: panel toggle",
+        "ui-evolve: candidate capsule",
+      )
+
+      const sectionComponents = {
+        "ui-evolve.workbench": WorkbenchSection,
+        "ui-evolve.files": FilesSection,
+        "ui-evolve.skills": SkillsSection,
+      }
+      const actionComponents = {
+        "ui-evolve.workbench": WorkbenchActions,
+        "ui-evolve.files": FilesActions,
+        "ui-evolve.skills": SkillsActions,
+      }
+
+      ctx.effect(
+        () =>
+          ctx.slots.inject("conversation.session.panel.section", () => {
+            const offs = SLOT_MANIFEST.sections.map((section) =>
+              ctx.slots.register(
+                {
+                  name: "conversation.session.panel.section",
+                  id: section.id,
+                  order: section.order,
+                  label: () => section.label,
+                  registrant: NS,
+                },
+                sectionComponents[section.id],
+              ),
+            )
+            return () => {
+              for (const off of offs) off()
+            }
+          }),
+        "ui-evolve: panel sections",
       )
 
       ctx.effect(
         () =>
-          ctx.slots.inject("shell.overlay", () =>
-            ctx.slots.register(
-              {
-                name: "shell.overlay",
-                id: PANEL_ID,
-                order: 60,
-                registrant: NS,
-                inject: () => ({}),
-              },
-              Overlay,
-            ),
-          ),
-        "skill-evolve: card overlay",
+          ctx.slots.inject("conversation.session.panel.section.actions", () => {
+            const offs = SLOT_MANIFEST.sections.map((section) =>
+              ctx.slots.register(
+                {
+                  name: "conversation.session.panel.section.actions",
+                  key: section.id,
+                  registrant: NS,
+                },
+                actionComponents[section.id],
+              ),
+            )
+            return () => {
+              for (const off of offs) off()
+            }
+          }),
+        "ui-evolve: panel section actions",
       )
 
-      // The tail of a finished turn, not the strip above the composer. That
-      // strip already carries the host's todo panel (order 0) and queue panel
-      // (order 20), and a third row in it reads as a toolbar for the composer —
-      // the opposite of what these are, which is the end of the answer above
-      // them. `conversation.chat.turnTail` is where the host draws its own
-      // delivered-files card and where Qoder draws its next-step list.
+      // The official subagent row's hover card, enriched while it is hovered.
+      ctx.effect(
+        () =>
+          ctx.slots.inject("conversation.session.panel.activity.item.details", () =>
+            ctx.slots.register(
+              {
+                name: "conversation.session.panel.activity.item.details",
+                key: "subagents",
+                registrant: NS,
+              },
+              SubagentDetails,
+            ),
+          ),
+        "ui-evolve: subagent hover details",
+      )
+
+      // The official job hover card is shadowed at a lower priority: the command
+      // preview stays, and a determinate bar is drawn under it when there is one.
+      ctx.inject(["jobs"], (child) => {
+        const jobs = child.jobs
+        if (jobs === undefined || jobs === null || typeof jobs.observe !== "function") return
+        child.effect(
+          () =>
+            ctx.slots.inject("conversation.session.panel.activity.item.details", () =>
+              ctx.slots.register(
+                {
+                  name: "conversation.session.panel.activity.item.details",
+                  key: "background-jobs",
+                  priority: -10,
+                  registrant: NS,
+                  inject: () => ({
+                    hooks: { jobs: jobs.state },
+                    observe: (sessionId, id) => jobs.observe(sessionId, id),
+                  }),
+                },
+                JobDetails,
+              ),
+            ),
+          "ui-evolve: job hover details",
+        )
+      })
+
+      // The host's session-status table, for the Git card's review tracking.
+      // Both the parent service and the child are declared: reading
+      // `child.uiSession` without declaring it is refused by Cordis, and a throw
+      // here would skip every registration below this line.
+      ctx.inject(["uiSession", "uiSession.sessionStatus"], (child) => {
+        const status = child.uiSession?.sessionStatus
+        if (status === undefined || status === null || typeof status.getSnapshot !== "function") return
+        sessionStatus = status
+        child.effect(
+          () => () => {
+            if (sessionStatus === status) sessionStatus = undefined
+          },
+          "ui-evolve: session status",
+        )
+      })
+
+      // Next-step chips at the tail of a finished turn.
       ctx.effect(
         () =>
           ctx.slots.inject("conversation.chat.turnTail", () =>
             ctx.slots.register(
               {
                 name: "conversation.chat.turnTail",
-                id: SUGGEST_ID,
-                order: 30,
+                id: SLOT_MANIFEST.turnTail.id,
+                order: SLOT_MANIFEST.turnTail.order,
                 registrant: NS,
                 inject: (sessionId) => ({ sessionId }),
               },
               SuggestChips,
             ),
           ),
-        "skill-evolve: next-step chips",
+        "ui-evolve: next-step chips",
       )
 
-      // The ghost line inside an empty composer. `conversation.input.overlay` is
-      // a zero-height anchor at the card's top edge (`position:absolute;
-      // inset:0 0 auto`), so a node absolutely positioned inside it floats over
-      // the editor's first line — which is exactly where a completion belongs,
-      // and the only place it can be drawn without touching the editor.
+      // The ghost line inside an empty composer.
       ctx.effect(
         () =>
           ctx.slots.inject("conversation.input.overlay", () =>
             ctx.slots.register(
               {
                 name: "conversation.input.overlay",
-                id: GHOST_ID,
-                order: 10,
+                id: SLOT_MANIFEST.inputOverlay.id,
+                order: SLOT_MANIFEST.inputOverlay.order,
                 registrant: NS,
                 inject: (sessionId) => ({ sessionId }),
               },
               SuggestGhost,
             ),
           ),
-        "skill-evolve: composer ghost",
+        "ui-evolve: composer ghost",
+      )
+
+      // The modal layer. It renders nothing at all until a modal is open.
+      ctx.effect(
+        () =>
+          ctx.slots.inject("shell.overlay", () =>
+            ctx.slots.register(
+              {
+                name: "shell.overlay",
+                id: SLOT_MANIFEST.modals.id,
+                order: SLOT_MANIFEST.modals.order,
+                registrant: NS,
+              },
+              ModalsLayer,
+            ),
+          ),
+        "ui-evolve: modal layer",
       )
 
       ctx.effect(
         () => () => {
-          bridge.open = false
+          for (const store of Array.from(SESSION_STORES.values())) store.stop()
+          SESSION_STORES.clear()
+          modalStore.value = null
+          modalStore.listeners.clear()
+          proposeNoteStore.value = null
+          proposeNoteStore.listeners.clear()
           bridge.listeners.clear()
           openResource = undefined
-          openSession = undefined
-          killJob = undefined
-          // The tab registry is a capability probe, not a channel, but it holds a
-          // closure over the host's registry: leaving it behind after the plugin is
-          // gone means a later render can ask a disposed registry a question. The
-          // child effect clears it too; this is the teardown that has to be correct
-          // when the two run in either order.
           hasSidebarTab = undefined
-          // The offer is per session and per turn, and the plugin is leaving: an
-          // in-flight request is aborted rather than left to land in a store
-          // nobody subscribes to any more.
+          openBrowserTab = undefined
+          sessionStatus = undefined
           resetSuggest("")
           suggest.listeners.clear()
-          // The observer watches the host's own composer, so leaving it running
-          // after the plugin is unloaded keeps a callback alive that notifies
-          // listeners nobody subscribes to any more.
           if (runningWatch !== null) {
             runningWatch.disconnect()
             runningWatch = null
           }
-          // Same reason as the observer: the page outlives the plugin.
           if (visibilityWatch !== null) {
             visibilityWatch()
             visibilityWatch = null
           }
           stopHostTypography()
-          // The reservation is a modification of the host's own scroll container.
-          // Leaving it behind keeps the conversation narrowed after the plugin is
-          // gone — a width nobody is drawing into and nothing will give back.
-          applyMonitorReserve(0)
-          forceTurnRail(false)
           if (typeof document !== "undefined") {
             document.getElementById(`${NS}:style`)?.remove()
           }
         },
-        "skill-evolve: panel teardown",
+        "ui-evolve: panel teardown",
       )
 
-      // Optional on purpose. `sidebarRight` is absent on a Host that ships no
-      // sidebar, and putting it in `inject` would make that Host refuse this
-      // plugin entirely — a panel that loses one affordance must still load.
+      // Optional on purpose: a host without a right sidebar still draws the panel.
       ctx.inject(["sidebarRight"], (child) => {
         const sidebar = child.sidebarRight
         if (sidebar === undefined || typeof sidebar.openResource !== "function") return
@@ -13898,20 +10750,12 @@ function openQuickUrl(value) {
         openResource = mine
         child.effect(
           () => () => {
-            // Only the injection that installed this one may remove it. A host that
-            // rebuilds the slot (a reload, a session switch) runs the old teardown
-            // after the new effect, and an unconditional clear would then wipe the
-            // replacement and leave previewing dead until the plugin reloads.
             if (openResource === mine) openResource = undefined
           },
-          "skill-evolve: sidebar preview",
+          "ui-evolve: sidebar preview",
         )
       })
 
-      // The tab registry, asked for separately from the sidebar itself. A host
-      // can preview a file and register no tabs (or the reverse), and the two
-      // answers change different things: the preview decides whether a row is
-      // clickable at all, the registry decides which view it opens.
       ctx.inject(["sidebarRightTabs"], (child) => {
         const registry = child.sidebarRightTabs
         if (registry === undefined || registry === null || typeof registry.get !== "function") return
@@ -13919,26 +10763,18 @@ function openQuickUrl(value) {
           try {
             return registry.get(kind) !== undefined
           } catch {
-            // A registry that throws is not a reason to open a view that may not
-            // exist; the caller's own fallback handles the refusal.
             return false
           }
         }
         hasSidebarTab = mine
         child.effect(
           () => () => {
-            // Same guard as the preview channel: only the injection that installed
-            // this function may remove it.
             if (hasSidebarTab === mine) hasSidebarTab = undefined
           },
-          "skill-evolve: sidebar tab registry",
+          "ui-evolve: sidebar tab registry",
         )
       })
 
-      // The browser tab, for `web` shortcuts. A separate injection because the two
-      // capabilities are independent: a host can preview a file and have no browser,
-      // and a shortcut that refuses to open because previewing is missing would be
-      // wrong twice over.
       ctx.inject(["sidebarRight"], (child) => {
         const sidebar = child.sidebarRight
         if (sidebar === undefined || typeof sidebar.openTab !== "function") return
@@ -13946,61 +10782,22 @@ function openQuickUrl(value) {
         openBrowserTab = mine
         child.effect(
           () => () => {
-            // See the preview injection above for why this is guarded.
             if (openBrowserTab === mine) openBrowserTab = undefined
           },
-          "skill-evolve: browser tab",
+          "ui-evolve: browser tab",
         )
       })
 
-      // The subagent conversation switch. Optional for the same reason as the
-      // sidebar: a host without the workspace service still draws the card,
-      // and a row click falls back to the sidebar URI.
-      ctx.inject(["uiWorkspace"], (child) => {
-        const workspace = child.uiWorkspace
-        if (workspace === undefined || workspace === null || typeof workspace.openSession !== "function") return
-        const mine = (address) => workspace.openSession(address)
-        openSession = mine
-        child.effect(
-          () => () => {
-            // Only the injection that installed this one may remove it; see the
-            // preview injection above.
-            if (openSession === mine) openSession = undefined
-          },
-          "skill-evolve: activity open session",
-        )
-      })
-
-      // Stopping a background job from the card. The same ownership check runs
-      // on the server fallback, so this is an optimisation, not a second policy.
-      ctx.inject(["jobs"], (child) => {
-        const jobs = child.jobs
-        if (jobs === undefined || jobs === null || typeof jobs.kill !== "function") return
-        // Browser-side signature: `kill(sessionId, id)`. The server-side
-        // registry takes `(id, caller)`; these are two different services.
-        const mine = (sessionId, jobId) => jobs.kill(sessionId, jobId)
-        killJob = mine
-        child.effect(
-          () => () => {
-            if (killJob === mine) killJob = undefined
-          },
-          "skill-evolve: activity kill",
-        )
-      })
     }
 
     module.exports.apply = apply
     module.exports.inject = inject
-    // The layout table and the functions that derive a card's weights from it,
-    // so a test can assert the whole model without rendering a tree.
-    module.exports.panelLayout = {
-      CORE_CARDS,
-      activityDensity,
-      filesDensity,
-      skillsDensity,
-      cardWeights,
-      cardStyle,
-    }
+    // Pure helpers and the slot manifest, so a unit test can assert them without a host.
+    module.exports.SLOT_MANIFEST = SLOT_MANIFEST
+    module.exports.parseJobProgress = parseJobProgress
+    module.exports.jobCommandPreview = jobCommandPreview
+    module.exports.fileBucket = fileBucket
+    module.exports.FILE_MARKS = FILE_MARKS
     return module.exports
   },
 })

@@ -1,8 +1,8 @@
 /**
  * `@revxz/dsh-ui-evolve` — the session panel.
  *
- * What this package is: three cards in the gutter beside the conversation, a
- * dialog that reviews pending skill candidates, and the settings that control
+ * What this package is: the cards in the session panel beside the conversation,
+ * a dialog that reviews pending skill candidates, and the settings that control
  * both. What it is **not**: a skill detector. It never writes a skill, never
  * decides that a procedure is worth codifying, and never touches the candidate
  * queue except through the service `@revxz/dsh-skill-evolve` publishes.
@@ -37,7 +37,7 @@ import { createReportTool } from './report-tool.js'
 import { createShortcutTool, shortcutHint, MAX_SAVES_PER_TURN, MAX_USER_SAVES_PER_TURN } from './quick-actions-tool.js'
 import { createQuickActions, SAFE_SESSION } from './quick-actions.js'
 import { createPanelPrefs, isTopCard, isSuggestSurface } from './panel-prefs.js'
-import { createActivityTracker } from './activity.js'
+import { createSubagentPreview } from './subagent-preview.js'
 import { TranscriptStore, wantsShortcut } from './transcript.js'
 import { Revisions } from './revision.js'
 import { Summariser } from './summarise.js'
@@ -219,9 +219,6 @@ export function apply(ctx, config, options) {
     if (overrides.showSpeedBadge === undefined && typeof saved.showSpeedBadge === 'boolean' && saved.showSpeedBadge !== (config?.showSpeedBadge !== false)) {
       overrides.showSpeedBadge = saved.showSpeedBadge
     }
-    if (overrides.showActivityCard === undefined && typeof saved.showActivityCard === 'boolean' && saved.showActivityCard !== (config?.showActivityCard !== false)) {
-      overrides.showActivityCard = saved.showActivityCard
-    }
     if (overrides.suggestSurface === undefined && isSuggestSurface(saved.suggestSurface) === true) {
       const hostSurface = isSuggestSurface(config?.suggestSurface) === true ? config.suggestSurface : 'both'
       if (saved.suggestSurface !== hostSurface) overrides.suggestSurface = saved.suggestSurface
@@ -328,53 +325,15 @@ export function apply(ctx, config, options) {
    * speed, it is a number with no meaning.
    */
   /**
-   * Subagents and background jobs, for the card beside the conversation.
+   * The prose tail for each subagent, for the native panel's hover preview.
    *
-   * In memory only, and deliberately outside every existing collection path:
-   * the tracker is fed the same host events the panel already receives, and its
-   * one additional reader (`/activity`) is asked only while the card is on
-   * screen. A restart has no running child to describe, which is why nothing is
-   * written down.
+   * In memory only and deliberately outside every collection path: it is fed
+   * the same host events the panel already receives, and its one reader
+   * (`/subagent-preview`) is asked only while a pointer is over an official
+   * subagent row. A restart has no running child to describe, which is why
+   * nothing is written down and no cold list is scanned from disk.
    */
-  const activity = createActivityTracker({
-    log,
-    // The host's run info carries identity but not a human title. This lookup
-    // is optional (the tracker falls back to the provider/id), and reading it
-    // lazily means a host without a session registry still gets a card.
-    getSession: (id) => service('sessions')?.get?.(id),
-    /**
-     * Lazy backfill from the session's own persisted log.
-     *
-     * The card's list is in memory, so a restart or a reopened session
-     * otherwise starts empty. `sessionPersistence` is a read-only service:
-     * one `open` + `read` per session lifetime, never a writer, and never
-     * touched by `/panel`. A host without the service leaves this undefined
-     * and the tracker simply never backfills.
-     */
-    readSessionEvents: async (sessionId, signal) => {
-      const persistence = service('sessionPersistence')
-      if (persistence === undefined || persistence === null || typeof persistence.open !== 'function') return null
-      let handle
-      try {
-        handle = await persistence.open(sessionId, 'read', signal === undefined ? {} : { signal })
-        const result = await handle.read(handle.inheritedEventCount ?? 0, undefined, signal === undefined ? {} : { signal })
-        return Array.isArray(result?.events) ? result.events : null
-      } catch (error) {
-        // A session that was never persisted is the normal "nothing to fold
-        // in" answer, not a failure worth a log line on every reopen.
-        if (error?.name === 'SessionPersistenceNotFoundError') return null
-        throw error
-      } finally {
-        if (handle !== undefined && handle !== null && typeof handle.close === 'function') {
-          try {
-            await handle.close()
-          } catch {
-            /* a read handle that cannot close still released its data */
-          }
-        }
-      }
-    }
-  })
+  const subagentPreview = createSubagentPreview({ log })
 
   const speeds = new SpeedMeter()
 
@@ -600,8 +559,8 @@ export function apply(ctx, config, options) {
     if (typeof agentId !== 'string' || agentId.length === 0) return
     const frame = payload?.frame
     // One map lookup for every frame in the process. Only a child session this
-    // tracker started has an entry, so the main conversation pays nothing.
-    activity.onAssistantStream(agentId, frame)
+    // module registered has an entry, so the main conversation pays nothing.
+    subagentPreview.onAssistantStream(agentId, frame)
     // A new attempt starts every time the provider is asked again: the first
     // step of a turn, a retry after a failure, the second step after a tool
     // result. Whatever the previous attempt streamed is not part of this one's
@@ -640,26 +599,24 @@ export function apply(ctx, config, options) {
     }
   }))
 
-  // ------------------------------------------------------------- activity --
+  // ----------------------------------------------------- subagent preview --
   //
-  // The card's two sources are independent: subagents arrive as lifecycle
-  // events, jobs as a registry subscription. Both are folded into one in-memory
-  // list by `activity.js`; this file only forwards.
-  //
-  // The stream handler above already forwards every assistant frame, because a
-  // child's prose is delivered on the same bus as the parent's. `session/event`
-  // is for the durable half — a tool call or a turn boundary — and the tracker
-  // drops it in one lookup when the session is not a child.
-  ctx.on('session/event', safe('activity', (session, event) => {
-    activity.onSessionEvent(session?.id, event)
+  // The official panel owns the subagent roster; this file only forwards the
+  // events that fill a child's prose tail. The stream handler above already
+  // forwards every assistant frame, because a child's prose is delivered on the
+  // same bus as the parent's. `session/event` is the durable half — a committed
+  // message for a child that never streamed locally — and the preview drops it
+  // in one lookup when the session is not a child.
+  ctx.on('session/event', safe('subagent-preview', (session, event) => {
+    subagentPreview.onSessionEvent(session?.id, event)
   }))
 
-  ctx.on('subagent/start', safe('activity-subagent-start', (info) => {
-    activity.onSubagentStart(info)
+  ctx.on('subagent/start', safe('subagent-preview-start', (info) => {
+    subagentPreview.onSubagentStart(info)
   }))
 
-  ctx.on('subagent/end', safe('activity-subagent-end', (info) => {
-    activity.onSubagentEnd(info)
+  ctx.on('subagent/end', safe('subagent-preview-end', (info) => {
+    subagentPreview.onSubagentEnd(info)
   }))
 
   ctx.on('session/event', safe('speed', (session, event) => {
@@ -931,10 +888,9 @@ export function apply(ctx, config, options) {
     // about the map, not about the number — a host that runs for a week and
     // opens a thousand sessions should not hold a thousand empty windows.
     speeds.forget(agentId)
-    // The activity list is keyed by the same id, holds child buffers and timers,
-    // and has waiters that would otherwise sit out their whole deadline for a
-    // session that no longer exists.
-    activity.forget(agentId)
+    // The prose preview is keyed by the same id and holds child buffers and
+    // grace timers that would otherwise outlive a session that no longer exists.
+    subagentPreview.forget(agentId)
     // The lookup guard is keyed by the same id: a session that is reopened later
     // in this process must be allowed to read its file again.
     hydratedSpeed.delete(agentId)
@@ -1455,7 +1411,6 @@ export function apply(ctx, config, options) {
           void panelPrefs.set('topCard', next.topCard)
         }
         if (typeof next?.showSpeedBadge === 'boolean') void panelPrefs.set('showSpeedBadge', next.showSpeedBadge)
-        if (typeof next?.showActivityCard === 'boolean') void panelPrefs.set('showActivityCard', next.showActivityCard)
         if (isSuggestSurface(next?.suggestSurface) === true) void panelPrefs.set('suggestSurface', next.suggestSurface)
         if (typeof next?.reducedMotion === 'boolean') void panelPrefs.set('reducedMotion', next.reducedMotion)
         const isReserved = liveConfig().topCard !== 'recap'
@@ -1484,34 +1439,13 @@ export function apply(ctx, config, options) {
       sessionState,
 
       /**
-       * The subagent/job list.
+       * The subagent prose preview.
        *
-       * The tracker itself, not a wrapper: the two activity routes need both
-       * its reads (`list`, `readStream`) and its wait (`waitAfter`), and the
-       * tracker exposes no writer that a route could reach — writes happen only
-       * from the host event handlers above.
+       * The tracker itself, not a wrapper: the `/subagent-preview` route needs
+       * only its `read`, and the tracker exposes no writer a route could reach —
+       * writes happen only from the host event handlers above.
        */
-      activity,
-
-      /**
-       * Stop one background job on the panel's behalf.
-       *
-       * `kill(jobId, caller)` checks ownership against the session that asks,
-       * so the route cannot stop another conversation's job. The service is
-       * looked up per call because a host may activate it after this plugin;
-       * `undefined` is the answer when there is nothing to ask, which the route
-       * reports as "this host has no job service" rather than as success.
-       */
-      killJob(agentId, jobId) {
-        const jobs = service('jobs')
-        if (jobs === undefined || jobs === null || typeof jobs.kill !== 'function') return undefined
-        try {
-          return jobs.kill(jobId, agentId)
-        } catch (error) {
-          log('panel: could not stop job:', error?.message ?? error)
-          return undefined
-        }
-      },
+      subagentPreview,
 
       /**
        * The live speed reading for one session.
@@ -1953,19 +1887,6 @@ export function apply(ctx, config, options) {
     )
   })
 
-  // Background jobs are an optional service: a host without `jobs` still runs
-  // subagents, and a card that lost one of its two kinds must still load. The
-  // subscription lives on the child context so it is released with the service.
-  ctx.inject(['jobs'], (jobCtx) => {
-    const jobs = jobCtx.jobs
-    if (jobs === undefined || jobs === null || typeof jobs.events?.subscribe !== 'function') return
-    const detach = activity.attachJobs(jobs)
-    jobCtx.effect(
-      () => () => { detach() },
-      'ui-evolve: activity jobs'
-    )
-  })
-
   // The skill half announces its own writes (queue appends, approvals,
   // feedback, rank changes, rollbacks). None of those touch a session event,
   // so without this subscription a second tab would keep the old badge until
@@ -1989,12 +1910,12 @@ export function apply(ctx, config, options) {
     )
   })
 
-  // One teardown for every timer and waiter the tracker owns. The plugin's
-  // dispose must not leave a long poll holding a response the route no longer
-  // serves.
+  // One teardown for every grace timer the preview owns. The plugin's dispose
+  // must not leave a finished child's eviction timer armed for a panel that no
+  // longer draws it.
   ctx.effect(
-    () => () => { activity.dispose() },
-    'ui-evolve: activity tracker'
+    () => () => { subagentPreview.dispose() },
+    'ui-evolve: subagent preview'
   )
 
   // The workspace reader has no timer of its own, so there is nothing to stop

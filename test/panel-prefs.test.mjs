@@ -47,7 +47,7 @@ function sandbox() {
 check('the file has a version', Number.isInteger(PANEL_PREFS_VERSION) && PANEL_PREFS_VERSION >= 1, String(PANEL_PREFS_VERSION))
 check(
   'and holds exactly the keys the panel owns alone',
-  JSON.stringify(PREFERRED_KEYS) === '["topCard","showSpeedBadge","showActivityCard","suggestSurface","reducedMotion"]',
+  JSON.stringify(PREFERRED_KEYS) === '["topCard","showSpeedBadge","suggestSurface","reducedMotion"]',
   JSON.stringify(PREFERRED_KEYS),
 )
 // The set has to match what the panel would draw. A card added to the stylesheet
@@ -92,7 +92,6 @@ check('the known surfaces are the three the panel draws', JSON.stringify(SUGGEST
   const first = createPanelPrefs({ root })
   for (const [key, value] of [
     ['showSpeedBadge', false],
-    ['showActivityCard', false],
     ['suggestSurface', 'ghost'],
     ['reducedMotion', true],
   ]) {
@@ -100,14 +99,14 @@ check('the known surfaces are the three the panel draws', JSON.stringify(SUGGEST
     check(`${key} can be saved`, saved.ok === true, JSON.stringify(saved))
   }
   const onDisk = JSON.parse(readFileSync(join(root, 'panel-prefs.json'), 'utf8'))
-  check('all four reached the disk beside the card', onDisk.prefs?.showSpeedBadge === false && onDisk.prefs?.showActivityCard === false && onDisk.prefs?.suggestSurface === 'ghost' && onDisk.prefs?.reducedMotion === true, JSON.stringify(onDisk))
+  check('all three reached the disk beside the card', onDisk.prefs?.showSpeedBadge === false && onDisk.prefs?.suggestSurface === 'ghost' && onDisk.prefs?.reducedMotion === true, JSON.stringify(onDisk))
   const second = createPanelPrefs({ root })
   const read = await second.read()
-  check('a new instance reads all four back', read.showSpeedBadge === false && read.showActivityCard === false && read.suggestSurface === 'ghost' && read.reducedMotion === true, JSON.stringify(read))
+  check('a new instance reads all three back', read.showSpeedBadge === false && read.suggestSurface === 'ghost' && read.reducedMotion === true, JSON.stringify(read))
   const wrongType = await second.set('showSpeedBadge', 'no')
   check('a non-boolean switch is refused', wrongType.ok === false, JSON.stringify(wrongType))
-  const wrongActivity = await second.set('showActivityCard', 'no')
-  check('a non-boolean activity switch is refused', wrongActivity.ok === false, JSON.stringify(wrongActivity))
+  const removedActivity = await second.set('showActivityCard', false)
+  check('the removed activity key is refused', removedActivity.ok === false && String(removedActivity.reason ?? '').includes('showActivityCard'), JSON.stringify(removedActivity))
   const wrongSurface = await second.set('suggestSurface', 'popover')
   check('an unknown surface is refused', wrongSurface.ok === false, JSON.stringify(wrongSurface))
   check('the validators agree with the refusals', isValidPref('suggestSurface', 'chips') === true && isValidPref('suggestSurface', 'popover') === false && isValidPref('reducedMotion', 1) === false)
@@ -137,14 +136,14 @@ check('the known surfaces are the three the panel draws', JSON.stringify(SUGGEST
   // directory the person can open. One unknown key must cost only itself.
   const root = sandbox()
   mkdirSync(root, { recursive: true })
-  writeFileSync(join(root, 'panel-prefs.json'), JSON.stringify({ version: PANEL_PREFS_VERSION, prefs: { topCard: 'quick', monitorWidth: 900, evil: '<script>' } }), 'utf8')
+  writeFileSync(join(root, 'panel-prefs.json'), JSON.stringify({ version: PANEL_PREFS_VERSION, prefs: { topCard: 'quick', monitorWidth: 900, showActivityCard: false, evil: '<script>' } }), 'utf8')
   const prefs = createPanelPrefs({ root })
   const read = await prefs.read()
   // `read` has to filter too, not just the loop in the branch above it: a file
   // from this build's own version would otherwise carry any key a hand edit
   // added, and the next `set` would write it back forever.
   check('an unknown key is fenced out of the object itself', Object.keys(read).every((key) => PREFERRED_KEYS.includes(key)), JSON.stringify(Object.keys(read)))
-  check('an unknown key is dropped on read', read.monitorWidth === undefined && read.evil === undefined, JSON.stringify(read))
+  check('an unknown key and the removed activity key are dropped on read', read.monitorWidth === undefined && read.showActivityCard === undefined && read.evil === undefined, JSON.stringify(read))
   check('and the known one survives beside it', read.topCard === 'quick', JSON.stringify(read))
 }
 

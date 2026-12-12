@@ -211,16 +211,16 @@ try {
   // 9. scripts/gate-mutate.mjs integration
   {
     const lockPath = join(root, '9-gate.lock')
-    const live = acquireMutateLock({ lockPath, suites: ['scripts/mutate-guards.mjs'] })
+    const live = acquireMutateLock({ lockPath, suites: ['scripts/mutate-native-panel.mjs'] })
     const gateEnv = { ...process.env, [LOCK_PATH_ENV_KEY]: lockPath }
 
     const listRes = spawnSync(process.execPath, [gateMutateScript, '--list'], { encoding: 'utf8', env: gateEnv })
     check('gate-mutate --list ignores lock and exits 0', listRes.status === 0 && existsSync(lockPath), listRes.stderr)
 
-    const dryRes = spawnSync(process.execPath, [gateMutateScript, 'guards', '--dry-run'], { encoding: 'utf8', env: gateEnv })
+    const dryRes = spawnSync(process.execPath, [gateMutateScript, 'native-panel', '--dry-run'], { encoding: 'utf8', env: gateEnv })
     check('gate-mutate --dry-run ignores lock and exits 0', dryRes.status === 0 && existsSync(lockPath), dryRes.stderr)
 
-    const blockedGate = spawnSync(process.execPath, [gateMutateScript, 'guards'], { encoding: 'utf8', env: gateEnv })
+    const blockedGate = spawnSync(process.execPath, [gateMutateScript, 'native-panel'], { encoding: 'utf8', env: gateEnv })
     check(
       'gate-mutate refuses to start while another live lock is held',
       blockedGate.status === 1 && /FAIL \[gate:mutate\]/.test(blockedGate.stderr),

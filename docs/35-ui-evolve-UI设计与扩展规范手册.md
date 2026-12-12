@@ -1,6 +1,6 @@
 # 35 · `ui-evolve` UI 更新、动效设计与新卡片扩展规范手册
 
-> **状态**：**最新**（活手册，随 `packages/ui-evolve` UI 演进就地维护）  
+> **状态**：**最新**（活手册，随 `packages/ui-evolve` UI 演进就地维护；§0 为 `docs/47` 落地后的 DSH `0.3.0+` 原生槽位架构，§4.1/§4.2/§4.6/§4.9 描述的旧独立监视列已随瘦身移除，仅作历史参考）  
 > **前置必读**：[`27-开发与集成手册.md`](./27-开发与集成手册.md)（十步开发流程与注册点）、[`28-性能审查手册.md`](./28-性能审查手册.md)（7 条性能预算）  
 > **配套参考**：[`34-ui-evolve-紧凑交互与动效重构方案.md`](./34-ui-evolve-紧凑交互与动效重构方案.md)、[`packages/ui-evolve/README.md`](../packages/ui-evolve/README.md)、[`prototypes/34-ui-evolve-compact-ux.html`](./prototypes/34-ui-evolve-compact-ux.html)
 
@@ -15,6 +15,27 @@
 
 ---
 
+## 0 · DSH `0.3.0+` 原生槽位架构（`docs/47` 落地）
+
+面板不再是「自己找空位的独立侧栏」，而是官方 `SessionPanel`（`@deepseek-ai/dsh-client-ui-session-panel`）的一等公民：
+
+| 宿主槽位 | 注册项 | 职责 |
+| --- | --- | --- |
+| `conversation.session.panel.environment.row` | `id: project` / `forge.checkout` / `forge.local`，`priority: -10` | 组件返回 `null`，遮蔽与 Git 顶栏重复的三行；官方 CSS 自动隐藏空「环境」分栏。**不遮蔽** `exec-host.execution` / `forge.connection` |
+| `conversation.session.header.utilities` | `@revxz/dsh-ui-evolve:queue`，`order: -5` | 紧挨官方灵动岛开关右侧的「建议 N」胶囊（`dsse-btn-sheen` 扫光 + `dsse-ping` 波纹 + `:active scale(0.95)`）；旧 `@revxz/dsh-ui-evolve:toggle` 已删除 |
+| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench`（10）/ `ui-evolve.files`（50）/ `ui-evolve.skills`（60） | 进化工作台（`总结 | 快捷 | Git` + 错误横幅「重试」；标题行动作 = 沉淀为技能 + 实时速率胶囊 + 设置齿轮）、产出文件（7 桶 `FileIcon` + 全套行微动效；0 交付时返回 `null` 由官方隐藏）、技能与 MCP（胶囊流；0 活跃技能时渲染 28px 归档直达行绕开官方空分栏隐藏规则，打开归档箱前 0 次 `GET /skills`） |
+| `conversation.session.panel.activity.item.details` | `key: subagents`；`key: background-jobs`（`priority: -10`） | 只在官方行 HoverCard 挂载期间增强：子智能体走 `GET /subagent-preview`（`live` 时 600ms 轻轮询，unmount 立即 abort）；后台任务走 `ctx.jobs.observe` + 浏览器侧 L1/L2/L3 进度解析。静置 0 请求 |
+| `conversation.chat.turnTail` / `conversation.input.overlay` | `suggestions`（30）/ `ghost`（10） | 保持不变 |
+| `shell.overlay` | `@revxz/dsh-ui-evolve:modals`（60） | 只渲染**已打开**的弹窗/浮层（候选审核、设置、快捷编辑、归档、技能浮层）；无弹窗时返回 `null`，常驻零 DOM |
+
+**单会话共享 Store**：三个分栏、顶栏胶囊与模态层位于不同槽位子树，因此按 `sessionId` 引用计数的轻量 store 持有唯一一条 `/api/ui-evolve/events` SSE 与唯一一次 `/panel` 拉取，并保留 60s 兜底刷新、15s `AbortController` 超时、deferred in-flight 重试（保留现有好载荷）与 `visibilitychange` 后台暂停。模态路由状态（`null | 'queue' | 'settings' | 'quick-edit' | 'archive' | { kind: 'skill', skill, anchorRect }`）同样是模块级单值，由 `shell.overlay` 按需渲染。
+
+**瘦身后的组件结构**：`EmptyRow` / `QueueCapsule` / `WorkbenchSection` + `WorkbenchActions` / `FilesSection` + `FilesActions` / `SkillsSection` + `SkillsActions` / `SubagentDetails` / `JobDetails` / `ModalsLayer`（含 `SettingsDialog`）。已删除：`Overlay`、`.dsse-monitor` / `.dsse-rail` / `.dsse-cards-region` / `.dsse-toggle`、`ActivityCard` / `ActivityPopover` 与 `/activity`、`/activity-stream` 轮询、`killJob` 注入、`panelLayout` 权重表、`monitorWidth` / `showActivityCard` 设置项。
+
+**可测纯函数导出**：`SLOT_MANIFEST`、`parseJobProgress`、`jobCommandPreview`、`fileBucket`、`FILE_MARKS`。
+
+---
+
 ## 1 · 更新插件 UI 的标准方法与工程红线
 
 ### 1.1 六步 UI 迭代闭环
@@ -23,10 +44,10 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 1. **先原后码（较大改动适用）**：视觉与动效变化较大时，先在 [`docs/prototypes/`](./prototypes/34-ui-evolve-compact-ux.html) 用零依赖单文件 HTML 原型固定交互与双主题效果，避免在 `client.js` 7600+ 行上下文里盲调。
 2. **遵守源码边界**：
-   - `packages/ui-evolve/lib/client.js` 是**无构建手写 bundle**，禁止使用 `import`/构建语法。
-   - 列宽与定位几何唯一源码是 [`packages/ui-evolve/lib/gutter.js`](../packages/ui-evolve/lib/gutter.js)，禁止手改 `client.js` 中的内联几何块；改 `gutter.js` 后必须执行 `npm run sync`，由 [`test/gutter-drift.test.mjs`](../test/gutter-drift.test.mjs) 校验字节级一致。
+   - `packages/ui-evolve/lib/client.js` 是**无构建手写 bundle**，禁止使用 `import`/构建语法；`require()` 只允许 `react` 与 `react/jsx-runtime`，所有宿主服务一律走 `ctx.slots.inject` / `ctx.inject` 的可选注入。
+   - **几何归宿主所有**：`docs/47` 之后不再有 `gutter.js`、内联几何同步块、拖拽调宽手柄、`applyMonitorReserve` / `--dsse-monitor-reserve` / `forceTurnRail` 与宿主 `ResizeObserver`。分栏宽度、停靠、折叠与拖拽排序全部由官方 `SessionPanel` 负责，本插件不得再测量或改写宿主的滚动容器。
 3. **补齐测试与变异锚点**：`npm run gate:fast` 全绿只是底线，涉及 CSS 规则字面量（如 `.dsse-row`、`.dsse-row-open`、`.dsse-fileicon`）时，必须检查 `scripts/mutate-*.mjs` 中对应的精确替换锚点是否失配。
-4. **串行运行受影响变异**：运行 `npm run gate:mutate -- --changed`（或在 `gutter.js` 有未提交改动时串行直跑 `node scripts/mutate-language-and-files.mjs`、`node scripts/mutate-checklist-panel.mjs`、`node test/mutate-panel.mjs`），逃逸数必须为 0。
+4. **串行运行受影响变异**：运行 `npm run gate:mutate -- --changed`（或按 [`docs/27`](./27-开发与集成手册.md) §7 的注册表串行直跑对应套件，例如 `node scripts/mutate-language-and-files.mjs`、`node scripts/mutate-native-panel.mjs`、`node test/mutate-panel.mjs`），逃逸数必须为 0。几何已归宿主所有，**不再有「改 `gutter.js` 再跑同步」这一步**，`scripts/mutate-checklist-panel.mjs` 也已随瘦身删除。
 5. **一次性子代理独立审查**：遵循 `bounded-diff-code-review` 派发一次性 `research` 子代理（严禁复用、严禁降级自审），收敛至 `0 P0 / 0 P1 / 0 P2`（P3 只记不修）。
 6. **重启宿主真机核验**：主进程与客户端 bundle 均存在启动缓存，**改任何 `lib/*.js` 必须重启 `DeepSeek Harness.exe`**。
    - 若本机启用了 Remote Web UI 鉴权，`npm run verify:live` 回环请求可能返回 `401 error.auth.required`，可通过 `POST /api/pair/issue` 获取局域网配对链接在浏览器中核验布局、动效与拖拽；
@@ -119,7 +140,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 ## 4 · 卡片布局规范与三档宽度适配
 
-### 4.1 三档监视列宽度与拖拽契约
+### 4.1 三档监视列宽度与拖拽契约（已随 `docs/47` 移除，仅作历史参考）
 
 - 右侧监视列宽度源定义在 [`packages/ui-evolve/lib/gutter.js`](../packages/ui-evolve/lib/gutter.js)：
   - `MONITOR_MIN_WIDTH = 220`、`MONITOR_DEFAULT_WIDTH = 300`、`MONITOR_MAX_WIDTH = 460`
@@ -129,7 +150,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
   - 卡片标题（`.dsse-card-title`）、计数（`.dsse-head-stats`）、长文件名（`.dsse-name`）与胶囊名必须配合 `min-width: 0` + `overflow: hidden` + `text-overflow: ellipsis` + `white-space: nowrap`；
   - 工具/胶囊容器禁止定死大于 `198 px` 的不可折行宽度，优先采用 `flex-wrap: wrap` 或自适应 Grid。
 
-### 4.2 上下双区结构
+### 4.2 上下双区结构（已随 `docs/47` 移除，仅作历史参考）
 
 1. **吸顶顶部主卡（`.dsse-col-top` > `.dsse-col-card.dsse-spot`）**：
    - **第一行 `.dsse-top-row`**：左侧为高频/动作入口（`.dsse-queue` 待审建议）与「沉淀为技能」图标按钮，中间靠 `margin-left: auto` 的状态徽标（`SpeedBadge`）隔开右侧工具图标（设置），**变化宽度的数字绝不能插在两个固定点击按钮中间**。**顶栏没有刷新按钮**（`docs/46`）：面板自己会重读（SSE + 分钟兜底 + Git 卡自带 `.dsse-git-refresh` + 候选审核自带重试），出错时在错误横幅右侧给一个「重试」（`.dsse-error-retry` → `load(false, true)`），正常态零占宽。
@@ -175,7 +196,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - 分类只有三项：`外观` / `智能辅助` / `快捷操作`；支持非输入状态下按 `1/2/3` 切页。页签内容常驻 DOM，用 `hidden` 隐藏，避免切换时重复挂载/读配置。
 - 每一行是 `44 px` 单行（`.dsse-srow`：左标题 + 右控件），全窗最多两处必要短注。开关统一 `data-setting` 标识，测试按语义选择，不按位置。
 - 模型选择使用可搜索、按 provider 分组的 Popover（`.dsse-combo`），禁止退回原生 `<select>`；模型行位于可滚动面板末行，Popover 向**上**展开（`transform-origin: bottom right`），避免被面板裁剪；`Esc` 只收起 Popover。
-- 打开弹窗必须重新 `GET /config` 与 `/models`；`monitorWidth` 保存成功后同步 `bridge.monitorWidth` + `notify()`，让监视列即时缩放。
+- 打开弹窗必须重新 `GET /config` 与 `/models`；分栏几何由宿主 `SessionPanel` 负责，设置里**不再有 `monitorWidth`**，保存后也不需要同步任何列宽。
 - 底栏：左侧 `部分设置重启后恢复`，右侧「恢复默认」（2.5 s 原地二次确认）+「完成」。保存回执 `.dsse-status` 轻显 1.4 s；失败时对应行 `240 ms` 微震并回滚到 `confirmedConfig`。
 
 **候选审核弹窗（`.dsse-review-dialog`）**
@@ -190,9 +211,9 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 **动效与偏好**
 
 - 新增动效一律 `140–220 ms`，最长不超过 `240 ms`；`prefers-reduced-motion` 与面板内 `reducedMotion` 取并集：根属性 `html[data-dsse-reduced-motion="true"]` 与四个根节点（`.dsse-monitor`、`.dsse-layer`、`.dsse-suggest`、`.dsse-ghost`）的 `data-reduced-motion` 同时可读。
-- `panel-prefs.json` 只保存无宿主设置行的纯 UI 偏好：`topCard`、`showSpeedBadge`、`showActivityCard`、`suggestSurface`、`reducedMotion`；其余键仍走进程内 override。
+- `panel-prefs.json` 只保存无宿主设置行的纯 UI 偏好：`topCard`、`showSpeedBadge`、`suggestSurface`、`reducedMotion`；其余键仍走进程内 override。`showActivityCard` 已随 `docs/47` 删除（活动行与后台任务由官方零轮询推送流负责）。
 
-### 4.6 「代理与任务」活动卡（docs/38 落地）
+### 4.6 「代理与任务」活动卡（docs/38 落地；已随 `docs/47` 移除，改由官方活动行 + `activity.item.details` 增强）
 
 **位置与去框**
 
@@ -248,7 +269,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - **分支行可达性**：行是 `role="button"` + `tabIndex=0` + Enter/Space 触发，当前分支行 `cursor:default` 且点击无动作；行内「复制」按钮 `stopPropagation`，避免复制同时切分支。
 - **提交说明只有两种来路**（docs/43 D7）：自己写，或留空点提交时由服务端自动生成。弹窗里**不再有** `✨ AI 生成` 按钮——按钮与「留空自动生成」是同一件事的两个入口，留着只会多一步选择。
 - **AI 自审要二次确认、后台进行、结论回 leader**（docs/43 D6/D8）：按钮文案「AI 自审」；点击先弹确认（「即将启动一次性子代理进行代码审查」，说明消耗 token），确认后派发并提示「已派发 AI 自审子代理，完成后会回到本对话」。**不打开** `subagentchat`、不切会话，leader 留在原对话；子代理结束由宿主 `delivery:'parent'` 的 settlement 通知把摘要与结论发回本对话。
-- **审查运行期只读 `/activity`**：派发后到结算之间，每 `2.5s` 读一次活动列表找 `childId`。**连续三次查不到**才视为结束（目录列出有延迟，第一次为空不代表已结束）；行出现后按 `live`/`completed|stopped|failed` 判定，终态立刻停表。**不轮询 `/git`**，卡片自身的 15s 兜底轮询不受影响。
+- **审查运行期只订阅宿主状态表**（`docs/47`）：派发后到结算之间订阅 `uiSession.sessionStatus`，读 `reviewLive.childId` 的 `running`；子代理尚未进入状态表时，**仅在 `reviewLive !== null` 期间**用 `GET /subagent-preview` 轻查，**连续三次查不到**才视为结束（目录列出有延迟，第一次为空不代表已结束），一旦见过 `running` 再转为非运行即停表。**不轮询 `/git`**，卡片自身的 15s 兜底轮询不受影响。**`/activity` 与 `/activity-stream` 路由已删除**，不再存在活动列表轮询。
 
 ### 4.8 技能自进化 v2 交互（docs/45 Phase 1 落地）
 
@@ -268,7 +289,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 **技能胶囊生命周期浮层**
 
-- 技能胶囊由静态 `div` 改为 `button`（`.dsse-pill[data-clickable="true"]`，`aria-expanded` + focus-visible 描边）；MCP 胶囊保持不可点。卡头 `.dsse-skill-counts` 只画**已经读过**的生命周期分布，`.dsse-monitor[data-narrow="true"]` 下隐藏。
+- 技能胶囊由静态 `div` 改为 `button`（`.dsse-pill[data-clickable="true"]`，`aria-expanded` + focus-visible 描边）；MCP 胶囊保持不可点。`.dsse-skill-counts` 只画**已经读过**的生命周期分布。分栏宽度由宿主 `SessionPanel` 负责，**不再有 `.dsse-monitor[data-narrow="true"]` 窄列隐藏规则**（该根节点已随 `docs/47` 删除）。
 - 浮层 `SkillPopover` 复用活动卡的 `.dsse-act-popover` 几何（`position:fixed`、260–360px、列左侧、视口夹取），并**显式 `animation-fill-mode:backwards`**。**祖先链禁止 `container-type`/`transform`/`filter`/`will-change`**（无 portal）。
 - **严格按需**：只有点开浮层才 `GET /api/ui-evolve/skills`，30s 客户端缓存，写操作后立即失效；**平时零请求，`/panel` 零新增字段**（`docs/28` §4 第 8 条）。
 - 内容：所有权徽标（自进化/外部）+ `stage` / `maturity` 徽标 + 描述 + `modelInvocable` + `paths` 触发胶囊 + `uses/views/patches`、`helpful/harmful`、`confidence`；底部 👍/👎（`aria-pressed` + `title`）、👎 展开 3 个预设原因 chip + 可选备注（**全部留在浮层内，不写输入框、不进对话流**）、置顶/降权/锁定三个治理开关（乐观更新 + 失败回滚，`POST /skills/rank`）、自有技能且 `recentLedger` 非空时的「撤销上次变更」（二次确认 → `POST /skills/rollback`）。`Esc` 关闭并把焦点还给触发胶囊，点击外部关闭。
@@ -281,7 +302,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - **「技能与 MCP」卡头归档入口**：`.dsse-archive-open`（`data-action="open-archive"`，`title`/`aria-label` = 「已归档技能与清理治理」），与折叠开关并排放在 `.dsse-card-actions` 里；`data-narrow="true"` 时隐藏文字只留图标，保住 178px 净宽。**卡头本身不发任何请求**，只有点开弹窗才 `loadSkillsMeta({ force: true })`。
 - **「技能归档与治理」弹窗**：复用候选审核弹窗的 `Modal` 容器（`Esc` 关闭 + 焦点归还，祖先链零 containment）。顶部概览条画 Curator 计数（`active`/`stale`/`archived`/`pinned`/`locked`）与上次巡检时间（无则「尚未运行，首跑将延迟保护」）；治理操作栏是**纯确定性、零模型调用**的：「预览清理（dry-run）」→ `POST /skills/curator-run { dryRun: true }` 行内列出拟标陈旧 / 拟归档 / 受保护豁免，并明写「仅预览，未修改磁盘」；「执行清理」二次确认后 `{ dryRun: false }`，执行后失效缓存、重读列表并汇报本次归档数。已归档列表空态文案固定：「暂无已归档技能（仅本插件自进化技能在长期未用后移入 `.archive/`，手写/置顶/锁定技能永久豁免）」；每行 `name`/`description`/归档时间与原因/历史 `uses` + 「恢复」按钮（`pendingIds` 防重入 + `finally` 解锁，`POST /skills/restore { name }`；撞名等失败只显示后端错误文案，**不删行**）。
 
-### 4.9 顶栏收敛与卡片动态自适应高度（docs/46 落地）
+### 4.9 顶栏收敛与卡片动态自适应高度（docs/46 落地；`CORE_CARDS` / `panelLayout` 已随 `docs/47` 移除）
 
 - **两个遗留 Bug**：
   - 「沉淀为技能」提示被切换栏遮挡 = 层叠上下文陷阱（`.dsse-spot > *` 把两行都赋成 `z-index: 2`，同值时 DOM 靠后者胜出）+ 窄列左缘被 `overflow-x: hidden` 裁掉；修法是 `.dsse-col-top .dsse-top-row { z-index: 3 }` 与 `.dsse-propose-wrap { position: static }`（提示改锚整行）。同一行修复同时解除候选审核弹窗（`.dsse-review-root` 是 `display: contents`，其 `.dsse-layer` 落在 top-row 的上下文里）被压制的隐患。
@@ -322,46 +343,51 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 3. **展开滚动态**：设好明确的 `max-height` 滚动封顶（如 `<= 320px`）与 `overscroll-behavior: contain`，防止一张超长卡片把其余卡片推离视口；
 4. **错误 / 不可用态**：不可点条目置 `cursor: default`、降灰（`--dsw-alias-label-tertiary`）并屏蔽 hover 微动效；破坏性操作（删除/清空）复用 `2500 ms` 原地二次确认 + 组件卸载/切会话清理定时器。
 
-**切换会话必清清单**：在 `Cards` / 组件内随 `sessionId` 变化时，重置展开态/编辑态/临时菜单 `menuFor`/确认态定时器，防止上一会话的 UI 残影带进下一会话。
+**切换会话必清清单**：在分栏组件内随 `sessionId` 变化时，重置展开态/编辑态/临时菜单 `menuFor`/确认态定时器，防止上一会话的 UI 残影带进下一会话（`Cards` 组件已随 `docs/47` 删除，状态现在由各原生分栏自己持有）。
 
 ### 第 2 步：标准卡片 JSX + CSS 复用模板
 
-下层新卡片直接复用 `Card(props)` 组件，不要手写第二套卡片容器和聚光灯绑定：
+新部件不再自建卡片外壳（`Card(props)` 已随 `docs/47` 删除），而是**注册为官方 `SessionPanel` 的自定义分栏**，外层容器、折叠与拖拽排序全部交给宿主：
 
 ```js
-// 1) 计算折叠阈值与是否需要头部开关
-const foldable = items.length > MY_FOLD_COUNT
-const expanded = myOpen === true || foldable === false
+// 1) 注册分栏与它的标题行尾控件（见 §0 的槽位表）
+ctx.slots.register({
+  name: 'conversation.session.panel.section',
+  id: 'ui-evolve.my-part',
+  order: 70,
+  label: () => '部件标题',
+  registrant: NS,
+}, MySection)
+ctx.slots.register({
+  name: 'conversation.session.panel.section.actions',
+  key: 'ui-evolve.my-part',
+  registrant: NS,
+}, MySectionActions)
 
-// 2) 为空不渲染
-if (items.length === 0) return null
+// 2) 分栏正文：读共享 store，绝不自己拉 /panel 或开第二条 SSE
+function MySection(props) {
+  const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+  const store = useSessionPanel(sessionId)
+  const items = Array.isArray(store?.data?.myItems) ? store.data.myItems : []
 
-// 3) 复用标准 Card + flush + headAction
-jsx(Card, {
-  title: '部件标题',
-  meta: `${items.length} 项`, // 或传自定义 head: jsxs('div', { className: 'dsse-head-stats', ... })
-  flush: true,                 // 底部有渐隐时必传，消除边缘白条
-  headAction: foldable === false
-    ? undefined
-    : jsxs('button', {
-        type: 'button',
-        className: 'dsse-head-toggle',
-        'aria-expanded': myOpen === true,
-        title: myOpen === true ? '收起' : `展开全部 ${items.length} 项`,
-        onClick: () => setMyOpen((v) => !v),
-        children: [
-          jsx('span', { children: myOpen === true ? '收起' : `+${items.length - MY_FOLD_COUNT}` }),
-          jsx(Icon, { name: 'chevron', up: myOpen === true }),
-        ],
-      }),
-  children: jsx('div', {
-    className: 'dsse-my-wrap',
-    'data-open': expanded === true ? 'true' : 'false',
-    'data-has-more': foldable === true && myOpen === false ? 'true' : 'false',
-    children: items.map((item) => /* 行或胶囊，交互行加 spawnRipple / min-width: 0 */),
-  }),
-})
+  // 3) 为空返回 null，由官方 CSS 自动隐藏空分栏
+  if (items.length === 0) return null
+
+  const foldable = items.length > MY_FOLD_COUNT
+  const expanded = myOpen === true || foldable === false
+  return jsx('div', {
+    className: 'dsse-sec',
+    children: jsx('div', {
+      className: 'dsse-my-wrap',
+      'data-open': expanded === true ? 'true' : 'false',
+      'data-has-more': foldable === true && myOpen === false ? 'true' : 'false',
+      children: items.map((item) => /* 行或胶囊，交互行加 spawnRipple / min-width: 0 */),
+    }),
+  })
+}
 ```
+
+**空态例外**：若空态必须保留一个入口（如「技能与 MCP」的归档直达行），就渲染一行 `28px` 的真实内容绕开官方「空分栏隐藏」规则，而不是返回 `null`。
 
 配套 CSS 最简骨架（全部走 `--dsw-*` + 兜底色，`2px` 边线内全宽渐隐）：
 
@@ -378,6 +404,6 @@ jsx(Card, {
 ### 第 3 步：上线前核对清单
 
 - [ ] **三档宽 × 双主题 × 减弱动效**：在 `220px`、`300px`、`460px` 列宽与浅色、深色主题以及 `prefers-reduced-motion: reduce` 下均无文字截断失效、无横向溢出、无刺眼白边；
-- [ ] **门禁零异常**：`npm run gate:fast` 全绿（`test/tokens.test.mjs`、`test/gutter-drift.test.mjs`、`test/docs.test.mjs`、`scripts/perf-budget.mjs` 全部通过）；
+- [ ] **门禁零异常**：`npm run gate:fast` 全绿（`test/tokens.test.mjs`、`test/route-prefix.test.mjs`、`test/docs.test.mjs`、`scripts/perf-budget.mjs` 全部通过；`test/gutter-drift.test.mjs` 已随 `gutter.js` 删除）；
 - [ ] **测试与变异对齐**：在 [`test/client.test.mjs`](../test/client.test.mjs) 为新组件补齐渲染、空态隐藏、折叠/展开、键盘可达性、会话切换清理及 CSS 规则断言，并在 `scripts/mutate-*.mjs`（与 [`test/mutations.test.mjs`](../test/mutations.test.mjs)）登记防退化变异点；
 - [ ] **审查、重启与台账**：经独立一次性审查子代理收敛 `0 P0/P1/P2`、重启 DSH 宿主实机验收，并在 `docs/handover/entries/` 追加分片记录后运行 `npm run handover:build`。

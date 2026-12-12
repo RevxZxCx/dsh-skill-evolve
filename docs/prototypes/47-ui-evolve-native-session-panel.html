@@ -1,0 +1,1281 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-dsse-reduced-motion="false">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>47 · ui-evolve 原生会话监控栏升级原型（DSH 0.3.0 路线 A）</title>
+<style>
+/* ===========================================================================
+   原型目标（docs/47 §3「先原后码」）：
+   - 100% 沿用宿主 --dsw-* 配色语义，浅色 / 深色一键切换，前景强调只用
+     --dsw-alias-state-business-primary（不用 --dsw-alias-brand-text）；
+   - 官方 SessionPanel 外壳（圆角 / 阴影 / 发丝分隔线 / 标题行折叠 / 24px 拖动手柄）
+     内共存 6 个分栏：环境（官方，锁死第一）+ 我方进化工作台 / 产出文件 / 技能与 MCP
+     + 官方子智能体 / 后台任务（后两者叠加我方 activity.item.details 注入）；
+   - 四种宿主形态一键切换：停靠 320px / 窄窗浮层 280px / 收起灵动岛 / 空会话；
+   - 零外部依赖、零 innerHTML 拼接、prefers-reduced-motion 双层降级。
+   =========================================================================== */
+:root{
+  --dsw-alias-bg-base:#ffffff;
+  --dsw-alias-bg-layer-1:#ffffff;
+  --dsw-alias-bg-layer-2:#f6f7f9;
+  --dsw-alias-bg-layer-3:#eef0f4;
+  --dsw-alias-border-l1:rgba(15,17,21,.07);
+  --dsw-alias-border-l2:rgba(15,17,21,.11);
+  --dsw-alias-border-l3:rgba(15,17,21,.18);
+  --dsw-alias-label-primary:#0f1115;
+  --dsw-alias-label-secondary:#5b6270;
+  --dsw-alias-label-tertiary:#8b92a1;
+  --dsw-alias-interactive-bg-hover:rgba(15,17,21,.05);
+  --dsw-alias-interactive-bg-active:rgba(15,17,21,.09);
+  --dsw-alias-scrollbar-bg-l2:rgba(15,17,21,.18);
+  --dsw-alias-scrollbar-hover-l2:rgba(15,17,21,.28);
+  --dsw-alias-state-business-primary:#2f4bd8;
+  --dsw-alias-state-business-tertiary:rgba(77,107,254,.12);
+  --dsw-alias-brand-primary:#2f4bd8;
+  --dsw-alias-state-success-primary:#1f7a4d;
+  --dsw-alias-state-warn-primary:#b87314;
+  --dsw-alias-state-error-primary:#c8322b;
+  --dsw-radius-lg:12px;
+  --dsw-radius-md:10px;
+  --dsw-radius-sm:7px;
+  --dsw-radius-xs:5px;
+  --dsw-font-xs-13:13px/20px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --dsw-font-xxs-12:12px/16px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --dsw-elevation-panel:0 1px 2px rgba(15,17,21,.06),0 8px 24px rgba(15,17,21,.10);
+  --dsw-elevation-prominent:0 2px 6px rgba(15,17,21,.08),0 18px 48px rgba(15,17,21,.20);
+  --dsw-focus-ring-width:2px;
+  --dsw-focus-ring-color:#2f4bd8;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+
+  --dsse-ease-out:cubic-bezier(0.22,1,0.36,1);
+  --dsse-ease-spring:cubic-bezier(0.34,1.52,0.64,1);
+  --dsse-ease-smooth:cubic-bezier(0.4,0,0.2,1);
+
+  /* 模拟宿主几何：正文列与右侧 aside 层 */
+  --dsh-chat-content-width:clamp(520px,62%,760px);
+  --dsh-chat-end-reserve:0px;
+  --panel-width:320px;
+  --panel-edge:8px;
+}
+html[data-theme="dark"]{
+  --dsw-alias-bg-base:#16181d;
+  --dsw-alias-bg-layer-1:#1e2128;
+  --dsw-alias-bg-layer-2:#262a33;
+  --dsw-alias-bg-layer-3:#2f343f;
+  --dsw-alias-border-l1:rgba(255,255,255,.07);
+  --dsw-alias-border-l2:rgba(255,255,255,.12);
+  --dsw-alias-border-l3:rgba(255,255,255,.20);
+  --dsw-alias-label-primary:#e8eaee;
+  --dsw-alias-label-secondary:#a3aab8;
+  --dsw-alias-label-tertiary:#767e8c;
+  --dsw-alias-interactive-bg-hover:rgba(255,255,255,.07);
+  --dsw-alias-interactive-bg-active:rgba(255,255,255,.12);
+  --dsw-alias-scrollbar-bg-l2:rgba(255,255,255,.22);
+  --dsw-alias-scrollbar-hover-l2:rgba(255,255,255,.34);
+  --dsw-alias-state-business-primary:#8aa0ff;
+  --dsw-alias-state-business-tertiary:rgba(138,160,255,.16);
+  --dsw-alias-brand-primary:#8aa0ff;
+  --dsw-alias-state-success-primary:#45c486;
+  --dsw-alias-state-warn-primary:#e5a93c;
+  --dsw-alias-state-error-primary:#f0786f;
+  --dsw-elevation-panel:0 1px 2px rgba(0,0,0,.40),0 8px 24px rgba(0,0,0,.44);
+  --dsw-elevation-prominent:0 2px 6px rgba(0,0,0,.46),0 18px 48px rgba(0,0,0,.60);
+  --dsw-focus-ring-color:#8aa0ff;
+}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-family:var(--sans);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;transition:background-color 180ms var(--dsse-ease-smooth),color 180ms var(--dsse-ease-smooth)}
+button{font:inherit;color:inherit}
+:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);outline-offset:1px}
+
+/* ---------- 顶部原型演示控制条（独立于模拟 DSH 窗口之外） ---------- */
+.proto-bar{position:sticky;top:0;z-index:60;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 16px 12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--dsw-alias-border-l1)}
+.proto-title{margin:0 4px 0 0;font-size:13.5px;font-weight:600;letter-spacing:-.01em}
+.proto-hint{font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
+.ctrl-group{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1)}
+.ctrl-label{padding:0 6px;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.ctrl-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:4px 8px;border-radius:6px;font-size:11.5px;cursor:pointer;white-space:nowrap;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth)}
+.ctrl-btn:hover{color:var(--dsw-alias-label-primary)}
+.ctrl-btn[aria-pressed="true"]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 2px rgba(15,17,21,.08)}
+.proto-metrics{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+
+/* ---------- 模拟 DSH 0.3.0 窗口 ---------- */
+.dsh-window{margin:16px;height:calc(100vh - 96px);min-height:620px;display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-base);overflow:hidden;box-shadow:0 2px 10px rgba(15,17,21,.06)}
+.dsh-header{flex:0 0 auto;display:flex;align-items:center;gap:10px;height:44px;padding:0 12px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}
+.crumbs{display:flex;align-items:center;gap:6px;min-width:0;font-size:12.5px;color:var(--dsw-alias-label-secondary)}
+.crumbs b{color:var(--dsw-alias-label-primary);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crumbs .sep{color:var(--dsw-alias-label-tertiary)}
+.utilities{margin-left:auto;display:flex;align-items:center;gap:6px}
+
+/* 官方 SessionPanel 开关 + 灵动岛（order: -10） */
+.island{position:relative;display:inline-flex;align-items:center;gap:0;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth),color 160ms var(--dsse-ease-smooth),border-color 160ms var(--dsse-ease-smooth),padding 240ms var(--dsse-ease-out)}
+.island:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.island[aria-expanded="true"]{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.island-glyph{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px}
+.island-glyph svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.island-stretch{display:grid;grid-template-columns:0fr;overflow:hidden;transition:grid-template-columns 320ms var(--dsse-ease-out)}
+.island-stretch > div{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;opacity:0;transition:opacity 200ms var(--dsse-ease-smooth),padding 320ms var(--dsse-ease-out)}
+.island[data-island="expanded"] .island-stretch{grid-template-columns:1fr}
+.island[data-island="expanded"] .island-stretch > div{opacity:1;padding-left:8px}
+.island-count{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:999px;background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary);font-size:11px;font-variant-numeric:tabular-nums}
+.island-count svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* 流光边框：只画边框，不改布局 */
+.island[data-running="true"]::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:conic-gradient(from 0deg,transparent 0deg,var(--dsw-alias-state-business-primary) 60deg,transparent 140deg,transparent 360deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:island-spin 2.4s linear infinite;pointer-events:none}
+@keyframes island-spin{to{transform:rotate(360deg)}}
+
+/* 我方「建议 N」技能候选胶囊（order: -5，零重复开关） */
+.queue-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 26%,transparent);border-radius:999px;background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth),border-color 140ms var(--dsse-ease-smooth)}
+.queue-pill:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 44%,transparent)}
+.queue-pill .count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-state-business-primary);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+
+.dsh-body{position:relative;flex:1 1 auto;min-height:0;display:flex;overflow:hidden}
+.dsh-transcript{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;align-items:center;padding:20px 24px;overflow-y:auto;transition:padding-right 220ms var(--dsse-ease-out)}
+.dsh-window[data-state="docked"] .dsh-transcript{padding-right:calc(24px + var(--panel-width) + 24px)}
+.msg{width:100%;max-width:var(--dsh-chat-content-width);margin:0 0 14px}
+.msg-role{font-size:11px;color:var(--dsw-alias-label-tertiary);margin-bottom:3px}
+.msg-bubble{padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);font-size:13px;line-height:1.6}
+.msg-bubble code{font-family:var(--mono);font-size:12px;padding:1px 4px;border-radius:4px;background:var(--dsw-alias-bg-layer-2)}
+.composer{width:100%;max-width:var(--dsh-chat-content-width);margin-top:auto;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-tertiary);font-size:12.5px}
+
+/* ---------- 官方 SessionPanel 外壳 ---------- */
+.aside-layer{position:absolute;top:0;right:0;bottom:0;width:calc(var(--panel-width) + var(--panel-edge));pointer-events:none}
+.panel{position:absolute;top:12px;right:var(--panel-edge);width:var(--panel-width);max-height:calc(100% - 24px);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:6px 6px 6px 8px;border:0;border-right:2px solid transparent;border-radius:var(--dsw-radius-lg);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-panel);pointer-events:auto;transition:transform 220ms var(--dsse-ease-out),opacity 180ms var(--dsse-ease-smooth),width 200ms var(--dsse-ease-out)}
+.dsh-window[data-state="overlay"] .panel{width:280px;box-shadow:var(--dsw-elevation-prominent)}
+.dsh-window[data-state="collapsed"] .panel{transform:translateX(calc(100% + 16px));opacity:0;pointer-events:none}
+.dsh-window[data-state="overlay"] .aside-layer::before{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent);pointer-events:auto}
+.panel::-webkit-scrollbar{width:6px}
+.panel::-webkit-scrollbar-thumb{background:var(--dsw-alias-scrollbar-bg-l2);border-radius:3px}
+.panel::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-scrollbar-hover-l2)}
+
+.section{position:relative;padding:4px 0 6px;border-top:1px solid var(--dsw-alias-border-l1)}
+.section:first-child{border-top:0}
+.section[data-section-collapsed] > .body{display:none}
+.section[data-dragging]{opacity:.55}
+.section[data-drop-target="before"]::after,.section[data-drop-target="after"]::after{content:"";position:absolute;left:6px;right:6px;height:2px;border-radius:2px;background:var(--dsw-alias-state-business-primary)}
+.section[data-drop-target="before"]::after{top:0}
+.section[data-drop-target="after"]::after{bottom:0}
+.head{position:relative;display:flex;align-items:center;gap:6px;min-height:24px;padding:0 6px;border-radius:var(--dsw-radius-sm);--section-fold-opacity:0;--section-grip-opacity:0}
+.head:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.titleHeading{display:flex;flex:0 1 auto;align-items:center;min-width:0;margin:0}
+.headToggle{display:inline-flex;align-items:center;min-width:0;max-width:100%;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-weight:600;font-size:12px;text-align:start;cursor:pointer}
+.headToggle::after{position:absolute;inset:0;border-radius:inherit;content:""}
+.headFoldIcon{display:inline-flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px;color:var(--dsw-alias-label-tertiary);opacity:var(--section-fold-opacity);pointer-events:none;transition:transform 160ms var(--dsse-ease-out)}
+.headFoldIcon svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.head:hover{--section-fold-opacity:1}
+.section[data-section-collapsed] > .head > .headFoldIcon{opacity:1;transform:rotate(-90deg)}
+.badges{display:inline-flex;flex:none;align-items:center;gap:4px}
+.badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font-size:11px;font-weight:500;font-variant-numeric:tabular-nums}
+.actions{margin-left:auto;display:inline-flex;align-items:center;gap:2px;position:relative;z-index:2}
+.grip{position:absolute;top:0;right:2px;z-index:3;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:var(--dsw-radius-xs);background:transparent;color:var(--dsw-alias-label-tertiary);opacity:0;cursor:grab;pointer-events:none}
+.grip svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.head:hover > .grip{opacity:var(--section-grip-opacity)}
+.section[data-movable="true"] .head{--section-grip-opacity:1}
+.section[data-movable="true"] .grip{pointer-events:auto}
+.grip:hover{color:var(--dsw-alias-label-primary)}
+.body{min-width:0}
+
+/* 官方 row 规范：28px 行高、16px 图标、图标中心距左 14px */
+.panel :where([data-session-panel-row]){position:relative;display:flex;align-items:center;gap:8px;min-width:0;min-height:28px;padding:0 6px;border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13)}
+.panel :where([data-session-panel-row]:has(> button[data-row-part="body"]):hover){background:var(--dsw-alias-interactive-bg-hover)}
+.panel :where([data-session-panel-row] > [data-row-part="body"]){display:flex;flex:1 1 auto;align-items:center;gap:8px;min-width:0;height:28px}
+.panel :where([data-session-panel-row] > button[data-row-part="body"]){margin:0;padding:0;border:0;color:inherit;background:transparent;font:inherit;text-align:start;cursor:pointer}
+.panel :where([data-session-panel-row] > button[data-row-part="body"])::after{position:absolute;inset:0;border-radius:inherit;content:""}
+.panel :where([data-session-panel-row] [data-row-part="icon"]){display:inline-flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px;color:var(--dsw-alias-label-secondary)}
+.panel :where([data-session-panel-row] [data-row-part="icon"]) svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.panel :where([data-session-panel-row] [data-row-part="content"]){flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel :where([data-session-panel-row] [data-row-part="detail"]){font:var(--dsw-font-xxs-12);color:var(--dsw-alias-label-tertiary)}
+.panel :where([data-session-panel-row] [data-row-part="trailing"]){flex:none;color:var(--dsw-alias-label-tertiary);font-size:11.5px;font-variant-numeric:tabular-nums}
+.panel :where([data-session-panel-row] [data-row-part="menu"]){position:relative;z-index:2;display:inline-flex;flex:none;align-items:center;gap:2px;opacity:0;transition:opacity 120ms var(--dsse-ease-smooth)}
+.panel :where([data-session-panel-row]:hover) [data-row-part="menu"],.panel :where([data-session-panel-row]:focus-within) [data-row-part="menu"]{opacity:1}
+.row-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:0;border-radius:var(--dsw-radius-xs);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.row-icon-btn:hover{background:var(--dsw-alias-interactive-bg-active);color:var(--dsw-alias-label-primary)}
+.row-icon-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.row-gone [data-row-part="content"]{text-decoration:line-through;color:var(--dsw-alias-label-tertiary)}
+.row-fresh-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-business-primary);flex:none}
+.group-label{margin:4px 6px 2px;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.fold-row{display:flex;align-items:center;gap:6px;min-height:26px;padding:0 6px;border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-secondary);font-size:11.5px;cursor:pointer}
+.fold-row:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.fold-row svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform 160ms var(--dsse-ease-out)}
+.fold-row[aria-expanded="true"] svg{transform:rotate(180deg)}
+
+/* ---------- 我方分栏：进化工作台 ---------- */
+.wb-actions{display:inline-flex;align-items:center;gap:4px}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:0;border-radius:var(--dsw-radius-xs);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth),color 140ms var(--dsse-ease-smooth)}
+.icon-btn:hover{background:var(--dsw-alias-interactive-bg-active);color:var(--dsw-alias-label-primary)}
+.icon-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.speed{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:999px;color:var(--dsw-alias-label-secondary);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.speed[data-live="true"]{background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary)}
+.speed::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-tertiary);opacity:.45}
+.speed[data-live="true"]::before{background:var(--dsw-alias-state-business-primary);opacity:1;animation:speed-pulse 1.2s ease-out infinite}
+@keyframes speed-pulse{0%{transform:scale(1);opacity:1}100%{transform:scale(2.2);opacity:0}}
+.wb-seg{position:relative;display:inline-grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:4px 6px 6px;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2)}
+.wb-seg-thumb{position:absolute;top:2px;bottom:2px;left:2px;width:calc((100% - 4px) / 3);border-radius:6px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 1px 3px rgba(15,17,21,.10);transition:transform 240ms var(--dsse-ease-spring);pointer-events:none}
+.wb-seg[data-index="1"] .wb-seg-thumb{transform:translateX(100%)}
+.wb-seg[data-index="2"] .wb-seg-thumb{transform:translateX(200%)}
+.wb-seg button{position:relative;z-index:1;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);padding:3px 6px;border-radius:6px;font-size:11.5px;cursor:pointer;white-space:nowrap;text-align:center}
+.wb-seg button[aria-pressed="true"]{color:var(--dsw-alias-label-primary);font-weight:600}
+.wb-pane{display:none;padding:0 6px 2px}
+.wb-pane[data-active="true"]{display:block}
+.wb-note{position:relative;margin:0 6px 4px;padding:3px 7px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recap{position:relative}
+.recap-text{max-height:calc(5 * 1.55 * 1em);overflow:hidden;font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary)}
+.recap[data-expanded="true"] .recap-text{max-height:min(240px,32vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.recap[data-clipped="true"][data-expanded="false"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:26px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--dsw-alias-bg-layer-1))}
+.recap-more{display:inline-flex;align-items:center;gap:4px;margin-top:2px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:11px;cursor:pointer}
+.recap-more:hover{color:var(--dsw-alias-label-primary)}
+.qa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));grid-auto-rows:48px;gap:4px;overflow:hidden;max-height:48px;transition:max-height 240ms var(--dsse-ease-out)}
+.qa-grid[data-expanded="true"]{max-height:204px}
+.qa-cell{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);font-size:10.5px;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.qa-cell:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 38%,transparent);color:var(--dsw-alias-label-primary)}
+.qa-cell[data-scope="global"] .qa-dot{background:var(--dsw-alias-state-business-primary)}
+.qa-cell[data-scope="workspace"] .qa-dot{background:var(--dsw-alias-label-tertiary)}
+.qa-dot{width:8px;height:8px;border-radius:3px}
+.qa-suggest{margin-top:6px;padding:5px 7px;border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary);font-size:11px}
+.git-line{display:flex;align-items:center;gap:6px;min-height:24px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.git-line b{color:var(--dsw-alias-label-primary);font-weight:600}
+.git-files{margin-top:4px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:4px;display:none}
+.git-files[data-open="true"]{display:block}
+.git-actions{display:flex;gap:6px;margin-top:6px}
+.btn{height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11.5px;cursor:pointer}
+.btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.btn-primary{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 34%,transparent);background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary)}
+
+/* ---------- 我方分栏：技能与 MCP ---------- */
+.pill-flow{display:flex;flex-wrap:wrap;gap:4px;padding:2px 6px 4px}
+.pill{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:2px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:11.5px;cursor:pointer;transition:transform 160ms var(--dsse-ease-spring),border-color 140ms var(--dsse-ease-smooth)}
+.pill:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 42%,transparent)}
+.pill[data-own="true"]{background:var(--dsw-alias-state-business-tertiary);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 26%,transparent)}
+.pill .tag{font-size:10px;color:var(--dsw-alias-label-tertiary)}
+.pill svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.skills-empty{display:flex;align-items:center;gap:6px;min-height:28px;padding:0 6px;color:var(--dsw-alias-label-tertiary);font-size:11.5px}
+
+/* ---------- 官方分栏行增强 ---------- */
+.spin{animation:spin 900ms linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ok-dot{width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-state-success-primary)}
+.stop-pill{position:relative;z-index:2;display:inline-flex;align-items:center;height:20px;padding:0 7px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 34%,transparent);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-state-error-primary);font-size:11px;cursor:pointer;opacity:0;transition:opacity 120ms var(--dsse-ease-smooth)}
+[data-session-panel-row]:hover .stop-pill,[data-session-panel-row]:focus-within .stop-pill{opacity:1}
+.stop-pill[data-armed="true"]{background:var(--dsw-alias-state-error-primary);color:#fff;border-color:transparent}
+.term{margin:2px 6px 6px;padding:6px 8px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2);font-family:var(--mono);font-size:11px;line-height:1.55;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-x:auto}
+
+/* ---------- 官方 HoverCard + PanelDetails（面板左侧） ---------- */
+.hovercard{position:absolute;top:0;right:calc(var(--panel-width) + 16px);z-index:30;width:300px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-prominent);opacity:0;transform:translateX(6px);pointer-events:none;transition:opacity 140ms var(--dsse-ease-smooth),transform 160ms var(--dsse-ease-out)}
+.hovercard[data-open="true"]{opacity:1;transform:none;pointer-events:auto}
+.details{display:flex;flex-direction:column;gap:8px;min-width:0}
+.details-title{color:var(--dsw-alias-label-primary);font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.details-status{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:20px}
+.details-line{display:-webkit-box;overflow:hidden;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:16px;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:6;line-clamp:6}
+.details-facts{display:flex;align-items:center;gap:10px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:20px;font-variant-numeric:tabular-nums}
+/* 我方 activity.item.details 注入块 */
+.inject{margin-top:2px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1);display:flex;flex-direction:column;gap:6px}
+.inject-label{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.inject-think{padding:6px 8px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font-size:11.5px;line-height:1.55}
+.inject-stream{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere}
+.inject-stream code{font-family:var(--mono);font-size:11.5px;padding:1px 4px;border-radius:4px;background:var(--dsw-alias-bg-layer-2)}
+.caret{display:inline-block;width:6px;height:13px;margin-left:1px;vertical-align:-2px;background:var(--dsw-alias-state-business-primary);animation:caret 900ms steps(2,jump-none) infinite}
+@keyframes caret{0%{opacity:1}100%{opacity:0}}
+.progress{height:6px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);overflow:hidden}
+.progress-fill{height:100%;border-radius:999px;background:var(--dsw-alias-state-business-primary);transition:width 240ms var(--dsse-ease-out)}
+.progress-meta{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+
+/* ---------- SkillPopover（面板左侧） ---------- */
+.skill-pop{position:absolute;top:0;right:calc(var(--panel-width) + 16px);z-index:32;width:300px;max-height:min(420px,calc(100% - 24px));display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-prominent);opacity:0;transform:translateX(6px);pointer-events:none;transition:opacity 140ms var(--dsse-ease-smooth),transform 160ms var(--dsse-ease-out)}
+.skill-pop[data-open="true"]{opacity:1;transform:none;pointer-events:auto}
+.sp-head{display:flex;align-items:center;gap:6px}
+.sp-title{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-badges{display:flex;flex-wrap:wrap;gap:4px}
+.sp-badge{padding:1px 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font-size:10.5px}
+.sp-desc{font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary)}
+.sp-kv{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.sp-row{display:flex;align-items:center;gap:6px}
+.sp-chip{height:22px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11px;cursor:pointer}
+.sp-chip[aria-pressed="true"]{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,transparent);background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary)}
+.sp-chip[data-tone="danger"]{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 32%,transparent)}
+.sp-msg{font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.sp-msg[data-tone="ok"]{color:var(--dsw-alias-state-success-primary)}
+
+/* ---------- 轻预览弹窗 / Toast ---------- */
+.modal{position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;padding:20px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 22%,transparent)}
+.modal[data-open="true"]{display:flex}
+.dialog{width:min(460px,100%);max-height:min(460px,calc(100vh - 40px));display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l2);border-radius:15px;background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-prominent);overflow:hidden}
+.dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dialog-title{margin:0;font-size:13.5px;font-weight:600}
+.dialog-body{padding:12px;overflow-y:auto;font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
+.dialog-body ul{margin:6px 0;padding-left:18px}
+.toast{position:fixed;left:50%;bottom:26px;z-index:80;transform:translateX(-50%) translateY(10px);padding:7px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);font-size:12px;opacity:0;pointer-events:none;transition:opacity 160ms var(--dsse-ease-smooth),transform 200ms var(--dsse-ease-out)}
+.toast[data-open="true"]{opacity:1;transform:translateX(-50%)}
+
+/* 空会话态：只保留归档直达行与顶栏建议入口 */
+.dsh-window[data-state="empty"] [data-only-when-active="true"]{display:none}
+.dsh-window[data-state="empty"] .skills-empty{display:flex}
+.skills-empty{display:none}
+
+/* ---------- 我方 GitTopCard 形式（工作区/分支顶栏，原「环境」栏已归并至此） ---------- */
+.git{display:flex;flex-direction:column;gap:5px;min-width:0;padding:2px 6px 4px}
+.git-row{position:relative;display:flex;align-items:center;gap:5px;min-width:0;min-height:20px}
+.git-commit-time{margin-left:auto;flex:0 0 auto;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.git-clean-state{display:none}
+.dsh-window[data-state="empty"] .git-clean-state{display:flex}
+.git-ico{width:13px;height:13px;flex:0 0 auto;color:var(--dsw-alias-label-tertiary);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.git-repo{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.git-badges{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}
+.git-pill{display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:999px;font-size:10px;line-height:1.45;font-weight:500;white-space:nowrap;border:1px solid transparent}
+.git-pill[data-tone="neutral"]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l1)}
+.git-pill[data-tone="brand"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 11%,transparent);color:var(--dsw-alias-state-business-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 24%,transparent)}
+.git-pill[data-tone="warn"]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 13%,transparent);color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 28%,transparent)}
+.git-more{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.git-more:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.git-more svg{width:13px;height:13px;fill:currentColor}
+.git-branch-btn{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;padding:1px 5px 1px 0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-primary);font-family:var(--mono);font-size:11.5px;font-weight:500;cursor:pointer;text-align:left;transition:color 140ms var(--dsse-ease-smooth),background-color 140ms var(--dsse-ease-smooth)}
+.git-branch-btn:hover{color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-bg-layer-2);padding-left:4px}
+.git-branch-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.git-sync{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);white-space:nowrap;flex:0 0 auto}
+.git-sync-up{color:var(--dsw-alias-state-business-primary);font-weight:600}
+.git-sync-down{color:var(--dsw-alias-state-warn-primary);font-weight:600}
+.git-sync-ok{color:var(--dsw-alias-state-success-primary)}
+.git-sync-none{color:var(--dsw-alias-label-tertiary);font-family:var(--sans)}
+.git-summary{display:flex;align-items:center;gap:6px;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.git-dot{width:6px;height:6px;border-radius:50%;flex:0 0 auto}
+.git-dot[data-tone="clean"]{background:var(--dsw-alias-state-success-primary)}
+.git-dot[data-tone="dirty"]{background:var(--dsw-alias-state-business-primary)}
+.git-dot[data-tone="conflict"]{background:var(--dsw-alias-state-error-primary)}
+.git-counts{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:0 0 auto}
+.git-add{color:var(--dsw-alias-state-success-primary);font-family:var(--mono);font-size:11px;font-weight:600}
+.git-del{color:var(--dsw-alias-state-error-primary);font-family:var(--mono);font-size:11px;font-weight:600}
+.git-breakdown{margin-left:auto;font-size:10.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.git-clean{flex:0 0 auto;color:var(--dsw-alias-state-success-primary);font-weight:500}
+.git-clean-commit{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.git-sha{font-family:var(--mono);font-size:10.5px;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.git-sha:hover{color:var(--dsw-alias-state-business-primary)}
+.git-commit{display:flex;align-items:center;gap:6px;min-height:20px;font-size:11px;color:var(--dsw-alias-label-secondary);min-width:0}
+.git-commit span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.git-menu{position:absolute;z-index:34;min-width:168px;padding:4px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-prominent);display:none}
+.git-menu[data-open="true"]{display:block}
+.git-menu button{display:block;width:100%;padding:5px 8px;border:0;border-radius:var(--dsw-radius-xs);background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;text-align:left;cursor:pointer}
+.git-menu button:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.git-branches{margin-top:2px;padding:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2);display:none}
+.git-branches[data-open="true"]{display:block}
+.git-branch-row{display:flex;align-items:center;gap:6px;min-height:24px;padding:3px 6px;border-radius:6px;cursor:pointer;min-width:0;font-size:11.5px}
+.git-branch-row:hover{background:var(--dsw-alias-bg-layer-1)}
+.git-branch-row[data-current="true"]{font-weight:600;cursor:default}
+.git-branch-tag{margin-left:auto;font-size:9.5px;color:var(--dsw-alias-label-tertiary)}
+.git-empty{display:flex;align-items:center;gap:6px;min-height:28px;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
+
+/* ---------- 我方既有文件图标与微动效体系（client.js:856-1107 原样恢复） ---------- */
+.dsse-fileicon{width:15px;height:15px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--dsw-alias-label-tertiary,#8b92a1);transition:transform 200ms var(--dsse-ease-spring,ease)}
+.dsse-row:hover .dsse-fileicon{transform:rotate(-6deg) scale(1.12)}
+.dsse-fileicon[data-bucket="markup"]{color:#b06a4a}
+.dsse-fileicon[data-bucket="sheet"]{color:#2f8a72}
+.dsse-fileicon[data-bucket="image"]{color:#a8654f}
+.dsse-fileicon[data-bucket="slide"]{color:#b08a3e}
+.dsse-fileicon[data-bucket="video"]{color:#8a6aa8}
+.dsse-row[data-status="missing"] .dsse-fileicon,.dsse-row[data-status="invalid"] .dsse-fileicon{color:var(--dsw-alias-label-tertiary,#8b92a1)}
+
+.dsse-files{display:grid;gap:2px;position:relative;padding:2px 0 4px;box-sizing:border-box}
+.dsse-group{display:grid;gap:2px}
+.dsse-row{position:relative;overflow:hidden;display:flex;align-items:center;gap:6px;min-width:0;min-height:24px;padding:1px 6px 1px 8px;border-radius:6px;box-sizing:border-box;transition:background-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-row::before{content:"";position:absolute;left:1px;top:4px;bottom:4px;width:2.5px;border-radius:99px;background:var(--dsw-alias-state-business-primary,#2f4bd8);transform:scaleY(0);opacity:0;pointer-events:none;transition:transform 200ms var(--dsse-ease-spring,ease),opacity 140ms var(--dsse-ease-smooth,ease)}
+.dsse-row:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-row:hover::before{transform:scaleY(1);opacity:1}
+.dsse-row-open{display:flex;align-items:center;gap:6px;flex:1;min-width:0;margin:-1px -6px -1px -8px;padding:1px 6px 1px 8px;align-self:stretch;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:transform 120ms var(--dsse-ease-spring,ease)}
+.dsse-row-open:active{transform:scale(0.985)}
+.dsse-row-open:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
+.dsse-row-open[disabled]{cursor:default}
+.dsse-row-body{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
+.dsse-row-main{flex:1;min-width:0}
+.dsse-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:max(.9em,12px)}
+.dsse-size{flex:0 0 auto;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px);white-space:nowrap;transition:opacity 120ms var(--dsse-ease-out,ease-out)}
+.dsse-row-actions{position:absolute;right:4px;top:50%;transform:translateY(-50%) translateX(4px);display:inline-flex;align-items:center;gap:2px;padding-left:14px;background:linear-gradient(to right,transparent,var(--dsw-alias-bg-layer-2,#f6f7f9) 34%);opacity:0;pointer-events:none;transition:opacity 140ms var(--dsse-ease-out,ease-out),transform 160ms var(--dsse-ease-spring,ease)}
+.dsse-row[data-actions="true"]:hover .dsse-row-actions,.dsse-row[data-actions="true"]:focus-within .dsse-row-actions,.dsse-row[data-copied="true"] .dsse-row-actions{opacity:1;transform:translateY(-50%) translateX(0);pointer-events:auto}
+.dsse-row[data-actions="true"]:hover .dsse-size,.dsse-row[data-copied="true"] .dsse-size{opacity:0}
+.dsse-row-copy{position:relative;width:22px;height:22px;display:inline-grid;place-items:center;flex:0 0 auto;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font-size:10px;line-height:1;cursor:pointer;transition:transform 140ms var(--dsse-ease-spring,ease),color 140ms var(--dsse-ease-out,ease-out),border-color 140ms var(--dsse-ease-out,ease-out),background-color 140ms var(--dsse-ease-out,ease-out)}
+.dsse-row-copy svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.dsse-row-copy:hover{color:var(--dsw-alias-state-business-primary,#2f4bd8);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,transparent);background:var(--dsw-alias-bg-layer-1,#fff)}
+.dsse-row-copy:active{transform:scale(.9)}
+.dsse-row-copy[data-ok="true"]{color:var(--dsw-alias-state-success-primary,#1f7a4d);border-color:var(--dsw-alias-state-success-primary,#1f7a4d);background:var(--dsw-alias-state-success-tertiary,rgba(31,122,77,.1));transform:scale(1.08)}
+.dsse-row-copy[data-ok="false"]{color:var(--dsw-alias-state-error-primary,#b4232c);border-color:var(--dsw-alias-state-error-primary,#b4232c)}
+.dsse-ripple{position:absolute;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f4bd8) 18%,transparent);pointer-events:none;transform:translate(-50%,-50%) scale(0);opacity:.65;animation:dsse-ripple-kf 440ms var(--dsse-ease-out,ease-out) forwards}
+@keyframes dsse-ripple-kf{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+.dsse-spark{position:fixed;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:999px;background:var(--dsw-alias-state-success-primary,#1f7a4d);pointer-events:none;z-index:60;animation:dsse-spark-kf 380ms var(--dsse-ease-out,cubic-bezier(0.22,1,0.36,1)) forwards}
+.dsse-spark[data-tone="brand"]{background:var(--dsw-alias-brand-primary,#2f4bd8)}
+@keyframes dsse-spark-kf{from{opacity:1;transform:translate(0,0) scale(1)}to{opacity:0;transform:translate(var(--dsse-dx,0px),var(--dsse-dy,-14px)) scale(.2)}}
+
+/* 顶栏「建议 N」胶囊：定期扫光 + 计数扩散波纹 + 按压回弹 */
+.dsse-queue{position:relative;overflow:hidden;transition:background-color 160ms var(--dsse-ease-smooth,ease),border-color 160ms var(--dsse-ease-smooth,ease),transform 140ms var(--dsse-ease-spring,ease),box-shadow 180ms ease}
+.dsse-queue[data-pending="true"]::after{content:"";position:absolute;inset:-4px;width:44%;background:linear-gradient(105deg,transparent,var(--dsw-alias-bg-layer-1,rgba(255,255,255,.55)),transparent);opacity:.45;transform:translateX(-180%) skewX(-18deg);animation:dsse-btn-sheen 4.8s ease-in-out infinite;pointer-events:none}
+@keyframes dsse-btn-sheen{0%,72%{transform:translateX(-180%) skewX(-18deg)}100%{transform:translateX(360%) skewX(-18deg)}}
+.dsse-queue:hover{box-shadow:0 2px 10px var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
+.dsse-queue:active{transform:scale(0.95)}
+.dsse-count{position:relative;display:inline-block;min-width:22px;padding:1px 7px;border-radius:999px;background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.14));color:var(--dsw-alias-state-business-primary,#2f4bd8);font-size:max(.85em,11px);text-align:center}
+.dsse-queue[data-pending="true"] .dsse-count::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid var(--dsw-alias-state-business-primary,#2f4bd8);opacity:0;animation:dsse-ping 2.8s cubic-bezier(0,0,.2,1) infinite}
+@keyframes dsse-ping{0%{transform:scale(1);opacity:.55}70%,100%{transform:scale(1.55);opacity:0}}
+
+/* 实时速率胶囊：脉冲圆点 */
+.dsse-speed[data-live="true"]::before{animation:dsse-speed-pulse 1.2s ease-out infinite}
+@keyframes dsse-speed-pulse{0%{box-shadow:0 0 0 0 var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.35))}70%,100%{box-shadow:0 0 0 5px transparent}}
+
+/* Tab 内容浮入 / 展开揭示 */
+@keyframes dsse-morph-in{from{opacity:0;transform:translateY(5px) scale(0.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes dsse-expand-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+.dsse-morph{animation:dsse-morph-in 220ms var(--dsse-ease-out,ease-out) backwards}
+.dsse-files[data-open="true"] .dsse-group[data-group="earlier"],.dsse-files[data-open="true"] .dsse-group[data-group="gone"]{animation:dsse-expand-reveal 200ms var(--dsse-ease-out,ease-out) both}
+
+/* 鼠标跟随径向微光 */
+.dsse-spot{position:relative}
+.dsse-spot::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1;background:radial-gradient(240px circle at var(--dsse-mx,50%) var(--dsse-my,50%),color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 14%,transparent),transparent 68%);opacity:0;transition:opacity 220ms var(--dsse-ease-smooth,ease)}
+.dsse-spot:hover::before{opacity:1}
+.dsse-spot > *{position:relative;z-index:2}
+
+/* 图标按钮按压回弹 */
+.dsse-icon-btn:active{transform:scale(0.90)}
+
+/* 技能胶囊：悬停斜向扫光 + 微浮放大 + 图标俏皮旋转 */
+.dsse-pill{position:relative;overflow:hidden;transition:transform 180ms var(--dsse-ease-spring,ease),border-color 160ms var(--dsse-ease-smooth,ease),background-color 160ms var(--dsse-ease-smooth,ease),box-shadow 180ms var(--dsse-ease-smooth,ease)}
+.dsse-pill::after{content:"";position:absolute;inset:0;width:50%;background:linear-gradient(105deg,transparent,color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 20%,rgba(255,255,255,.52)),transparent);transform:translateX(-160%) skewX(-18deg);transition:transform 460ms var(--dsse-ease-out,ease-out);pointer-events:none}
+.dsse-pill:hover{z-index:1;transform:translateY(-1.5px) scale(1.03);box-shadow:0 3px 8px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 14%,transparent)}
+.dsse-pill:hover::after{transform:translateX(280%) skewX(-18deg)}
+.dsse-pill .dsse-row-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;opacity:.82;transition:transform 180ms var(--dsse-ease-spring,ease),color 160ms var(--dsse-ease-smooth,ease)}
+.dsse-pill:hover .dsse-row-icon{transform:rotate(-8deg) scale(1.12);color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
+  .island[data-running="true"]::before{animation:none !important}
+  .dsse-spot::before,.dsse-queue[data-pending="true"]::after,.dsse-queue[data-pending="true"] .dsse-count::after,.dsse-pill::after,.dsse-spark,.dsse-ripple{display:none !important}
+}
+html[data-dsse-reduced-motion="true"] *,html[data-dsse-reduced-motion="true"] *::before,html[data-dsse-reduced-motion="true"] *::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
+html[data-dsse-reduced-motion="true"] .dsse-spot::before,html[data-dsse-reduced-motion="true"] .dsse-queue[data-pending="true"]::after,html[data-dsse-reduced-motion="true"] .dsse-queue[data-pending="true"] .dsse-count::after,html[data-dsse-reduced-motion="true"] .dsse-pill::after,html[data-dsse-reduced-motion="true"] .dsse-spark,html[data-dsse-reduced-motion="true"] .dsse-ripple{display:none !important}
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <p class="proto-title">47 · 原生会话监控栏原型</p>
+  <div class="ctrl-group" role="group" aria-label="主题">
+    <span class="ctrl-label">主题</span>
+    <button class="ctrl-btn" type="button" data-theme-btn="light" aria-pressed="true">浅色</button>
+    <button class="ctrl-btn" type="button" data-theme-btn="dark" aria-pressed="false">深色</button>
+  </div>
+  <div class="ctrl-group" role="group" aria-label="宿主形态">
+    <span class="ctrl-label">宿主形态</span>
+    <button class="ctrl-btn" type="button" data-state-btn="docked" aria-pressed="true">停靠态 (320px)</button>
+    <button class="ctrl-btn" type="button" data-state-btn="overlay" aria-pressed="false">窄窗浮层态 (280px)</button>
+    <button class="ctrl-btn" type="button" data-state-btn="collapsed" aria-pressed="false">收起 · 灵动岛态</button>
+    <button class="ctrl-btn" type="button" data-state-btn="empty" aria-pressed="false">空会话态</button>
+  </div>
+  <div class="ctrl-group" role="group" aria-label="动效">
+    <span class="ctrl-label">动效</span>
+    <button class="ctrl-btn" type="button" id="motion-toggle" aria-pressed="false">减弱动效</button>
+  </div>
+  <span class="proto-hint">官方环境工作区/分支行已归并至 Git 顶栏，空环境栏自动隐藏 · 悬停「子智能体 / 后台任务」行看左侧 HoverCard 叠加我方注入 · 点击技能胶囊看左侧治理浮层</span>
+  <div class="proto-metrics"><span id="metric">分栏 5 · 浮层 0</span></div>
+</div>
+
+<div class="dsh-window" id="win" data-state="docked">
+  <header class="dsh-header">
+    <div class="crumbs"><b>dsh-evolve</b><span class="sep">/</span><span>原生监控栏升级调研</span></div>
+    <div class="utilities">
+      <button class="island" id="island" type="button" data-island="collapsed" data-running="true" aria-expanded="true" title="会话监控栏">
+        <span class="island-glyph" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M15 4.5v15"/></svg>
+        </span>
+        <span class="island-stretch"><div>
+          <span class="island-count"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2.5"/></svg>子智能体 2</span>
+          <span class="island-count"><svg viewBox="0 0 24 24"><path d="M4 7h16v10H4z"/><path d="M8 11h8"/></svg>后台任务 1</span>
+        </div></span>
+      </button>
+      <button class="queue-pill dsse-queue" id="queue" type="button" data-pending="true" title="技能候选"><span>建议</span><span class="count dsse-count">2</span></button>
+    </div>
+  </header>
+
+  <div class="dsh-body">
+    <main class="dsh-transcript">
+      <div class="msg"><div class="msg-role">用户</div><div class="msg-bubble">把「产出文件」和「技能与 MCP」搬进官方会话监控栏，别再自己画一列。</div></div>
+      <div class="msg"><div class="msg-role">助手</div><div class="msg-bubble">已按 <code>conversation.session.panel.section</code> 注册三张我方分栏，官方「环境 / 子智能体 / 后台任务」原样保留；悬停官方行即可看到我方 <code>activity.item.details</code> 注入的流式正文与确定进度条。</div></div>
+      <div class="msg" data-only-when-active="true"><div class="msg-role">助手</div><div class="msg-bubble">本轮交付 7 个文件，其中 2 个是本轮新增；技能命中 3 次，MCP 调用 5 次。</div></div>
+      <div class="composer">输入消息…（Tab 幽灵补全由 conversation.input.overlay 提供）</div>
+    </main>
+
+    <div class="aside-layer" id="aside">
+      <aside class="panel" id="panel" data-session-panel="docked" aria-label="会话监控栏">
+
+        <!-- ① 进化工作台（我方 order 10；官方「环境」栏已由 environment.row 遮蔽为 null 自动隐藏，
+             工作区目录与 Git 分支信息按我方 GitTopCard 形式归并到下方 Git 顶栏） -->
+        <section class="section" data-section-id="workbench" data-movable="true">
+          <div class="head">
+            <span class="headFoldIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span>
+            <h3 class="titleHeading"><button class="headToggle" type="button" aria-expanded="true">进化工作台</button></h3>
+            <div class="actions wb-actions">
+              <button class="icon-btn" id="propose" type="button" title="沉淀为技能" aria-label="沉淀为技能"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg></button>
+              <span class="speed dsse-speed" data-live="true" title="最近两秒平滑输出速度">64.8 tok/s</span>
+              <button class="icon-btn" id="settings" type="button" title="面板设置" aria-label="面板设置"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></button>
+            </div>
+            <button class="grip" type="button" title="拖动排序" aria-label="拖动排序"><svg viewBox="0 0 24 24"><path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"/></svg></button>
+          </div>
+          <div class="body">
+            <div class="wb-note" id="wb-note" hidden>已请模型提炼技能</div>
+            <div class="wb-seg" id="wb-seg" data-index="2" role="group" aria-label="工作台视图">
+              <span class="wb-seg-thumb" aria-hidden="true"></span>
+              <button type="button" data-tab="recap" aria-pressed="false">总结</button>
+              <button type="button" data-tab="quick" aria-pressed="false">快捷</button>
+              <button type="button" data-tab="git" aria-pressed="true">Git</button>
+            </div>
+            <div class="wb-pane" data-pane="recap" data-active="false">
+              <div class="recap" id="recap" data-clipped="true" data-expanded="false">
+                <div class="recap-text" id="recap-text">本轮把「产出文件」「技能与 MCP」「进化工作台」三张分栏注册进官方会话监控栏，官方环境/子智能体/后台任务保持零轮询；子智能体与后台任务的悬停详情叠加我方流式正文与确定进度条。删除 gutter.js 几何与自建活动轮询后，前端不再逐帧重测正文，也不再向 documentElement 写样式。</div>
+                <button class="recap-more" id="recap-more" type="button" aria-expanded="false">展开全文</button>
+              </div>
+            </div>
+            <div class="wb-pane" data-pane="quick">
+              <div class="qa-grid" id="qa-grid" data-expanded="false">
+                <div class="qa-cell" data-scope="global"><span class="qa-dot"></span>终端</div>
+                <div class="qa-cell" data-scope="global"><span class="qa-dot"></span>浏览器</div>
+                <div class="qa-cell" data-scope="workspace"><span class="qa-dot"></span>测试</div>
+                <div class="qa-cell" data-scope="workspace"><span class="qa-dot"></span>构建</div>
+                <div class="qa-cell" data-scope="workspace"><span class="qa-dot"></span>审查</div>
+                <div class="qa-cell" data-scope="workspace"><span class="qa-dot"></span>提交</div>
+              </div>
+              <div class="fold-row" id="qa-fold" role="button" tabindex="0" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg><span>展开全部 6 个</span></div>
+              <div class="qa-suggest">建议：把「审查」拖到第一格（仅预览，未修改磁盘）</div>
+            </div>
+            <div class="wb-pane" data-pane="git" data-active="true">
+              <div class="git" data-only-when-active="true">
+                <!-- 第 1 行：工作区 / 仓库顶行（我方 GitTopCard .dsse-git-row） -->
+                <div class="git-row">
+                  <svg class="git-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                  <span class="git-repo" title="~/orca/workspaces/dsh-skill-evolve/dsh-evolve">dsh-evolve</span>
+                  <span class="git-badges">
+                    <span class="git-pill" data-tone="brand" title="独立 worktree 副本">Worktree</span>
+                    <button class="git-more" id="git-more" type="button" title="目录操作（官方目录 ··· 菜单联动）" aria-label="目录操作" aria-haspopup="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>
+                  </span>
+                  <div class="git-menu" id="git-menu" data-open="false" role="menu">
+                    <button type="button" data-dir="explorer">在资源管理器中打开</button>
+                    <button type="button" data-dir="terminal">在终端中打开</button>
+                    <button type="button" data-dir="copy">复制路径</button>
+                  </div>
+                </div>
+                <!-- 第 2 行：分支与上游同步 -->
+                <div class="git-row">
+                  <button class="git-branch-btn" id="git-branch" type="button" title="点击切换分支（预览）" aria-expanded="false">
+                    <svg class="git-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.5" cy="6" r="2.5"/><circle cx="6.5" cy="18" r="2.5"/><path d="M6.5 8.5v7M18 9a4 4 0 0 1-4 4H6.5"/></svg>
+                    <span class="git-branch-name" id="git-branch-name">RevxZxCx/dsh-evolve</span>
+                  </button>
+                  <span class="git-sync" id="git-sync" title="上游：origin/master"><span class="git-sync-up">↑1</span><span class="git-sync-down">↓0</span></span>
+                </div>
+                <div class="git-branches" id="git-branches" data-open="false">
+                  <div class="git-branch-row" data-current="true" data-branch="RevxZxCx/dsh-evolve"><span class="git-branch-name">RevxZxCx/dsh-evolve</span><span class="git-branch-tag">当前</span></div>
+                  <div class="git-branch-row" data-branch="main"><span class="git-branch-name">main</span><span class="git-branch-tag">本地</span></div>
+                  <div class="git-branch-row" data-branch="docs/47-prototype"><span class="git-branch-name">docs/47-prototype</span><span class="git-branch-tag">远程</span></div>
+                </div>
+                <!-- 第 3 行：变更摘要 -->
+                <div class="git-summary">
+                  <span class="git-dot" data-tone="dirty"></span>
+                  <span>4 处变更</span>
+                  <span class="git-counts"><span class="git-add">+128</span><span class="git-del">−36</span></span>
+                  <span class="git-breakdown">3 修改 · 1 新增</span>
+                </div>
+                <div class="fold-row" id="git-fold" role="button" tabindex="0" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg><span>展开文件清单</span></div>
+                <div class="git-files" id="git-files">
+                  <div data-session-panel-row><div data-row-part="body"><span data-row-part="icon"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg></span><span data-row-part="content">packages/ui-evolve/lib/client.js</span><span data-row-part="trailing">+96 −28</span></div></div>
+                  <div data-session-panel-row><div data-row-part="body"><span data-row-part="icon"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg></span><span data-row-part="content">docs/47-…方案.md</span><span data-row-part="trailing">+32</span></div></div>
+                </div>
+                <div class="git-commit"><span class="git-sha" id="git-sha" title="点击复制提交 SHA">a1b2c3d</span><span>docs(ui-evolve): 原生监控栏原型同步</span><span class="git-commit-time">2 小时前</span></div>
+                <div class="git-actions">
+                  <button class="btn btn-primary" type="button" data-modal="git-write">提交或推送</button>
+                  <button class="btn" type="button" data-modal="ai-review">AI 自审</button>
+                </div>
+              </div>
+              <!-- 空会话态：无仓库 / 干净工作区 -->
+              <div class="git git-clean-state">
+                <div class="git-empty"><span>当前工作区未关联 Git 仓库</span></div>
+                <div class="git-summary"><span class="git-dot" data-tone="clean"></span><span class="git-clean">工作区干净</span><span class="git-breakdown">无未提交变更</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ② 产出文件（我方 order 50） -->
+        <section class="section" data-section-id="files" data-movable="true" data-only-when-active="true">
+          <div class="head">
+            <span class="headFoldIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span>
+            <h3 class="titleHeading"><button class="headToggle" type="button" aria-expanded="true">产出文件</button></h3>
+            <div class="badges"><span class="badge">7</span></div>
+            <div class="actions"></div>
+            <button class="grip" type="button" title="拖动排序" aria-label="拖动排序"><svg viewBox="0 0 24 24"><path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"/></svg></button>
+          </div>
+          <div class="body">
+            <div class="group-label">本轮新增</div>
+            <div data-session-panel-row data-file="docs/47-ui-evolve-原生会话监控栏升级与瘦身方案.md">
+              <button data-row-part="body" type="button">
+                <span data-row-part="icon"><span class="row-fresh-dot"></span></span>
+                <span data-row-part="content">47-…升级与瘦身方案.md</span>
+                <span data-row-part="trailing">18.2 kB</span>
+              </button>
+              <span data-row-part="menu">
+                <button class="row-icon-btn" type="button" data-copy="docs/47-ui-evolve-原生会话监控栏升级与瘦身方案.md" title="复制路径" aria-label="复制路径"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5h10"/></svg></button>
+                <button class="row-icon-btn" type="button" data-modal="diff" title="Diff 对比" aria-label="Diff 对比"><svg viewBox="0 0 24 24"><path d="M7 4v16M17 4v16M4 8h6M14 16h6"/></svg></button>
+              </span>
+            </div>
+            <div data-session-panel-row data-file="docs/prototypes/47-ui-evolve-native-session-panel.html">
+              <button data-row-part="body" type="button">
+                <span data-row-part="icon"><span class="row-fresh-dot"></span></span>
+                <span data-row-part="content">47-…-session-panel.html</span>
+                <span data-row-part="trailing">42.6 kB</span>
+              </button>
+              <span data-row-part="menu">
+                <button class="row-icon-btn" type="button" data-copy="docs/prototypes/47-ui-evolve-native-session-panel.html" title="复制路径" aria-label="复制路径"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5h10"/></svg></button>
+                <button class="row-icon-btn" type="button" data-modal="diff" title="Diff 对比" aria-label="Diff 对比"><svg viewBox="0 0 24 24"><path d="M7 4v16M17 4v16M4 8h6M14 16h6"/></svg></button>
+              </span>
+            </div>
+            <div data-session-panel-row data-file="packages/ui-evolve/lib/client.js">
+              <button data-row-part="body" type="button">
+                <span data-row-part="icon"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg></span>
+                <span data-row-part="content">lib/client.js</span>
+                <span data-row-part="trailing">修改</span>
+              </button>
+              <span data-row-part="menu">
+                <button class="row-icon-btn" type="button" data-copy="packages/ui-evolve/lib/client.js" title="复制路径" aria-label="复制路径"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5h10"/></svg></button>
+                <button class="row-icon-btn" type="button" data-modal="diff" title="Diff 对比" aria-label="Diff 对比"><svg viewBox="0 0 24 24"><path d="M7 4v16M17 4v16M4 8h6M14 16h6"/></svg></button>
+              </span>
+            </div>
+            <div class="group-label">更早</div>
+            <div data-session-panel-row class="row-extra" data-file="docs/46-…重构方案.md">
+              <button data-row-part="body" type="button">
+                <span data-row-part="icon"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg></span>
+                <span data-row-part="content">46-…重构方案.md</span>
+                <span data-row-part="trailing">11.7 kB</span>
+              </button>
+              <span data-row-part="menu">
+                <button class="row-icon-btn" type="button" data-copy="docs/46-…重构方案.md" title="复制路径" aria-label="复制路径"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5h10"/></svg></button>
+              </span>
+            </div>
+            <div data-session-panel-row class="row-extra" data-file="docs/45-…重构方案.md">
+              <button data-row-part="body" type="button">
+                <span data-row-part="icon"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg></span>
+                <span data-row-part="content">45-…重构方案.md</span>
+                <span data-row-part="trailing">9.4 kB</span>
+              </button>
+              <span data-row-part="menu">
+                <button class="row-icon-btn" type="button" data-copy="docs/45-…重构方案.md" title="复制路径" aria-label="复制路径"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5h10"/></svg></button>
+              </span>
+            </div>
+            <div class="group-label">已不存在</div>
+            <div data-session-panel-row class="row-gone row-extra" data-file="docs/44-old.md">
+              <button data-row-part="body" type="button" disabled>
+                <span data-row-part="icon"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg></span>
+                <span data-row-part="content">44-old.md</span>
+                <span data-row-part="trailing">已删除</span>
+              </button>
+            </div>
+            <div class="fold-row" id="files-fold" role="button" tabindex="0" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg><span>显示其余 2 个</span></div>
+          </div>
+        </section>
+
+        <!-- ③ 技能与 MCP（我方 order 60） -->
+        <section class="section" data-section-id="skills" data-movable="true">
+          <div class="head">
+            <span class="headFoldIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span>
+            <h3 class="titleHeading"><button class="headToggle" type="button" aria-expanded="true">技能与 MCP</button></h3>
+            <div class="badges" data-only-when-active="true"><span class="badge">3</span></div>
+            <div class="actions">
+              <button class="btn" id="archive" type="button" title="已归档技能与清理治理">归档</button>
+            </div>
+            <button class="grip" type="button" title="拖动排序" aria-label="拖动排序"><svg viewBox="0 0 24 24"><path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"/></svg></button>
+          </div>
+          <div class="body">
+            <div class="pill-flow" data-only-when-active="true">
+              <button class="pill" type="button" data-skill="skill-evolve" data-own="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>skill-evolve<span class="tag">本插件</span></button>
+              <button class="pill" type="button" data-skill="review-pr" data-own="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>review-pr<span class="tag">本插件</span></button>
+              <button class="pill" type="button" data-skill="filesystem" data-own="false"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>filesystem<span class="tag">12 工具</span></button>
+            </div>
+            <div class="skills-empty"><span>暂无活跃技能</span><span>·</span><button class="btn" type="button" id="archive-empty">归档箱</button></div>
+          </div>
+        </section>
+
+        <!-- ④ 子智能体（官方 order 200 + 我方注入） -->
+        <section class="section" data-section-id="subagents" data-movable="true" data-only-when-active="true">
+          <div class="head">
+            <span class="headFoldIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span>
+            <h3 class="titleHeading"><button class="headToggle" type="button" aria-expanded="true">子智能体</button></h3>
+            <div class="badges"><span class="badge">3</span></div>
+            <div class="actions"></div>
+            <button class="grip" type="button" title="拖动排序" aria-label="拖动排序"><svg viewBox="0 0 24 24"><path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"/></svg></button>
+          </div>
+          <div class="body">
+            <div data-session-panel-row data-hover="subagent" data-kind="subagent" data-title="codex · 审查 client.js 变更" data-status="运行中" data-tokens="18.4k" data-elapsed="00:42" data-think="正在核对 .dsse-cards-region 的 flex 分配与折叠态是否仍满足 29px 单行占位……">
+              <button data-row-part="body" type="button">
+                <span data-row-part="icon"><svg class="spin" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9"/></svg></span>
+                <span data-row-part="content">codex · 审查 client.js</span>
+                <span data-row-part="trailing">00:42</span>
+              </button>
+              <span data-row-part="menu"><button class="row-icon-btn" type="button" title="分栏打开" aria-label="分栏打开"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M13 4v16"/></svg></button></span>
+            </div>
+            <div data-session-panel-row data-hover="subagent" data-kind="subagent" data-title="claude · 同步 docs/47 原型" data-status="运行中" data-tokens="9.1k" data-elapsed="00:17" data-think="已写完 §3 视觉对齐标准，正在补 HoverCard 注入块的截图说明……">
+              <button data-row-part="body" type="button">
+                <span data-row-part="icon"><svg class="spin" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9"/></svg></span>
+                <span data-row-part="content">claude · 同步 docs/47</span>
+                <span data-row-part="trailing">00:17</span>
+              </button>
+              <span data-row-part="menu"><button class="row-icon-btn" type="button" title="分栏打开" aria-label="分栏打开"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M13 4v16"/></svg></button></span>
+            </div>
+            <div data-session-panel-row data-hover="subagent" data-kind="subagent" data-title="hermes · 前端原型" data-status="已完成" data-tokens="31.2k" data-elapsed="02:10" data-think="（已结束）原型已落盘，等待评审。">
+              <button data-row-part="body" type="button">
+                <span data-row-part="icon"><span class="ok-dot"></span></span>
+                <span data-row-part="content">hermes · 前端原型</span>
+                <span data-row-part="trailing">3 分钟前</span>
+              </button>
+              <span data-row-part="menu"><button class="row-icon-btn" type="button" title="分栏打开" aria-label="分栏打开"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M13 4v16"/></svg></button></span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ⑤ 后台任务（官方 order 300 + 我方注入） -->
+        <section class="section" data-section-id="jobs" data-movable="true" data-only-when-active="true">
+          <div class="head">
+            <span class="headFoldIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span>
+            <h3 class="titleHeading"><button class="headToggle" type="button" aria-expanded="true">后台任务</button></h3>
+            <div class="badges"><span class="badge">2</span></div>
+            <div class="actions"></div>
+            <button class="grip" type="button" title="拖动排序" aria-label="拖动排序"><svg viewBox="0 0 24 24"><path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"/></svg></button>
+          </div>
+          <div class="body">
+            <div data-session-panel-row data-hover="job" data-kind="job" data-title="npm run gate:fast" data-status="运行中" data-elapsed="01:12" data-cmd="node test/run.mjs  (tokens · gutter-drift · docs · client)" data-progress="68" data-rate="4.2 MB/s" data-eta="~12s">
+              <button data-row-part="body" type="button" data-toggle-term="term-1">
+                <span data-row-part="icon"><svg class="spin" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9"/></svg></span>
+                <span data-row-part="content">npm run gate:fast</span>
+                <span data-row-part="trailing">01:12</span>
+              </button>
+              <span data-row-part="menu"><button class="stop-pill" type="button" data-armed="false">停止</button></span>
+            </div>
+            <div class="term" id="term-1" hidden>▸ tokens            ✓ 8 passed
+▸ gutter-drift     ✓ 21 passed
+▸ docs             ✓ 9 passed
+▸ client           … 1595 passed, 48 failed (预期红，待 QA 同步)</div>
+            <div data-session-panel-row data-hover="job" data-kind="job" data-title="npm run verify:live" data-status="已完成" data-elapsed="00:06" data-cmd="curl /api/ui-evolve/panel" data-progress="100" data-rate="" data-eta="0s">
+              <button data-row-part="body" type="button" data-toggle-term="term-2">
+                <span data-row-part="icon"><span class="ok-dot"></span></span>
+                <span data-row-part="content">npm run verify:live</span>
+                <span data-row-part="trailing">6 秒前</span>
+              </button>
+              <span data-row-part="menu"><button class="stop-pill" type="button" data-armed="false" hidden>停止</button></span>
+            </div>
+            <div class="term" id="term-2" hidden>▸ HTTP 200 · /panel 15 键 · 无新增字段</div>
+          </div>
+        </section>
+
+      </aside>
+
+      <!-- 官方 HoverCard + PanelDetails（我方注入叠加） -->
+      <div class="hovercard" id="hovercard" data-open="false" role="tooltip">
+        <div class="details">
+          <div class="details-title" id="hc-title"></div>
+          <div class="details-status"><span id="hc-status"></span><span>·</span><span id="hc-elapsed"></span></div>
+          <div class="details-line" id="hc-line"></div>
+          <div class="details-facts" id="hc-facts"></div>
+          <div class="inject" id="hc-inject"></div>
+        </div>
+      </div>
+
+      <!-- SkillPopover（面板左侧） -->
+      <div class="skill-pop" id="skill-pop" data-open="false" role="dialog" aria-label="技能详情">
+        <div class="sp-head"><span class="sp-title" id="sp-title"></span></div>
+        <div class="sp-badges" id="sp-badges"></div>
+        <div class="sp-desc" id="sp-desc"></div>
+        <div class="sp-kv" id="sp-kv"></div>
+        <div class="sp-row">
+          <button class="sp-chip" type="button" data-vote="up" aria-pressed="false">👍 有用</button>
+          <button class="sp-chip" type="button" data-vote="down" aria-pressed="false">👎 有害</button>
+          <button class="sp-chip" type="button" data-gov="pin" aria-pressed="false">置顶</button>
+          <button class="sp-chip" type="button" data-gov="demote" aria-pressed="false">降权</button>
+          <button class="sp-chip" type="button" data-gov="lock" aria-pressed="false">锁定</button>
+          <button class="sp-chip" type="button" data-tone="danger" id="sp-archive">归档</button>
+        </div>
+        <div class="sp-msg" id="sp-msg"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal" data-open="false">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="dialog-head"><h2 class="dialog-title" id="modal-title"></h2><button class="btn" type="button" id="modal-close">关闭</button></div>
+    <div class="dialog-body" id="modal-body"></div>
+  </div>
+</div>
+<div class="toast" id="toast" data-open="false" role="status"></div>
+
+<script>
+(function () {
+  'use strict'
+  var win = document.getElementById('win')
+  var panel = document.getElementById('panel')
+  var island = document.getElementById('island')
+  var hovercard = document.getElementById('hovercard')
+  var skillPop = document.getElementById('skill-pop')
+  var modal = document.getElementById('modal')
+  var toast = document.getElementById('toast')
+  var metric = document.getElementById('metric')
+
+  function el(tag, attrs, text) {
+    var node = document.createElement(tag)
+    if (attrs) for (var key in attrs) node.setAttribute(key, attrs[key])
+    if (text !== undefined && text !== null) node.textContent = String(text)
+    return node
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild) }
+  function say(message) {
+    toast.textContent = message
+    toast.setAttribute('data-open', 'true')
+    clearTimeout(say.timer)
+    say.timer = setTimeout(function () { toast.setAttribute('data-open', 'false') }, 2200)
+  }
+  function openModal(title, lines) {
+    document.getElementById('modal-title').textContent = title
+    var body = document.getElementById('modal-body')
+    clear(body)
+    var list = el('ul')
+    for (var i = 0; i < lines.length; i += 1) list.appendChild(el('li', null, lines[i]))
+    body.appendChild(list)
+    modal.setAttribute('data-open', 'true')
+  }
+
+  /* ---- 主题与宿主形态 ---- */
+  var themeButtons = document.querySelectorAll('[data-theme-btn]')
+  for (var t = 0; t < themeButtons.length; t += 1) {
+    themeButtons[t].addEventListener('click', function () {
+      var theme = this.getAttribute('data-theme-btn')
+      document.documentElement.setAttribute('data-theme', theme)
+      for (var i = 0; i < themeButtons.length; i += 1) {
+        themeButtons[i].setAttribute('aria-pressed', String(themeButtons[i] === this))
+      }
+    })
+  }
+  var stateButtons = document.querySelectorAll('[data-state-btn]')
+  function setState(state) {
+    win.setAttribute('data-state', state)
+    for (var i = 0; i < stateButtons.length; i += 1) {
+      stateButtons[i].setAttribute('aria-pressed', String(stateButtons[i].getAttribute('data-state-btn') === state))
+    }
+    var open = state === 'docked' || state === 'overlay' || state === 'empty'
+    island.setAttribute('aria-expanded', String(open))
+    island.setAttribute('data-island', open ? 'collapsed' : 'expanded')
+    panel.setAttribute('data-session-panel', state === 'overlay' ? 'overlay' : 'docked')
+    closeLayers()
+    metric.textContent = '分栏 5 · 形态 ' + state
+  }
+  for (var s = 0; s < stateButtons.length; s += 1) {
+    stateButtons[s].addEventListener('click', function () { setState(this.getAttribute('data-state-btn')) })
+  }
+  island.addEventListener('click', function () {
+    var state = win.getAttribute('data-state')
+    if (state === 'collapsed') setState('docked')
+    else if (state === 'overlay') setState('collapsed')
+    else setState('collapsed')
+  })
+
+  /* ---- 分栏折叠 ---- */
+  var heads = panel.querySelectorAll('.headToggle')
+  for (var h = 0; h < heads.length; h += 1) {
+    heads[h].addEventListener('click', function () {
+      var section = this.closest('.section')
+      var collapsed = section.hasAttribute('data-section-collapsed')
+      if (collapsed) section.removeAttribute('data-section-collapsed')
+      else section.setAttribute('data-section-collapsed', '')
+      this.setAttribute('aria-expanded', String(collapsed))
+    })
+  }
+
+  /* ---- 拖拽重排（环境锁死第一） ---- */
+  var dragged = null
+  var grips = panel.querySelectorAll('.grip')
+  for (var g = 0; g < grips.length; g += 1) {
+    grips[g].addEventListener('pointerdown', function (event) {
+      var section = this.closest('.section')
+      dragged = section
+      section.setAttribute('data-dragging', '')
+      try { this.setPointerCapture(event.pointerId) } catch (thrown) { /* a synthetic pointer has no capture to take */ }
+      event.preventDefault()
+    })
+    grips[g].addEventListener('pointermove', function (event) {
+      if (dragged === null) return
+      var sections = panel.querySelectorAll('.section')
+      for (var i = 0; i < sections.length; i += 1) {
+        var node = sections[i]
+        node.removeAttribute('data-drop-target')
+        if (node === dragged) continue
+        var box = node.getBoundingClientRect()
+        if (event.clientY >= box.top && event.clientY <= box.bottom) {
+          node.setAttribute('data-drop-target', event.clientY < box.top + box.height / 2 ? 'before' : 'after')
+        }
+      }
+    })
+    grips[g].addEventListener('pointerup', function () {
+      if (dragged === null) return
+      var target = panel.querySelector('.section[data-drop-target]')
+      if (target !== null) {
+        var where = target.getAttribute('data-drop-target')
+        if (where === 'before') panel.insertBefore(dragged, target)
+        else panel.insertBefore(dragged, target.nextSibling)
+      }
+      var sections = panel.querySelectorAll('.section')
+      for (var i = 0; i < sections.length; i += 1) {
+        sections[i].removeAttribute('data-drop-target')
+        sections[i].removeAttribute('data-dragging')
+      }
+      dragged = null
+      metric.textContent = '分栏 5 · 已重排'
+    })
+  }
+
+  /* ---- 进化工作台 ---- */
+  var seg = document.getElementById('wb-seg')
+  var segButtons = seg.querySelectorAll('button')
+  var panes = panel.querySelectorAll('.wb-pane')
+  for (var b = 0; b < segButtons.length; b += 1) {
+    segButtons[b].addEventListener('click', function () {
+      var tab = this.getAttribute('data-tab')
+      seg.setAttribute('data-index', String(tab === 'git' ? 2 : tab === 'quick' ? 1 : 0))
+      for (var i = 0; i < segButtons.length; i += 1) segButtons[i].setAttribute('aria-pressed', String(segButtons[i] === this))
+      for (var j = 0; j < panes.length; j += 1) panes[j].setAttribute('data-active', String(panes[j].getAttribute('data-pane') === tab))
+    })
+  }
+  var recap = document.getElementById('recap')
+  var recapMore = document.getElementById('recap-more')
+  recapMore.addEventListener('click', function () {
+    var expanded = recap.getAttribute('data-expanded') === 'true'
+    recap.setAttribute('data-expanded', String(!expanded))
+    recapMore.setAttribute('aria-expanded', String(!expanded))
+    recapMore.textContent = expanded ? '展开全文' : '收起'
+  })
+  var qaGrid = document.getElementById('qa-grid')
+  var qaFold = document.getElementById('qa-fold')
+  qaFold.addEventListener('click', function () {
+    var expanded = qaGrid.getAttribute('data-expanded') === 'true'
+    qaGrid.setAttribute('data-expanded', String(!expanded))
+    qaFold.setAttribute('aria-expanded', String(!expanded))
+    qaFold.lastElementChild.textContent = expanded ? '展开全部 6 个' : '收起'
+  })
+  var gitFold = document.getElementById('git-fold')
+  var gitFiles = document.getElementById('git-files')
+  gitFold.addEventListener('click', function () {
+    var open = gitFiles.getAttribute('data-open') === 'true'
+    gitFiles.setAttribute('data-open', String(!open))
+    gitFold.setAttribute('aria-expanded', String(!open))
+    gitFold.lastElementChild.textContent = open ? '展开文件清单' : '收起文件清单'
+  })
+
+  /* 目录 ··· 菜单（与官方目录菜单联动，预览） */
+  var WORKSPACE_PATH = '~/orca/workspaces/dsh-skill-evolve/dsh-evolve'
+  var gitMore = document.getElementById('git-more')
+  var gitMenu = document.getElementById('git-menu')
+  gitMore.addEventListener('click', function (event) {
+    event.stopPropagation()
+    var open = gitMenu.getAttribute('data-open') === 'true'
+    gitMenu.setAttribute('data-open', String(!open))
+    branches.setAttribute('data-open', 'false')
+  })
+  var dirButtons = gitMenu.querySelectorAll('[data-dir]')
+  for (var d = 0; d < dirButtons.length; d += 1) {
+    dirButtons[d].addEventListener('click', function (event) {
+      event.stopPropagation()
+      gitMenu.setAttribute('data-open', 'false')
+      var kind = this.getAttribute('data-dir')
+      say(kind === 'explorer' ? '在资源管理器中打开 ' + WORKSPACE_PATH
+        : kind === 'terminal' ? '在终端中打开 ' + WORKSPACE_PATH
+        : '已复制路径：' + WORKSPACE_PATH)
+    })
+  }
+
+  /* 分支切换（预览，不改磁盘） */
+  var branchBtn = document.getElementById('git-branch')
+  var branches = document.getElementById('git-branches')
+  var branchName = document.getElementById('git-branch-name')
+  var sync = document.getElementById('git-sync')
+  var LOCAL_BRANCHES = { 'RevxZxCx/dsh-evolve': true, 'main': true }
+  var BRANCH_SYNC = {
+    'RevxZxCx/dsh-evolve': { up: 1, down: 0, upstream: 'origin/master' },
+    'main': { synced: true, upstream: 'origin/main' },
+    'docs/47-prototype': { synced: true, upstream: 'origin/docs/47-prototype' }
+  }
+  function renderSync(branch) {
+    var info = BRANCH_SYNC[branch] || { synced: true, upstream: 'origin/' + branch }
+    clear(sync)
+    if (info.synced === true) sync.appendChild(el('span', { class: 'git-sync-ok' }, '✓ 已同步'))
+    else {
+      sync.appendChild(el('span', { class: 'git-sync-up' }, '↑' + info.up))
+      sync.appendChild(el('span', { class: 'git-sync-down' }, '↓' + info.down))
+    }
+    sync.setAttribute('title', '上游：' + info.upstream)
+  }
+  branchBtn.addEventListener('click', function (event) {
+    event.stopPropagation()
+    var open = branches.getAttribute('data-open') === 'true'
+    branches.setAttribute('data-open', String(!open))
+    branchBtn.setAttribute('aria-expanded', String(!open))
+    gitMenu.setAttribute('data-open', 'false')
+  })
+  var branchRows = branches.querySelectorAll('.git-branch-row')
+  for (var br = 0; br < branchRows.length; br += 1) {
+    branchRows[br].addEventListener('click', function (event) {
+      event.stopPropagation()
+      if (this.getAttribute('data-current') === 'true') { say('已在当前分支'); return }
+      var next = this.getAttribute('data-branch')
+      for (var i = 0; i < branchRows.length; i += 1) {
+        var row = branchRows[i]
+        var isCurrent = row === this
+        row.setAttribute('data-current', String(isCurrent))
+        row.querySelector('.git-branch-tag').textContent = isCurrent
+          ? '当前'
+          : (LOCAL_BRANCHES[row.getAttribute('data-branch')] === true ? '本地' : '远程')
+      }
+      branchName.textContent = next
+      renderSync(next)
+      branches.setAttribute('data-open', 'false')
+      branchBtn.setAttribute('aria-expanded', 'false')
+      say('已切换到分支：' + next + '（仅预览，未修改磁盘）')
+    })
+  }
+  document.getElementById('git-sha').addEventListener('click', function () { say('已复制提交 SHA：' + this.textContent) })
+  document.addEventListener('click', function (event) {
+    if (gitMenu.getAttribute('data-open') === 'true' && !gitMenu.contains(event.target)) gitMenu.setAttribute('data-open', 'false')
+    if (branches.getAttribute('data-open') === 'true' && !branches.contains(event.target) && !branchBtn.contains(event.target)) {
+      branches.setAttribute('data-open', 'false')
+      branchBtn.setAttribute('aria-expanded', 'false')
+    }
+  })
+  document.getElementById('propose').addEventListener('click', function () {
+    var note = document.getElementById('wb-note')
+    note.hidden = false
+    note.textContent = '已请模型提炼技能'
+    say('已请模型提炼技能')
+    setTimeout(function () { note.hidden = true }, 2400)
+  })
+  document.getElementById('settings').addEventListener('click', function () {
+    openModal('面板设置（预览）', ['保留：topCard、摘要 / 建议 / 速度开关、模型选择、快捷操作管理、减弱动效', '移除：monitorWidth、showActivityCard（交由官方面板停靠与折叠原生管理）'])
+  })
+
+  /* ---- 产出文件：折叠、复制、预览 ---- */
+  var extras = panel.querySelectorAll('.row-extra')
+  var filesFold = document.getElementById('files-fold')
+  var filesOpen = false
+  function applyFilesFold() {
+    for (var i = 0; i < extras.length; i += 1) extras[i].hidden = !filesOpen
+    filesFold.setAttribute('aria-expanded', String(filesOpen))
+    filesFold.lastElementChild.textContent = filesOpen ? '收起' : '显示其余 2 个'
+  }
+  applyFilesFold()
+  filesFold.addEventListener('click', function () { filesOpen = !filesOpen; applyFilesFold() })
+  var copies = panel.querySelectorAll('[data-copy]')
+  for (var c = 0; c < copies.length; c += 1) {
+    copies[c].addEventListener('click', function () { say('已复制路径：' + this.getAttribute('data-copy')) })
+  }
+  var fileRows = panel.querySelectorAll('[data-file]')
+  for (var f = 0; f < fileRows.length; f += 1) {
+    fileRows[f].querySelector('[data-row-part="body"]').addEventListener('click', function () {
+      var row = this.closest('[data-file]')
+      if (row.classList.contains('row-gone')) return
+      openModal('文件预览（预览）', [row.getAttribute('data-file'), '点行在右侧栏预览；Diff 对比跳转官方 changes-review 页'])
+    })
+  }
+
+  /* ---- 技能胶囊 → 左侧 SkillPopover ---- */
+  var skills = {
+    'skill-evolve': { own: true, stage: 'active', maturity: 'stable', desc: '把一轮对话沉淀为技能：排队提示、候选审核、落盘与回滚。', uses: 12, views: 40, patches: 3, helpful: 9, harmful: 1 },
+    'review-pr': { own: true, stage: 'stale', maturity: 'beta', desc: '对当前分支做一次性代码审查并把结论回传主会话。', uses: 4, views: 11, patches: 1, helpful: 3, harmful: 0 },
+    'filesystem': { own: false, stage: 'external', maturity: '—', desc: '官方 MCP：读写工作区文件。', uses: 5, views: 5, patches: 0, helpful: 0, harmful: 0 }
+  }
+  var currentSkill = null
+  function showSkill(name, anchor) {
+    var data = skills[name]
+    if (!data) return
+    currentSkill = name
+    document.getElementById('sp-title').textContent = name
+    var badges = document.getElementById('sp-badges')
+    clear(badges)
+    badges.appendChild(el('span', { class: 'sp-badge' }, data.own ? '自进化' : '外部'))
+    badges.appendChild(el('span', { class: 'sp-badge' }, data.stage))
+    badges.appendChild(el('span', { class: 'sp-badge' }, data.maturity))
+    document.getElementById('sp-desc').textContent = data.desc
+    var kv = document.getElementById('sp-kv')
+    clear(kv)
+    kv.appendChild(el('span', null, '命中 ' + data.uses))
+    kv.appendChild(el('span', null, '浏览 ' + data.views))
+    kv.appendChild(el('span', null, '补丁 ' + data.patches))
+    kv.appendChild(el('span', null, '👍 ' + data.helpful))
+    kv.appendChild(el('span', null, '👎 ' + data.harmful))
+    document.getElementById('sp-msg').textContent = ''
+    var box = anchor.getBoundingClientRect()
+    var layer = document.getElementById('aside').getBoundingClientRect()
+    skillPop.style.top = Math.max(12, Math.min(box.top - layer.top, layer.height - 300)) + 'px'
+    skillPop.setAttribute('data-open', 'true')
+    hovercard.setAttribute('data-open', 'false')
+  }
+  var pills = panel.querySelectorAll('[data-skill]')
+  for (var p = 0; p < pills.length; p += 1) {
+    pills[p].addEventListener('click', function () { showSkill(this.getAttribute('data-skill'), this) })
+  }
+  var votes = skillPop.querySelectorAll('[data-vote]')
+  for (var v = 0; v < votes.length; v += 1) {
+    votes[v].addEventListener('click', function () {
+      var pressed = this.getAttribute('aria-pressed') === 'true'
+      for (var i = 0; i < votes.length; i += 1) votes[i].setAttribute('aria-pressed', 'false')
+      this.setAttribute('aria-pressed', String(!pressed))
+      var msg = document.getElementById('sp-msg')
+      msg.setAttribute('data-tone', 'ok')
+      msg.textContent = pressed ? '已撤销反馈' : '已记录反馈（仅留在浮层内，不进对话流）'
+    })
+  }
+  var govs = skillPop.querySelectorAll('[data-gov]')
+  for (var gv = 0; gv < govs.length; gv += 1) {
+    govs[gv].addEventListener('click', function () {
+      var pressed = this.getAttribute('aria-pressed') === 'true'
+      this.setAttribute('aria-pressed', String(!pressed))
+      var msg = document.getElementById('sp-msg')
+      msg.removeAttribute('data-tone')
+      msg.textContent = (pressed ? '已取消：' : '已设置：') + this.textContent + '（乐观更新 + 失败回滚）'
+    })
+  }
+  document.getElementById('sp-archive').addEventListener('click', function () {
+    var msg = document.getElementById('sp-msg')
+    msg.setAttribute('data-tone', 'ok')
+    msg.textContent = '已归档到 .archive/，可在归档箱恢复'
+  })
+
+  /* ---- 官方行悬停 → 左侧 HoverCard + 我方注入 ---- */
+  var streamTimer = null
+  var STREAM = [
+    '已核对 `.dsse-cards-region` 的 flex 分配：',
+    '卡片 `flex-grow` 恒为 0，只按 `shrink` 让位；',
+    '空态与折叠态共用 29px 单行占位；',
+    '结论：无 P0/P1，剩 2 条 P2 待修。'
+  ]
+  function showHover(row) {
+    var kind = row.getAttribute('data-kind')
+    document.getElementById('hc-title').textContent = row.getAttribute('data-title')
+    document.getElementById('hc-status').textContent = row.getAttribute('data-status')
+    document.getElementById('hc-elapsed').textContent = row.getAttribute('data-elapsed')
+    var facts = document.getElementById('hc-facts')
+    clear(facts)
+    if (kind === 'subagent') facts.appendChild(el('span', null, 'tokens ' + row.getAttribute('data-tokens')))
+    facts.appendChild(el('span', null, '耗时 ' + row.getAttribute('data-elapsed')))
+    var inject = document.getElementById('hc-inject')
+    clear(inject)
+    var label = el('div', { class: 'inject-label' }, kind === 'subagent' ? '我方 activity.item.details · 思考 + 流式正文' : '我方 activity.item.details · 确定进度')
+    inject.appendChild(label)
+    if (kind === 'subagent') {
+      inject.appendChild(el('div', { class: 'inject-think' }, row.getAttribute('data-think')))
+      var stream = el('div', { class: 'inject-stream' })
+      inject.appendChild(stream)
+      var text = el('span')
+      var caret = el('span', { class: 'caret' })
+      stream.appendChild(text)
+      stream.appendChild(caret)
+      var index = 0
+      var joined = ''
+      clearInterval(streamTimer)
+      streamTimer = setInterval(function () {
+        if (index >= STREAM.length) { clearInterval(streamTimer); return }
+        joined += (index === 0 ? '' : ' ') + STREAM[index]
+        text.textContent = joined
+        index += 1
+      }, 520)
+    } else {
+      inject.appendChild(el('div', { class: 'inject-think' }, row.getAttribute('data-cmd')))
+      var bar = el('div', { class: 'progress' })
+      var fill = el('div', { class: 'progress-fill' })
+      fill.style.width = row.getAttribute('data-progress') + '%'
+      bar.appendChild(fill)
+      inject.appendChild(bar)
+      var meta = el('div', { class: 'progress-meta' })
+      meta.appendChild(el('span', null, row.getAttribute('data-progress') + '%'))
+      if (row.getAttribute('data-rate') !== '') meta.appendChild(el('span', null, row.getAttribute('data-rate')))
+      meta.appendChild(el('span', null, row.getAttribute('data-eta')))
+      inject.appendChild(meta)
+    }
+    var box = row.getBoundingClientRect()
+    var layer = document.getElementById('aside').getBoundingClientRect()
+    hovercard.style.top = Math.max(12, Math.min(box.top - layer.top, layer.height - 260)) + 'px'
+    hovercard.setAttribute('data-open', 'true')
+    skillPop.setAttribute('data-open', 'false')
+  }
+  var hoverRows = panel.querySelectorAll('[data-hover]')
+  for (var hr = 0; hr < hoverRows.length; hr += 1) {
+    hoverRows[hr].addEventListener('mouseenter', function () { showHover(this) })
+    hoverRows[hr].addEventListener('focusin', function () { showHover(this) })
+  }
+  panel.addEventListener('mouseleave', function () {
+    hovercard.setAttribute('data-open', 'false')
+    clearInterval(streamTimer)
+  })
+
+  /* ---- 后台任务：终端抽屉 + 两步停止 ---- */
+  var toggles = panel.querySelectorAll('[data-toggle-term]')
+  for (var tt = 0; tt < toggles.length; tt += 1) {
+    toggles[tt].addEventListener('click', function () {
+      var term = document.getElementById(this.getAttribute('data-toggle-term'))
+      term.hidden = !term.hidden
+    })
+  }
+  var stops = panel.querySelectorAll('.stop-pill')
+  for (var sp = 0; sp < stops.length; sp += 1) {
+    stops[sp].addEventListener('click', function (event) {
+      event.stopPropagation()
+      var armed = this.getAttribute('data-armed') === 'true'
+      if (!armed) {
+        this.setAttribute('data-armed', 'true')
+        this.textContent = '确认停止'
+        var self = this
+        setTimeout(function () { self.setAttribute('data-armed', 'false'); self.textContent = '停止' }, 2500)
+        return
+      }
+      this.setAttribute('data-armed', 'false')
+      this.textContent = '已停止'
+      say('已停止后台任务')
+    })
+  }
+
+  /* ---- 顶栏建议胶囊 / 归档 / 模态 ---- */
+  document.getElementById('queue').addEventListener('click', function () {
+    openModal('技能候选（预览）', ['候选 1：把「产出文件」搬进官方会话监控栏（来源：对话提炼）', '候选 2：窄列保留设置入口（来源：自动复盘）', '点击打开完整候选审核弹窗（shell.overlay 仅挂载按需模态层）'])
+  })
+  function openArchive() {
+    openModal('技能归档与治理（预览）', ['Curator：活跃 12 · 陈旧 3 · 已归档 2 · 置顶 1 · 锁定 1', '上次自动巡检：12 分钟前', '预览清理（dry-run）：拟标陈旧 2 · 拟归档 1 · 受保护豁免 4（仅预览，未修改磁盘）', '已归档：legacy-skill（可恢复）'])
+  }
+  document.getElementById('archive').addEventListener('click', openArchive)
+  document.getElementById('archive-empty').addEventListener('click', openArchive)
+  var modalTriggers = panel.querySelectorAll('[data-modal]')
+  for (var mt = 0; mt < modalTriggers.length; mt += 1) {
+    modalTriggers[mt].addEventListener('click', function (event) {
+      event.stopPropagation()
+      var kind = this.getAttribute('data-modal')
+      if (kind === 'diff') openModal('Diff 对比（预览）', ['跳转官方 changes-review 页', '行内只读，不改动磁盘'])
+      else if (kind === 'ai-review') openModal('AI 自审（预览）', ['即将启动一次性子代理进行代码审查（消耗 token）', '完成后结论回传本对话，不切会话'])
+      else openModal('提交 / 推送（预览）', ['分支：RevxZxCx/dsh-evolve', '提交说明可留空，由服务端自动生成'])
+    })
+  }
+  document.getElementById('modal-close').addEventListener('click', function () { modal.setAttribute('data-open', 'false') })
+  modal.addEventListener('click', function (event) { if (event.target === modal) modal.setAttribute('data-open', 'false') })
+
+  function closeLayers() {
+    hovercard.setAttribute('data-open', 'false')
+    skillPop.setAttribute('data-open', 'false')
+    clearInterval(streamTimer)
+  }
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return
+    if (modal.getAttribute('data-open') === 'true') { modal.setAttribute('data-open', 'false'); return }
+    closeLayers()
+    if (win.getAttribute('data-state') === 'overlay') setState('collapsed')
+  })
+  document.getElementById('aside').addEventListener('click', function (event) {
+    if (win.getAttribute('data-state') !== 'overlay') return
+    if (panel.contains(event.target)) return
+    if (event.target === this || event.target.classList.contains('aside-layer')) setState('collapsed')
+  })
+
+  metric.textContent = '分栏 5 · 形态 docked'
+})()
+</script>
+</body>
+</html>

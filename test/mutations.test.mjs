@@ -17,12 +17,6 @@ import { readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// The sync script's own builder, not a reimplementation: comparing the generated
-// block against a second copy of the transformation would only prove that the two
-// copies agree, which is how the first version of this check passed with a 412-
-// character difference.
-import { buildBlock, CLOSE, OPEN } from '../scripts/sync-gutter.mjs'
-
 const here = fileURLToPath(new URL('.', import.meta.url))
 const repo = join(here, '..')
 
@@ -122,69 +116,6 @@ for (const [label, source, want] of [
     `${JSON.stringify(got)} vs ${JSON.stringify(want)}`,
 )
 }
-// ---- lib/gutter.js mutations -------------------------------------------------
-{
-  const script = readFileSync(join(repo, 'scripts/mutate-guards.mjs'), 'utf8')
-  const target = readFileSync(join(repo, 'packages', 'ui-evolve', 'lib', 'gutter.js'), 'utf8')
-  const anchors = parseAnchors(script)
-
-  check('the guard mutation script declares anchors', anchors.length >= 4, `found ${anchors.length}`)
-
-  let missing = 0
-  let ambiguous = 0
-  const detail = []
-  for (const anchor of anchors) {
-    const count = anchor.from === '' ? 0 : target.split(anchor.from).length - 1
-    if (count === 0) {
-      missing += 1
-      detail.push(`missing: ${anchor.from.split('\n')[0].slice(0, 60)}`)
-    } else if (count > 1) {
-      ambiguous += 1
-      detail.push(`ambiguous (${count}): ${anchor.from.split('\n')[0].slice(0, 60)}`)
-    }
-  }
-  check('every guard mutation anchor still exists in lib/gutter.js', missing === 0, detail.join(' | '))
-  check('no guard mutation anchor matches more than once', ambiguous === 0, detail.join(' | '))
-}
-
-// ---- lib/client.js mutations -------------------------------------------------
-{
-  const script = readFileSync(join(repo, 'scripts/mutate-bundle.mjs'), 'utf8')
-  const target = readFileSync(join(repo, 'packages/ui-evolve/lib/client.js'), 'utf8')
-  const anchors = parseAnchors(script)
-
-  check('the bundle mutation script declares anchors', anchors.length >= 4, `found ${anchors.length}`)
-
-  let missing = 0
-  let ambiguous = 0
-  const detail = []
-  for (const anchor of anchors) {
-    const count = anchor.from === '' ? 0 : target.split(anchor.from).length - 1
-    if (count === 0) {
-      missing += 1
-      detail.push(`missing: ${anchor.from.split('\n')[0].slice(0, 60)}`)
-    } else if (count > 1) {
-      ambiguous += 1
-      detail.push(`ambiguous (${count}): ${anchor.from.split('\n')[0].slice(0, 60)}`)
-    }
-  }
-  check('every bundle mutation anchor still exists in lib/client.js', missing === 0, detail.join(' | '))
-  check('no bundle mutation anchor matches more than once', ambiguous === 0, detail.join(' | '))
-
-  // The bundle script's whole point is mutating the *generated* copy. Since that
-  // copy is by definition identical to the module, every anchor necessarily
-  // appears in both files — so the meaningful check is that each anchor lands
-  // inside the `// <gutter>` region rather than elsewhere in the bundle, where it
-  // would be mutating hand-written code the sync script cannot repair.
-  const start = target.indexOf('// <gutter>')
-  const end = target.indexOf('// </gutter>')
-  check('the generated region is delimited', start >= 0 && end > start, `${start}..${end}`)
-  const region = start >= 0 && end > start ? target.slice(start, end) : ''
-  const outside = anchors
-    .filter((anchor) => anchor.from !== '' && !region.includes(anchor.from))
-    .map((anchor) => anchor.from.split('\n')[0].slice(0, 50))
-  check('every bundle anchor lands inside the generated region', outside.length === 0, outside.join(' | '))
-}
 
 // ---- every mutation anchor still exists in the file it names ---------------
 //
@@ -200,13 +131,14 @@ for (const [label, source, want] of [
 // checks silent, so a floor that is too low is the one gap a list like this
 // cannot see.
 for (const [name, expected] of [
-  ["mutate-activity.mjs", 56],
-  ["mutate-git.mjs", 52],
+  ["mutate-subagent-preview.mjs", 9],
+  ["mutate-native-panel.mjs", 9],
+  ["mutate-git.mjs", 35],
   ["mutate-git-actions.mjs", 29],
-  ["mutate-language-and-files.mjs", 216],
-  ['mutate-speed.mjs', 74],
+  ["mutate-language-and-files.mjs", 139],
+  ['mutate-speed.mjs', 58],
   ['mutate-persistence.mjs', 84],
-  ['mutate-suggest.mjs', 140],
+  ['mutate-suggest.mjs', 99],
   ['mutate-skill-v2.mjs', 17],
 ]) {
   const script = readFileSync(join(repo, 'scripts', name), 'utf8')
@@ -369,119 +301,6 @@ for (const [name, expected] of [
   check(`no ${name} anchor matches more than once`, ambiguous === 0, detail.join(' | '))
 }
 
-// ---- the panel script names its targets as paths, not as constants ----------
-//
-// `scripts/mutate-checklist-panel.mjs` writes `file: 'packages/ui-evolve/lib/x.js'`
-// rather than the `file: summarise` style the loop above resolves through the
-// `const summarise = path.join(repo, ...)` declarations. That is why it was left
-// out of the table for so long: dropping it in would have made every owner
-// "unresolved" and the check would have failed for the wrong reason. It gets its
-// own block, reading the literal path.
-{
-  const name = 'mutate-checklist-panel.mjs'
-  const script = readFileSync(join(repo, 'scripts', name), 'utf8')
-  const anchors = parseAnchors(script)
-  const owners = []
-  {
-    const owner = /^\s{4}file: ([^\n]+),$/gm
-    let found = owner.exec(script)
-    while (found !== null) {
-      owners.push(found[1].trim().replace(/^'|'$/g, ''))
-      found = owner.exec(script)
-    }
-  }
-  // Exactly, not at least. A floor leaves the same gap the table above was
-  // written to close: paired deletions of a `from:` and its `file:` line keep the
-  // per-anchor checks quiet, and a table entry with a number below the truth reads
-  // as a passing suite. The number is the count this script has today; adding an
-  // entry means editing this line, which is the smallest possible reminder.
-  const expected = 153
-  check(`${name} declares the anchors it is supposed to`, anchors.length === expected, `found ${anchors.length}, expected ${expected}`)
-  const contents = new Map()
-  const text = (file) => {
-    if (!contents.has(file)) contents.set(file, readFileSync(join(repo, file), 'utf8'))
-    return contents.get(file)
-  }
-  let missing = 0
-  let ambiguous = 0
-  const detail = []
-  if (owners.length !== anchors.length) {
-    missing += 1
-    detail.push(`${owners.length} owners vs ${anchors.length} anchors: the pairing cannot be checked`)
-  }
-  for (const [position, anchor] of anchors.entries()) {
-    const file = owners[position]
-    if (file === undefined || anchor.from === '') continue
-    const count = text(file).split(anchor.from).length - 1
-    if (count === 0) {
-      missing += 1
-      detail.push(`missing in ${file}: ${anchor.from.split('\n')[0].slice(0, 50)}`)
-    } else if (count > 1) {
-      ambiguous += 1
-      detail.push(`ambiguous in ${file} (${count}): ${anchor.from.split('\n')[0].slice(0, 50)}`)
-    }
-  }
-  check(`every ${name} anchor still exists in the file it names`, missing === 0, detail.join(' | '))
-  check(`no ${name} anchor matches more than once`, ambiguous === 0, detail.join(' | '))
-}
-
-// ---- the mutation scripts must be runnable, not just parseable ---------------
-{
-  const script = readFileSync(join(repo, 'scripts/mutate-guards.mjs'), 'utf8')
-  // They restore the file in a `finally`; without one a failed mutation leaves a
-  // mutated source tree behind, which is worse than the bug it was looking for.
-  check('the guard mutation script restores in a finally block', /finally\s*\{/.test(script), 'no finally')
-  check(
-    'the guard mutation script re-syncs after restoring',
-    script.includes('sync-gutter.mjs'),
-    'the bundle would keep the mutated copy',
-  )
-}
-
-{
-  const script = readFileSync(join(repo, 'scripts/mutate-bundle.mjs'), 'utf8')
-  check('the bundle mutation script restores in a finally block', /finally\s*\{/.test(script), 'no finally')
-}
-
-// ---- the generated copy is present and marked -------------------------------
-{
-  const bundle = readFileSync(join(repo, 'packages/ui-evolve/lib/client.js'), 'utf8')
-  check('the bundle carries the generated-geometry markers', bundle.includes('// <gutter>') && bundle.includes('// </gutter>'), 'markers missing')
-  const sync = readFileSync(join(repo, 'scripts/sync-gutter.mjs'), 'utf8')
-  check('the sync script writes the generated region', sync.includes('// <gutter>'), basename(sync))
-
-  // The generated block must be exactly what the sync script would emit right now.
-  // An earlier version of this comment claimed test/gutter-drift.test.mjs held this
-  // invariant; it does not — that file evaluates the block and compares behaviour,
-  // deliberately, so a comment or an indent change is not a failure. Between the
-  // behaviour comparison and this byte comparison, a hand edit is caught by one of
-  // them and only a behavioural change is caught by the other.
-  {
-    // Compare against the sync script's own builder rather than a second copy of
-    // the same transformation: the first version of this check rebuilt the block by
-    // hand, kept the file header the sync drops, and was off by 412 characters — the
-    // same two-implementations drift the sync exists to prevent, one level up.
-    const gutterSource = readFileSync(join(repo, 'packages', 'ui-evolve', 'lib', 'gutter.js'), 'utf8')
-    const bundle = readFileSync(join(repo, 'packages/ui-evolve/lib/client.js'), 'utf8')
-    const generated = buildBlock(gutterSource)
-    const start = bundle.indexOf(OPEN)
-    const end = bundle.indexOf(CLOSE)
-    check('the generated block is delimited', start >= 0 && end > start, `${start}..${end}`)
-    // Slice from the start of the line, and compare the body against the whole
-    // generated block. Both include the markers' four-space indent, so a marker
-    // that drifted to two spaces fails here rather than passing: with two spaces
-    // replaceBlock's `{4}` regex stops matching and the sync becomes a silent
-    // no-op that still prints "synced N lines".
-    const lineStart = bundle.lastIndexOf('\n', start) + 1
-    const actual = start >= 0 && end > start ? bundle.slice(lineStart, end + CLOSE.length) : ''
-    const generatedBody = generated
-    check(
-      'the generated block is exactly what the sync would write',
-      actual === generatedBody,
-      `bundle ${actual.length} chars vs generated ${generatedBody.length}`,
-    )
-  }
-}
 
 console.log(`
 ${passed} passed, ${failed} failed`)

@@ -45,9 +45,44 @@ equal the package name, because the host refuses a bundle whose registration id
 does not match, and throws on a duplicate. A new or renamed client bundle needs a
 **host restart** to be scanned; a `package.json` change alone does not trigger it.
 
+## DSH `0.3.0+` 原生会话面板接入（`docs/47`）
+
+The panel is no longer a column this bundle positions for itself. It is a set of
+first-class entries in the host's own `SessionPanel`
+(`@deepseek-ai/dsh-client-ui-session-panel`), which lays them out, folds them and
+lets the reader drag them into another order:
+
+| Host slot | Entry | What it draws |
+| --- | --- | --- |
+| `conversation.session.panel.environment.row` | `id: project` / `forge.checkout` / `forge.local`, `priority: -10` | Nothing — these three official rows repeat the Git top bar, and the host's own CSS hides the Environment section once no row renders. `exec-host.execution` and `forge.connection` are left alone |
+| `conversation.session.header.utilities` | `@revxz/dsh-ui-evolve:queue`, `order: -5` | The compact 「建议 N」 capsule beside the host's island toggle (`dsse-btn-sheen` + `dsse-ping` while something is pending) |
+| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench` (`order: 10`), `ui-evolve.files` (`order: 50`), `ui-evolve.skills` (`order: 60`) | 进化工作台 (`总结 | 快捷 | Git`, error banner with retry, propose / live speed / settings in the title row), 产出文件 (7-bucket `FileIcon`, row micro-motions, `null` when nothing was delivered so the host hides the section), 技能与 MCP (pill flow, and a 28px archive row when nothing is active so the archive box stays reachable) |
+| `conversation.session.panel.activity.item.details` | `key: subagents`; `key: background-jobs`, `priority: -10` | Hover-only enrichment of the official rows: a live streaming Markdown/thinking preview fetched from `GET /subagent-preview` while hovered, and the command preview plus an L1/L2/L3 progress bar with ETA over the official job hover card |
+| `conversation.chat.turnTail` / `conversation.input.overlay` | `suggestions` (`order: 30`) / `ghost` (`order: 10`) | Unchanged next-step chips and ghost completion |
+| `shell.overlay` | `@revxz/dsh-ui-evolve:modals`, `order: 60` | Only an open modal: candidate review, settings, quick-edit, archive, skill popover. **Zero DOM while nothing is open** |
+
+One store per session feeds all of them. It is reference-counted by session id
+and owns the single `/api/ui-evolve/events` stream, the single `/panel` read, the
+60 s fallback clock, the 15 s `AbortController` ceiling, the deferred in-flight
+retry and the `visibilitychange` pause — so three mounted sections cost one
+connection and one read, not three.
+
+**Slimmed for DSH `0.3.0+`:** `lib/gutter.js`, `scripts/sync-gutter.mjs`,
+`lib/activity.js` and `lib/job-progress.js` are gone, together with the inlined
+gutter geometry, the drag grip, `applyMonitorReserve`, `--dsse-monitor-reserve`,
+`forceTurnRail`, the host `ResizeObserver`, the standalone `Overlay` column, the
+old `panelLayout` weight table and the duplicate `@revxz/dsh-ui-evolve:toggle`.
+Settings lost `monitorWidth` and `showActivityCard`; the host's own docking and
+folding own that geometry now. The bundle still requires only `react` and
+`react/jsx-runtime`; every host service is optional and reached through
+`ctx.slots.inject` / `ctx.inject`.
+
+Pure helpers exported for unit tests: `SLOT_MANIFEST`, `parseJobProgress`,
+`jobCommandPreview`, `fileBucket`, `FILE_MARKS`.
+
 ## Configuration
 
-Thirteen keys, all optional. They are the panel's own; the detection settings
+Ten keys, all optional. They are the panel's own; the detection settings
 live in `@revxz/dsh-skill-evolve`.
 
 | Key | Default | Meaning |
@@ -55,14 +90,11 @@ live in `@revxz/dsh-skill-evolve`.
 | `panelSummary` | `true` | Summarise the previous turn in the cards. Turning this off stops the panel from spending any model call |
 | `summaryProvider` | `""` | Provider for the model shared by the panel summary and the next-step offer. Empty means borrow the session's own route — the one already proven to work for this account |
 | `summaryModel` | `""` | Model for that shared call. Only read together with `summaryProvider`; setting one alone pins nothing |
-| `monitorColumn` | `true` | Draw the cards in the column. This is the only layout there is: turning it off leaves no panel, which is what the header switch does |
-| `monitorWidth` | `300` | Width of that column in px. Dragging `.dsse-monitor-grip` snaps to three tiers (`220 / 300 / 460 px`, `MONITOR_WIDTH_TIERS` / `snapMonitorWidth` in `lib/gutter.js`), clamped to 220–460. **The middle tier is the default width**, so a column nobody has dragged is never moved by a snap |
 | `panelSuggestions` | `true` | Offer the next step after a turn ends: chips above the composer, and one line of ghost text inside an empty one. Default on because the offer only costs a call when a composer asks for it |
 | `suggestionCount` | `3` | How many offers to ask for. Clamped to 2–3 in `lib/suggest.js` — one chip is a button, not a choice |
 | `topCard` | `"recap"` | Which card owns the top slot: `"recap"` (the previous-turn summary), `"quick"` (your own shortcuts), or `"git"` (workspace Git overview with branch switching, commit/push, and AI self-review). Not a display switch — **any value other than `"recap"`** also derives `panelSummary: false` in `lib/index.js`, so the per-turn warm-up and the on-demand summary read both stop instead of running unseen. The rule is "not recap" rather than "is quick" so a fourth card cannot quietly bring the bill back |
 | `agentShortcuts` | `true` | Let the model suggest shortcuts into **this conversation's** grey strip: five rows, oldest replaced first, never counted against your own nineteen. Off means `create_shortcut` is not registered, the one-sentence prompt reminder stays empty, and the strip is neither read nor written; suggestions already stored are kept |
 | `showSpeedBadge` | `true` | Draw the tok/s capsule in the panel's top row. Off unmounts the badge, so `/speed` stops receiving requests entirely — no timer is left polling a number nobody draws. No host settings row; saved in `panel-prefs.json` |
-| `showActivityCard` | `true` | Draw the "代理与任务" (subagents and background jobs) card. Off unmounts it, so `/activity`, its long poll and the hover-only `/activity-stream` stop at the source. Nothing is asked before the config arrives. No host settings row; saved in `panel-prefs.json` |
 | `suggestSurface` | `"both"` | Where the next-step offer appears: `"both"` (chips under the answer and the ghost in an empty composer), `"chips"`, or `"ghost"`. A display choice only — `panelSuggestions` is the switch that stops the paid call. No host settings row; saved in `panel-prefs.json` |
 | `reducedMotion` | `false` | Cut the panel's animations to near-zero without changing the system preference. The CSS root attribute and the JS `reducedMotion()` helper both read it, and both still honour `prefers-reduced-motion`. No host settings row; saved in `panel-prefs.json` |
 
@@ -76,11 +108,9 @@ that card is mounted — see **The Git card** below),
 `GET /git/branches` and `POST /git/{checkout,branch,commit-message,commit,push,review}`
 (the Git card's click-only branch, commit/push, and isolated self-review actions,
 always resolved through `workspaceFor(agent)` and never from a path in the body),
-`GET|HEAD /activity` (the
-activity card; `?after=<revision>` holds the read
-until the list moves, and `POST` accepts only `{ op: "kill", jobId }`),
-`GET|HEAD /activity-stream` (the full capped tail for one hovered or pinned
-row, asked only while it is on screen),
+`GET|HEAD /subagent-preview` (`?agent=<sessionId>&child=<childId>`; the light
+read behind the official subagent row's hover card, asked only while that card
+is mounted — zero disk scan, zero background tracking, zero requests at rest),
 `GET|HEAD /suggestions`, `GET|HEAD /skills` plus `POST /skills/{feedback,rank,rollback}`
 (the skill lifecycle family: read on demand when a skill popover is opened, never
 on a timer and never as a field of `/panel`; the three writes are a verdict, a
@@ -96,7 +126,7 @@ succeeded), and `GET /events` (the event stream the panel subscribes to; it
 answers `text/event-stream`).
 
 `POST /config` is the second route that writes. The panel-only keys — `topCard`,
-`showSpeedBadge`, `showActivityCard`, `suggestSurface`, `reducedMotion` — go to
+`showSpeedBadge`, `suggestSurface`, `reducedMotion` — go to
 `stateDir()/panel-prefs.json` (see **What the panel remembers** below). Every
 other key stays the host's, which is why the reply to a config write says either
 "this is remembered after a restart" or "this applies until the host restarts" —

@@ -29,23 +29,25 @@ export const MUTATION_ROUTES = [
     ],
   },
   {
-    script: 'scripts/mutate-activity.mjs',
+    script: 'scripts/mutate-subagent-preview.mjs',
     triggers: [
-      /^packages\/ui-evolve\/lib\/(job-progress|activity)\.js$/,
-      /^scripts\/mutate-activity\.mjs$/,
+      /^packages\/ui-evolve\/lib\/subagent-preview\.js$/,
+      /^scripts\/mutate-subagent-preview\.mjs$/,
+      /^test\/subagent-preview\.test\.mjs$/,
     ],
   },
   {
-    script: 'scripts/mutate-checklist-panel.mjs',
+    script: 'scripts/mutate-native-panel.mjs',
     triggers: [
-      /^packages\/ui-evolve\/lib\/(client|gutter)\.js$/,
-      /^scripts\/mutate-checklist-panel\.mjs$/,
+      /^packages\/ui-evolve\/lib\/client\.js$/,
+      /^scripts\/mutate-native-panel\.mjs$/,
+      /^test\/client\.test\.mjs$/,
     ],
   },
   {
     script: 'scripts/mutate-git-actions.mjs',
     triggers: [
-      /^packages\/ui-evolve\/lib\/(git-actions|git-review)\.js$/,
+      /^packages\/ui-evolve\/lib\/(git-actions|git-review|client)\.js$/,
       /^scripts\/mutate-git-actions\.mjs$/,
     ],
   },
@@ -68,20 +70,6 @@ export const MUTATION_ROUTES = [
     triggers: [
       /^packages\/ui-evolve\/lib\/(speed|api|client)\.js$/,
       /^scripts\/mutate-speed\.mjs$/,
-    ],
-  },
-  {
-    script: 'scripts/mutate-guards.mjs',
-    triggers: [
-      /^packages\/ui-evolve\/lib\/gutter\.js$/,
-      /^scripts\/mutate-guards\.mjs$/,
-    ],
-  },
-  {
-    script: 'scripts/mutate-bundle.mjs',
-    triggers: [
-      /^packages\/ui-evolve\/lib\/(gutter|client)\.js$/,
-      /^scripts\/mutate-bundle\.mjs$/,
     ],
   },
   {

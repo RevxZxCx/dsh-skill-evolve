@@ -94,6 +94,14 @@ const wiring = ['test/warm.test.mjs']
 const view = ['test/client.test.mjs']
 
 const mutations = [
+  {
+    file: client,
+    suites: ['test/client.test.mjs'],
+    label: 'the git card reads the branch list before the picker opens',
+    from: "        if (panel?.kind !== 'branches' || sessionId === '') return undefined",
+    to: "        if (sessionId === '') return undefined",
+    why: "a branch list nobody asked for is a git process on every mount, against the card's on-demand cost model",
+  },
   // ---------------------------------------------------------------------
   // The child process: the safety flags are the whole contract
   // ---------------------------------------------------------------------
@@ -393,150 +401,6 @@ const mutations = [
   // ---------------------------------------------------------------------
   // The client: mount, segment, poll and the draft button
   // ---------------------------------------------------------------------
-  {
-    file: client,
-    suites: view,
-    label: 'the git card takes the slot from the summary',
-    from: '                : topCard === "git"',
-    to: '                : true',
-    why: 'the third card would draw for every card choice, including the summary, and the switch would stop meaning anything',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the git segment points at the shortcut slot',
-    from: "                    'data-index': topCard === 'git' ? '2' : (topCard === 'quick' ? '1' : '0'),",
-    to: "                    'data-index': topCard === 'git' ? '1' : (topCard === 'quick' ? '1' : '0'),",
-    why: 'the thumb would sit under the wrong word, so the switcher would say "shortcuts" while the git card is drawn',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the git switch is not acknowledged until the answer',
-    from: '        const isTopCardPatch = patch.topCard !== undefined',
-    to: "        const isTopCardPatch = patch.topCard === 'quick'",
-    why: 'a press on the third segment would sit still until a round trip finishes, which reads as a dead button',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the expand arrow is offered with nothing to expand',
-    from: "                            'data-foldable': gitHasDetails === true ? 'true' : 'false',",
-    to: "                            'data-foldable': 'true',",
-    why: 'an arrow that opens an empty pane is the button that reads as broken, on a clean tree with no commit',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a row that cannot open still reads as a button',
-    from: '        const interaction = openable === true',
-    to: '        const interaction = true',
-    why: 'a deleted or binary row would take focus, show a focus ring and be announced as a button while Enter does nothing — `docs/35` §Ⅲ.4 names that "失效行可点击假象" as forbidden',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a first failed read says nothing',
-    from: '              children: sessionId === \'\' ? \'未选择会话\' : (model.note === \'\' ? \'正在读取工作区…\' : model.note),',
-    to: '              children: sessionId === \'\' ? \'未选择会话\' : \'正在读取工作区…\',',
-    why: 'with no snapshot to keep, the "nothing yet" branch is the only one a failed first read can reach; without the note the card claims to be reading for ever while it retries',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the column never admits it is narrow',
-    from: "            'data-narrow': monitor.width <= 245 ? 'true' : 'false',",
-    to: "            'data-narrow': 'false',",
-    why: 'the 220px tier would then try to draw the full breakdown and directory text, which is the row that wraps and takes a fourth line from the first screen',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a cooldown answer blanks the card',
-    from: '            if (answer?.available === false && lastGood.current !== undefined) {',
-    to: '            if (false) {',
-    why: 'the server reports a timeout or cooldown as HTTP 200 `available:false`, so `call()` resolves and the catch never sees it: one slow probe would blank a good snapshot for the whole fifteen-second window',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a server frame does not nudge the git card',
-    from: '            setGitPulse((count) => count + 1)',
-    to: '            void 0',
-    why: 'after an agent turn the card would wait for its fifteen-second fallback, which is the moment the person is most likely to look at it',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the git refresh button never acknowledges the click',
-    from: "                            'data-spinning': gitSpin === true ? 'true' : 'false',",
-    to: "                            'data-spinning': 'false',",
-    why: 'the answer usually comes from a warm cache, so the 520ms spin is the only feedback the click gets',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the diff view never wins over the preview',
-    from: '          if (hasDiff === true) {',
-    to: '          if (false) {',
-    why: 'a changed file would open its current text instead of its change, which is exactly what a person clicking a row in a Git card is asking for',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the diff view is opened without naming the file',
-    from: '              openResource(file.diffAddress, { params: { path: file.path } })',
-    to: '              openResource(file.diffAddress)',
-    why: 'the changes tab would open at the top of the diff instead of at the row the person clicked; the Host selects and scrolls only when `params.path` names it',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a refused diff view is not followed by the preview',
-    from: '          if (hasPreview === true) {',
-    to: '          if (false) {',
-    why: 'on a host without the forge bundle every click would silently do nothing, and the row would read as a dead button',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the capability probe asks about the wrong tab kind',
-    from: "      const diffAvailable = typeof hasSidebarTab === 'function' ? hasSidebarTab('forge-changes') === true : true",
-    to: "      const diffAvailable = typeof hasSidebarTab === 'function' ? hasSidebarTab('forge-changes-missing') === true : true",
-    why: 'a host that does register the changes tab would be treated as one that does not, so every row would fall back to a preview',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the section stops saying the rows open a diff',
-    from: "                    ? jsx('span', { children: '点击查看差异' })",
-    to: "                    ? jsx('span', { children: '' })",
-    why: 'the rows would open the diff view with no hint that they are clickable at all, which is how the folded list reads as a dead list',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the section head ignores whether a sidebar exists',
-    from: '      const anyDiff = canOpen === true && files.some(rowCanDiff)',
-    to: '      const anyDiff = files.some(rowCanDiff)',
-    why: 'on a host with no right sidebar every row is an inert label, yet the head would still say 点击查看差异 — a promise no row can keep',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the section head promises a preview on a host with no sidebar',
-    from: '      const anyPreview = canOpen === true && files.some(rowCanPreview)',
-    to: '      const anyPreview = files.some(rowCanPreview)',
-    why: 'a host without `sidebarRight` draws no clickable row, so the head must stay silent; an ungated preview hint promises an action the list cannot perform',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the card re-reads every second',
-    from: '    const GIT_POLL_MS = 15000',
-    to: '    const GIT_POLL_MS = 1000',
-    why: 'fifteen requests a second of a route that spawns processes, for a workspace that changes when a person saves a file',
-  },
 ]
 
 // Baseline first: a workspace that already fails turns every mutation into a

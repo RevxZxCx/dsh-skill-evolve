@@ -82,6 +82,22 @@ const wiring = ['test/index.test.mjs']
 const view = ['test/client.test.mjs']
 
 const mutations = [
+  {
+    file: client,
+    suites: ['test/client.test.mjs'],
+    label: 'the live badge polls at the settled cadence',
+    from: 'const SPEED_FAST_MS = 500',
+    to: 'const SPEED_FAST_MS = 5000',
+    why: 'a live rate that updates once every five seconds reads as a series of unrelated guesses, not a rate',
+  },
+  {
+    file: client,
+    suites: ['test/client.test.mjs'],
+    label: 'a hidden page keeps polling the speed route',
+    from: "          hidden = document.visibilityState === 'hidden'",
+    to: '          hidden = false',
+    why: 'background tabs must stop the four-times-a-second read; the host already refuses to serve a hidden composer',
+  },
   // ---------------------------------------------------------------------
   // The meter: what the window counts and what it divides by
   // ---------------------------------------------------------------------
@@ -516,22 +532,6 @@ const mutations = [
   {
     file: index,
     suites: wiring,
-    label: 'reasoning tokens are taken out of the settled count',
-    from: '    const settled = speeds.settle(agentId, output, decodeMsOverride, modelKey)',
-    to: '    const settled = speeds.settle(agentId, output - (typeof usage.reasoningTokens === \'number\' ? usage.reasoningTokens : 0), decodeMsOverride, modelKey)',
-    why: 'the meter now counts reasoning deltas too, so subtracting them compares a full count against a partial estimate and pushes the density to its ceiling',
-  },
-  {
-    file: index,
-    suites: wiring,
-    label: 'the model is never named',
-    from: '    const modelKey = `${provider}/${model}`',
-    to: "    const modelKey = ''",
-    why: 'a session that switches models mid-conversation would keep the density the previous model taught, and every later reading would be scaled by the wrong vocabulary',
-  },
-  {
-    file: index,
-    suites: wiring,
     label: "the host's own decode duration is thrown away",
     from: "    const decodeMsOverride = typeof event?.time === 'number' && Number.isFinite(event.time) && firstTokenTime !== null\n      ? Math.max(0, event.time - firstTokenTime)\n      : undefined",
     to: '    const decodeMsOverride = undefined',
@@ -573,134 +573,6 @@ const mutations = [
   // ---------------------------------------------------------------------
   // The client: three clocks, one takeover, and a background tab that costs nothing
   // ---------------------------------------------------------------------
-  {
-    file: client,
-    suites: view,
-    label: 'the badge asks four times a second again',
-    from: '    const SPEED_FAST_MS = 500',
-    to: '    const SPEED_FAST_MS = 250',
-    why: 'over a remote tunnel this doubles the requests for a number that moves twice a second either way, and the budget was halved on purpose',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the linger is four seconds again',
-    from: '    const SPEED_LINGER_MS = 2000',
-    to: '    const SPEED_LINGER_MS = 4000',
-    why: 'the held live number would then outlive the settle it is bridging to, and the badge would keep pulsing blue for a reply that is over',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the settled reading never takes over from the held one',
-    from: "      const settledAfterHeld = last !== null\n        && typeof held.current.revision === 'number'\n        && typeof reading?.revision === 'number'\n        && reading.revision > held.current.revision",
-    to: '      const settledAfterHeld = false',
-    why: 'the badge would keep the live-styled number for the whole linger after the authoritative reading for that step has already arrived',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a background tab is treated as visible',
-    from: "          hidden = document.visibilityState === 'hidden'\n        }",
-    to: "          hidden = false\n        }",
-    why: 'a tab left in the background would keep polling a route for a number nobody is reading, which is the tunnel traffic this change removed',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a background tab keeps its request in flight',
-    from: '            if (pending !== null) {\n              pending.abort()\n              pending = null\n            }',
-    to: '            if (pending !== null) {\n              pending = null\n            }',
-    why: 'the server would keep one connection and one interval alive for up to twenty-five seconds per conversation the reader has left',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a background tab keeps its timers',
-    from: '            if (timer !== null) {\n              clearTimeout(timer)\n              timer = null\n            }\n            if (repaint !== null) {\n              clearTimeout(repaint)\n              repaint = null\n            }',
-    to: '            if (timer !== null) {\n              timer = null\n            }\n            if (repaint !== null) {\n              repaint = null\n            }',
-    why: 'the badge would resume asking on its own while the page is hidden, and the pause would be a pause in nothing',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'coming back does not ask',
-    from: '          if (pending === null) ask()',
-    to: '          if (false) ask()',
-    why: 'the badge would wait out whatever the last answer scheduled, and the meter may have moved several times while nobody was looking',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the visibility listener is never removed',
-    from: "          if (watchesVisibility === true) document.removeEventListener('visibilitychange', onVisibility)",
-    to: '          // the listener stays for the life of the page',
-    why: 'every session switch would add another listener, and each of them would ask on every return to the tab',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a hidden tab still schedules its next ask',
-    from: '          if (stopped || hidden) return\n          // One ask timer, always.',
-    to: '          if (stopped) return\n          // One ask timer, always.',
-    why: 'the pause would be a pause in nothing: an answer that lands while the page is hidden would arm the next request, and the badge would keep polling a tab nobody is looking at',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a reasoning reading is announced as the answer',
-    from: "            ? `思考输出速度 ${formatSpeed(shown)} tok/s`",
-    to: "            ? `输出速度 ${formatSpeed(shown)} tok/s`",
-    why: 'a reader watching an empty reply would be told the answer is arriving, which is the one thing the phase exists to prevent',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a settled reading is announced as a live one',
-    from: "          ? `最近一次生成速度 ${formatSpeed(shown)} tok/s`",
-    to: "          ? `输出速度 ${formatSpeed(shown)} tok/s`",
-    why: 'the same digits mean different things live and settled, and a reader who lands on the badge would think the reply is still going',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the settled tooltip drops the numbers behind the rate',
-    from: "          ? `最近一次模型生成 ${formatSpeed(shown)} tok/s（${last?.tokens ?? 0} tok / ${((last?.ms ?? 0) / 1000).toFixed(1)}s）`",
-    to: "          ? `最近一次模型生成 ${formatSpeed(shown)} tok/s`",
-    why: 'a rate with nothing behind it cannot be checked, and the tooltip is the only place with room for the two numbers it came from',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the badge asks about no particular session',
-    from: "            const answer = await call(`/speed?agent=${encodeURIComponent(sessionId)}${query}`, { signal: flight.signal })",
-    to: '            const answer = await call(`/speed`)',
-    why: 'the route answers 400 for a request with no session, and every conversation would then show the same absence while the network log looked healthy',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a slow reading is rounded to zero',
-    from: '      if (value >= 10) return String(Math.round(value))\n      return String(Math.round(value * 10) / 10)',
-    to: '      return String(Math.round(value))',
-    why: 'a reply running at 2.7 tokens a second would print "3" then "2" then "3", and one at 0.4 would print the zero this badge exists never to print',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'a fast reading keeps a decimal',
-    from: '      if (value >= 10) return String(Math.round(value))\n      return String(Math.round(value * 10) / 10)',
-    to: '      return String(Math.round(value * 10) / 10)',
-    why: 'at two readings a second a decimal place is a digit that changes for no reason the reader can see, and it makes the badge jump between two widths',
-  },
-  {
-    file: client,
-    suites: view,
-    label: 'the badge stops asking when the panel closes, only later',
-    from: '          request.current += 1\n          if (timer !== null) clearTimeout(timer)',
-    to: '          request.current += 1',
-    why: 'a timer left armed after unmount asks a route for a session nobody is looking at, and the answer then sets state on a component that is gone',
-  },
 ]
 
 // Baseline first: a workspace that already fails turns every mutation into a

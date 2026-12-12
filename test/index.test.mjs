@@ -4085,21 +4085,14 @@ try {
 
 
 // ---------------------------------------------------------------------------
-// 代理与任务：host events reach the tracker, and the two routes read it
+// Subagent preview: host events fill the child prose, the route reads it on
+// demand, and a disposed session forgets it.
 // ---------------------------------------------------------------------------
 {
   const host = fakeHost()
-  const killed = []
-  host.ctx.jobs = {
-    events: { subscribe() { return () => {} } },
-    kill(jobId, caller) {
-      killed.push([jobId, caller])
-      return 'requested'
-    },
-  }
   applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
-  const parent = fakeAgent('session-activity', 'F:/some/project')
-  const child = fakeAgent('child-activity', 'F:/some/project')
+  const parent = fakeAgent('session-parent', 'F:/some/project')
+  const child = fakeAgent('session-child', 'F:/some/project')
   host.agents.set(parent.id, parent)
   host.agents.set(child.id, child)
 
@@ -4120,37 +4113,27 @@ try {
     }, res)
     return JSON.parse(res.body)
   }
-  const list = () => request('GET', `/api/ui-evolve/activity?agent=${parent.id}`)
-  const stream = (kind, id) => request('GET', `/api/ui-evolve/activity-stream?agent=${parent.id}&kind=${kind}&id=${id}`)
+  const preview = (agent = parent.id, kid = child.id) => request('GET', `/api/ui-evolve/subagent-preview?agent=${agent}&child=${kid}`)
 
-  const empty = await list()
-  check('the activity route answers an empty list', empty.ok === true && empty.data?.items?.length === 0, JSON.stringify(empty))
+  const empty = await preview()
+  check('a preview before any stream is available false', empty.ok === true && empty.data?.available === false, JSON.stringify(empty))
 
   host.emit('subagent/start', { runId: 'run-1', id: child.id, parentSessionId: parent.id, provider: 'local', local: true })
-  const started = await list()
-  check('a subagent start reaches the card list', started.data?.items?.length === 1 && started.data.items[0].kind === 'subagent', JSON.stringify(started))
-  check('and its session id is the child', started.data?.items?.[0]?.id === child.id, JSON.stringify(started.data?.items))
+  host.emit('agent/assistant-stream', { agent: { session: { id: child.id } }, frame: { type: 'chunk', chunk: { type: 'text-delta', text: 'live child text' } } })
+  host.emit('agent/assistant-stream', { agent: { session: { id: child.id } }, frame: { type: 'chunk', chunk: { type: 'reasoning-delta', text: 'child thinking' } } })
+  const streaming = await preview()
+  check('the live child prose reaches the preview', streaming.data?.available === true && streaming.data?.text === 'live child text' && streaming.data?.reasoning === 'child thinking', JSON.stringify(streaming.data))
 
-  host.emit('agent/assistant-stream', { agent: child, frame: { type: 'chunk', chunk: { type: 'text-delta', text: 'live child text' } } })
-  const streaming = await list()
-  check('a child delta becomes the card summary', streaming.data?.items?.[0]?.summary === 'live child text', JSON.stringify(streaming.data?.items?.[0]))
-  const detail = await stream('subagent', child.id)
-  check('the stream route returns the child prose', detail.data?.stream?.text === 'live child text', JSON.stringify(detail))
-
-  host.emit('agent/assistant-stream', { agent: child, frame: { type: 'chunk', chunk: { type: 'tool-call-delta', name: 'read_file', argumentsDelta: '{"path":"lib/api.js"}' } } })
-  const tool = await list()
-  check('a tool delta names the tool on the card', tool.data?.items?.[0]?.activeTool === 'read_file(lib/api.js)', JSON.stringify(tool.data?.items?.[0]))
-
-  const killedAnswer = await request('POST', `/api/ui-evolve/activity?agent=${parent.id}`, { op: 'kill', jobId: 'job-9' })
-  check('the kill route reaches the host job service', killedAnswer.data?.outcome === 'requested' && killed[0]?.[0] === 'job-9' && killed[0]?.[1] === parent.id, JSON.stringify({ killedAnswer, killed }))
+  const crossed = await preview('session-other', child.id)
+  check('another parent cannot read the child preview', crossed.data?.available === false, JSON.stringify(crossed.data))
 
   host.emit('subagent/end', { runId: 'run-1', id: child.id, parentSessionId: parent.id, stopReason: 'completed' })
-  const ended = await list()
-  check('a subagent end is a stopped row', ended.data?.items?.[0]?.status === 'completed' && ended.data.items[0].live === false, JSON.stringify(ended.data?.items?.[0]))
+  const ended = await preview()
+  check('a completed child keeps its final prose during the grace window', ended.data?.available === true && ended.data?.text === 'live child text', JSON.stringify(ended.data))
 
   host.emit('agent/disposed', { agent: parent })
-  const forgotten = await list()
-  check('disposing the session drops its activity', forgotten.data?.items?.length === 0, JSON.stringify(forgotten))
+  const forgotten = await preview()
+  check('disposing the parent forgets its children previews', forgotten.data?.available === false, JSON.stringify(forgotten))
 }
 
 console.log(`\n${pass} passed, ${fail} failed`)
