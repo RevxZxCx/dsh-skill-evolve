@@ -1,6 +1,6 @@
 # 46 · `ui-evolve` 顶栏窄列收敛与监控卡片动态自适应高度方案
 
-> 状态：设计已定稿，实施中。
+> 状态：已实施并验收（2026-12-12；双门禁、独立 Codex 审查与 Remote Web UI 10/10 真机验收闭环）。
 > 前置依据：2026-12-12 前端像素/层叠实测审计（`%TEMP%\panel-layout-research-fe.md`）与 QA 影响面/VS Code & Qoder 布局算法调研（`%TEMP%\panel-layout-research-qa.md`）。
 
 ---
@@ -63,7 +63,7 @@
    - 窄列规则：`.dsse-monitor[data-narrow="true"] .dsse-propose-wrap, .dsse-monitor[data-narrow="true"] .dsse-settings-open { display: none }`，确保 220px 档零溢出。
 
 ### 4.2 顶栏下方卡片顺序与统一动态高度（方案 C）
-新建包裹层 `.dsse-cards-region`（位于顶栏卡 `.dsse-col-top` 下方，`flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto`；所有 `position: fixed` 浮层 `SkillPopover`/`ArchiveDialog`/弹窗保留在容器之外）。
+新建包裹层 `.dsse-cards-region`（位于顶栏卡 `.dsse-col-top` 下方，`flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto`；`SkillPopover`/`ArchiveDialog`/设置弹窗保留在容器之外；`ActivityPopover` 作为 `ActivityCard` 的兄弟节点渲染，且 `.dsse-rail[data-enter="true"] > .dsse-cards-region { animation: none }` 确保其祖先链在任何时刻零 `transform`/`filter`/`container-type`，实机 `fixed` 零裁剪）。
 
 核心三卡**按优先级从高到低**统一排布为：**① 代理与任务 → ② 产出文件 → ③ 技能与 MCP**，由纯数据函数推导 `data-density`：
 

@@ -13,7 +13,6 @@
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
-| [`2026-12-12-panel-layout-dynamic-height.md`](../tasks/2026-12-12-panel-layout-dynamic-height.md) | in_progress | Step 1/10 | project-manager | 修复提炼提示遮挡与窄列溢出、删除刷新按钮，并实施卡片优先级动态高度与核心卡空态占位 |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
 
 ## 3. 待闭环真机验收 / 阻塞项
@@ -29,19 +28,19 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-12 | status | S-20261212-skill-evolve-v2-phase2 / done | skill-evolve v2 Phase 2 完工验收：全门禁 6854/0、eval:skills 31/31、11 套变异 0 survived、10/10 真机 PASS（v2 重构全两阶段闭环） | [`2026-12-12-status-skill-evolve-v2-phase2.md`](./entries/2026-12-12-status-skill-evolve-v2-phase2.md) |
 | 2026-12-12 | status | S-20261212-skill-evolve-v2-phase1 / done | skill-evolve v2 Phase 1 完工验收：全门禁全绿、eval:skills 17/17、16 次一次性 Codex 审查收敛、13/13 Remote Web UI 真机 PASS | [`2026-12-12-status-skill-evolve-v2-phase1.md`](./entries/2026-12-12-status-skill-evolve-v2-phase1.md) |
+| 2026-12-12 | status | S-20261212-panel-layout-dynamic-height / done | ui-evolve 顶栏收敛与卡片动态高度完工验收（docs/46）：门禁 6909/0、6 套变异 639/639、Codex 0 P0/P1/P2、真机 10/10 PASS | [`2026-12-12-status-panel-layout-dynamic-height.md`](./entries/2026-12-12-status-panel-layout-dynamic-height.md) |
 | 2026-12-12 | review | R-20261212-skill-evolve-v2-phase2 / closed | skill-evolve v2 Phase 2 独立一次性 Codex 审查（U1–U9 + delta D1–D2）：2 P1 / 10 P2 全修复收敛 | [`2026-12-12-review-skill-evolve-v2-phase2.md`](./entries/2026-12-12-review-skill-evolve-v2-phase2.md) |
 | 2026-12-12 | review | R-20261212-skill-evolve-v2-phase1 / closed | skill-evolve v2 Phase 1 独立一次性 Codex 审查（R1–R12 + delta D1–D4）：1 P1 / 17 P2 全修复收敛 | [`2026-12-12-review-skill-evolve-v2-phase1.md`](./entries/2026-12-12-review-skill-evolve-v2-phase1.md) |
+| 2026-12-12 | review | R-20261212-panel-layout-dynamic-height / closed | docs/46 顶栏收敛与卡片动态高度独立一次性 Codex 审查（U1–U3 + delta D1）：0 P0/P1、3 P2 全修复收敛 | [`2026-12-12-review-panel-layout-dynamic-height.md`](./entries/2026-12-12-review-panel-layout-dynamic-height.md) |
 | 2026-12-12 | decision | D-20261212-skill-evolve-v2-phase2 / active | skill-evolve v2 Phase 2 架构落地：活动量与失败优先 aux 复盘、跨会话多帧 zstd 证据闸门、确定性可恢复 Curator 归档与 verify-live 修复 | [`2026-12-12-decision-skill-evolve-v2-phase2.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase2.md) |
 | 2026-12-12 | decision | D-20261212-skill-evolve-v2-phase1 / active | skill-evolve v2 重构架构决策：stage→replay 不可变审批、内容寻址账本回滚、冻结索引+路径规则+CJK 检索、事件级归因与 UI 人类反馈闭环 | [`2026-12-12-decision-skill-evolve-v2-phase1.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase1.md) |
+| 2026-12-12 | decision | D-20261212-panel-layout-dynamic-height / active | ui-evolve 顶栏窄列收敛与卡片优先级动态高度重构（删刷新+错误重试、方案 C Flex+data-density、核心三卡空态 29px 标题占位） | [`2026-12-12-decision-panel-layout-dynamic-height.md`](./entries/2026-12-12-decision-panel-layout-dynamic-height.md) |
 | 2026-12-11 | status | S-20261211-activity-suggest-bugs-p3-verified / done | 活动卡 Markdown/0s 耗时、建议胶囊 hover 修复与 7 项 P3 完成双门禁、8 单元 Codex 审查与 Remote Web UI 真机验收 | [`2026-12-11-status-activity-suggest-bugs-p3-verified.md`](./entries/2026-12-11-status-activity-suggest-bugs-p3-verified.md) |
 | 2026-12-11 | review | R-20261211-activity-suggest-bugs-p3 / closed | 活动卡 Markdown/0s 耗时、建议胶囊 hover 与 7 项 P3 独立审查：8 单元全正确（0 P0/P1/P2，1 条 P3 只记） | [`2026-12-11-review-activity-suggest-bugs-p3.md`](./entries/2026-12-11-review-activity-suggest-bugs-p3.md) |
 | 2026-12-11 | defect | DEF-20261211-activity-md-zero-duration-suggest-hover / verified | 活动卡子代理 Markdown 未渲染、重启冷回填显示 0s、建议胶囊 hover 闪烁及 7 项 P3 收口 | [`2026-12-11-defect-activity-md-zero-duration-suggest-hover.md`](./entries/2026-12-11-defect-activity-md-zero-duration-suggest-hover.md) |
 | 2026-12-11 | decision | D-20261211-pm-boundary-and-live-testcase-flow / active | 确立项目经理纯管理边界（不参与开发测试）并升级真机测试为「用例先行 + Remote Web UI 配对实机逐条验收」 | [`2026-12-11-decision-pm-boundary-and-live-testcase-flow.md`](./entries/2026-12-11-decision-pm-boundary-and-live-testcase-flow.md) |
 | 2026-12-11 | decision | D-20261211-multi-agent-orchestration / active | 建立多 Agent 编排团队（qoder-cn 后端 / hermes 前端 / claude 测试与 Codex 审查）并固化开源人格与协作流程 | [`2026-12-11-decision-multi-agent-orchestration.md`](./entries/2026-12-11-decision-multi-agent-orchestration.md) |
 | 2026-12-09 | status | S-20261209-plugin-served-from-worktree / verified | 切分支后 Git 栏目消失：插件按工作区磁盘加载，切到不含本特性的分支即失去新 UI（非代码缺陷） | [`2026-12-09-status-plugin-served-from-worktree.md`](./entries/2026-12-09-status-plugin-served-from-worktree.md) |
-| 2026-12-09 | status | S-20261209-git-review-selfreview / implemented | 「AI 自审」：二次确认、后台静默、完成时由宿主 settlement 通知回到 leader（D8） | [`2026-12-09-status-git-review-selfreview.md`](./entries/2026-12-09-status-git-review-selfreview.md) |
-| 2026-12-09 | status | S-20261209-git-diff-view-and-brand-text / verified | Git 卡文件行改为打开宿主差异视图（含删除/二进制），并把 brand-text 误用清扫归零；真机复核通过 | [`2026-12-09-status-git-diff-view-and-brand-text.md`](./entries/2026-12-09-status-git-diff-view-and-brand-text.md) |
-| 2026-12-09 | status | S-20261209-git-actions / implemented | Git 卡分支管理、提交推送与独立 Codex 审查子代理落地（docs/43 Stage 1–4） | [`2026-12-09-status-git-actions.md`](./entries/2026-12-09-status-git-actions.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
