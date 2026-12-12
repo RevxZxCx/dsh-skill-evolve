@@ -1355,10 +1355,18 @@ export function apply(ctx, config, options) {
        *
        * The panel serves the person's own conversation, and a loopback listener
        * is reachable by every process on the machine, so the route has to ask the
-       * same question the host's own `/api` route asks: `connection.admission`
-       * (exposed as `requestRejection`) answers 401 for a request carrying no
-       * valid browser or API credential, 403 for an untrusted host, and
-       * `undefined` for a request it is willing to serve.
+       * same question the host's own `/api` route asks.
+       *
+       * DSH 0.3.0+ exposes that question as the synchronous `connection.admit(req)`,
+       * which answers `{ rejection: 401 | 403 | 503 }` for a request it refuses
+       * (no valid credential, untrusted host, disposed connection) and `{ peer }`
+       * for one it is willing to serve. Anything else it returns — a promise, an
+       * empty object, a thrown error — is fail-closed 503: a gate that cannot read
+       * its answer must not serve the request.
+       *
+       * Older hosts exposed the same decision as `connection.requestRejection(req)`
+       * (401 / 403 / `undefined`); it remains as a fallback so those hosts and the
+       * unit simulations built on them keep working.
        *
        * Read through `service()` on every request rather than captured at apply
        * time: a host that installs its connection service after this plugin would
@@ -1368,6 +1376,18 @@ export function apply(ctx, config, options) {
        */
       admission(req) {
         const connection = service('connection')
+        if (connection !== undefined && typeof connection.admit === 'function') {
+          let decision
+          try {
+            decision = connection.admit(req)
+          } catch {
+            return 503
+          }
+          if (typeof decision?.rejection === 'number') return decision.rejection
+          if (decision?.peer !== undefined && decision?.peer !== null) return undefined
+          // A promise, null, or any malformed answer lands here: fail closed.
+          return 503
+        }
         if (connection !== undefined && typeof connection.requestRejection === 'function') {
           return connection.requestRejection(req)
         }

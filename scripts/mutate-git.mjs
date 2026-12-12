@@ -399,6 +399,53 @@ const mutations = [
   },
 
   // ---------------------------------------------------------------------
+  // The admission gate (DSH 0.3.0+ `connection.admit`)
+  // ---------------------------------------------------------------------
+  //
+  // These are security boundaries, not display rules: the panel serves the
+  // person's own conversation over a loopback listener every local process can
+  // reach. A gate that misreads the host's answer does not look broken -- it
+  // looks like a working panel that anyone on the machine can read. Each
+  // mutation below turns a refusal or an unreadable answer into an allow, and
+  // `test/index.test.mjs` pins the exact status code for every shape.
+  {
+    file: index,
+    suites: ['test/index.test.mjs'],
+    label: 'an explicit admission rejection is served anyway',
+    from: `          if (typeof decision?.rejection === 'number') return decision.rejection`,
+    to: `          if (typeof decision?.rejection === 'number') return undefined`,
+    why: 'the host said 401/403/503 and the plugin answered 200: a refused request reads the private conversation',
+  },
+  {
+    file: index,
+    suites: ['test/index.test.mjs'],
+    label: 'an unreadable admission answer falls open',
+    from: `          if (decision?.peer !== undefined && decision?.peer !== null) return undefined
+          // A promise, null, or any malformed answer lands here: fail closed.
+          return 503`,
+    to: `          if (decision?.peer !== undefined && decision?.peer !== null) return undefined
+          // A promise, null, or any malformed answer lands here: fail closed.
+          return undefined`,
+    why: 'a gate that cannot read its answer must not serve the request; `{}`, `peer: null` and a Promise would all become allows',
+  },
+  {
+    file: index,
+    suites: ['test/index.test.mjs'],
+    label: 'a throwing admission provider becomes an allow',
+    from: `          try {
+            decision = connection.admit(req)
+          } catch {
+            return 503
+          }`,
+    to: `          try {
+            decision = connection.admit(req)
+          } catch {
+            return undefined
+          }`,
+    why: 'a provider that throws is the one case the plugin cannot evaluate; treating it as a yes is the classic fail-open',
+  },
+
+  // ---------------------------------------------------------------------
   // The client: mount, segment, poll and the draft button
   // ---------------------------------------------------------------------
 ]

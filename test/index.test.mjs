@@ -4136,6 +4136,88 @@ try {
   check('disposing the parent forgets its children previews', forgotten.data?.available === false, JSON.stringify(forgotten))
 }
 
+// ---------------------------------------------------------------------------
+// The host's admission, in the shape DSH 0.3.0+ exposes it
+// ---------------------------------------------------------------------------
+//
+// The live host was upgraded to 0.3.0-rc.1, which removed
+// `connection.requestRejection` and replaced it with the synchronous
+// `connection.admit(req)`. The plugin kept calling the removed method, so on the
+// real desktop window every data route answered 503 ("this route needs the host
+// to vouch for the request") and the panel could not load. These assertions pin
+// the whole answer space, because the failure mode here is not "the panel looks
+// wrong": it is "an admission answer the plugin cannot read is treated as an
+// allow", which would serve a private conversation to a request the host
+// refused. Every malformed answer must fail closed.
+{
+  const root = await makeTempRoot('skill-evolve-admit-')
+  process.env.DSH_HOME = root
+  const host = fakeHost()
+  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  const agent = fakeAgent('session-admit-0001', 'F:/proj')
+  host.agents.set(agent.id, agent)
+
+  const route = host.routes.get('/api/ui-evolve')
+  let lastReq
+  const ask = async () => {
+    const res = {
+      statusCode: undefined,
+      writableEnded: false,
+      once() { return this },
+      writeHead(code) { this.statusCode = code; return this },
+      end(body) { this.writableEnded = true; this.body = body; return this },
+    }
+    lastReq = { url: `/api/ui-evolve/panel?agent=${encodeURIComponent(agent.id)}`, method: 'GET', headers: { host: '127.0.0.1:19387' } }
+    await route.handler(lastReq, res)
+    return res.statusCode
+  }
+  const withConnection = (value) => host.ctx.provide('connection', value)
+
+  // 0.3.0 answers `{ peer }` for a request it vouches for; that is the allow.
+  withConnection({ admit(req) { lastReq = req; return { peer: { principal: { kind: 'owner' } } } } })
+  check('an admit that returns a peer serves the panel', (await ask()) === 200, 'the route refused a vouched request')
+  check('and the host judges the request itself, not a copy', String(lastReq?.url).includes('/panel?agent='), JSON.stringify(lastReq?.url))
+
+  // `{ rejection }` is the host's exact answer and must be relayed unchanged:
+  // 401/403/503 are three different stories on the wire, not one generic "no".
+  for (const code of [401, 403, 503]) {
+    withConnection({ admit: () => ({ rejection: code }) })
+    const status = await ask()
+    check(`an admit rejection of ${code} is relayed as ${code}`, status === code, String(status))
+  }
+
+  // A gate whose answer cannot be read must not fall open. Each of these shapes
+  // has been seen in a host's answer space at least once: `peer: null` from a
+  // disposed connection, `{}` from a stub, `undefined` from a missing provider,
+  // a Promise from an older async API, and a throw from a broken provider.
+  for (const [label, decision] of [
+    ['a peer of null', { peer: null }],
+    ['an empty decision', {}],
+    ['undefined', undefined],
+    ['a promise', Promise.resolve({ peer: { principal: { kind: 'owner' } } })],
+  ]) {
+    withConnection({ admit: () => decision })
+    check(`an admit that returns ${label} fails closed`, (await ask()) === 503, 'the gate served an unreadable answer')
+  }
+  withConnection({ admit() { throw new Error('provider exploded') } })
+  check('an admit that throws fails closed', (await ask()) === 503, 'a throwing gate became an allow')
+
+  // When both APIs exist, 0.3.0's `admit` is the only decision that counts.
+  withConnection({
+    admit: () => ({ peer: { principal: { kind: 'owner' } } }),
+    requestRejection: () => 401,
+  })
+  check('admit wins over a legacy requestRejection', (await ask()) === 200, 'the legacy answer overrode the current one')
+  withConnection({ admit: () => ({ rejection: 403 }), requestRejection: () => undefined })
+  check('an admit rejection wins over a legacy allow', (await ask()) === 403, 'the legacy allow overrode the rejection')
+
+  // Older hosts still speak `requestRejection`; the fallback keeps them working.
+  withConnection({ requestRejection: () => 401 })
+  check('the legacy requestRejection still refuses', (await ask()) === 401, 'the fallback stopped relaying a refusal')
+  withConnection({ requestRejection: () => undefined })
+  check('the legacy requestRejection still allows', (await ask()) === 200, 'the fallback refused a legacy allow')
+}
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail === 0 ? 0 : 1)
 
