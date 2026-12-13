@@ -11,11 +11,12 @@ window.__ModuleLoader__.load({
      * Client half of @revxz/dsh-ui-evolve.
      *
      * The panel is a set of first-class entries in the host's own Session panel
-     * (`@deepseek-ai/dsh-client-ui-session-panel`, DSH `0.3.0+`): three custom
-     * sections (`conversation.session.panel.section`), their trailing controls
-     * (`...section.actions`), a candidate capsule in the session header, two
-     * hover-card details over the official activity rows, and a modal layer in
-     * `shell.overlay` that renders nothing until a modal opens.
+     * (`@deepseek-ai/dsh-client-ui-session-panel`, DSH `0.3.0+`): five custom
+     * sections (`conversation.session.panel.section`) — the workbench, the
+     * subagents, the background jobs, the delivered files and the skills — their
+     * trailing controls (`...section.actions`), a candidate capsule in the
+     * session header, and a modal layer in `shell.overlay` that renders nothing
+     * until something opens.
      *
      * One store per session feeds all of them: a reference-counted object that
      * owns the single `/api/ui-evolve/events` stream and the single `/panel`
@@ -757,10 +758,6 @@ window.__ModuleLoader__.load({
 .dsse-icon-btn:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
 .dsse-icon-btn:active{transform:scale(0.90)}
 .dsse-icon{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-@keyframes dsse-spin-once{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
-/* The Git card's own refresh shares the pulse: the answer usually comes from a
-   warm cache, so the spin is the only acknowledgement the click gets. */
-.dsse-git-refresh[data-spinning="true"] .dsse-icon{animation:dsse-spin-once 520ms var(--dsse-ease-out,ease-out)}
 .dsse-queue{position:relative;overflow:hidden;flex:0 0 auto;min-height:44px;display:flex;align-items:center;gap:8px;width:100%;padding:8px 11px;border:1px solid var(--dsw-alias-state-business-primary,rgba(77,107,254,.25));border-radius:10px;background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.07));color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-weight:500;text-align:left;cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth,ease),border-color 160ms var(--dsse-ease-smooth,ease),transform 140ms var(--dsse-ease-spring,ease),box-shadow 180ms ease}
 .dsse-queue[data-pending="true"]::after{content:"";position:absolute;inset:-4px;width:44%;background:linear-gradient(105deg,transparent,var(--dsw-alias-bg-layer-1,rgba(255,255,255,.55)),transparent);opacity:.45;transform:translateX(-180%) skewX(-18deg);animation:dsse-btn-sheen 4.8s ease-in-out infinite;pointer-events:none}
 @keyframes dsse-btn-sheen{0%,72%{transform:translateX(-180%) skewX(-18deg)}100%{transform:translateX(360%) skewX(-18deg)}}
@@ -785,6 +782,12 @@ window.__ModuleLoader__.load({
 .dsse-card[data-clickable="true"]:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
 .dsse-card{position:relative;flex:0 0 auto;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:11px;box-shadow:0 2px 8px rgba(15,17,21,.04);overflow:hidden;animation:dsse-card-enter 280ms var(--dsse-ease-out,ease-out) backwards;transition:border-color 200ms var(--dsse-ease-smooth,ease),box-shadow 200ms var(--dsse-ease-smooth,ease),transform 200ms var(--dsse-ease-out,ease-out)}
 .dsse-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,var(--dsw-alias-border-l2,rgba(15,17,21,.14)));box-shadow:0 6px 18px rgba(15,17,21,.08);transform:translateY(-1px)}
+/* A non-none transform is the containing block of every position:fixed
+   descendant, and the Git card's four dialogs are fixed layers with no portal.
+   While one is mounted the card keeps its brand border and its shadow, and
+   gives up only the lift. The host's own empty-section rule already needs
+   :has, so this cannot be the one thing that fails. */
+.dsse-card:has(.dsse-git-layer):hover{transform:none}
 .dsse-card-head{display:flex;align-items:baseline;gap:6px;padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.07))}
 .dsse-card-title{margin:0;font-size:.9em;line-height:1.35;font-weight:600;white-space:nowrap}
 .dsse-card-head .dsse-icon-btn{width:30px;height:30px;border-radius:7px;align-self:center}
@@ -1192,12 +1195,6 @@ window.__ModuleLoader__.load({
    query. The attribute lives on <html>, outside the three roots, so it is
    written as its own selector rather than folded into the media block. */
 html[data-dsse-reduced-motion="true"] .dsse-sec,html[data-dsse-reduced-motion="true"] .dsse-sec *,html[data-dsse-reduced-motion="true"] .dsse-sec *::before,html[data-dsse-reduced-motion="true"] .dsse-sec *::after,html[data-dsse-reduced-motion="true"] .dsse-cap,html[data-dsse-reduced-motion="true"] .dsse-layer,html[data-dsse-reduced-motion="true"] .dsse-layer *,html[data-dsse-reduced-motion="true"] .dsse-layer *::before,html[data-dsse-reduced-motion="true"] .dsse-layer *::after,html[data-dsse-reduced-motion="true"] .dsse-suggest,html[data-dsse-reduced-motion="true"] .dsse-suggest *,html[data-dsse-reduced-motion="true"] .dsse-suggest *::before,html[data-dsse-reduced-motion="true"] .dsse-suggest *::after,html[data-dsse-reduced-motion="true"] .dsse-ghost,html[data-dsse-reduced-motion="true"] .dsse-ghost *,html[data-dsse-reduced-motion="true"] .dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
-/* The two rows of the header are both direct children of .dsse-spot, which
-   gives each of them position:relative and z-index:2. Equal z-index means DOM
-   order decides, and the switch row comes second — so the propose note, whose
-   own z-index:4 only counts inside the top row's stacking context, could never
-   rise above it. One point higher wins the tie without touching the spotlight
-   layer underneath, and the row's own box never overlaps the switch row. */
 /* The previous turn, in the header. One quiet line saying how fresh the telling
    is, then the telling. The rules are the card's rules, moved: same fade, same
    cap, so a summary behaves the same way in either place. */
@@ -1313,7 +1310,6 @@ html[data-dsse-reduced-motion="true"] .dsse-sec,html[data-dsse-reduced-motion="t
    20 是网格的位置总数——十九个快捷方式位加一个加号位，所以满 19 条时这里是
    19/20，而加号已经让位给最后一条。tabular-nums 必须写：默认字形下 9 变 10
    会让整行右边那三个控件一起横跳一格。 */
-.dsse-qa-count{flex:0 0 auto;margin-right:1px;font:inherit;font-size:10px;line-height:1.5;letter-spacing:-0.01em;color:var(--dsw-alias-label-tertiary, #8b92a1);font-variant-numeric:tabular-nums;white-space:nowrap;user-select:none;cursor:default}
 /* 折叠时折叠按钮外圈的一道彩色流转光。整整一圈都是颜色（品牌蓝 → 成功绿 →
    业务紫蓝 → 回到蓝），颜色沿圆周流动，读起来是光环在转，而不是一条短线在扫。
    用 ::before 而不是按钮自身背景，是因为按钮在编辑态下有自己的底色语义
@@ -1666,28 +1662,159 @@ html[data-dsse-reduced-motion="true"] .dsse-qa-expand[data-sweep="true"]::before
 /* 特异性与 .dsse-btn:hover 相同，靠源序取胜太脆：写明两个类，挪位置也不会失效 */
 .dsse-quick-danger.dsse-btn:hover{background:var(--dsw-alias-interactive-bg-hover-danger, rgba(200,50,43,.08))}
 /* ==========================================================================
-   官方活动行的悬停增强 —— 极简去框：无框图标位 + 6px 语义点 +
-   1px 发丝分隔线 + 纯图标操作。颜色全部走宿主 token 并带兜底色，警告色是
-   --dsw-alias-state-warn-primary（不是 warning-primary）。
+   子智能体与后台任务活动卡 —— 自有卡片表面 + 整行背景进度条。
+   无框图标位 + 6px 语义点 + 1px 发丝分隔线 + 纯图标操作。颜色全部走宿主
+   token 并带兜底色，警告色是 --dsw-alias-state-warn-primary（不是
+   warning-primary）。这两张卡只读宿主推送状态，不轮询任何列表路由。
    ========================================================================== */
+.dsse-act-card .dsse-card-body{overflow:hidden}
+.dsse-act-wrap{position:relative;padding:5px 6px;box-sizing:border-box;max-height:310px;overflow-y:auto;overscroll-behavior:contain;transition:max-height 240ms var(--dsse-ease-out,ease-out);scrollbar-width:thin}
+.dsse-act-wrap[data-open="false"]{max-height:176px;overflow:hidden}
+.dsse-act-wrap[data-open="false"][data-has-more="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;pointer-events:none;z-index:1;background:linear-gradient(to bottom,transparent 0%,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 62%,transparent) 52%,var(--dsw-alias-bg-layer-1,#fff) 96%)}
+.dsse-act-wrap::-webkit-scrollbar{width:5px}
+.dsse-act-wrap::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:3px}
+.dsse-act-list{display:grid;gap:2px}
+.dsse-act-divider{height:1px;margin:3px 4px;background:var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-act-row{position:relative;overflow:hidden;display:flex;align-items:flex-start;gap:6px;min-width:0;padding:4px 6px 4px 8px;border:0;background:transparent;border-radius:7px;cursor:pointer;text-align:left;font:inherit;color:inherit;transition:background-color 140ms var(--dsse-ease-smooth,ease),box-shadow 140ms var(--dsse-ease-smooth,ease)}
+.dsse-act-row[data-determinate="true"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 5%,transparent)}
+.dsse-act-row[data-settled="true"]{align-items:center;min-height:26px}
+.dsse-act-row::before{content:"";position:absolute;left:1px;top:5px;bottom:5px;width:2.5px;border-radius:99px;z-index:2;background:var(--dsw-alias-state-business-primary,#2f4bd8);transform:scaleY(0);opacity:0;transition:transform 180ms var(--dsse-ease-spring,ease),opacity 140ms}
+.dsse-act-row:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
+.dsse-act-row[data-determinate="true"]:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 6%,var(--dsw-alias-bg-layer-2,#f6f7f9))}
+.dsse-act-row:hover::before{transform:scaleY(1);opacity:1}
+.dsse-act-row[data-pinned="true"]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 34%,transparent)}
+.dsse-act-row[data-pinned="true"][data-determinate="false"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
+.dsse-act-row[data-pinned="true"]::before{transform:scaleY(1);opacity:1}
+.dsse-act-row:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
+.dsse-act-ico,.dsse-act-main{position:relative;z-index:1}
+.dsse-act-ico{position:relative;width:18px;height:18px;flex:0 0 18px;margin-top:1px;display:grid;place-items:center;color:var(--dsw-alias-label-tertiary,#8b92a1);transition:color 160ms}
+.dsse-act-row[data-settled="true"] .dsse-act-ico{margin-top:0}
+.dsse-act-ico svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-act-ico[data-live="true"]{color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-act-ico[data-status="stopping"]{color:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-ico[data-kind="subagent"][data-live="true"]::after{content:"";position:absolute;inset:-2px;border-radius:999px;border:1.5px solid transparent;border-top-color:var(--dsw-alias-state-business-primary,#2f4bd8);border-right-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,transparent);animation:dsse-act-orbit 1.4s linear infinite;pointer-events:none}
+.dsse-act-ico[data-kind="job"][data-live="true"]::after{content:"";position:absolute;inset:-1px;border-radius:999px;border:1.5px solid var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.55;animation:dsse-act-ring 1.8s var(--dsse-ease-out,ease-out) infinite;pointer-events:none}
+@keyframes dsse-act-orbit{to{transform:rotate(360deg)}}
+@keyframes dsse-act-ring{0%{transform:scale(.92);opacity:.65}75%,100%{transform:scale(1.42);opacity:0}}
+.dsse-act-dot{position:absolute;right:-1.5px;bottom:-1.5px;width:6px;height:6px;border-radius:999px;border:1.5px solid var(--dsw-alias-bg-layer-1,#fff);background:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-act-ico[data-live="true"] .dsse-act-dot{display:none}
+.dsse-act-dot[data-status="completed"]{background:var(--dsw-alias-state-success-primary,#1f7a4d)}
+.dsse-act-dot[data-status="failed"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-act-dot[data-status="killed"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-main{flex:1;min-width:0;display:grid;gap:2px}
+.dsse-act-top{display:flex;align-items:center;gap:5px;min-width:0}
+.dsse-act-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:500;line-height:1.35;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-act-row[data-settled="true"] .dsse-act-title{color:var(--dsw-alias-label-secondary,#5b6270);font-weight:450}
+.dsse-act-metric{flex:0 0 auto;font-size:10px;color:var(--dsw-alias-label-tertiary,#8b92a1);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
+.dsse-act-metric[data-live="true"]{color:var(--dsw-alias-state-business-primary,#2f4bd8);font-weight:500}
+.dsse-act-metric[data-tone="danger"]{color:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-act-metric[data-tone="warning"]{color:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-aside-btn{display:none;flex:0 0 auto;width:18px;height:18px;padding:0;border:0;border-radius:5px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-secondary,#5b6270);place-items:center;cursor:pointer;transition:color 120ms,background-color 120ms}
+.dsse-act-row[data-kind="subagent"][data-external="false"]:hover .dsse-act-aside-btn,.dsse-act-row[data-kind="subagent"][data-external="false"]:focus-within .dsse-act-aside-btn{display:inline-grid}
+.dsse-act-row[data-kind="subagent"][data-external="false"]:hover .dsse-act-metric{display:none}
+.dsse-act-aside-btn:hover{color:var(--dsw-alias-state-business-primary,#2f4bd8);background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
+.dsse-act-aside-btn svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-act-sub{display:flex;align-items:center;gap:5px;min-width:0;font-size:10.5px;line-height:1.3;color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-act-sub-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-act-sub-text[data-mono="true"]{font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10px}
+.dsse-act-pulse{width:5px;height:5px;border-radius:50%;flex:0 0 auto;background:var(--dsw-alias-state-success-primary,#1f7a4d)}
+.dsse-act-pulse[data-stall="true"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-row[data-determinate="true"] .dsse-act-sub{color:var(--dsw-alias-label-secondary,#5b6270)}
+/* 整行背景进度条：有确定分母才画，L3 无分母任务与子代理保持透明行。 */
+.dsse-act-bg{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:0}
+.dsse-act-bg-fill{position:relative;height:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 11%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 19%,transparent) 100%);transition:width 240ms var(--dsse-ease-out,ease-out),background 180ms var(--dsse-ease-smooth,ease)}
+.dsse-act-bg-fill::after{content:"";position:absolute;top:0;right:0;bottom:0;width:1.5px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 50%,transparent)}
+.dsse-act-bg-fill[data-live="true"]::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 12%,transparent),transparent);transform:translateX(-100%);animation:dsse-act-bg-shimmer 2.2s var(--dsse-ease-smooth,ease) infinite;pointer-events:none}
+@keyframes dsse-act-bg-shimmer{to{transform:translateX(100%)}}
+.dsse-act-bg-fill[data-tone="warning"]{background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b87314) 12%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b87314) 21%,transparent) 100%)}
+.dsse-act-bg-fill[data-tone="warning"]::after{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b87314) 54%,transparent)}
+.dsse-act-bg-fill[data-tone="danger"]{background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 12%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 21%,transparent) 100%)}
+.dsse-act-bg-fill[data-tone="danger"]::after{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 54%,transparent)}
 
 /* 左侧弹出浮层：中性背景 + 发丝边线 + 纯图标头栏 + 原点感知动效 */
 @keyframes dsse-act-pop-in{from{opacity:0;transform:scale(.96) translateX(6px)}to{opacity:1;transform:scale(1) translateX(0)}}
 .dsse-act-popover{position:fixed;z-index:80;width:360px;max-width:calc(100vw - 24px);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:11px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 16px 42px rgba(15,17,21,.16),0 2px 8px rgba(15,17,21,.05);display:flex;flex-direction:column;overflow:hidden;transform-origin:right center;animation:dsse-act-pop-in 160ms var(--dsse-ease-out,ease-out) both;font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-act-pop-head{display:flex;align-items:center;gap:7px;height:36px;padding:0 8px 0 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-act-pop-dot{width:6px;height:6px;border-radius:999px;flex:0 0 6px;background:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-act-pop-dot[data-status="running"]{background:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-act-pop-dot[data-status="stopping"],.dsse-act-pop-dot[data-status="killed"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-pop-dot[data-status="completed"]{background:var(--dsw-alias-state-success-primary,#1f7a4d)}
+.dsse-act-pop-dot[data-status="failed"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-act-pop-title{flex:1;min-width:0;font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-act-pop-actions{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto}
+.dsse-act-pop-ico{width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer;display:inline-grid;place-items:center;transition:background-color 120ms var(--dsse-ease-smooth,ease),color 120ms}
+.dsse-act-pop-ico:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-act-pop-ico[aria-pressed="true"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12));color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-act-pop-ico svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dsse-act-pop-strip{padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));display:grid;gap:4px;font-size:11px}
+.dsse-act-pop-kv{display:flex;align-items:center;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+.dsse-act-pop-k{color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-act-pop-k[data-tone="warning"]{color:var(--dsw-alias-state-warn-primary,#b87314);font-weight:500}
+.dsse-act-pop-v{color:var(--dsw-alias-label-tertiary,#8b92a1)}
+.dsse-act-pop-bar{height:3px;border-radius:999px;background:var(--dsw-alias-bg-layer-3,#eef0f4);overflow:hidden}
+.dsse-act-pop-bar-fill{height:100%;background:var(--dsw-alias-state-business-primary,#2f4bd8);border-radius:inherit;transition:width 220ms var(--dsse-ease-out,ease-out)}
+.dsse-act-pop-bar-fill[data-tone="warning"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
+.dsse-act-pop-bar-fill[data-tone="danger"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-act-pop-viewport{position:relative;background:var(--dsw-alias-bg-base,#fff)}
+.dsse-act-pop-stream{max-height:220px;min-height:84px;overflow-y:auto;overscroll-behavior:contain;padding:8px 10px;font-size:11.5px;line-height:1.55;display:grid;gap:6px;scrollbar-width:thin}
+.dsse-act-pop-stream::-webkit-scrollbar{width:5px}
+.dsse-act-pop-stream::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:3px}
 /* The subagent's answer is Markdown, so it is drawn as structure: headings,
    lists, emphasis, quotes, rules and fenced code. Every node is a React element
    with text children -- there is no HTML string anywhere on this path. A
    paragraph keeps pre-wrap so a streamed half-line still breaks where the model
    broke it; a code block scrolls sideways instead of widening a 260-360px
    popover. */
+.dsse-act-pop-prose{margin:0;min-width:0;color:var(--dsw-alias-label-primary,#0f1115);word-break:break-word;overflow-wrap:anywhere}
+.dsse-act-pop-prose>*:first-child{margin-top:0}
+.dsse-act-pop-prose>*:last-child{margin-bottom:0}
+.dsse-act-pop-prose h4{margin:2px 0 4px;font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-act-pop-prose p{margin:0 0 6px;font-size:11.5px;line-height:1.55;white-space:pre-wrap}
+.dsse-act-pop-prose ol,.dsse-act-pop-prose ul{margin:0 0 6px;padding-left:16px;font-size:11.5px;line-height:1.55}
+.dsse-act-pop-prose li{margin:2px 0}
+.dsse-act-pop-prose strong{font-weight:600}
+.dsse-act-pop-prose em{font-style:italic}
+.dsse-act-pop-prose code{font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.8px;padding:0 4px;border-radius:4px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
+.dsse-act-pop-prose blockquote{margin:0 0 6px;padding:2px 0 2px 8px;border-left:2px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-act-pop-prose blockquote p{margin:0}
+.dsse-act-pop-prose hr{margin:4px 0;border:0;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
 .dsse-act-pop-code{margin:0 0 6px;padding:6px 8px;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:auto;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.8px;line-height:1.5;white-space:pre;color:var(--dsw-alias-label-primary,#0f1115);background:var(--dsw-alias-bg-layer-2,#f6f7f9);border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));border-radius:6px}
+.dsse-act-pop-caret{display:inline-block;width:5px;height:12px;margin-left:2px;vertical-align:-2px;background:var(--dsw-alias-state-business-primary,#2f4bd8);border-radius:1px;animation:dsse-act-blink 900ms steps(2) infinite}
+@keyframes dsse-act-blink{0%,100%{opacity:1}50%{opacity:0}}
+.dsse-act-pop-log{margin:0;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.8px;line-height:1.5;color:var(--dsw-alias-label-primary,#0f1115);white-space:pre-wrap;word-break:break-word}
+.dsse-act-pop-empty{margin:0;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:11.5px}
+.dsse-act-pop-follow{position:absolute;right:10px;bottom:8px;z-index:2;display:inline-grid;width:24px;height:24px;padding:0;place-items:center;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:999px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-state-business-primary,#2f4bd8);cursor:pointer;box-shadow:0 3px 10px rgba(15,17,21,.14)}
+.dsse-act-pop-follow svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.dsse-act-pop-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:4px 8px 4px 10px;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));background:var(--dsw-alias-bg-layer-1,#fff);font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);font-variant-numeric:tabular-nums}
+/* 两步停止：行内只在悬停或已武装时出现，浮层底栏常驻。 */
+.dsse-act-kill{height:24px;min-width:24px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:11px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;transition:background-color 140ms,color 140ms}
+.dsse-act-kill:hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 10%,transparent);color:var(--dsw-alias-state-error-primary,#c8322b)}
+.dsse-act-kill[data-armed="true"]{background:var(--dsw-alias-state-error-primary,#c8322b);color:#fff;padding:0 8px}
+.dsse-act-kill svg{width:11px;height:11px;fill:currentColor}
+.dsse-act-row .dsse-act-kill{display:none}
+.dsse-act-row:hover .dsse-act-kill,.dsse-act-row:focus-within .dsse-act-kill,.dsse-act-row .dsse-act-kill[data-armed="true"]{display:inline-flex}
+/* 双层 reduced-motion：轨道环、雷达环、整行流光、聚光灯与卡片入场全部停用。 */
 @media (prefers-reduced-motion: reduce){
-  .dsse-act-ico[data-live="true"]::after,.dsse-act-pop-caret,.dsse-act-popover{animation:none!important;transition-duration:0.001ms!important}
+  .dsse-act-ico[data-live="true"]::after,.dsse-act-pop-caret,.dsse-act-popover,.dsse-act-bg-fill::before,.dsse-card{animation:none!important;transition-duration:0.001ms!important}
+  .dsse-act-bg-fill,.dsse-spot::before{transition:none!important}
+  .dsse-spot::before{display:none!important}
+  .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.7}
 }
+html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after,
+html[data-dsse-reduced-motion="true"] .dsse-act-pop-caret,
+html[data-dsse-reduced-motion="true"] .dsse-act-popover,
+html[data-dsse-reduced-motion="true"] .dsse-act-bg-fill::before,
+html[data-dsse-reduced-motion="true"] .dsse-card{animation:none!important;transition-duration:0.001ms!important}
+html[data-dsse-reduced-motion="true"] .dsse-act-bg-fill,
+html[data-dsse-reduced-motion="true"] .dsse-spot::before{transition:none!important}
+html[data-dsse-reduced-motion="true"] .dsse-spot::before{display:none!important}
+html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.7}
+/* The whole section tree still honours both switches: the act rules above name
+   the few animations that carry state, and this is the blanket one. */
 @media (prefers-reduced-motion: reduce){
   .dsse-sec,.dsse-sec *,.dsse-sec *::before,.dsse-sec *::after,.dsse-cap,.dsse-layer,.dsse-layer *,.dsse-layer *::before,.dsse-layer *::after,.dsse-suggest,.dsse-suggest *,.dsse-suggest *::before,.dsse-suggest *::after,.dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
-  .dsse-spot::before,.dsse-queue[data-pending="true"]::after,.dsse-queue[data-pending="true"] .dsse-count::after,.dsse-pill::after,.dsse-spark,.dsse-ripple{display:none !important}
-  .dsse-card,.dsse-row-menu,.dsse-qa-agent-grid,.dsse-files[data-open="true"] .dsse-group{animation:none !important}
+  .dsse-queue[data-pending="true"]::after,.dsse-queue[data-pending="true"] .dsse-count::after,.dsse-pill::after,.dsse-spark,.dsse-ripple{display:none !important}
+  .dsse-row-menu,.dsse-qa-agent-grid,.dsse-files[data-open="true"] .dsse-group{animation:none !important}
 }
 
 /* ---- skill-evolve v2: propose button, diff review, skill popover ----
@@ -1695,18 +1822,6 @@ html[data-dsse-reduced-motion="true"] .dsse-qa-expand[data-sweep="true"]::before
    business blue (never brand-text), and nothing here animates a layout
    property. The popover is a fixed layer with no portal, so nothing in its
    ancestor chain may gain containment -- the rules below only paint. */
-/* The propose button now lives in the workbench's own control bar, and the
-   answer is drawn as an inline note under that bar rather than as an overlay
-   anchored to the button: a note wider than a 24px button would grow leftwards
-   and be cut by the surface's overflow:hidden. */
-.dsse-propose-wrap{position:static;display:inline-flex;flex:0 0 auto}
-.dsse-top-propose{width:26px;height:26px;padding:0;display:inline-grid;place-items:center;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth,ease),color 160ms var(--dsse-ease-smooth,ease),border-color 160ms var(--dsse-ease-smooth,ease)}
-.dsse-top-propose svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.dsse-top-propose:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 10%,transparent);color:var(--dsw-alias-state-business-primary,#2f4bd8);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 32%,transparent)}
-.dsse-top-propose:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
-.dsse-top-propose:disabled{opacity:.55;cursor:default}
-.dsse-propose-note{position:absolute;top:calc(100% + 4px);right:0;z-index:4;max-width:220px;padding:3px 7px;border-radius:6px;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));box-shadow:0 3px 10px rgba(15,17,21,.14);color:var(--dsw-alias-label-secondary,#5b6270);font-size:10.5px;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.dsse-propose-note[data-tone="error"]{color:var(--dsw-alias-state-error-primary,#c8322b)}
 
 .dsse-pill[data-clickable="true"]{cursor:pointer}
 .dsse-pill[data-clickable="true"]:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:1px}
@@ -1813,7 +1928,6 @@ html[data-dsse-reduced-motion="true"] .dsse-qa-expand[data-sweep="true"]::before
 /* ---- DSH 0.3.0+ native session-panel sections ---- */
 .dsse-sec{display:flex;flex-direction:column;gap:6px;min-width:0;color:var(--dsw-alias-label-primary,#0f1115);font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit)}
 .dsse-sec-actions{display:inline-flex;align-items:center;gap:4px;min-width:0}
-.dsse-sec .dsse-card{box-shadow:none}
 .dsse-sec .dsse-icon-btn{width:24px;height:24px;border-radius:6px}
 .dsse-cap{position:relative;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:max(.8em,11.5px);cursor:pointer;overflow:hidden;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),border-color 140ms var(--dsse-ease-smooth,ease),transform 120ms var(--dsse-ease-spring,ease)}
 .dsse-cap:hover{background:var(--dsw-alias-bg-layer-2,rgba(15,17,21,.06));color:var(--dsw-alias-label-primary,#0f1115)}
@@ -1823,42 +1937,32 @@ html[data-dsse-reduced-motion="true"] .dsse-qa-expand[data-sweep="true"]::before
 .dsse-cap[data-pending="true"] .dsse-count::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid var(--dsw-alias-state-business-primary,#2f4bd8);opacity:0;animation:dsse-ping 2.8s cubic-bezier(0,0,.2,1) infinite}
 .dsse-skills-empty{width:100%;min-height:28px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#8b92a1);font:inherit;text-align:start;cursor:pointer}
 .dsse-skills-empty:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
-.dsse-propose-note-inline{position:static;pointer-events:auto;max-width:none;margin:0 0 6px;padding:4px 8px;box-shadow:none;white-space:normal}
 /* 目录菜单跟着徽标组一起贴右：它自己再写一次 margin-left:auto 会把「本地」
    胶囊孤立在行中间。宿主 contextMenu.button 自带硬边框，与上方无边框的图标
    按钮不是一套东西，这里按图标按钮的样子重画。 */
 .dsse-git-menu{margin-left:0;flex:0 0 auto;display:inline-flex;align-items:center}
 .dsse-git-menu button{min-width:22px;height:22px;padding:0 4px;border-color:transparent;background:transparent;border-radius:6px;box-shadow:none;color:var(--dsw-alias-label-secondary,#5b6270)}
 .dsse-git-menu button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(15,17,21,.06));color:var(--dsw-alias-label-primary,#0f1115)}
-.dsse-sub-preview{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:340px;max-height:260px;overflow-y:auto;overscroll-behavior:contain;font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-primary,#0f1115)}
 .dsse-sub-reasoning{border-left:2px solid var(--dsw-alias-border-l2,rgba(15,17,21,.16));padding-left:8px;color:var(--dsw-alias-label-tertiary,#8b92a1);overflow-wrap:anywhere;white-space:pre-wrap}
 .dsse-sub-prose{min-width:0;overflow-wrap:anywhere}
-.dsse-job-details{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:340px}
-.dsse-job-command{display:block;max-width:100%;overflow-x:auto;font-family:var(--dsse-font-mono,ui-monospace,monospace);font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary,#5b6270);white-space:pre-wrap;overflow-wrap:anywhere}
-.dsse-job-bar{position:relative;height:3px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 14%,transparent);overflow:hidden}
-.dsse-job-bar-fill{height:100%;border-radius:inherit;background:var(--dsw-alias-state-business-primary,#2f4bd8);transition:width 200ms var(--dsse-ease-out,ease-out)}
-.dsse-job-meta{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-tertiary,#8b92a1);font-variant-numeric:tabular-nums}
-.dsse-job-tail{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b92a1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsse-act-pop-command{display:block;max-width:100%;overflow-x:auto;font-family:var(--dsse-font-mono,ui-monospace,monospace);font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary,#5b6270);white-space:pre-wrap;overflow-wrap:anywhere}
 @media (prefers-reduced-motion: reduce){
   .dsse-cap[data-pending="true"]::after,.dsse-cap[data-pending="true"] .dsse-count::after{animation:none !important;display:none !important}
-  .dsse-job-bar-fill{transition:none !important}
 }
 html[data-dsse-reduced-motion="true"] .dsse-cap[data-pending="true"]::after,html[data-dsse-reduced-motion="true"] .dsse-cap[data-pending="true"] .dsse-count::after{animation:none !important;display:none !important}
 html[data-dsse-reduced-motion="true"] .dsse-act-popover,html[data-dsse-reduced-motion="true"] .dsse-skill-pop{animation:none!important;transition-duration:0.001ms!important}
 @media (prefers-reduced-motion: reduce){.dsse-act-popover,.dsse-skill-pop{animation:none!important;transition-duration:0.001ms!important}}
 
 /* ---- workbench: one light surface, its own control bar ---- */
-.dsse-wb-surface{position:relative;border-radius:9px;padding:6px 8px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));overflow:hidden}
+.dsse-wb-surface{position:relative;padding:6px 8px;overflow:hidden}
 .dsse-wb-bar{display:flex;align-items:center;gap:6px;min-height:28px;min-width:0}
 .dsse-wb-bar .dsse-top-seg{flex:1 1 auto;min-width:0;height:26px}
 .dsse-wb-tools{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto}
-.dsse-wb-tools .dsse-icon-btn,.dsse-wb-tools .dsse-top-propose{width:24px;height:24px}
 .dsse-wb-surface .dsse-morph{margin-top:6px}
 /* 6px 边距 + 1px 发丝线 + 6px 内边距 = 12px；叠加默认的 7px+7px 会留出 20px 空洞。 */
 .dsse-wb-surface .dsse-git{margin-top:0;padding-top:6px}
 /* 工作台表面是 bg-layer-2，Git 首行的「本地」胶囊再用同一层底色就糊成一片。 */
 .dsse-wb-surface .dsse-git-pill[data-tone="neutral"]{background:var(--dsw-alias-bg-layer-1,#fff)}
-.dsse-wb-surface .dsse-propose-note-inline{margin:6px 0 0}
 /* ---- read-only title badges, the host's own 16px pill ---- */
 .dsse-sec-badge{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,rgba(15,17,21,.06));color:var(--dsw-alias-label-secondary,#5b6270);font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;line-height:16px}
 /* ---- body footers: fold bar on the left, archive box on the right ---- */
@@ -2165,7 +2269,6 @@ html[data-dsse-reduced-motion="true"] .dsse-act-popover,html[data-dsse-reduced-m
     function Icon(props) {
       if (props.name === 'close') return jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('path', { d: 'M6 6l12 12M18 6L6 18' }) })
       if (props.name === 'check') return jsx('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('path', { d: 'M5 12l5 5L20 7' }) })
-      if (props.name === 'refresh') return jsxs('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: [jsx('path', { d: 'M20 11a8 8 0 10-2 5.3' }), jsx('path', { d: 'M20 5v6h-6' })] })
       if (props.name === 'settings') return jsxs('svg', { className: 'dsse-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', children: [jsx('circle', { cx: '12', cy: '12', r: '3' }), jsx('path', { d: 'M19 12a7 7 0 00-.1-1l2-1.5-2-3.4-2.4 1a7 7 0 00-1.7-1L14.5 3h-5L9 6a7 7 0 00-1.7 1l-2.4-1-2 3.4 2 1.5a7 7 0 000 2l-2 1.5 2 3.4 2.4-1a7 7 0 001.7 1l.5 3.1h5l.5-3.1a7 7 0 001.7-1l2.4 1 2-3.4-2-1.5a7 7 0 00.1-1z' })] })
       // A cover with a spine. The cover alone is a rounded rectangle at 17px, which
       // reads as a missing glyph rather than a book; the spine is what makes it one.
@@ -2252,16 +2355,6 @@ const QUICK_KIND_LABELS = Object.freeze({ command: '命令', web: '网页', prom
  * it is simply not drawn.
  */
 const QUICK_LIMIT = 19
-
-/**
- * How many positions the grid has, counting the "new" cell.
- *
- * This is the number the header counts against. Nineteen shortcuts can be kept
- * and the twentieth position is the "+" that adds the next one, so a card at the
- * limit reads 19/20 and has no "+" left to draw -- which is exactly what the
- * last shortcut occupied.
- */
-const QUICK_SLOTS = QUICK_LIMIT + 1
 
 
 /** The shape drawn before the first answer arrives. */
@@ -6493,108 +6586,6 @@ function openQuickUrl(value) {
     }
 
 
-    /**
-     * One line for what `POST /propose` answered.
-     *
-     * The route reports one of five statuses under the frozen contract; an older
-     * backend answers `{ ok }` with a reason instead, so both shapes are read.
-     *
-     * @param {any} outcome - the route's answer.
-     * @returns {{ text: string, tone: 'ok' | 'error' }} the line to show.
-     */
-    function proposeStatusLabel(outcome) {
-      const status = typeof outcome?.status === 'string' ? outcome.status : ''
-      if (status === 'published') return { text: '已请模型提炼技能', tone: 'ok' }
-      if (status === 'duplicate') return { text: '本会话已提过这个请求', tone: 'error' }
-      if (status === 'exhausted') return { text: '本会话的提示额度已用完', tone: 'error' }
-      if (status === 'held') return { text: '复盘占用中，稍后再试', tone: 'error' }
-      if (status === 'off') return { text: '技能自进化已关闭', tone: 'error' }
-      if (outcome?.ok === false) {
-        const reason = typeof outcome.reason === 'string' ? outcome.reason : typeof outcome.error === 'string' ? outcome.error : ''
-        return { text: reason === '' ? '请求被拒绝' : reason, tone: 'error' }
-      }
-      return { text: '已请模型提炼技能', tone: 'ok' }
-    }
-
-    /**
-     * The icon button that asks the model to distil this conversation.
-     *
-     * Icon only, because the narrowest column leaves 178px inside the top card
-     * and the queue already owns the words. The answer is a two-second inline
-     * note, never a dialog: nothing about queueing a hint is worth blocking on.
-     *
-     * @param {object} props - props.
-     * @param {string} props.sessionId - the conversation to hint.
-     * @returns {object} the element.
-     */
-    function ProposeButton(props) {
-      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
-      const [sending, setSending] = React.useState(false)
-      const [note, setNote] = React.useState(null)
-      const timer = React.useRef(null)
-
-      React.useEffect(() => () => {
-        if (timer.current !== null) clearTimeout(timer.current)
-      }, [])
-
-      const flash = (text, tone) => {
-        setNote({ text, tone })
-        if (timer.current !== null) clearTimeout(timer.current)
-        timer.current = setTimeout(() => {
-          timer.current = null
-          setNote(null)
-        }, 2400)
-      }
-
-      const send = async () => {
-        if (sending === true || sessionId === '') return
-        setSending(true)
-        try {
-          const outcome = await call('/propose', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ agent: sessionId }),
-          })
-          const line = proposeStatusLabel(outcome)
-          flash(line.text, line.tone)
-        } catch (thrown) {
-          flash(String(thrown?.message ?? thrown), 'error')
-        } finally {
-          setSending(false)
-        }
-      }
-
-      return jsxs('span', {
-        className: 'dsse-propose-wrap',
-        children: [
-          jsx('button', {
-            className: 'dsse-top-propose',
-            type: 'button',
-            'data-action': 'propose',
-            disabled: sending === true || sessionId === '',
-            title: '将当前对话沉淀为技能',
-            'aria-label': '沉淀为技能',
-            onClick: () => { void send() },
-            children: jsx('svg', {
-              viewBox: '0 0 16 16',
-              'aria-hidden': 'true',
-              children: [
-                jsx('path', { d: 'M8 2.2l1.5 3.5 3.5 1.5-3.5 1.5L8 12.2 6.5 8.7 3 7.2l3.5-1.5z', key: 'spark' }),
-              ],
-            }),
-          }, 'propose'),
-          note === null
-            ? null
-            : jsx('span', {
-                className: 'dsse-propose-note',
-                'data-tone': note.tone,
-                role: 'status',
-                children: note.text,
-              }, 'note'),
-        ],
-      })
-    }
-
     /** How long one `/skills` read may be reused before it is fetched again. */
     const SKILLS_META_TTL_MS = 30000
 
@@ -8502,9 +8493,9 @@ function openQuickUrl(value) {
      * DSH 0.3.0+ native session-panel slots (docs/47).
      *
      * The panel is no longer a column this bundle positions itself. It is a set
-     * of first-class entries in the host's own `SessionPanel`: three custom
-     * sections, a header capsule, two hover-card details, and a modal layer
-     * that renders nothing until something opens it.
+     * of first-class entries in the host's own `SessionPanel`: five custom
+     * sections, a header capsule, and a modal layer that renders nothing until
+     * something opens it.
      * ==================================================================== */
 
     /** The slot ids, orders and keys this bundle registers. Pure data, so a test can assert the manifest without a host. */
@@ -8513,17 +8504,19 @@ function openQuickUrl(value) {
       environmentRowPriority: -10,
       headerQueue: Object.freeze({ id: `${NS}:queue`, order: -5 }),
       sections: Object.freeze([
-        // The workbench leads; the host's own activity sections (subagents 200,
-        // shared tasks 250, background jobs 300) follow it, and our two lists come
-        // after those, so what is running is never pushed below the fold.
+        // The workbench leads. Our own subagent (200) and job (300) sections
+        // take the ids the host's activity sources use, so `projectSections`
+        // skips the official list for those ids and exactly one section of
+        // each name is drawn. The two lists follow.
         Object.freeze({ id: 'ui-evolve.workbench', order: -10, label: '进化工作台' }),
+        Object.freeze({ id: 'subagents', order: 200, label: '子智能体' }),
+        Object.freeze({ id: 'background-jobs', order: 300, label: '后台任务' }),
         Object.freeze({ id: 'ui-evolve.files', order: 320, label: '产出文件' }),
         Object.freeze({ id: 'ui-evolve.skills', order: 340, label: '技能与 MCP' }),
       ]),
-      activityDetails: Object.freeze([
-        Object.freeze({ key: 'subagents', priority: 0 }),
-        Object.freeze({ key: 'background-jobs', priority: -10 }),
-      ]),
+      // Empty on purpose: both activity rows are sections now, so no hover-card
+      // enhancement is registered over the official rows.
+      activityDetails: Object.freeze([]),
       turnTail: Object.freeze({ id: SUGGEST_ID, order: 30 }),
       inputOverlay: Object.freeze({ id: GHOST_ID, order: 10 }),
       modals: Object.freeze({ id: `${NS}:modals`, order: 60 }),
@@ -8857,30 +8850,6 @@ function openQuickUrl(value) {
       return modalStore.value
     }
 
-    /** The note `POST /propose` leaves behind, drawn at the top of the workbench body. */
-    const proposeNoteStore = { value: null, listeners: new Set() }
-
-    function publishProposeNote(note) {
-      proposeNoteStore.value = note
-      for (const listener of Array.from(proposeNoteStore.listeners)) {
-        try {
-          listener()
-        } catch {
-          // A stale subscriber must not swallow the note.
-        }
-      }
-    }
-
-    function useProposeNote() {
-      const [, force] = React.useState(0)
-      React.useEffect(() => {
-        const listener = () => force((value) => value + 1)
-        proposeNoteStore.listeners.add(listener)
-        return () => proposeNoteStore.listeners.delete(listener)
-      }, [])
-      return proposeNoteStore.value
-    }
-
     /** Write a config patch and publish the server's answer. */
     let configWriteTicket = 0
     async function savePanelConfig(patch) {
@@ -9091,7 +9060,6 @@ function openQuickUrl(value) {
       const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
       const store = useSessionPanel(sessionId)
       const config = usePanelConfig()
-      const note = useProposeNote()
       const [pendingTopCard, setPendingTopCard] = React.useState(undefined)
       const [hoverTurn, setHoverTurn] = React.useState('')
       const [pinnedTurn, setPinnedTurn] = React.useState('')
@@ -9103,20 +9071,12 @@ function openQuickUrl(value) {
       const [gitExpanded, setGitExpanded] = React.useState(false)
       const [gitHasDetails, setGitHasDetails] = React.useState(false)
       const [gitRefresh, setGitRefresh] = React.useState(0)
-      const [gitSpin, setGitSpin] = React.useState(false)
-      const [sending, setSending] = React.useState(false)
       const quickRequest = React.useRef(0)
-      const gitSpinTimer = React.useRef(null)
-      const noteTimer = React.useRef(null)
 
       React.useEffect(() => { ensureStyle() }, [])
       React.useEffect(() => {
         writeStoredFlag('dsse.quick.expanded', quickExpanded === true ? 'true' : 'false')
       }, [quickExpanded])
-      React.useEffect(() => () => {
-        if (gitSpinTimer.current !== null) clearTimeout(gitSpinTimer.current)
-        if (noteTimer.current !== null) clearTimeout(noteTimer.current)
-      }, [])
 
       const data = store?.status === 'ready' ? store.data : undefined
       const error = store?.error ?? ''
@@ -9226,48 +9186,12 @@ function openQuickUrl(value) {
           : summaryReason.text
       const summaryAgo = hasSummaryText ? formatAgo(summary?.at) : ''
 
-      const quickItems = Array.isArray(quickModel.items) ? quickModel.items : []
       const quickAgentItems = Array.isArray(quickModel.agentItems) ? quickModel.agentItems : []
-      const quickFilled = Math.min(quickItems.length, QUICK_LIMIT)
       const quickFoldable = quickRows > 1 || quickAgentItems.length > 0
       const quickFolded = quickRows > 1 && quickExpanded === false
 
-      // 「沉淀为技能」asks the route to queue a hint for the model; the answer is
-      // an inline note under the bar, never a dialog and never over the switch.
-      const proposeNow = async () => {
-        if (sending === true || sessionId === '') return
-        setSending(true)
-        try {
-          const outcome = await call('/propose', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ agent: sessionId }),
-          })
-          const line = proposeStatusLabel(outcome)
-          publishProposeNote(line)
-        } catch (thrown) {
-          publishProposeNote({ text: String(thrown?.message ?? thrown), tone: 'error' })
-        } finally {
-          setSending(false)
-          if (noteTimer.current !== null) clearTimeout(noteTimer.current)
-          noteTimer.current = setTimeout(() => {
-            noteTimer.current = null
-            publishProposeNote(null)
-          }, 2400)
-        }
-      }
-
       const modeTools = topCard === 'quick'
         ? [
-            quickFilled > 0
-              ? jsx('span', {
-                  className: 'dsse-qa-count',
-                  'data-count': '1',
-                  title: `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                  'aria-label': `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                  children: `${quickFilled}/${QUICK_SLOTS}`,
-                }, 'count')
-              : null,
             jsx('button', {
               type: 'button',
               className: 'dsse-icon-btn dsse-qa-edit',
@@ -9300,23 +9224,6 @@ function openQuickUrl(value) {
           ]
         : topCard === 'git'
         ? [
-            jsx('button', {
-              type: 'button',
-              className: 'dsse-icon-btn dsse-git-refresh',
-              'data-spinning': gitSpin === true ? 'true' : 'false',
-              title: '刷新 Git 工作区状态',
-              'aria-label': '刷新 Git 状态',
-              onClick: () => {
-                setGitSpin(true)
-                if (gitSpinTimer.current !== null) clearTimeout(gitSpinTimer.current)
-                gitSpinTimer.current = setTimeout(() => {
-                  gitSpinTimer.current = null
-                  setGitSpin(false)
-                }, 520)
-                setGitRefresh((count) => count + 1)
-              },
-              children: jsx(Icon, { name: 'refresh' }),
-            }, 'refresh'),
             jsx('button', {
               type: 'button',
               className: 'dsse-icon-btn dsse-qa-expand dsse-git-expand',
@@ -9408,7 +9315,7 @@ function openQuickUrl(value) {
             ],
           }, 'err-row'),
           jsxs('div', {
-            className: 'dsse-wb-surface dsse-spot',
+            className: 'dsse-card dsse-spot dsse-wb-surface',
             onPointerMove: trackSpotlight,
             children: [
               jsxs('div', {
@@ -9449,20 +9356,6 @@ function openQuickUrl(value) {
                     children: [
                       ...modeTools,
                       jsx('button', {
-                        className: 'dsse-top-propose',
-                        type: 'button',
-                        'data-action': 'propose',
-                        disabled: sending === true || sessionId === '',
-                        title: '将当前对话沉淀为技能',
-                        'aria-label': '沉淀为技能',
-                        onClick: () => { void proposeNow() },
-                        children: jsx('svg', {
-                          viewBox: '0 0 16 16',
-                          'aria-hidden': 'true',
-                          children: [jsx('path', { d: 'M8 2.2l1.5 3.5 3.5 1.5-3.5 1.5L8 12.2 6.5 8.7 3 7.2l3.5-1.5z', key: 'spark' })],
-                        }),
-                      }, 'propose'),
-                      jsx('button', {
                         className: 'dsse-icon-btn dsse-settings-open',
                         type: 'button',
                         'aria-label': '面板设置',
@@ -9474,14 +9367,6 @@ function openQuickUrl(value) {
                   }),
                 ],
               }),
-              note === null
-                ? null
-                : jsx('p', {
-                    className: 'dsse-propose-note dsse-propose-note-inline',
-                    'data-tone': note.tone,
-                    role: 'status',
-                    children: note.text,
-                  }, 'propose-note'),
               view,
             ],
           }),
@@ -9612,7 +9497,8 @@ function openQuickUrl(value) {
       const canPreview = typeof openResource === 'function'
 
       return jsxs('div', {
-        className: 'dsse-sec',
+        className: 'dsse-sec dsse-card dsse-spot',
+        onPointerMove: trackSpotlight,
         children: [
           jsx('div', {
             className: 'dsse-list dsse-files',
@@ -9790,7 +9676,8 @@ function openQuickUrl(value) {
       // list still draws one row: the archive box has to stay reachable.
       if (items.length === 0) {
         return jsx('div', {
-          className: 'dsse-sec',
+          className: 'dsse-sec dsse-card dsse-spot',
+          onPointerMove: trackSpotlight,
           children: jsx('button', {
             className: 'dsse-row dsse-skills-empty',
             type: 'button',
@@ -9809,7 +9696,8 @@ function openQuickUrl(value) {
       const skillsExpanded = skillsOpen === true || skillsFoldable === false
 
       return jsxs('div', {
-        className: 'dsse-sec',
+        className: 'dsse-sec dsse-card dsse-spot',
+        onPointerMove: trackSpotlight,
         children: [
           jsx('div', {
             className: 'dsse-pill-wrap',
@@ -9895,29 +9783,809 @@ function openQuickUrl(value) {
       })
     }
 
-    /** The hover card of one official subagent row: a live preview, fetched only while hovered. */
-    function SubagentDetails(props) {
-      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
-      const itemId = typeof props?.itemId === 'string' ? props.itemId : ''
+    /* ----------------------------------------------------------------------
+     * The two activity sections: subagents and background jobs.
+     *
+     * Both are first-class entries in `conversation.session.panel.section`, so
+     * the host's own activity list for the same id is shadowed by
+     * `projectSections`' `seen` set and never drawn twice. The data is the
+     * host's own pushed state (`sessions.list`, `uiSession.sessionStatus`,
+     * `jobs.state`): nothing here polls a list route, and the only request
+     * this half makes is the subagent preview, asked while a popover is open.
+     * -------------------------------------------------------------------- */
+
+    /** How many rows show before the list folds. */
+    const ACT_FOLD_COUNT = 4
+    /** Hover opens the preview after this long, and leaving closes it after the second. */
+    const HOVER_OPEN_MS = 150
+    const HOVER_CLOSE_MS = 180
+    /** How long a stop stays armed before it disarms itself. */
+    const KILL_ARM_MS = 4000
+    /** A job that has printed nothing for this long is drawn as stalled. */
+    const STALL_MS = 60000
+    /** How many cleaned output lines the job preview keeps. */
+    const JOB_LOG_LINES = 60
+
+    /* ---- host sources, published by `apply` ------------------------------ */
+
+    /** `ctx.sessions.list`, when the host has one. */
+    let sessionsList = undefined
+    /** `ctx.jobs`, when the host has one. */
+    let jobsService = undefined
+    /** `ctx.uiSession`, for the kill permission. */
+    let uiSessionService = undefined
+    /** `ctx.uiWorkspace.openSession`, when the host has one. */
+    let openSession = undefined
+
+    const hostSources = { listeners: new Set() }
+
+    function notifyHost() {
+      for (const listener of Array.from(hostSources.listeners)) {
+        try {
+          listener()
+        } catch {
+          // One stale subscriber must not stop the others updating.
+        }
+      }
+    }
+
+    function subscribeHost(listener) {
+      hostSources.listeners.add(listener)
+      return () => hostSources.listeners.delete(listener)
+    }
+
+    /** Re-render when any host source the two sections read has moved. */
+    function useHostTick() {
+      const [, force] = React.useState(0)
+      React.useEffect(() => subscribeHost(() => force((value) => value + 1)), [])
+    }
+
+    /* ---- the hover / pin target, shared by a row and its popover ---------- */
+
+    const activityStore = { value: null, listeners: new Set() }
+    const activityHover = { open: null, close: null }
+
+    function notifyActivity() {
+      for (const listener of Array.from(activityStore.listeners)) {
+        try {
+          listener()
+        } catch {
+          // A stale subscriber must not stop the popover closing.
+        }
+      }
+    }
+
+    function useActivityState() {
+      const [, force] = React.useState(0)
+      React.useEffect(() => {
+        const listener = () => force((value) => value + 1)
+        activityStore.listeners.add(listener)
+        return () => activityStore.listeners.delete(listener)
+      }, [])
+      return activityStore.value
+    }
+
+    /**
+     * Publish the target, unless nothing a reader could see has changed.
+     *
+     * A row publishes from an event handler, and the popover it opens reads the
+     * same value back; without this guard a republish would notify, which
+     * re-renders, which publishes again.
+     *
+     * @param {object | null} next - the target, or null to close.
+     */
+    function openActivity(next) {
+      const current = activityStore.value
+      if (next === null) {
+        if (current === null) return
+        activityStore.value = null
+        notifyActivity()
+        return
+      }
+      let same = current !== null
+      if (same === true) {
+        try {
+          same = JSON.stringify(current) === JSON.stringify(next)
+        } catch {
+          same = false
+        }
+      }
+      if (same === true) return
+      activityStore.value = next
+      notifyActivity()
+    }
+
+    function cancelActivityHover() {
+      if (activityHover.open !== null) {
+        clearTimeout(activityHover.open)
+        activityHover.open = null
+      }
+      if (activityHover.close !== null) {
+        clearTimeout(activityHover.close)
+        activityHover.close = null
+      }
+    }
+
+    function closeActivity() {
+      cancelActivityHover()
+      clearActivityKill()
+      openActivity(null)
+    }
+
+    /**
+     * Close the preview only when it belongs to the section that is going away.
+     *
+     * The target is module-level state, so a section that unmounts or switches
+     * session would otherwise leave a preview on screen for a conversation the
+     * panel no longer shows, keep its 600ms `/subagent-preview` polling alive and
+     * leave the stop button aimed at a job nothing on screen lists any more.
+     *
+     * @param {string} sessionId - the session whose section is leaving.
+     * @param {string} [kind] - the kind that section draws, when it draws one.
+     */
+    function closeActivityFor(sessionId, kind) {
+      const current = activityStore.value
+      if (current === null || current === undefined) return
+      if (current.sessionId !== sessionId) return
+      if (kind !== undefined && current.kind !== kind) return
+      closeActivity()
+    }
+
+    function scheduleActivityOpen(next) {
+      cancelActivityHover()
+      const current = activityStore.value
+      if (current !== null && current.pinned === true && current.id !== next.id) return
+      if (current !== null && current.id === next.id) return
+      activityHover.open = setTimeout(() => {
+        activityHover.open = null
+        openActivity(next)
+      }, HOVER_OPEN_MS)
+    }
+
+    function scheduleActivityClose() {
+      cancelActivityHover()
+      if (activityStore.value?.pinned === true) return
+      activityHover.close = setTimeout(() => {
+        activityHover.close = null
+        openActivity(null)
+      }, HOVER_CLOSE_MS)
+    }
+
+    /* ---- the two-press stop ---------------------------------------------- */
+
+    const activityKill = { id: null, timer: null }
+
+    function clearActivityKill() {
+      if (activityKill.timer !== null) {
+        clearTimeout(activityKill.timer)
+        activityKill.timer = null
+      }
+      if (activityKill.id === null) return
+      activityKill.id = null
+      notifyActivity()
+    }
+
+    /**
+     * Arm a stop, or carry out the one already armed.
+     *
+     * The first press only arms; the second within {@link KILL_ARM_MS} asks the
+     * host's own `jobs` service to kill the row. A host without that service
+     * disarms silently rather than reaching for a route this bundle no longer
+     * has.
+     *
+     * @param {string} sessionId - the session whose job list carries the row.
+     * @param {any} id - the job's own id, as the host gave it.
+     */
+    function armActivityKill(sessionId, id) {
+      const key = String(id)
+      if (activityKill.id !== key) {
+        clearActivityKill()
+        activityKill.id = key
+        activityKill.timer = setTimeout(() => {
+          activityKill.timer = null
+          activityKill.id = null
+          notifyActivity()
+        }, KILL_ARM_MS)
+        notifyActivity()
+        return
+      }
+      if (activityKill.timer !== null) {
+        clearTimeout(activityKill.timer)
+        activityKill.timer = null
+      }
+      activityKill.id = null
+      notifyActivity()
+      const jobs = jobsService
+      if (jobs === undefined || jobs === null || typeof jobs.kill !== 'function') return
+      try {
+        const request = jobs.kill(sessionId, id)
+        if (request !== null && request !== undefined && typeof request.catch === 'function') request.catch(() => {})
+      } catch {
+        // The roster stream tells the truth about whether the kill landed.
+      }
+    }
+
+    /* ---- pure helpers ----------------------------------------------------- */
+
+    /**
+     * A duration in the panel's compact form.
+     *
+     * Precision falls as the scale grows, the way the host's own subagent
+     * catalog formats one (`formatDuration`): a row that has been running for a
+     * day does not need its seconds, and an unbounded minute count would spill
+     * out of the column it is drawn in.
+     *
+     * @param {number} ms - milliseconds.
+     * @returns {string} the duration.
+     */
+    function activityDuration(ms) {
+      const seconds = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000))
+      if (seconds < 60) return `${seconds}s`
+      const minutes = Math.floor(seconds / 60)
+      if (minutes < 60) return `${minutes}m${String(seconds % 60).padStart(2, '0')}s`
+      const hours = Math.floor(minutes / 60)
+      if (hours < 24) return `${hours}h${String(minutes % 60).padStart(2, '0')}m`
+      const days = Math.floor(hours / 24)
+      if (days < 30) return `${days}d${String(hours % 24).padStart(2, '0')}h`
+      const months = Math.floor(days / 30)
+      if (months < 12) return `${months}mo${String(days % 30).padStart(2, '0')}d`
+      return `${Math.floor(days / 365)}y${String(Math.floor((days % 365) / 30)).padStart(2, '0')}mo`
+    }
+
+    /** A token count, shortened the way the host's own hover card shortens it. */
+    function formatTokens(value) {
+      if (!Number.isFinite(value)) return ''
+      if (value < 1000) return String(Math.round(value))
+      if (value < 1000000) return `${Math.round(value / 100) / 10}k`
+      return `${Math.round(value / 100000) / 10}M`
+    }
+
+    /** The four disjoint durable provider-usage buckets, summed. */
+    function tokenTotal(usage) {
+      if (usage === undefined || usage === null) return undefined
+      const parts = [usage.uncachedInputTokens, usage.outputTokens, usage.cacheReadTokens, usage.cacheWriteTokens]
+      if (parts.some((part) => Number.isFinite(part) === false)) return undefined
+      return parts.reduce((sum, part) => sum + part, 0)
+    }
+
+    /** The OSC 9;4 state in a raw stream: 2 is the producer's error, 4 its warning. */
+    function oscStateOf(text) {
+      const hit = /\u001b\]9;4;(\d);\d+/.exec(typeof text === 'string' ? text : '')
+      return hit === null ? null : Number(hit[1])
+    }
+
+    /** Whether one job row is still moving. */
+    function jobLive(job) {
+      return job?.status === 'running' || job?.status === 'stopping'
+    }
+
+    function jobStatusTone(job, text) {
+      if (job?.status === 'stopping') return 'warning'
+      if (job?.status === 'failed') return 'danger'
+      const state = oscStateOf(text)
+      if (state === 2) return 'danger'
+      if (state === 4) return 'warning'
+      return undefined
+    }
+
+    /** The cleaned tail of an observed stream, newest last. */
+    function jobLogTail(text) {
+      const lines = stripAnsi(typeof text === 'string' ? text : '')
+        .replace(/\r/g, '\n')
+        .split('\n')
+        .map((line) => line.trimEnd())
+        .filter((line) => line.trim() !== '')
+      return lines.slice(-JOB_LOG_LINES)
+    }
+
+    function entryName(entry) {
+      return entry.mode === 'continuable' || entry.mode === 'external' ? entry.name ?? entry.id : entry.id
+    }
+
+    function modeLabelOf(mode) {
+      if (mode === 'external') return '外部执行'
+      if (mode === 'one-shot') return '一次性'
+      if (mode === 'continuable') return '可继续'
+      return '未知'
+    }
+
+    /**
+     * What a determinate reading says beside its bar.
+     *
+     * The bar is the percentage, so the words beside it say what the fraction
+     * counts and when it ends — never a second copy of the number.
+     *
+     * @param {{ level: number, label: string, detail: string, tail: string, etaMs: number | null }} reading - the reading.
+     * @returns {{ left: string, right: string, mono: boolean }} what to draw.
+     */
+    function progressWords(reading) {
+      const counted = reading.level === 2 && /^\d+\/\d+$/.test(reading.detail) === true
+      if (reading.level === 1) {
+        // The host's own progress line. It is not ours to rewrite: the bar is
+        // the percentage it carries, and the words are its label without it.
+        const words = reading.label.replace(/\d{1,3}(?:\.\d+)?\s*%/g, ' ').replace(/\s+/g, ' ').trim()
+        return {
+          left: words === '' ? '进行中' : words,
+          right: reading.etaMs === null ? '' : `~${activityDuration(reading.etaMs)}`,
+          mono: false,
+        }
+      }
+      if (counted === true) {
+        const label = reading.label !== '' && reading.label.length <= 24 ? reading.label : ''
+        return {
+          left: label === '' ? reading.detail : `${label} · ${reading.detail}`,
+          right: reading.etaMs === null ? '' : `~${activityDuration(reading.etaMs)}`,
+          mono: false,
+        }
+      }
+      // A percentage reading names no unit, so there is nothing to count: the
+      // bar is the number, and the words say what the line was about with the
+      // percentage taken out of them.
+      const words = reading.label.replace(/\d{1,3}(?:\.\d+)?\s*%/g, ' ').replace(/\s+/g, ' ').trim()
+      return {
+        left: words === '' ? '…' : words,
+        right: reading.etaMs === null ? '' : `~${activityDuration(reading.etaMs)}`,
+        mono: true,
+      }
+    }
+
+    /**
+     * A throughput reading, or '' when none can be honestly derived.
+     *
+     * Only a counted fraction (`current/total`) has a unit to divide by; a bare
+     * percentage does not, and inventing "per second" for one would be a number
+     * with no meaning. Less than a second of runtime is noise, not a rate.
+     *
+     * @param {{ detail: string, fraction: number | null }} reading - the parsed progress.
+     * @param {number} [startedAt] - epoch milliseconds the job started at.
+     * @param {number} [now] - epoch milliseconds now.
+     * @returns {string} the rate, or '' to draw none.
+     */
+    function progressRate(reading, startedAt, now) {
+      if (reading.fraction === null) return ''
+      if (/^\d+\/\d+$/.test(reading.detail) === false) return ''
+      const current = Number(reading.detail.split('/')[0])
+      if (!Number.isFinite(current) || current <= 0) return ''
+      const from = Number.isFinite(startedAt) ? startedAt : NaN
+      const at = Number.isFinite(now) ? now : Date.now()
+      if (!Number.isFinite(from) || !(at > from)) return ''
+      const seconds = (at - from) / 1000
+      if (!(seconds >= 1)) return ''
+      const perSecond = current / seconds
+      if (!Number.isFinite(perSecond) || perSecond <= 0) return ''
+      return perSecond >= 10 ? `${Math.round(perSecond)}/s` : `${Math.round(perSecond * 10) / 10}/s`
+    }
+
+    /**
+     * Every reachable subagent descendant of one session, in pre-order.
+     *
+     * The traversal, the `visited` guard and the running/completed/inactive
+     * rules are the host's own (`dsh-client-ui-subagent`): a row is `running`
+     * by its live status or, without one, by its session-list row; only a local
+     * child whose last turn closed normally is `completed`; an external entry
+     * is always a static `inactive` leaf and is never descended into.
+     *
+     * @param {string} sessionId - the session whose descendants are listed.
+     * @returns {object[]} one row per descendant.
+     */
+    function subagentRows(sessionId) {
+      const list = sessionsList
+      if (list === undefined || list === null || typeof list.getSnapshot !== 'function') return []
+      const snapshot = list.getSnapshot()
+      const projections = snapshot?.projectionsBySession ?? {}
+      const summaries = snapshot?.byId ?? {}
+      let statuses
+      try {
+        statuses = sessionStatus?.getSnapshot?.()
+      } catch {
+        statuses = undefined
+      }
+      const rows = []
+      const visited = new Set([sessionId])
+
+      const visit = (parentSessionId, ancestors) => {
+        const entries = projections[parentSessionId]?.values?.subagentCatalog ?? []
+        for (const entry of entries) {
+          const id = String(entry?.id ?? '')
+          if (id === '' || visited.has(id) === true) continue
+          visited.add(id)
+          const external = entry.mode === 'external'
+          const summary = summaries[id]
+          const running = external === false && (statuses?.get?.(id)?.running ?? summary?.running) === true
+          const timing = external === true ? undefined : summary?.projectionValues?.subagentTiming
+          const completed = external === false && summary !== undefined && timing?.lastTurnCompleted === true
+          const status = running === true ? 'running' : completed === true ? 'completed' : 'inactive'
+          const description = typeof entry.label === 'string' && entry.label !== '' ? entry.label : summary?.title
+          const name = String(entryName(entry) ?? id)
+          const startedAt = Number.isFinite(timing?.active?.since) ? timing.active.since : entry.createdAt
+          const endedAt = running === true
+            ? undefined
+            : Number.isFinite(timing?.lastTurnEndedAt) ? timing.lastTurnEndedAt : summary?.updatedAt
+          const title = typeof description === 'string' && description !== '' ? description : name
+          rows.push({
+            kind: 'subagent',
+            id,
+            parentSessionId,
+            mode: typeof entry.mode === 'string' ? entry.mode : 'unknown',
+            external,
+            running,
+            live: running,
+            status,
+            title,
+            secondaryLabel: typeof description === 'string' && description !== '' ? name : undefined,
+            modeLabel: modeLabelOf(entry.mode),
+            activityLabel: external === true ? undefined : status === 'running' ? '运行中' : status === 'completed' ? '已完成' : '未运行',
+            startedAt: Number.isFinite(startedAt) ? startedAt : undefined,
+            endedAt: Number.isFinite(endedAt) ? endedAt : undefined,
+            timing: timing === undefined || timing === null
+              ? undefined
+              : { settledMs: Number.isFinite(timing.settledMs) ? timing.settledMs : 0, active: timing.active },
+            tokens: external === true ? undefined : tokenTotal(summary?.projectionValues?.tokenUsage),
+            from: ancestors.length > 0 ? ancestors.join(' / ') : '',
+          })
+          const requiresMigration = summary?.formatStatus === 'migration-required'
+            || projections[id]?.state === 'migration-required'
+          if (external === false && requiresMigration === false) {
+            const ancestorLabel = entry.mode === 'continuable' && entry.name !== undefined ? String(entry.name) : title
+            visit(id, [...ancestors, ancestorLabel])
+          }
+        }
+      }
+
+      visit(sessionId, [])
+      return rows
+    }
+
+    /** One subagent row's elapsed milliseconds, or undefined when nobody timed it. */
+    function subagentDuration(row, now) {
+      const timing = row.timing
+      if (timing === undefined) return undefined
+      if (timing.active === undefined) return timing.settledMs
+      const end = row.running === true ? now : timing.active.through
+      if (Number.isFinite(end) === false || Number.isFinite(timing.active.since) === false) return timing.settledMs
+      return timing.settledMs + Math.max(0, end - timing.active.since)
+    }
+
+    /**
+     * One subagent row's elapsed text.
+     *
+     * The host's own figure is the child's cumulative active-turn time, not the
+     * wall clock since it was created, so that is what a row shows. A settled
+     * row under a second draws nothing: `0s` would say "it took no time" when
+     * the truth is that nobody timed it.
+     *
+     * @param {object} row - the subagent row.
+     * @param {number} now - epoch milliseconds now.
+     * @param {boolean} live - whether the row is still running.
+     * @returns {string} the duration, or '' to draw none.
+     */
+    function subagentElapsed(row, now, live) {
+      const elapsed = subagentDuration(row, now)
+      if (Number.isFinite(elapsed) === true) {
+        if (live === true || elapsed >= 1000) return activityDuration(elapsed)
+        return ''
+      }
+      if (live === true) return activityDuration(now - (row.startedAt ?? now))
+      return finishedDuration(row.startedAt, row.endedAt)
+    }
+
+    /** A finished row's duration, or '' when drawing one would say "0s" falsely. */
+    function finishedDuration(startedAt, endedAt) {
+      if (Number.isFinite(startedAt) === false || startedAt <= 0) return ''
+      if (Number.isFinite(endedAt) === false) return ''
+      const span = endedAt - startedAt
+      if (Number.isFinite(span) === false || span < 1000) return ''
+      return activityDuration(span)
+    }
+
+    /** The host's own job rows for one session. */
+    function jobRows(sessionId) {
+      const jobs = jobsService
+      if (jobs === undefined || jobs === null || typeof jobs.state?.getSnapshot !== 'function') return []
+      const rows = jobs.state.getSnapshot()?.rows?.[sessionId]
+      return Array.isArray(rows) ? rows : []
+    }
+
+    /** One observed job's output, or '' while nothing has been observed. */
+    function jobObservedText(job) {
+      const jobs = jobsService
+      if (jobs === undefined || jobs === null || typeof jobs.state?.getSnapshot !== 'function') return ''
+      const seen = jobs.state.getSnapshot()?.observed?.[String(job?.id)]
+      return typeof seen?.text === 'string' ? seen.text : ''
+    }
+
+    /**
+     * The one-line summary a job row shows under its title.
+     *
+     * With a bar on the row the percentage is already drawn, so the subline
+     * carries the fraction or the newest output instead — never a second copy
+     * of the number. A row with no denominator says so with a pulse.
+     *
+     * @param {object} job - the host's job view.
+     * @param {object} reading - its parsed progress.
+     * @param {number} now - the render clock.
+     * @returns {{ text: string, mono: boolean, pulse: boolean, stall: boolean }} the subline.
+     */
+    function jobSubline(job, reading, now) {
+      if (job?.status === 'stopping') return { text: '终止中…', mono: false, pulse: true, stall: true }
+      if (reading.fraction !== null) {
+        const words = progressWords(reading)
+        return { text: words.left, mono: words.mono, pulse: false, stall: false }
+      }
+      const silentSeconds = Math.floor(Math.max(0, now - (Number.isFinite(job?.startedAt) ? job.startedAt : now)) / 1000)
+      return {
+        text: reading.tail === '' ? `${silentSeconds}s` : reading.tail,
+        mono: true,
+        pulse: true,
+        stall: silentSeconds >= STALL_MS / 1000,
+      }
+    }
+
+    /* ---- glyphs ----------------------------------------------------------- */
+
+    function ActivityGlyph(props) {
+      if (props?.kind === 'subagent') {
+        return jsxs('svg', {
+          viewBox: '0 0 24 24',
+          'aria-hidden': 'true',
+          children: [
+            jsx('circle', { cx: '6', cy: '6', r: '2.5' }),
+            jsx('circle', { cx: '18', cy: '6', r: '2.5' }),
+            jsx('circle', { cx: '12', cy: '18', r: '2.5' }),
+            jsx('path', { d: 'M6 8.5v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2' }),
+            jsx('path', { d: 'M12 13.5v2' }),
+          ],
+        })
+      }
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('rect', { x: '3', y: '4', width: '18', height: '16', rx: '2.5' }),
+          jsx('path', { d: 'M7 9l3 3-3 3' }),
+          jsx('path', { d: 'M12 15h5' }),
+        ],
+      })
+    }
+
+    function ActivityAsideGlyph() {
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }),
+          jsx('path', { d: 'M15 4v16' }),
+        ],
+      })
+    }
+
+    function ActivityStopGlyph() {
+      return jsx('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', children: jsx('rect', { x: '6', y: '6', width: '12', height: '12', rx: '2' }) })
+    }
+
+    function ActivityOpenGlyph() {
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('path', { d: 'M14 5h5v5' }),
+          jsx('path', { d: 'M10 14L19 5' }),
+          jsx('path', { d: 'M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5' }),
+        ],
+      })
+    }
+
+    function ActivityPinGlyph() {
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('path', { d: 'M12 17v5' }),
+          jsx('path', { d: 'M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z' }),
+        ],
+      })
+    }
+
+    function ActivityCloseGlyph() {
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('path', { d: 'M18 6L6 18' }),
+          jsx('path', { d: 'M6 6l12 12' }),
+        ],
+      })
+    }
+
+    function ActivityFollowGlyph() {
+      return jsxs('svg', {
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        children: [
+          jsx('path', { d: 'M12 5v14' }),
+          jsx('path', { d: 'M19 12l-7 7-7-7' }),
+        ],
+      })
+    }
+
+    /* ---- one row ---------------------------------------------------------- */
+
+    /**
+     * One row of either activity list.
+     *
+     * The row owns no data: `view` is built by the section that owns the
+     * source, and this draws it. A determinate job paints its fraction as a
+     * wash behind the whole row; everything else keeps a transparent row,
+     * because a fill that cannot mean a fraction is a lie.
+     *
+     * @param {object} props - `{ view, onOpen, onClose, onClick, onAside, onArm }`.
+     * @returns {any} the row.
+     */
+    function ActRow(props) {
+      const view = props.view
+      const rowRef = React.useRef(null)
+      const pinned = view.pinned === true
+      const armed = view.armed === true
+      return jsxs('div', {
+        ref: rowRef,
+        className: 'dsse-act-row',
+        role: 'button',
+        tabIndex: 0,
+        'data-id': view.id,
+        'data-kind': view.kind,
+        'data-settled': view.live === true ? 'false' : 'true',
+        'data-determinate': view.determinate === true ? 'true' : 'false',
+        'data-external': view.external === true ? 'true' : 'false',
+        'data-pinned': pinned === true ? 'true' : 'false',
+        onPointerEnter: (event) => {
+          if (event?.pointerType === 'touch') return
+          props.onOpen?.(view, rowRef.current)
+        },
+        onPointerLeave: (event) => {
+          if (event?.pointerType === 'touch') return
+          props.onClose?.()
+        },
+        onClick: (event) => props.onClick?.(view, event?.currentTarget),
+        onKeyDown: (event) => {
+          // A nested button — aside, stop — answers Enter and Space itself, and
+          // swallowing the key here would make it unreachable from the keyboard.
+          if (event?.target !== event?.currentTarget) return
+          if (event?.key !== 'Enter' && event?.key !== ' ' && event?.key !== 'Spacebar') return
+          if (typeof event.preventDefault === 'function') event.preventDefault()
+          props.onClick?.(view, event?.currentTarget)
+        },
+        children: [
+          view.determinate === true
+            ? jsx('div', {
+                className: 'dsse-act-bg',
+                'aria-hidden': 'true',
+                children: jsx('div', {
+                  className: 'dsse-act-bg-fill',
+                  'data-tone': view.tone,
+                  'data-live': view.live === true ? 'true' : 'false',
+                  style: { width: `${Math.max(2, Math.min(100, Math.round((view.fraction ?? 0) * 100)))}%` },
+                }),
+              }, 'bg')
+            : null,
+          jsxs('span', {
+            className: 'dsse-act-ico',
+            'data-kind': view.kind,
+            'data-live': view.live === true ? 'true' : 'false',
+            'data-status': view.status,
+            children: [
+              jsx(ActivityGlyph, { kind: view.kind }),
+              jsx('span', { className: 'dsse-act-dot', 'data-status': view.status }),
+            ],
+          }, 'ico'),
+          jsxs('div', {
+            className: 'dsse-act-main',
+            children: [
+              jsxs('div', {
+                className: 'dsse-act-top',
+                children: [
+                  jsx('span', { className: 'dsse-act-title', title: view.title, children: view.title }, 'title'),
+                  jsx('span', {
+                    className: 'dsse-act-metric',
+                    'data-live': view.live === true ? 'true' : 'false',
+                    'data-tone': view.metricTone,
+                    children: view.metric,
+                  }, 'metric'),
+                  view.aside === true
+                    ? jsx('button', {
+                        type: 'button',
+                        className: 'dsse-act-aside-btn',
+                        title: '在右侧分栏打开',
+                        'aria-label': `在右侧分栏打开 ${view.title}`,
+                        onClick: (event) => {
+                          if (typeof event?.stopPropagation === 'function') event.stopPropagation()
+                          props.onAside?.(view)
+                        },
+                        children: jsx(ActivityAsideGlyph, {}),
+                      }, 'aside')
+                    : null,
+                  view.killable === true
+                    ? jsx('button', {
+                        type: 'button',
+                        className: 'dsse-act-kill',
+                        'data-armed': armed === true ? 'true' : 'false',
+                        title: armed === true ? '再次点击确认终止' : '终止任务',
+                        'aria-label': armed === true ? '确认终止任务' : '终止任务',
+                        onClick: (event) => {
+                          if (typeof event?.stopPropagation === 'function') event.stopPropagation()
+                          props.onArm?.(view)
+                        },
+                        children: [
+                          jsx(ActivityStopGlyph, {}),
+                          jsx('span', { children: armed === true ? '确认停止' : '停止' }),
+                        ],
+                      }, 'kill')
+                    : null,
+                ],
+              }, 'top'),
+              view.subline === undefined || view.subline === null
+                ? null
+                : jsxs('div', {
+                    className: 'dsse-act-sub',
+                    children: [
+                      view.subline.pulse === true
+                        ? jsx('span', { className: 'dsse-act-pulse', 'data-stall': view.subline.stall === true ? 'true' : 'false' })
+                        : null,
+                      jsx('span', {
+                        className: 'dsse-act-sub-text',
+                        'data-mono': view.subline.mono === true ? 'true' : 'false',
+                        children: view.subline.text,
+                      }, 'sub'),
+                    ],
+                  }, 'sub'),
+            ],
+          }, 'main'),
+        ],
+      })
+    }
+
+    /* ---- the popover, drawn in `shell.overlay` --------------------------- */
+
+    /**
+     * The left-hand preview of one row.
+     *
+     * Mounted by the modal layer only while a row is hovered or pinned, so
+     * unmounting is the whole of "stop asking": the preview request is aborted
+     * and its 600ms repeat is cleared by the effect's own cleanup.
+     *
+     * @param {object} props - `{ value }`, the published target.
+     * @returns {any} the popover.
+     */
+    function ActivityPopover(props) {
+      const target = props.value
+      const kind = target?.kind
+      const sessionId = typeof target?.sessionId === 'string' ? target.sessionId : ''
+      const id = typeof target?.id === 'string' ? target.id : ''
       const [view, setView] = React.useState(null)
-      React.useEffect(() => { ensureStyle() }, [])
+      const [follow, setFollow] = React.useState(false)
+      const boxRef = React.useRef(null)
+      const streamRef = React.useRef(null)
+      const userScrolled = React.useRef(false)
+      useHostTick()
 
       React.useEffect(() => {
-        if (sessionId === '' || itemId === '') return undefined
+        if (kind !== 'subagent' || sessionId === '' || id === '') {
+          setView(null)
+          return undefined
+        }
         let live = true
         let timer = null
         const controller = new AbortController()
         const ask = async () => {
           try {
             const answer = await call(
-              `/subagent-preview?agent=${encodeURIComponent(sessionId)}&child=${encodeURIComponent(itemId)}`,
+              `/subagent-preview?agent=${encodeURIComponent(sessionId)}&child=${encodeURIComponent(id)}`,
               { signal: controller.signal },
             )
             if (live === false) return
             setView(answer ?? null)
             if (answer?.available === true && answer.live === true) timer = setTimeout(() => { void ask() }, 600)
           } catch {
-            // The hover card is a convenience; a refused read draws nothing.
+            // The preview is a convenience; a refused read draws nothing.
           }
         }
         void ask()
@@ -9926,78 +10594,643 @@ function openQuickUrl(value) {
           if (timer !== null) clearTimeout(timer)
           controller.abort()
         }
-      }, [sessionId, itemId])
+      }, [kind, sessionId, id])
 
-      if (view?.available !== true) return null
-      const text = typeof view.text === 'string' ? view.text : ''
-      const reasoning = typeof view.reasoning === 'string' ? view.reasoning : ''
-      if (text === '' && reasoning === '') return null
+      React.useEffect(() => { ensureStyle() }, [])
+
+      // Escape and a click outside close it. The popover is not `aria-modal`,
+      // so the host does not treat it as one: without consuming the key,
+      // closing a preview while the composer has focus would also cancel the
+      // turn.
+      React.useEffect(() => {
+        const onKey = (event) => {
+          if (event?.key !== 'Escape') return
+          if (typeof event.preventDefault === 'function') event.preventDefault()
+          if (typeof event.stopPropagation === 'function') event.stopPropagation()
+          closeActivity()
+        }
+        const onDown = (event) => {
+          const box = boxRef.current
+          if (box !== null && box !== undefined && typeof box.contains === 'function' && box.contains(event?.target) === true) return
+          closeActivity()
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('keydown', onKey)
+          document.addEventListener('pointerdown', onDown)
+        }
+        return () => {
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('keydown', onKey)
+            document.removeEventListener('pointerdown', onDown)
+          }
+        }
+      }, [])
+
+      const live = target?.live === true
+      const pinned = target?.pinned === true
+      const armed = activityKill.id === id
+
+      // A preview of something still running has to keep counting. The target
+      // was captured when the row opened and nothing repaints it by itself, so
+      // a pinned stopwatch would freeze while the thing it describes is moving.
+      const [, setTick] = React.useState(0)
+      React.useEffect(() => {
+        if (live !== true) return undefined
+        const timer = setInterval(() => setTick((value) => value + 1), 1000)
+        return () => clearInterval(timer)
+      }, [live])
+
+      const subText = typeof view?.text === 'string' ? view.text : ''
+      const subReasoning = typeof view?.reasoning === 'string' ? view.reasoning : ''
+      const streaming = kind === 'subagent' && view?.available === true && view.live === true
+
+      const job = kind === 'job' ? jobRows(sessionId).find((row) => String(row?.id) === id) : undefined
+      const observedText = kind === 'job' && job !== undefined ? jobObservedText(job) : ''
+      const reading = kind === 'job' && job !== undefined
+        ? parseJobProgress(observedText, job.progress, job.startedAt, Date.now())
+        : null
+      const logLines = kind === 'job' ? jobLogTail(observedText) : []
+
+      React.useEffect(() => {
+        const box = streamRef.current
+        if (box === null || box === undefined) return
+        if (userScrolled.current === false) box.scrollTop = box.scrollHeight
+      }, [subText, subReasoning, logLines.length])
+
+      const strip = []
+      if (kind === 'subagent') {
+        const statusText = [target.activityLabel, target.modeLabel].filter((part) => part !== undefined && part !== '').join(' · ')
+        if (statusText !== '') {
+          strip.push(jsxs('div', { key: 'kv', className: 'dsse-act-pop-kv', children: [
+            jsx('span', { className: 'dsse-act-pop-k', children: statusText }),
+            jsx('span', { className: 'dsse-act-pop-v', children: target.from === '' ? '' : `来自 ${target.from}` }),
+          ] }))
+        }
+        const usage = [
+          Number.isFinite(target.tokens) ? `${formatTokens(target.tokens)} tok` : '',
+          Number.isFinite(target.durationMs) && target.live !== true && target.durationMs >= 1000
+            ? activityDuration(target.durationMs)
+            : '',
+        ].filter((part) => part !== '')
+        if (usage.length > 0) {
+          strip.push(jsxs('div', { key: 'usage', className: 'dsse-act-pop-kv', children: [
+            jsx('span', { className: 'dsse-act-pop-k', children: '用量' }),
+            jsx('span', { className: 'dsse-act-pop-v', children: usage.join(' · ') }),
+          ] }))
+        }
+      } else if (job !== undefined) {
+        strip.push(jsx('code', { key: 'command', className: 'dsse-act-pop-command', children: jobCommandPreview(job.label) }))
+        if (reading !== null && reading.fraction !== null) {
+          const words = progressWords(reading)
+          const rate = progressRate(reading, job.startedAt, Date.now())
+          const right = rate !== '' && words.right !== '' ? `${rate} · ${words.right}` : rate !== '' ? rate : words.right
+          strip.push(jsxs('div', { key: 'kv', className: 'dsse-act-pop-kv', children: [
+            jsx('span', { className: 'dsse-act-pop-k', children: words.left }),
+            jsx('span', { className: 'dsse-act-pop-v', children: right }),
+          ] }))
+          strip.push(jsx('div', { key: 'bar', className: 'dsse-act-pop-bar', children: jsx('div', {
+            className: 'dsse-act-pop-bar-fill',
+            'data-tone': jobStatusTone(job, observedText),
+            style: { width: `${Math.round(Math.max(0, Math.min(1, reading.fraction)) * 100)}%` },
+          }) }))
+        } else {
+          strip.push(jsxs('div', { key: 'kv', className: 'dsse-act-pop-kv', children: [
+            jsx('span', { className: 'dsse-act-pop-k', children: '无分母 · 只显示最新输出' }),
+            jsx('span', { className: 'dsse-act-pop-v', children: '' }),
+          ] }))
+        }
+      }
+
+      const streamChildren = []
+      if (kind === 'subagent') {
+        if (view?.available !== true) {
+          streamChildren.push(jsx('p', { key: 'empty', className: 'dsse-act-pop-empty', children: view === null ? '正在读取预览…' : '无本地实时流' }))
+        } else {
+          if (subReasoning !== '') {
+            streamChildren.push(jsx('p', { key: 'reasoning', className: 'dsse-sub-reasoning', children: subReasoning }))
+          }
+          streamChildren.push(jsxs('div', {
+            key: 'prose',
+            className: 'dsse-act-pop-prose',
+            children: [
+              ...(subText !== '' ? renderMarkdownNodes(subText, { compact: true }) : [jsx('span', { key: 'empty', children: '…' })]),
+              streaming === true ? jsx('span', { key: 'caret', className: 'dsse-act-pop-caret', 'aria-hidden': 'true' }) : null,
+            ],
+          }))
+        }
+      } else {
+        streamChildren.push(jsx('pre', {
+          key: 'log',
+          className: 'dsse-act-pop-log',
+          children: logLines.length > 0 ? logLines.join('\n') : '…',
+        }))
+      }
+
+      // A live row counts from when it started, so the footer advances with the
+      // thing it describes; a settled row keeps the fixed figure it was
+      // published with. A row nobody timed draws no time rather than a `0s`
+      // that would never move.
+      const liveSince = kind === 'subagent' ? target.startedAt : job?.startedAt
+      const duration = live === true
+        ? (Number.isFinite(liveSince) ? activityDuration(Date.now() - liveSince) : '')
+        : (kind === 'subagent'
+            ? (Number.isFinite(target.durationMs) && target.durationMs >= 1000
+                ? activityDuration(target.durationMs)
+                : finishedDuration(target.startedAt, target.endedAt))
+            : finishedDuration(job?.startedAt, job?.finishedAt))
+      const detail = kind === 'job' && live !== true && typeof job?.detail === 'string' && job.detail !== '' ? job.detail : ''
+      const footMeta = duration !== '' && detail !== '' ? `${duration} · ${detail}` : duration !== '' ? duration : detail
+
       return jsxs('div', {
-        className: 'dsse-sub-preview',
-        'data-live': view.live === true ? 'true' : 'false',
+        ref: boxRef,
+        className: 'dsse-act-popover',
+        role: 'dialog',
+        'aria-label': kind === 'subagent' ? '子智能体详情' : '后台任务详情',
+        style: { left: `${target.pos?.left ?? 12}px`, top: `${target.pos?.top ?? 12}px`, width: `${target.pos?.width ?? 360}px` },
+        onPointerEnter: () => cancelActivityHover(),
+        onPointerLeave: () => scheduleActivityClose(),
         children: [
-          reasoning === '' ? null : jsx('div', { className: 'dsse-sub-reasoning', children: reasoning }),
-          text === '' ? null : jsx('div', { className: 'dsse-sub-prose', children: renderMarkdownNodes(text, { compact: true }) }),
+          jsxs('header', {
+            className: 'dsse-act-pop-head',
+            children: [
+              jsx('span', { className: 'dsse-act-pop-dot', 'data-status': target.status }),
+              jsx('div', { className: 'dsse-act-pop-title', title: target.title, children: target.title }),
+              jsxs('div', {
+                className: 'dsse-act-pop-actions',
+                children: [
+                  kind === 'subagent' && target.external !== true
+                    ? jsx('button', {
+                        type: 'button',
+                        className: 'dsse-act-pop-ico',
+                        title: '打开子代理会话',
+                        'aria-label': '打开子代理会话',
+                        onClick: () => openSubagent(target, false),
+                        children: jsx(ActivityOpenGlyph, {}),
+                      }, 'open')
+                    : null,
+                  kind === 'subagent' && target.external !== true
+                    ? jsx('button', {
+                        type: 'button',
+                        className: 'dsse-act-pop-ico',
+                        title: '在右侧分栏打开',
+                        'aria-label': '在右侧分栏打开',
+                        onClick: () => openSubagent(target, true),
+                        children: jsx(ActivityAsideGlyph, {}),
+                      }, 'aside')
+                    : null,
+                  jsx('button', {
+                    type: 'button',
+                    className: 'dsse-act-pop-ico',
+                    'aria-pressed': pinned === true ? 'true' : 'false',
+                    title: pinned === true ? '取消钉住' : '钉住',
+                    'aria-label': pinned === true ? '取消钉住' : '钉住',
+                    onClick: () => {
+                      const current = activityStore.value
+                      if (current === null) return
+                      openActivity({ ...current, pinned: pinned !== true })
+                    },
+                    children: jsx(ActivityPinGlyph, {}),
+                  }, 'pin'),
+                  jsx('button', {
+                    type: 'button',
+                    className: 'dsse-act-pop-ico',
+                    title: '关闭',
+                    'aria-label': '关闭',
+                    onClick: () => closeActivity(),
+                    children: jsx(ActivityCloseGlyph, {}),
+                  }, 'close'),
+                ],
+              }),
+            ],
+          }),
+          strip.length === 0 ? null : jsx('div', { className: 'dsse-act-pop-strip', children: strip }, 'strip'),
+          jsxs('div', {
+            className: 'dsse-act-pop-viewport',
+            children: [
+              jsx('div', {
+                ref: streamRef,
+                className: 'dsse-act-pop-stream',
+                onScroll: (event) => {
+                  const box = event?.currentTarget
+                  if (box === null || box === undefined) return
+                  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 18
+                  userScrolled.current = atBottom === false
+                  setFollow(atBottom === false)
+                },
+                children: streamChildren,
+              }, 'stream'),
+              follow === false
+                ? null
+                : jsx('button', {
+                    type: 'button',
+                    className: 'dsse-act-pop-follow',
+                    title: '回到底部',
+                    'aria-label': '回到底部',
+                    onClick: () => {
+                      userScrolled.current = false
+                      setFollow(false)
+                      const box = streamRef.current
+                      if (box !== null && box !== undefined) box.scrollTop = box.scrollHeight
+                    },
+                    children: jsx(ActivityFollowGlyph, {}),
+                  }, 'follow'),
+            ],
+          }, 'viewport'),
+          jsxs('footer', {
+            className: 'dsse-act-pop-foot',
+            children: [
+              footMeta === '' ? null : jsx('span', { children: footMeta }, 'meta'),
+              kind === 'job' && job?.status === 'running' && target.mayKill === true
+                ? jsx('button', {
+                    type: 'button',
+                    className: 'dsse-act-kill',
+                    'data-armed': armed === true ? 'true' : 'false',
+                    title: armed === true ? '再次点击确认终止' : '终止任务',
+                    'aria-label': armed === true ? '确认终止任务' : '终止任务',
+                    onClick: () => armActivityKill(sessionId, job.id),
+                    children: [
+                      jsx(ActivityStopGlyph, {}),
+                      jsx('span', { children: armed === true ? '确认停止' : '停止' }),
+                    ],
+                  }, 'kill')
+                : null,
+            ],
+          }, 'foot'),
         ],
       })
     }
 
-    /** The hover card of one official background-job row: the command, then a determinate bar when there is one. */
-    function JobDetails(props) {
-      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
-      const itemId = typeof props?.itemId === 'string' ? props.itemId : ''
-      const useJobs = typeof props?.useJobs === 'function' ? props.useJobs : null
-      const observe = typeof props?.observe === 'function' ? props.observe : null
-      const [tick, setTick] = React.useState(0)
-      React.useEffect(() => { ensureStyle() }, [])
-
-      const job = useJobs === null
-        ? undefined
-        : useJobs((state) => state?.rows?.[sessionId]?.find((candidate) => String(candidate?.id) === itemId))
-      const observed = useJobs === null ? undefined : useJobs((state) => state?.observed?.[itemId])
-      const jobId = job === undefined ? undefined : job.id
-
-      React.useEffect(() => {
-        if (observe === null || jobId === undefined) return undefined
-        const stop = observe(sessionId, jobId)
-        const timer = setInterval(() => setTick((value) => value + 1), 1000)
-        return () => {
-          if (typeof stop === 'function') stop()
-          clearInterval(timer)
+    /**
+     * Open one subagent, in the main view or beside it.
+     *
+     * The address and the sidebar URI are built exactly the way the host's own
+     * subagent client builds them, so this card stays on the host's navigation
+     * path rather than inventing a second one.
+     *
+     * @param {object} row - the subagent row.
+     * @param {boolean} aside - open beside the conversation instead of in it.
+     */
+    function openSubagent(row, aside) {
+      if (row?.external === true) return
+      const parent = typeof row?.parentSessionId === 'string' && row.parentSessionId !== '' ? row.parentSessionId : ''
+      const mode = row?.mode === 'one-shot' || row?.mode === 'continuable' ? row.mode : 'unknown'
+      const uri = `dsh-resource://subagentchat/session/${encodeURIComponent(String(row?.id ?? ''))}?parent=${encodeURIComponent(parent)}&mode=${encodeURIComponent(mode)}`
+      if (aside === true) {
+        if (typeof openResource !== 'function') return
+        try {
+          openResource(uri, { kind: 'subagentchat', preferNewPane: true })
+        } catch {
+          // A sidebar with no adopted conversation is not an error to report.
         }
-      }, [observe, sessionId, jobId])
+        return
+      }
+      if (typeof openSession === 'function') {
+        try {
+          openSession({ parentSessionId: parent, childSessionId: String(row?.id ?? ''), mode })
+          return
+        } catch {
+          // Fall through to the sidebar.
+        }
+      }
+      if (typeof openResource !== 'function') return
+      try {
+        openResource(uri, { kind: 'subagentchat', preferNewPane: true })
+      } catch {
+        // Nothing else to try.
+      }
+    }
 
-      if (job === undefined) return null
-      const reading = parseJobProgress(observed?.text ?? '', job.progress, job.startedAt, Date.now())
-      const determinate = reading.fraction !== null
-      return jsxs('div', {
-        className: 'dsse-job-details',
-        'data-determinate': determinate ? 'true' : 'false',
+    /** Where the fixed popover goes: left of the panel, clamped to the viewport. */
+    function popoverPosition(anchorEl, cardEl) {
+      let anchorRect
+      let cardRect
+      try {
+        anchorRect = anchorEl?.getBoundingClientRect?.()
+        cardRect = cardEl?.getBoundingClientRect?.()
+      } catch {
+        return { left: 12, top: 12, width: 360 }
+      }
+      const leftEdge = Number.isFinite(cardRect?.left) ? cardRect.left : 360
+      const width = Math.max(260, Math.min(360, leftEdge - 24))
+      const left = Math.max(12, leftEdge - width - 10)
+      const viewport = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 800
+      const top = Math.max(12, Math.min(viewport - 340, Number.isFinite(anchorRect?.top) ? anchorRect.top - 10 : 12))
+      return { left, top, width }
+    }
+
+    /**
+     * The shared body of both activity sections: rows, fold, and the publish of
+     * whichever row the pointer is on.
+     *
+     * @param {object} props - `{ sessionId, kind, rows, cardRef }`.
+     * @returns {any} the card.
+     */
+    function ActivityList(props) {
+      const sessionId = props.sessionId
+      const kind = props.kind
+      const rows = props.rows
+      const cardRef = props.cardRef
+      const anchorRef = React.useRef(null)
+      const target = useActivityState()
+      useHostTick()
+
+      const now = Date.now()
+      const liveRows = rows.filter((row) => row.live === true).sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0))
+      const settledRows = rows.filter((row) => row.live !== true).sort((a, b) => {
+        const aAt = Number.isFinite(a.endedAt) ? a.endedAt : (a.startedAt ?? 0)
+        const bAt = Number.isFinite(b.endedAt) ? b.endedAt : (b.startedAt ?? 0)
+        return bAt - aAt
+      })
+      const total = liveRows.length + settledRows.length
+      const [open, setOpen] = React.useState(false)
+      const folded = total > ACT_FOLD_COUNT && open === false
+      const ordered = [...liveRows, ...settledRows]
+      const shown = folded === true ? ordered.slice(0, ACT_FOLD_COUNT) : ordered
+      const hasLive = liveRows.length > 0
+
+      // A second-resolution clock only while something is running: nothing in
+      // the data changes, so a duration would otherwise freeze between host
+      // pushes — and a frozen stopwatch reads as a hung job.
+      const [, setClock] = React.useState(0)
+      React.useEffect(() => {
+        if (hasLive === false) return undefined
+        const timer = setInterval(() => setClock((value) => value + 1), 1000)
+        return () => clearInterval(timer)
+      }, [hasLive])
+
+      const describe = (view, pinned) => ({
+        sessionId,
+        kind,
+        id: view.id,
+        pinned: pinned === true,
+        title: view.title,
+        status: view.status,
+        live: view.live === true,
+        external: view.external === true,
+        modeLabel: view.modeLabel,
+        activityLabel: view.activityLabel,
+        from: view.from,
+        parentSessionId: view.parentSessionId,
+        mode: view.mode,
+        startedAt: view.startedAt,
+        endedAt: view.endedAt,
+        durationMs: view.durationMs,
+        tokens: view.tokens,
+        mayKill: view.mayKill === true,
+        pos: popoverPosition(anchorRef.current, cardRef.current),
+      })
+
+      const rowView = (row) => {
+        const live = row.live === true
+        const pinned = target !== null && target.id === row.id && target.pinned === true
+        const armed = activityKill.id === row.id
+        if (kind === 'subagent') {
+          return {
+            ...row,
+            live,
+            pinned,
+            armed,
+            aside: row.external !== true,
+            killable: false,
+            determinate: false,
+            metric: subagentElapsed(row, now, live),
+            metricTone: undefined,
+            subline: row.secondaryLabel === undefined
+              ? { text: row.modeLabel, mono: false, pulse: false, stall: false }
+              : { text: `${row.modeLabel} · ${row.secondaryLabel}`, mono: false, pulse: false, stall: false },
+            durationMs: subagentDuration(row, now),
+          }
+        }
+        const text = jobObservedText(row.job)
+        const reading = parseJobProgress(text, row.job.progress, row.job.startedAt, now)
+        const determinate = live === true && reading.fraction !== null
+        return {
+          ...row,
+          live,
+          pinned,
+          armed,
+          aside: false,
+          killable: row.job.status === 'running' && row.mayKill === true,
+          determinate,
+          fraction: reading.fraction ?? 0,
+          tone: jobStatusTone(row.job, text),
+          metric: determinate === true
+            ? (() => {
+                const rate = progressRate(reading, row.job.startedAt, now)
+                const eta = reading.etaMs === null ? '' : `~${activityDuration(reading.etaMs)}`
+                const both = rate !== '' && eta !== '' ? `${rate} · ${eta}` : rate !== '' ? rate : eta
+                return both === '' ? activityDuration(now - row.job.startedAt) : both
+              })()
+            : live === true
+              ? activityDuration(now - row.job.startedAt)
+              : (typeof row.job.detail === 'string' && row.job.detail !== '' ? row.job.detail : finishedDuration(row.job.startedAt, row.job.finishedAt)),
+          metricTone: row.job.status === 'failed' ? 'danger' : row.job.status === 'killed' ? 'warning' : undefined,
+          subline: jobSubline(row.job, reading, now),
+        }
+      }
+
+      const onRowClick = (view, element) => {
+        if (kind === 'subagent') {
+          openSubagent(view, false)
+          closeActivity()
+          return
+        }
+        const current = activityStore.value
+        if (current !== null && current.id === view.id && current.pinned === true) {
+          closeActivity()
+          return
+        }
+        cancelActivityHover()
+        anchorRef.current = element ?? anchorRef.current
+        openActivity(describe(view, true))
+      }
+
+      const onRowOpen = (view, element) => {
+        cancelActivityHover()
+        anchorRef.current = element ?? anchorRef.current
+        scheduleActivityOpen(describe(view, false))
+      }
+
+      const elements = []
+      const liveViews = shown.filter((row) => row.live === true).map(rowView)
+      const settledViews = shown.filter((row) => row.live !== true).map(rowView)
+      const draw = (view) => jsx(ActRow, {
+        key: view.id,
+        view,
+        onOpen: onRowOpen,
+        onClose: () => scheduleActivityClose(),
+        onClick: onRowClick,
+        onAside: (row) => openSubagent(row, true),
+        onArm: (row) => armActivityKill(sessionId, row.job.id),
+      })
+      for (const view of liveViews) elements.push(draw(view))
+      if (liveViews.length > 0 && settledViews.length > 0) {
+        elements.push(jsx('div', { key: 'divider', className: 'dsse-act-divider' }))
+      }
+      for (const view of settledViews) elements.push(draw(view))
+
+      return jsxs('section', {
+        ref: cardRef,
+        className: 'dsse-card dsse-spot dsse-act-card',
+        'aria-label': kind === 'subagent' ? '子智能体' : '后台任务',
+        'data-open': total > ACT_FOLD_COUNT && open === true ? 'true' : undefined,
+        onPointerMove: trackSpotlight,
         children: [
-          jsx('code', { className: 'dsse-job-command', children: jobCommandPreview(job.label) }, 'command'),
-          determinate === false
-            ? (reading.tail === '' ? null : jsx('div', { className: 'dsse-job-tail', children: reading.tail }, 'tail'))
-            : jsxs('div', {
-                className: 'dsse-job-bar',
+          jsx('div', {
+            className: 'dsse-card-body',
+            'data-flush': 'true',
+            children: jsx('div', {
+              className: 'dsse-act-wrap',
+              'data-open': folded === true ? 'false' : 'true',
+              'data-has-more': folded === true ? 'true' : 'false',
+              children: jsx('div', { className: 'dsse-act-list', children: elements }),
+            }),
+          }, 'body'),
+          total > ACT_FOLD_COUNT
+            ? jsxs('button', {
+                type: 'button',
+                className: 'dsse-fold-bar',
+                'aria-expanded': open === true,
+                title: open === true ? '收起' : `展开全部 ${total} 项`,
+                onClick: () => setOpen((value) => value !== true),
                 children: [
-                  jsx('div', {
-                    className: 'dsse-job-bar-fill',
-                    style: { width: `${Math.round(Math.max(0, Math.min(1, reading.fraction)) * 100)}%` },
-                  }, 'fill'),
+                  jsx('span', { className: 'dsse-fold-bar-icon', 'aria-hidden': 'true', children: jsx(Icon, { name: 'chevron', up: open === true }) }),
+                  jsx('span', { children: open === true ? '收起' : `展开全部 (${total})` }),
                 ],
-              }, 'bar'),
-          determinate === false
-            ? null
-            : jsxs('div', {
-                className: 'dsse-job-meta',
-                children: [
-                  reading.label === '' ? null : jsx('span', { children: reading.label }, 'label'),
-                  jsx('span', { children: reading.detail }, 'detail'),
-                  reading.etaMs === null ? null : jsx('span', { children: `~${Math.max(1, Math.round(reading.etaMs / 1000))}s` }, 'eta'),
-                ],
-              }, 'meta'),
+              }, 'fold')
+            : null,
         ],
       })
+    }
+
+    /* ---- the two sections -------------------------------------------------- */
+
+    /** The subagents title's trailing slot: how many run, or how many there are. */
+    function SubagentsActions(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      useHostTick()
+      React.useEffect(() => { ensureStyle() }, [])
+      const rows = subagentRows(sessionId)
+      if (rows.length === 0) return null
+      const running = rows.filter((row) => row.running === true).length
+      return jsx('span', {
+        className: 'dsse-sec-actions',
+        children: jsx('span', { className: 'dsse-sec-badge', children: running > 0 ? `${running}/${rows.length}` : String(rows.length) }),
+      })
+    }
+
+    /** The subagents body: the host's own catalog, drawn as our own rows. */
+    function SubagentsSection(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const cardRef = React.useRef(null)
+      useHostTick()
+      React.useEffect(() => { ensureStyle() }, [])
+      React.useEffect(() => () => {
+        cancelActivityHover()
+        clearActivityKill()
+        closeActivityFor(sessionId, 'subagent')
+      }, [sessionId])
+      const rows = subagentRows(sessionId)
+      // Nothing to show is nothing to draw: the host hides the section itself.
+      if (rows.length === 0) return null
+      return jsx(ActivityList, { sessionId, kind: 'subagent', cardRef, rows })
+    }
+
+    /** The jobs title's trailing slot: how many run, or how many there are. */
+    function JobsActions(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      useHostTick()
+      React.useEffect(() => { ensureStyle() }, [])
+      const rows = jobRows(sessionId)
+      if (rows.length === 0) return null
+      const running = rows.filter((row) => jobLive(row) === true).length
+      return jsx('span', {
+        className: 'dsse-sec-actions',
+        children: jsx('span', { className: 'dsse-sec-badge', children: running > 0 ? `${running}/${rows.length}` : String(rows.length) }),
+      })
+    }
+
+    /** The jobs body: the host's own roster and observation streams. */
+    function BackgroundJobsSection(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const cardRef = React.useRef(null)
+      const [mayKill, setMayKill] = React.useState(false)
+      useHostTick()
+      React.useEffect(() => { ensureStyle() }, [])
+      React.useEffect(() => () => {
+        cancelActivityHover()
+        clearActivityKill()
+        closeActivityFor(sessionId, 'job')
+      }, [sessionId])
+
+      // The roster is watched only while this section is mounted, and the kill
+      // permission is asked the same way the host's own job list asks for it.
+      React.useEffect(() => {
+        const jobs = jobsService
+        if (jobs === undefined || jobs === null || sessionId === '') return undefined
+        const offs = []
+        if (typeof jobs.watchRows === 'function') offs.push(jobs.watchRows(sessionId))
+        const uiSession = uiSessionService
+        if (uiSession !== undefined && uiSession !== null && typeof uiSession.whenAccess === 'function') {
+          offs.push(uiSession.whenAccess(sessionId, 'job/kill', () => {
+            setMayKill(true)
+            return () => setMayKill(false)
+          }))
+        }
+        return () => {
+          for (const off of offs) {
+            try {
+              if (typeof off === 'function') off()
+            } catch {
+              // A host that refuses a release has already torn the stream down.
+            }
+          }
+        }
+      }, [sessionId])
+
+      const jobs = jobRows(sessionId)
+      const liveKey = jobs.filter((job) => jobLive(job) === true).map((job) => String(job?.id)).join('\u0000')
+      const liveRef = React.useRef([])
+      liveRef.current = jobs.filter((job) => jobLive(job) === true)
+
+      // An observation stream exists only for a job that is still moving, and
+      // is released the moment it settles or this section unmounts.
+      React.useEffect(() => {
+        const service = jobsService
+        if (service === undefined || service === null || typeof service.observe !== 'function') return undefined
+        const offs = []
+        for (const job of liveRef.current) {
+          try {
+            offs.push(service.observe(sessionId, job.id))
+          } catch {
+            // A row the host will not follow keeps its summary.
+          }
+        }
+        return () => {
+          for (const off of offs) {
+            try {
+              if (typeof off === 'function') off()
+            } catch {
+              // Same as above.
+            }
+          }
+        }
+      }, [sessionId, liveKey])
+
+      if (jobs.length === 0) return null
+      const rows = jobs.map((job) => ({
+        kind: 'job',
+        id: String(job?.id),
+        job,
+        title: typeof job?.label === 'string' ? job.label : String(job?.kind ?? 'job'),
+        status: typeof job?.status === 'string' ? job.status : 'running',
+        live: jobLive(job),
+        external: false,
+        startedAt: job?.startedAt,
+        endedAt: job?.finishedAt,
+        mayKill,
+      }))
+      return jsx(ActivityList, { sessionId, kind: 'job', cardRef, rows })
     }
 
     /** The settings dialog: preferences only, with the column geometry long gone. */
@@ -10425,61 +11658,66 @@ function openQuickUrl(value) {
       })
     }
 
-    /** The modal layer: nothing at all until something opens a modal. */
+    /**
+     * The modal layer: nothing at all until something opens.
+     *
+     * Two kinds of thing can be open at once — a row's left-hand preview and a
+     * dialog — and neither may hide the other, so both are drawn. The wrapper
+     * is `display: contents`: it generates no box, so it can never become the
+     * containing block of the fixed layers inside it.
+     */
     function ModalsLayer() {
       const open = useModalState()
+      const target = useActivityState()
       React.useEffect(() => { ensureStyle() }, [])
-      if (open === null) return null
-      const sessionId = open.sessionId
-      const modal = open.modal
+      if (open === null && target === null) return null
+      const sessionId = open === null ? '' : open.sessionId
+      const modal = open === null ? null : open.modal
       const kind = typeof modal === 'string' ? modal : modal?.kind
-      if (kind === 'queue') {
-        return jsx(Checklist, { sessionId, open: true, onClose: closeModal })
-      }
-      if (kind === 'settings') {
-        return jsx(SettingsDialog, { sessionId, onClose: closeModal })
-      }
-      if (kind === 'archive') {
-        return jsx(ArchiveDialog, { key: 'archive', sessionId, onClose: closeModal, onChanged: () => {} })
-      }
-      if (kind === 'quick-edit') {
-        const item = typeof modal === 'string' ? undefined : modal?.item
-        return jsx(QuickDialog, {
-          key: item?.id ?? 'new',
-          item: item?.id === undefined ? undefined : item,
-          onClose: closeModal,
-          onSave: async (input) => {
-            if (sessionId === '') return { ok: false, reason: '没有会话' }
-            try {
-              const answer = await call(`/quick-actions?agent=${encodeURIComponent(sessionId)}`, {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify(input),
-              })
-              SESSION_STORES.get(sessionId)?.refresh?.(true)
-              return answer ?? { ok: true }
-            } catch (failure) {
-              return { ok: false, reason: String(failure?.message ?? failure) }
-            }
-          },
-        })
-      }
-      if (kind === 'skill') {
-        const rect = typeof modal === 'string' ? undefined : modal?.anchorRect
-        const anchor = {
-          getBoundingClientRect: () => rect ?? { left: 360, top: 12, right: 360, bottom: 12, width: 0, height: 0 },
-          focus: () => {},
-        }
-        return jsx(SkillPopover, {
-          key: `skill:${modal?.skill ?? ''}`,
-          name: typeof modal === 'string' ? '' : String(modal?.skill ?? ''),
-          sessionId,
-          anchor,
-          onClose: closeModal,
-          onChanged: () => {},
-        })
-      }
-      return null
+      const body = kind === 'queue'
+        ? jsx(Checklist, { sessionId, open: true, onClose: closeModal })
+        : kind === 'settings'
+          ? jsx(SettingsDialog, { sessionId, onClose: closeModal })
+          : kind === 'archive'
+            ? jsx(ArchiveDialog, { key: 'archive', sessionId, onClose: closeModal, onChanged: () => {} })
+            : kind === 'quick-edit'
+              ? jsx(QuickDialog, {
+                  key: (typeof modal === 'string' ? undefined : modal?.item?.id) ?? 'new',
+                  item: typeof modal === 'string' || modal?.item?.id === undefined ? undefined : modal.item,
+                  onClose: closeModal,
+                  onSave: async (input) => {
+                    if (sessionId === '') return { ok: false, reason: '没有会话' }
+                    try {
+                      const answer = await call(`/quick-actions?agent=${encodeURIComponent(sessionId)}`, {
+                        method: 'POST',
+                        headers: { 'content-type': 'application/json' },
+                        body: JSON.stringify(input),
+                      })
+                      SESSION_STORES.get(sessionId)?.refresh?.(true)
+                      return answer ?? { ok: true }
+                    } catch (failure) {
+                      return { ok: false, reason: String(failure?.message ?? failure) }
+                    }
+                  },
+                })
+              : kind === 'skill'
+                ? jsx(SkillPopover, {
+                    key: `skill:${typeof modal === 'string' ? '' : String(modal?.skill ?? '')}`,
+                    name: typeof modal === 'string' ? '' : String(modal?.skill ?? ''),
+                    sessionId,
+                    anchor: {
+                      getBoundingClientRect: () => (typeof modal === 'string' ? undefined : modal?.anchorRect)
+                        ?? { left: 360, top: 12, right: 360, bottom: 12, width: 0, height: 0 },
+                      focus: () => {},
+                    },
+                    onClose: closeModal,
+                    onChanged: () => {},
+                  })
+                : null
+      const popover = target === null ? null : jsx(ActivityPopover, { value: target })
+      if (body === null) return popover
+      if (popover === null) return body
+      return jsxs('div', { className: 'dsse-review-root', children: [popover, body] })
     }
 
     /** The host's session status table, published by `apply` for the Git card's review tracking. */
@@ -10544,11 +11782,15 @@ function openQuickUrl(value) {
 
       const sectionComponents = {
         "ui-evolve.workbench": WorkbenchSection,
+        subagents: SubagentsSection,
+        "background-jobs": BackgroundJobsSection,
         "ui-evolve.files": FilesSection,
         "ui-evolve.skills": SkillsSection,
       }
       const actionComponents = {
         "ui-evolve.workbench": WorkbenchActions,
+        subagents: SubagentsActions,
+        "background-jobs": JobsActions,
         "ui-evolve.files": FilesActions,
         "ui-evolve.skills": SkillsActions,
       }
@@ -10595,61 +11837,78 @@ function openQuickUrl(value) {
         "ui-evolve: panel section actions",
       )
 
-      // The official subagent row's hover card, enriched while it is hovered.
-      ctx.effect(
-        () =>
-          ctx.slots.inject("conversation.session.panel.activity.item.details", () =>
-            ctx.slots.register(
-              {
-                name: "conversation.session.panel.activity.item.details",
-                key: "subagents",
-                registrant: NS,
-              },
-              SubagentDetails,
-            ),
-          ),
-        "ui-evolve: subagent hover details",
-      )
-
-      // The official job hover card is shadowed at a lower priority: the command
-      // preview stays, and a determinate bar is drawn under it when there is one.
-      ctx.inject(["jobs"], (child) => {
-        const jobs = child.jobs
-        if (jobs === undefined || jobs === null || typeof jobs.observe !== "function") return
-        child.effect(
-          () =>
-            ctx.slots.inject("conversation.session.panel.activity.item.details", () =>
-              ctx.slots.register(
-                {
-                  name: "conversation.session.panel.activity.item.details",
-                  key: "background-jobs",
-                  priority: -10,
-                  registrant: NS,
-                  inject: () => ({
-                    hooks: { jobs: jobs.state },
-                    observe: (sessionId, id) => jobs.observe(sessionId, id),
-                  }),
-                },
-                JobDetails,
-              ),
-            ),
-          "ui-evolve: job hover details",
-        )
-      })
-
-      // The host's session-status table, for the Git card's review tracking.
-      // Both the parent service and the child are declared: reading
-      // `child.uiSession` without declaring it is refused by Cordis, and a throw
-      // here would skip every registration below this line.
+      // The host's session-status table, for the Git card's review tracking and
+      // for the subagent rows' running state. Both the parent service and the
+      // child are declared: reading `child.uiSession` without declaring it is
+      // refused by Cordis, and a throw here would skip every registration below
+      // this line.
       ctx.inject(["uiSession", "uiSession.sessionStatus"], (child) => {
         const status = child.uiSession?.sessionStatus
         if (status === undefined || status === null || typeof status.getSnapshot !== "function") return
         sessionStatus = status
+        if (typeof status.subscribe === "function") {
+          const off = status.subscribe(notifyHost)
+          child.effect(() => off, "ui-evolve: session status subscription")
+        }
         child.effect(
           () => () => {
             if (sessionStatus === status) sessionStatus = undefined
           },
           "ui-evolve: session status",
+        )
+      })
+
+      // The session catalog, for the subagent section. Its projections carry
+      // every direct child of every session the client holds, already pushed by
+      // the host; nothing is asked for on a timer.
+      ctx.inject(["sessions"], (child) => {
+        const list = child.sessions?.list
+        if (list === undefined || list === null || typeof list.getSnapshot !== "function") return
+        sessionsList = list
+        if (typeof list.subscribe === "function") {
+          const off = list.subscribe(notifyHost)
+          child.effect(() => off, "ui-evolve: session list subscription")
+        }
+        child.effect(
+          () => () => {
+            if (sessionsList === list) sessionsList = undefined
+          },
+          "ui-evolve: session list",
+        )
+      })
+
+      // The background jobs: roster, per-job observation and kill. The two
+      // sections read `jobs.state` directly; `uiSession` comes with it so the
+      // kill permission can be asked the way the host's own job list asks.
+      ctx.inject(["jobs", "uiSession"], (child) => {
+        const jobs = child.jobs
+        if (jobs === undefined || jobs === null || typeof jobs.state?.getSnapshot !== "function") return
+        jobsService = jobs
+        uiSessionService = child.uiSession
+        if (typeof jobs.state.subscribe === "function") {
+          const off = jobs.state.subscribe(notifyHost)
+          child.effect(() => off, "ui-evolve: jobs subscription")
+        }
+        child.effect(
+          () => () => {
+            if (jobsService === jobs) jobsService = undefined
+            uiSessionService = undefined
+          },
+          "ui-evolve: jobs",
+        )
+      })
+
+      // Opening a subagent in the main view is the workspace's own navigation.
+      ctx.inject(["uiWorkspace"], (child) => {
+        const workspace = child.uiWorkspace
+        if (workspace === undefined || workspace === null || typeof workspace.openSession !== "function") return
+        const mine = (address) => workspace.openSession(address)
+        openSession = mine
+        child.effect(
+          () => () => {
+            if (openSession === mine) openSession = undefined
+          },
+          "ui-evolve: workspace navigation",
         )
       })
 
@@ -10712,13 +11971,20 @@ function openQuickUrl(value) {
           SESSION_STORES.clear()
           modalStore.value = null
           modalStore.listeners.clear()
-          proposeNoteStore.value = null
-          proposeNoteStore.listeners.clear()
           bridge.listeners.clear()
           openResource = undefined
           hasSidebarTab = undefined
           openBrowserTab = undefined
           sessionStatus = undefined
+          sessionsList = undefined
+          jobsService = undefined
+          uiSessionService = undefined
+          openSession = undefined
+          hostSources.listeners.clear()
+          cancelActivityHover()
+          clearActivityKill()
+          activityStore.value = null
+          activityStore.listeners.clear()
           resetSuggest("")
           suggest.listeners.clear()
           if (runningWatch !== null) {
@@ -10793,6 +12059,12 @@ function openQuickUrl(value) {
     module.exports.seedDefaultSectionOrder = seedDefaultSectionOrder
     module.exports.parseJobProgress = parseJobProgress
     module.exports.jobCommandPreview = jobCommandPreview
+    module.exports.progressRate = progressRate
+    module.exports.progressWords = progressWords
+    module.exports.subagentRows = subagentRows
+    module.exports.activityDuration = activityDuration
+    module.exports.subagentElapsed = subagentElapsed
+    module.exports.jobLogTail = jobLogTail
     module.exports.fileBucket = fileBucket
     module.exports.FILE_MARKS = FILE_MARKS
     return module.exports

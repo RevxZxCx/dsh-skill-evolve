@@ -1,8 +1,9 @@
 # @revxz/dsh-ui-evolve
 
-A DeepSeek Harness plugin that puts three cards in the empty space beside the
-conversation, showing the state of **this conversation**: a summary of the last
-finished turn, the skills and MCP servers it touched, and the files it changed.
+A DeepSeek Harness plugin that puts five sections in the host's own session
+panel, showing the state of **this conversation**: a summary of the last
+finished turn, the subagents it is running, the background jobs it started, the
+files it changed, and the skills and MCP servers it touched.
 
 That state survives a restart. It is written to
 `$DSH_HOME/plugin-data/skill-evolve/sessions/<sessionId>.json`, one file per
@@ -56,29 +57,35 @@ lets the reader drag them into another order:
 | --- | --- | --- |
 | `conversation.session.panel.environment.row` | `id: project` / `forge.checkout` / `forge.local` / `claude-style-computer` / `claude-style-preset`, `priority: -10` | Nothing — these five rows repeat the Git top bar (two of them come from `dsh-claude-style`), and the host's own CSS hides the Environment section once no row renders. `exec-host.execution` and `forge.connection` are left alone |
 | `conversation.session.header.utilities` | `@revxz/dsh-ui-evolve:queue`, `order: -5` | The compact 「建议 N」 capsule beside the host's island toggle: `height: 28px` level with the host's own toggle, `overflow: hidden` so the `dsse-btn-sheen` sweep can never leave the pill, `dsse-ping` on the count while something is pending |
-| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench` (`order: -10`), `ui-evolve.files` (`order: 320`), `ui-evolve.skills` (`order: 340`) | 进化工作台 (its own control bar `.dsse-wb-bar` in the body: `总结 | 快捷 | Git` spring switch plus propose / Git refresh / settings, error banner with retry), 产出文件 (7-bucket `FileIcon`, row micro-motions, a fold bar under the list, `null` when nothing was delivered so the host hides the section), 技能与 MCP (pill flow plus a body footer with the fold bar and the 归档箱 button, and a 28px archive row when nothing is active). **`.section.actions` carries read-only badges only — no `<button>` ever**, because the host hides that slot while the title row is hovered and the drag handle takes its place |
-| `conversation.session.panel.activity.item.details` | `key: subagents`; `key: background-jobs`, `priority: -10` | Hover-only enrichment of the official rows: a live streaming Markdown/thinking preview fetched from `GET /subagent-preview` while hovered, and the command preview plus an L1/L2/L3 progress bar with ETA over the official job hover card |
+| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench` (`order: -10`), `subagents` (`200`), `background-jobs` (`300`), `ui-evolve.files` (`320`), `ui-evolve.skills` (`340`) | Five sections of our own, each body wrapped in `.dsse-card.dsse-spot` (the workbench in `.dsse-card.dsse-spot.dsse-wb-surface` — one surface, never two). 进化工作台 (its own control bar `.dsse-wb-bar` in the body: `总结 | 快捷 | Git` spring switch, and a minimal tool strip — `git`/`recap` carry only the expand chevron with its in-place `@property` sweep ring plus the settings gear, `quick` adds the edit pencil; **no refresh button and no propose button**, error banner with retry), 子智能体 / 后台任务 (see **The activity sections** below), 产出文件 (7-bucket `FileIcon`, row micro-motions, a fold bar under the list, `null` when nothing was delivered so the host hides the section), 技能与 MCP (pill flow plus a body footer with the fold bar and the 归档箱 button, and a 28px archive row when nothing is active). **`.section.actions` carries read-only badges only — no `<button>` ever**, because the host hides that slot while the title row is hovered and the drag handle takes its place |
+| ~~`conversation.session.panel.activity.item.details`~~ | **no registration** (`SLOT_MANIFEST.activityDetails === []`) | Both hover enrichments are gone: subagents and background jobs are first-class sections now, and the host's `projectSections` `seen` set skips its own lists for those ids so nothing is drawn twice |
 | `conversation.chat.turnTail` / `conversation.input.overlay` | `suggestions` (`order: 30`) / `ghost` (`order: 10`) | Unchanged next-step chips and ghost completion |
-| `shell.overlay` | `@revxz/dsh-ui-evolve:modals`, `order: 60` | Only an open modal: candidate review, settings, quick-edit, archive, skill popover. **Zero DOM while nothing is open** |
+| `shell.overlay` | `@revxz/dsh-ui-evolve:modals`, `order: 60` | Only what is open: a row's left-hand preview `.dsse-act-popover` and a dialog (candidate review, settings, quick-edit, archive, skill popover) may be open at once and neither hides the other — the wrapper `.dsse-review-root` is `display: contents`, so it generates no box and can never become the containing block of the fixed layers inside it. **Zero DOM while nothing is open** |
 
-One store per session feeds all of them. It is reference-counted by session id
+One store per session feeds the three data-driven sections, the header capsule and
+the modal layer. It is reference-counted by session id
 and owns the single `/api/ui-evolve/events` stream, the single `/panel` read, the
 60 s fallback clock, the 15 s `AbortController` ceiling, the deferred in-flight
-retry and the `visibilitychange` pause — so three mounted sections cost one
+retry and the `visibilitychange` pause — so five mounted sections cost one
 connection and one read, not three.
 
 **Slimmed for DSH `0.3.0+`:** `lib/gutter.js`, `scripts/sync-gutter.mjs`,
 `lib/activity.js` and `lib/job-progress.js` are gone, together with the inlined
 gutter geometry, the drag grip, `applyMonitorReserve`, `--dsse-monitor-reserve`,
 `forceTurnRail`, the host `ResizeObserver`, the standalone `Overlay` column, the
-old `panelLayout` weight table and the duplicate `@revxz/dsh-ui-evolve:toggle`.
+old `panelLayout` weight table, the duplicate `@revxz/dsh-ui-evolve:toggle`, and
+both hover-card details registrations. The workbench tool strip lost its refresh
+button (`.dsse-git-refresh`, `gitSpin`, the `dsse-spin-once` keyframes) and its
+propose button (`.dsse-top-propose`, `proposeNow` / `proposeNote`, the
+`.dsse-propose-wrap` styles and `proposeNoteStore`) — `POST /propose` stays part
+of the service contract, and the quick card's edit-mode upgrade is its only caller.
 Settings lost `monitorWidth` and `showActivityCard`; the host's own docking and
 folding own that geometry now. The bundle still requires only `react` and
 `react/jsx-runtime`; every host service is optional and reached through
 `ctx.slots.inject` / `ctx.inject`.
 
 **First-run section order.** `apply()` calls `seedDefaultSectionOrder()` once: it
-writes `RECOMMENDED_SECTION_ORDER` (workbench → host activity sections → our two
+writes `RECOMMENDED_SECTION_ORDER` (workbench → our subagents and background jobs → our two
 lists → third-party context sections) into `dsh.sessionPanel.sectionOrder` only
 while the separate `dsse.panelOrder.seeded.v1` flag is unset and the stored order
 is missing, `'[]'`, invalid JSON, or does not contain `ui-evolve.workbench`. Once
@@ -88,7 +95,9 @@ never hidden.
 
 Pure helpers and constants exported for unit tests: `SLOT_MANIFEST`,
 `RECOMMENDED_SECTION_ORDER`, `seedDefaultSectionOrder`, `parseJobProgress`,
-`jobCommandPreview`, `fileBucket`, `FILE_MARKS`.
+`jobCommandPreview`, `progressWords`, `progressRate`, `subagentRows`,
+`subagentElapsed`, `activityDuration`, `jobLogTail`,
+`fileBucket`, `FILE_MARKS`.
 
 ## Configuration
 
@@ -119,7 +128,7 @@ that card is mounted — see **The Git card** below),
 (the Git card's click-only branch, commit/push, and isolated self-review actions,
 always resolved through `workspaceFor(agent)` and never from a path in the body),
 `GET|HEAD /subagent-preview` (`?agent=<sessionId>&child=<childId>`; the light
-read behind the official subagent row's hover card, asked only while that card
+read behind a subagent row's left-hand preview, asked only while that preview
 is mounted — zero disk scan, zero background tracking, zero requests at rest),
 `GET|HEAD /suggestions`, `GET|HEAD /skills` plus `POST /skills/{feedback,rank,rollback}`
 (the skill lifecycle family: read on demand when a skill popover is opened, never
@@ -174,9 +183,13 @@ tree, what did I just commit — without becoming a Git GUI. The reading lives i
   owns the slot: `GitTopCard` is *unmounted*, not hidden, so switching to the
   summary or the shortcuts stops the route at the source. While it is mounted:
   one read on mount, one on every `/events` frame (non-forced — a burst is
-  absorbed by the server's two-second cache), one per manual refresh
-  (`?refresh=1`, from the card's own button), one when the tab comes back, and a
-  fifteen-second fallback. The
+  absorbed by the server's two-second cache), one forced read (`?refresh=1`)
+  after a write this card itself just made — a branch switch, a commit or a push
+  has to be answered with what the repository now says, and the forced read is
+  what skips the server's two-second cache — one when the tab comes back, and a
+  fifteen-second fallback. There is **no refresh button**: the card gives a reader
+  no way to ask for a re-read by hand, and the workbench error banner's 重试 is
+  the only forced read a person can press. The
   server holds a two-second cache per workspace, merges concurrent reads into one
   probe, and stops probing for fifteen seconds after a failure — a cooldown or
   timeout answer keeps the last good snapshot on screen with the reason in a
@@ -212,23 +225,98 @@ tree, what did I just commit — without becoming a Git GUI. The reading lives i
   review rubric `sha256: ec60e7f3…` and host-registered read-only tool
   restrictions). It runs silently in the background without navigating away from
   the conversation and delivers its settlement summary back to the leader when
-  finished, while `ActivityCard` tracks live progress.
-- **At 220 px.** The three rows never wrap. The column carries
-  `data-narrow="true"` when it is 245 px or narrower (computed from the live
-  width, not the tier), and that attribute drops the change breakdown and the file
-  directory, leaving `N 处变更 +A -M`. It is an attribute rather than a container
-  query because `container-type` would make the column the containing block for
-  every `position: fixed` descendant — the dialogs and the activity popover are
-  rendered inside this subtree without a portal. The switcher is its own compact
-  `.dsse-top-seg` (≈104 px) rather than the settings dialog's 162 px
-  `.dsse-seg-3`, because 220 px leaves only 178 px inside this card.
+  finished, while the **子智能体** section tracks its live progress from the
+  host's own session-status table.
+- **Narrow.** The three rows never wrap, and the host's `SessionPanel` owns the
+  width: there is no `data-narrow` attribute and nothing of ours measures the
+  column. What stays true is the reason that attribute used to exist — a
+  `container-type` on this subtree would make the card the containing block for
+  every `position: fixed` descendant, and the Git dialogs, the skill popover and
+  the activity popover are all rendered inside it without a portal. The switcher
+  is its own compact `.dsse-top-seg` (≈104 px) rather than the settings dialog's
+  162 px `.dsse-seg-3`, because at the narrowest panel width the card has under
+  200 px inside it.
+
+### The activity sections
+
+Two first-class sections, `subagents` (`order: 200`, 「子智能体」) and
+`background-jobs` (`order: 300`, 「后台任务」). They deliberately take the ids the
+host's own activity sources use, so `projectSections`' `seen` set skips the
+official list for those ids and exactly one section of each name is drawn. An
+empty section returns `null` and the host hides it; `SLOT_MANIFEST.activityDetails`
+is `[]` and nothing is layered over the official rows any more.
+
+**Everything they draw is pushed by the host; nothing is polled.** `apply(ctx)`
+takes each service through an optional child injection, with parent and child
+names declared together, and a host without one of them quietly renders nothing:
+`sessions` (the list and its projections), `uiSession` + `uiSession.sessionStatus`
+(the running table), `jobs` + `uiSession` (`state`, `watchRows`, `observe`,
+`kill`, `whenAccess`), `uiWorkspace` (`openSession`) and `sidebarRight`
+(`openResource`). Each injection has an `effect` teardown that clears the
+module-level reference, and every subscription goes through one `notifyHost`
+re-render. `client.js` contains no `/activity` literal and the two routes are
+gone; the only request either section can make is
+`GET /api/ui-evolve/subagent-preview`, and only while a row's preview is open —
+zero requests at rest.
+
+- **Subagents.** The traversal mirrors `dsh-client-ui-subagent`: pre-order over
+  `subagentCatalog` with a `visited` guard, `running` from the status table
+  falling back to the session-list row, `completed` only for a local child whose
+  last turn closed normally, and an `external` entry is always a static leaf.
+  The row's elapsed time is the host's cumulative active-turn time
+  (`subagentTiming.settledMs` plus the open turn), not the wall clock since
+  creation, and precision drops as the scale grows (`s` → `m00s` → `h00m` →
+  `d00h` → `mo00d` → `y00mo`) so a long-running child cannot spill out of the
+  column. A settled row under a second draws no time at all.
+- **Background jobs.** `jobs.watchRows(sessionId)` is subscribed only while the
+  section is mounted; `jobs.observe(sessionId, job.id)` exists only for rows that
+  are `running` or `stopping`, keyed by the set of live ids, and is released the
+  moment a job settles or the section unmounts. The observed text feeds
+  `parseJobProgress(text, job.progress, job.startedAt, now)`.
+- **The whole row is the progress bar.** A determinate, still-running row gets
+  `data-determinate="true"` and a `.dsse-act-bg-fill` that washes the entire row
+  from the left, with a `1.5px` leading edge and a running shimmer; the right-hand
+  reading is `rate · ~ETA` and **never a second copy of the percentage**. A rate
+  is derived only from a counted fraction (`current/total`) that has been running
+  for at least a second — a bare percentage names no unit, so no "per second" is
+  invented for one. A job with no denominator draws no bar at all: it shows the
+  live elapsed time and a `.dsse-act-pulse` dot that turns amber after
+  `STALL_MS = 60000`.
+- **Motion.** A running subagent icon carries an orbiting ring
+  (`dsse-act-orbit 1.4s linear`), a running job icon a radar ring
+  (`dsse-act-ring 1.8s ease-out`); a one-second clock runs only while something is
+  running. Every card is a `.dsse-card.dsse-spot`, so all five sections share the
+  same surface and the same pointer-following spotlight. Under
+  `prefers-reduced-motion` **and** `html[data-dsse-reduced-motion="true"]` the
+  orbit, the radar ring, the shimmer, the caret, the popover entrance and
+  `dsse-card-enter` all stop, while the running icon keeps a static ring so
+  "this one is still running" survives.
+- **The left-hand preview.** Hovering a row opens `.dsse-act-popover` after
+  `HOVER_OPEN_MS = 150` and closes it after `HOVER_CLOSE_MS = 180`; it is
+  `position: fixed` to the **left** of the panel, clamped to the viewport, and
+  never clipped. A subagent shows its title, status, mode, usage, the safe
+  zero-`innerHTML` Markdown body with a blinking caret and the reasoning block; a
+  job shows the monospace command, the progress detail and the tail of its live
+  output. The preview and a dialog may be open at once and neither hides the
+  other.
+- **Navigation.** Clicking a subagent row calls
+  `uiWorkspace.openSession({ parentSessionId, childSessionId, mode })`; the
+  icon that appears on hover calls
+  `sidebarRight.openResource('dsh-resource://subagentchat/session/…', { kind: 'subagentchat', preferNewPane: true })`.
+  Both addresses are built the way the host's own subagent client builds them,
+  and an external subagent offers neither.
+- **Stopping a job takes two presses.** The button exists only while
+  `status === 'running'` and `uiSession.whenAccess(sessionId, 'job/kill', …)` has
+  granted permission. The first press arms it — `停止` becomes `确认停止` for
+  `KILL_ARM_MS = 4000` — and the second calls `jobs.kill(sessionId, job.id)`. A
+  host without the `jobs` service disarms silently; there is no fallback route.
 
 ### The activity card（已随 `docs/47` 删除，历史归档）
 
 > 本节描述的是 `docs/47` 之前的自建活动卡：`lib/activity.js`、`/activity` 与
-> `/activity-stream` 路由、`ActivityCard` / `ActivityPopover` 组件均已删除。子智能体与
-> 后台任务现在由官方 `SessionPanel` 零轮询推送流负责，本插件只在官方行的 HoverCard 上
-> 叠加按需增强（见上文槽位表）。以下内容仅供历史参考。
+> `/activity-stream` 路由均已删除，`ActivityCard` 外壳也已删除。子智能体与后台任务
+> 现在是本插件自己的两个原生分栏（见下文 **The activity sections**），数据全部来自宿主
+> 推送状态，仍然零轮询。以下内容仅供历史参考。
 
 The "代理与任务" card lists the subagents and background jobs that belong to
 this conversation. It is fed from host events only — `subagent/start`,
@@ -824,11 +912,11 @@ in that skips both.
 
 ### Candidate review and panel settings
 
-The three cards stay visible together: **Last turn**, **Skills and MCP**, and
+The sections that read from the shared store stay visible together: **Last turn**, **Skills and MCP**, and
 **Produced files**. A card with no content is hidden rather than drawn empty, and
-if none of the three has anything to say the rail hides entirely — header row
-included, because an empty panel with buttons on it still looks like a panel. The
-one thing that counts as content without being one of the three cards is a
+if none of them has anything to say the host hides each one — there is no rail
+of our own any more, and an empty section with buttons on it still looks like a panel. The
+one thing that counts as content without being one of those sections is a
 non-empty candidate queue: a session whose cards are all empty but whose queue
 holds work still draws the header, because that button is the panel's only way
 into the review dialog.
@@ -847,28 +935,19 @@ arrives. The distinction it relies on is `data === undefined` versus a data obje
 with nothing in it: "has not answered" and "answered, and the answer is empty" are
 different states and must not share a rendering.
 
-The header row is ordered **review, propose, speed, settings**, reading from what
-you look at to what you press. There is no refresh button: the panel re-reads on
-open, on every frame the stream pushes and on a 60-second timer, the Git card
-keeps its own `.dsse-git-refresh`, and the review dialog has its own retry — so
-the one place a reader can force a read is where something went wrong: the error
-banner carries a **重试** button (`.dsse-error-retry` → `load(false, true)`) and
-draws nothing when there is no error. In a 220px column the propose and settings
-buttons step aside entirely (`.dsse-monitor[data-narrow="true"]`), which is what
-keeps the header inside the 178px it has left. The propose note is anchored to the
-whole row rather than to its 26px button, and the row outranks the switch row
-below it by one z-index point, so the note is never painted under the
-总结 | 快捷 | Git control nor clipped at the card's edge. The review entry is labelled with the word 建议
-rather than an icon, and it carries the pending count as a badge; it is the only
-way into the queue from the panel, so a session whose cards are all empty but
-whose queue holds work still draws the header. Its accessible name starts with the
-visible word (`建议 技能候选`) and its tooltip says 技能候选, because a name that
-replaces the label rather than containing it fails WCAG's label-in-name rule, and
-because the shortcut strip also calls its rows "suggestions" — the two must not
-read as the same thing. The whole row sits on its own card
-surface — border, radius, background — instead of bare buttons floating over the
-conversation, and in the monitor column it sticks to the top: a column that is
-always on screen should not scroll its controls away with the cards.
+The header row is ordered **review, speed, settings**, reading from what you look at
+to what you press. There is no refresh button and no propose button: the panel
+re-reads on open, on every frame the stream pushes and on a 60-second timer, and the
+review dialog has its own retry — so the one place a reader can force a read is
+where something went wrong: the error banner carries a **重试** button
+（`.dsse-error-retry` → `load(false, true)`）and draws nothing when there is no error.
+The review entry is labelled with the word 建议 rather than an icon, and it carries
+the pending count as a badge; it is the only way into the queue from the panel, so a
+session whose sections are all empty but whose queue holds work still draws the
+header. Its accessible name starts with the visible word (`建议 技能候选`) and its
+tooltip says 技能候选, because a name that replaces the label rather than containing
+it fails WCAG's label-in-name rule, and because the shortcut strip also calls its
+rows "suggestions" — the two must not read as the same thing.
 
 Between settings and review sits the **output-speed readout**. It answers one
 question at a time and always answers it about something the reader just watched.

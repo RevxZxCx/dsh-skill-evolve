@@ -60,13 +60,52 @@ const mutations = [
     suites: SUITES,
     why: 'the environment section is hidden so the workbench must lead the panel',
   },
+  // Round 3 moved the two activity catalogs out of `activity.item.details` and
+  // into first-class sections. These anchors hold the invariants that make the
+  // sections safe: nothing drawn when the host has nothing, the row is the
+  // workspace's own navigation, only a live job is followed and released, and
+  // stopping takes two presses.
   {
-    label: 'the background-job details outrank the subagent details',
+    label: 'an empty subagent catalog still draws a section body',
     file: client,
-    from: `        Object.freeze({ key: 'background-jobs', priority: -10 }),`,
-    to: `        Object.freeze({ key: 'background-jobs', priority: 0 }),`,
+    from: `      // Nothing to show is nothing to draw: the host hides the section itself.
+      if (rows.length === 0) return null`,
+    to: `      // Nothing to show is nothing to draw: the host hides the section itself.
+      if (false) return null`,
     suites: SUITES,
-    why: 'the job overlay is a lower-priority enhancement and must not replace the official row',
+    why: 'returning a zero-row card leaves an empty native seat on screen where the host would have hidden it',
+  },
+  {
+    label: 'a subagent row stops opening the workspace session',
+    file: client,
+    from: `      if (typeof openSession === 'function') {`,
+    to: `      if (false) {`,
+    suites: SUITES,
+    why: 'the row is the host navigation path; without it every click falls through to the sidebar',
+  },
+  {
+    label: 'the jobs section observes settled rows too',
+    file: client,
+    from: `        for (const job of liveRef.current) {`,
+    to: `        for (const job of jobs) {`,
+    suites: SUITES,
+    why: 'observing a finished job opens a stream the host will never push to and hides the live-only contract',
+  },
+  {
+    label: 'the jobs section forgets to release its observation stream',
+    file: client,
+    from: `            offs.push(service.observe(sessionId, job.id))`,
+    to: `            service.observe(sessionId, job.id)`,
+    suites: SUITES,
+    why: 'a stream kept after the section unmounts is a paid background read that outlives its card',
+  },
+  {
+    label: 'one press of stop kills the job immediately',
+    file: client,
+    from: `      if (activityKill.id !== key) {`,
+    to: `      if (false) {`,
+    suites: SUITES,
+    why: 'the two-press contract exists so a stray click cannot kill a running job',
   },
   {
     label: 'a markdown document is classified as a blank page',

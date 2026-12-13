@@ -1124,8 +1124,24 @@ function boot(options) {
         child.jobs = settings.jobs
         provided = true
       }
-      if (names.includes('uiSession.sessionStatus') && settings.sessionStatus !== undefined) {
-        child.uiSession = { sessionStatus: settings.sessionStatus }
+      // The whole `uiSession` service is injected by the jobs section (for
+      // `whenAccess`), not just its status child. A fixture that provides both
+      // is the shape the host has: one service, two declarations.
+      if (names.includes('uiSession') && settings.uiSession !== undefined) {
+        child.uiSession = settings.uiSession
+        provided = true
+      }
+      if (names.includes('uiSession.sessionStatus')) {
+        const status = settings.sessionStatus ?? settings.uiSession?.sessionStatus
+        if (status !== undefined) {
+          child.uiSession = { ...(child.uiSession ?? {}), sessionStatus: status }
+          provided = true
+        }
+      }
+      // The session catalog carries the host's own subagent projections; the
+      // section reads `child.sessions.list`, so the fixture nests it the same way.
+      if (names.includes('sessions') && settings.sessions !== undefined) {
+        child.sessions = settings.sessions
         provided = true
       }
       if (provided === false) return () => {}
@@ -1581,9 +1597,11 @@ check('the old overlay helpers are gone', booted.module.panelLayout === undefine
   check('environment rows are the five overlapping local rows at priority -10', JSON.stringify(M.environmentRows) === '["project","forge.checkout","forge.local","claude-style-computer","claude-style-preset"]' && M.environmentRowPriority === -10, JSON.stringify(M))
   check('the environment shim never hides execution or connection', M.environmentRows.includes('exec-host.execution') === false && M.environmentRows.includes('forge.connection') === false, JSON.stringify(M.environmentRows))
   check('the header capsule sits immediately right of the island', M.headerQueue.id === '@revxz/dsh-ui-evolve:queue' && M.headerQueue.order === -5, JSON.stringify(M.headerQueue))
-  check('three sections lead with the workbench and put files/skills after the host activity', JSON.stringify(M.sections.map((s) => [s.id, s.order, s.label])) === '[["ui-evolve.workbench",-10,"进化工作台"],["ui-evolve.files",320,"产出文件"],["ui-evolve.skills",340,"技能与 MCP"]]', JSON.stringify(M.sections))
-  check('the host activity orders fall between the workbench and the two lists', M.sections[0].order < 200 && M.sections[1].order > 300 && M.sections[1].order < M.sections[2].order, JSON.stringify(M.sections.map((s) => s.order)))
-  check('activity details cover subagents and jobs with job priority -10', JSON.stringify(M.activityDetails) === '[{"key":"subagents","priority":0},{"key":"background-jobs","priority":-10}]', JSON.stringify(M.activityDetails))
+  check('five sections lead with the workbench, keep the host activity in the middle and put files/skills after it', JSON.stringify(M.sections.map((s) => [s.id, s.order, s.label])) === '[["ui-evolve.workbench",-10,"进化工作台"],["subagents",200,"子智能体"],["background-jobs",300,"后台任务"],["ui-evolve.files",320,"产出文件"],["ui-evolve.skills",340,"技能与 MCP"]]', JSON.stringify(M.sections))
+  check('the two native activity sections order between the workbench and the two lists', M.sections[0].order < 200 && M.sections[1].order < M.sections[2].order && M.sections[2].order < M.sections[3].order && M.sections[3].order < M.sections[4].order, JSON.stringify(M.sections.map((s) => s.order)))
+  // The host's `activity.item.details` seats are gone: both sections now draw
+  // the host's own catalog, so there is no second HoverCard overlay to keep.
+  check('no activity.item.details seats remain', JSON.stringify(M.activityDetails) === '[]', JSON.stringify(M.activityDetails))
   check('turn tail, ghost and modals keep their orders', M.turnTail.order === 30 && M.inputOverlay.order === 10 && M.modals.order === 60 && M.modals.id === '@revxz/dsh-ui-evolve:modals', JSON.stringify({ turnTail: M.turnTail, inputOverlay: M.inputOverlay, modals: M.modals }))
 }
 
@@ -1597,8 +1615,8 @@ check('the old overlay helpers are gone', booted.module.panelLayout === undefine
   const details = regs.filter((r) => r.spec.name === 'conversation.session.panel.activity.item.details')
   check('the five environment rows are shadowed at priority -10', env.length === 5 && env.every((r) => r.spec.priority === -10) && JSON.stringify(env.map((r) => r.spec.id)) === '["project","forge.checkout","forge.local","claude-style-computer","claude-style-preset"]', JSON.stringify(env.map((r) => r.spec)))
   check('the header capsule is queue: order -5 and no old toggle', queue?.spec.id === '@revxz/dsh-ui-evolve:queue' && queue?.spec.order === -5 && regs.every((r) => r.spec.id !== '@revxz/dsh-ui-evolve:toggle'), JSON.stringify(queue?.spec))
-  check('three native sections are registered in order', JSON.stringify(sections.map((r) => [r.spec.id, r.spec.order])) === '[["ui-evolve.workbench",-10],["ui-evolve.files",320],["ui-evolve.skills",340]]', JSON.stringify(sections.map((r) => r.spec)))
-  check('the activity details keys are subagents and background-jobs', JSON.stringify(details.map((r) => r.spec.key)) === '["subagents","background-jobs"]', JSON.stringify(details.map((r) => r.spec)))
+  check('five native sections are registered in order', JSON.stringify(sections.map((r) => [r.spec.id, r.spec.order])) === '[["ui-evolve.workbench",-10],["subagents",200],["background-jobs",300],["ui-evolve.files",320],["ui-evolve.skills",340]]', JSON.stringify(sections.map((r) => r.spec)))
+  check('the host activity detail slots are no longer registered', details.length === 0, JSON.stringify(details.map((r) => r.spec)))
   check('the modal layer is the only shell.overlay seat', regs.filter((r) => r.spec.name === 'shell.overlay').length === 1 && regs.find((r) => r.spec.name === 'shell.overlay')?.spec.id === '@revxz/dsh-ui-evolve:modals', JSON.stringify(regs.filter((r) => r.spec.name === 'shell.overlay').map((r) => r.spec)))
   check('the old panel/toggle overlay is not registered', regs.every((r) => !String(r.spec.id ?? '').includes('toggle') && r.spec.name !== 'shell.overlay.sidebar'), JSON.stringify(regs.map((r) => r.spec.id)))
 }
@@ -1656,10 +1674,25 @@ check('the old overlay helpers are gone', booted.module.panelLayout === undefine
   // stops at the marker and the browser drops the rest of the sheet. These pin
   // the comment balance and the three rules a real regression ate.
   check('the CSS block has a comment for every opening', cssStart !== -1 && cssEnd > cssStart && (css.match(/\/\*/g) || []).length === (css.match(/\*\//g) || []).length, `${(css.match(/\/\*/g) || []).length} open vs ${(css.match(/\*\//g) || []).length} close`)
-  check('stripping comments leaves the three rules that were eaten', ['.dsse-top-propose', '.dsse-skill-pop', '.dsse-diff'].every((selector) => strippedCss.includes(selector)), JSON.stringify(['.dsse-top-propose', '.dsse-skill-pop', '.dsse-diff'].filter((selector) => strippedCss.includes(selector) === false)))
+  check('stripping comments leaves the surviving rules and the removed propose selector stays gone', ['.dsse-skill-pop', '.dsse-diff'].every((selector) => strippedCss.includes(selector)) && strippedCss.includes('.dsse-top-propose') === false && strippedCss.includes('.dsse-git-refresh') === false, JSON.stringify([...['.dsse-skill-pop', '.dsse-diff'].filter((selector) => strippedCss.includes(selector) === false), ...['.dsse-top-propose', '.dsse-git-refresh'].filter((selector) => strippedCss.includes(selector) === true)]))
   check('the collapsed file list reserves seven 28px rows', /\.dsse-files\[data-open="false"\]\{[^}]*calc\(7 \* 28px \+ 6 \* 3px \+ 6px\)/.test(strippedCss), '7-row height missing')
   check('the workbench pop-in and 6px surface padding are present', strippedCss.includes('@keyframes dsse-act-pop-in{') && /\.dsse-wb-surface\{[^}]*padding:6px 8px/.test(strippedCss), 'pop-in or surface padding missing')
   check('the workbench bar and section foot declare their flex floors', /\.dsse-wb-bar\{[^}]*min-height:28px[^}]*min-width:0/.test(strippedCss) && /\.dsse-sec-foot\{[^}]*min-width:0/.test(strippedCss), 'flex floor missing')
+
+  // Round 3: the native activity rows draw their own motion. A running
+  // subagent orbits, a job rings, and a determinate job fills and shimmers;
+  // the workbench keeps a three-segment bar with no refresh/propose control.
+  check('the activity row draws the subagent orbit and job radar ring', strippedCss.includes('animation:dsse-act-orbit 1.4s linear infinite') && strippedCss.includes('animation:dsse-act-ring 1.8s') && strippedCss.includes('@keyframes dsse-act-ring{'), 'orbit/ring missing')
+  check('the determinate job fill and its shimmer are present', /\.dsse-act-bg-fill\{[^}]*transition:width/.test(strippedCss) && /\.dsse-act-bg-fill\[data-live="true"\]::before\{[^}]*animation:dsse-act-bg-shimmer 2.2s/.test(strippedCss), 'bg fill/shimmer missing')
+  // Both switches are asserted separately. A single "somewhere in the sheet"
+  // match let the media block pass on the strength of the attribute block's
+  // rules (and vice versa), which is exactly how one of the two stops could be
+  // deleted without any test noticing.
+  const mediaStop = /@media \(prefers-reduced-motion: reduce\)\{\s*\.dsse-act-ico\[data-live="true"\]::after,[^\n]*\.dsse-act-bg-fill::before[^\n]*animation:none!important/.test(strippedCss)
+  const attributeStop = /html\[data-dsse-reduced-motion="true"\] \.dsse-act-ico\[data-live="true"\]::after,[\s\S]*?html\[data-dsse-reduced-motion="true"\] \.dsse-act-bg-fill::before,[\s\S]*?html\[data-dsse-reduced-motion="true"\] \.dsse-card\{animation:none!important/.test(strippedCss)
+  check('the media query stops the orbit, ring and shimmer', mediaStop, 'media-query reduced-motion stop missing')
+  check('the attribute switch stops the orbit, ring and shimmer', attributeStop, 'attribute reduced-motion stop missing')
+  check('every section card is a spotlight card', /\.dsse-spot\{position:relative\}/.test(strippedCss) && strippedCss.includes('.dsse-card{') && strippedCss.includes('.dsse-spot:hover::before{opacity:1}'), 'spotlight styling missing')
 
   // Round 2b: the sweep ring animates a registered angle property inside the
   // border box. A transform/rotate or an outset inset would paint outside the
@@ -2179,6 +2212,418 @@ const sectionOf = (instance, id) => instance.registrations.find((row) => row.spe
   pushButton?.props?.onClick?.()
   await settle()
   check('pushing posts /git/push', instance.calls.some((row) => String(row.url).includes('/git/push') && row.init?.method === 'POST'), JSON.stringify(instance.calls.map((row) => `${row.init?.method ?? 'GET'} ${row.url}`).filter((line) => line.includes('/git'))))
+}
+
+// ---------------------------------------------------------------------------
+// Round 3: the native activity sections read the host's own catalogs
+// ---------------------------------------------------------------------------
+
+/**
+ * The host's session catalog, shaped the way the official subagent client reads
+ * it: every direct child is a projection under its parent id, and the summary
+ * carries its timing and format status.
+ *
+ * @param {number} now - epoch milliseconds.
+ * @param {object[]} [entries] - the parent's catalog; empty by default.
+ * @param {object} [summaries] - summaries by child id.
+ * @returns {object} the snapshot.
+ */
+function sessionSnapshot(now, entries = [], summaries = {}) {
+  return {
+    projectionsBySession: { 'session-a': { values: { subagentCatalog: entries } } },
+    byId: summaries,
+  }
+}
+
+/**
+ * A `sessions` service whose `list` answers one snapshot.
+ *
+ * @param {object} snapshot - the snapshot.
+ * @returns {object} the service.
+ */
+function sessionsService(snapshot) {
+  return { list: { getSnapshot: () => snapshot, subscribe: () => () => {} } }
+}
+
+/**
+ * A `jobs` service with one roster, recording observations and kills.
+ *
+ * @param {object} state - `{ rows, observed }`.
+ * @param {object[]} log - the mutation log: `['watch'|'observe'|'release'|'kill', id]`.
+ * @param {object} [hooks] - `onSubscribe(notify)`, so a fixture can push a
+ *   roster change the way the host's own store does.
+ * @returns {object} the service.
+ */
+function jobsService(state, log, hooks = {}) {
+  return {
+    state: {
+      getSnapshot: () => state,
+      subscribe: (notify) => {
+        hooks.onSubscribe?.(notify)
+        return () => {}
+      },
+    },
+    watchRows: (sessionId) => {
+      log.push(['watch', sessionId])
+      return () => log.push(['release', 'watch'])
+    },
+    observe: (sessionId, id) => {
+      log.push(['observe', id])
+      return () => log.push(['release', id])
+    },
+    kill: (sessionId, id) => {
+      log.push(['kill', id])
+      return Promise.resolve({ ok: true })
+    },
+  }
+}
+
+{
+  const now = Date.now()
+  const entry = { id: 'child-1', mode: 'continuable', name: 'helper', label: 'Helper', createdAt: now - 5000 }
+  const summary = {
+    title: 'Helper',
+    projectionValues: { subagentTiming: { lastTurnCompleted: false, active: { since: now - 5000 } } },
+  }
+  const snapshot = sessionSnapshot(now, [entry], { 'child-1': summary })
+  const statuses = { getSnapshot: () => ({ get: (id) => (id === 'child-1' ? { running: true } : undefined) }) }
+  const opened = []
+  const instance = boot({
+    routes: {
+      ...panelRoutes(),
+      '/api/ui-evolve/subagent-preview': { ok: true, data: { available: false, live: false, text: '' } },
+    },
+    sessions: sessionsService(snapshot),
+    uiSession: { sessionStatus: statuses },
+    uiWorkspace: { openSession: (address) => opened.push(address) },
+  })
+  instance.module.apply(instance.ctx)
+  const Subagents = sectionOf(instance, 'subagents')
+  let tree = await instance.renderer.deepRender(Subagents, { sessionId: 'session-a' })
+
+  check('the subagent section draws one row from the host catalog', byClass(tree, 'dsse-act-row').length === 1 && textOf(tree).includes('Helper'), textOf(tree).slice(0, 160))
+  check('the subagent row is a spotlight card', byClass(tree, 'dsse-card').some((node) => String(node.props.className).split(/\s+/).includes('dsse-spot')), JSON.stringify(byClass(tree, 'dsse-card').map((node) => node.props.className)))
+  check('an idle subagent row issues no preview request', instance.calls.filter((row) => String(row.url).includes('/subagent-preview')).length === 0, JSON.stringify(instance.calls.map((row) => row.url).filter((url) => url.includes('/subagent-preview'))))
+
+  const row = firstByClass(tree, 'dsse-act-row')
+  row?.props?.onClick?.({ currentTarget: row })
+  check('clicking a subagent row opens the workspace session', opened.length === 1 && opened[0]?.childSessionId === 'child-1' && opened[0]?.parentSessionId === 'session-a' && opened[0]?.mode === 'continuable', JSON.stringify(opened))
+
+  const aside = firstByClass(tree, 'dsse-act-aside-btn')
+  aside?.props?.onClick?.({ stopPropagation: () => {} })
+  check('the aside button opens the subagent chat resource', instance.openedResources.some((address) => address === 'dsh-resource://subagentchat/session/child-1?parent=session-a&mode=continuable'), JSON.stringify(instance.openedResources))
+
+  row?.props?.onPointerEnter?.({ pointerType: 'mouse' })
+  await new Promise((resolve) => setTimeout(resolve, 220))
+  await settle()
+  const Modals = sectionOf(instance, '@revxz/dsh-ui-evolve:modals')
+  let popoverTree = await instance.renderer.deepRender(Modals, {})
+  const previews = () => instance.calls.filter((callRow) => String(callRow.url).includes('/subagent-preview'))
+  check('hovering a subagent row draws its popover with exactly one preview request', byClass(popoverTree, 'dsse-act-popover').length === 1 && previews().length === 1, `${byClass(popoverTree, 'dsse-act-popover').length} popovers, ${previews().length} previews`)
+
+  const pin = byClass(popoverTree, 'dsse-act-pop-ico').find((node) => node.props?.title === '钉住')
+  pin?.props?.onClick?.()
+  row?.props?.onPointerLeave?.({ pointerType: 'mouse' })
+  await new Promise((resolve) => setTimeout(resolve, 220))
+  await settle()
+  popoverTree = await instance.renderer.deepRender(Modals, {})
+  check('a pinned popover survives the pointer leaving and does not ask again', byClass(popoverTree, 'dsse-act-popover').length === 1 && previews().length === 1, `${byClass(popoverTree, 'dsse-act-popover').length} popovers, ${previews().length} previews`)
+}
+
+{
+  // Nothing to show is nothing to draw — the host hides an empty section body,
+  // so returning a zero-row card would leave a blank native seat on screen.
+  const instance = boot({
+    routes: panelRoutes(),
+    sessions: sessionsService(sessionSnapshot(Date.now())),
+    jobs: jobsService({ rows: {}, observed: {} }, []),
+    uiSession: { sessionStatus: { getSnapshot: () => ({ get: () => undefined }) } },
+  })
+  instance.module.apply(instance.ctx)
+  const subagents = sectionOf(instance, 'subagents')
+  const jobs = sectionOf(instance, 'background-jobs')
+  const emptySubagents = await instance.renderer.deepRender(subagents, { sessionId: 'session-a' })
+  const emptyJobs = await instance.renderer.deepRender(jobs, { sessionId: 'session-a' })
+  check('zero subagents and zero jobs render no card at all', emptySubagents === null && emptyJobs === null, JSON.stringify({ subagents: emptySubagents === null, jobs: emptyJobs === null }))
+}
+
+{
+  const now = Date.now()
+  const log = []
+  const state = {
+    rows: {
+      'session-a': [
+        { id: 'job-1', label: 'npm test', status: 'running', startedAt: now - 4000 },
+        { id: 'job-2', label: 'build', status: 'succeeded', startedAt: now - 9000, finishedAt: now - 5000 },
+      ],
+    },
+    observed: { 'job-1': { text: 'step 3/4' } },
+  }
+  // The host pushes a roster change through the store's subscribe callback.
+  // Keeping that handle lets the fixture settle the job *without unmounting*,
+  // which is the only shape in which the live-key effect cleanup can be told
+  // apart from the unmount cleanup.
+  let repaint = null
+  const instance = boot({
+    routes: panelRoutes(),
+    jobs: jobsService(state, log, { onSubscribe: (notify) => { repaint = notify } }),
+    uiSession: {
+      sessionStatus: { getSnapshot: () => ({ get: () => undefined }) },
+      whenAccess: (sessionId, permission, register) => {
+        const off = register()
+        return typeof off === 'function' ? off : () => {}
+      },
+    },
+  })
+  instance.module.apply(instance.ctx)
+  const Jobs = sectionOf(instance, 'background-jobs')
+  let tree = await instance.renderer.deepRender(Jobs, { sessionId: 'session-a' })
+
+  check('the jobs section draws both host rows', byClass(tree, 'dsse-act-row').length === 2 && textOf(tree).includes('npm test') && textOf(tree).includes('build'), textOf(tree).slice(0, 200))
+  check('the jobs section watches the roster and observes only the running job', log.filter((row) => row[0] === 'watch').length === 1 && JSON.stringify(log.filter((row) => row[0] === 'observe')) === '[["observe","job-1"]]', JSON.stringify(log))
+  check('a determinate job draws the fill bar', byClass(tree, 'dsse-act-bg-fill').length === 1 && byClass(tree, 'dsse-act-bg-fill')[0]?.props?.style?.width === '75%', JSON.stringify(byClass(tree, 'dsse-act-bg-fill').map((node) => node.props.style)))
+  const metric = textOf(firstByClass(tree, 'dsse-act-row'))
+  check('the running metric pairs a rate with an ETA and never repeats the percentage', /\/s · ~\d/.test(metric) && metric.includes('%') === false, metric.slice(0, 200))
+
+  const kill = firstByClass(tree, 'dsse-act-kill')
+  kill?.props?.onClick?.({ stopPropagation: () => {} })
+  await settle()
+  tree = await instance.renderer.deepRender(Jobs, { sessionId: 'session-a' })
+  const armed = firstByClass(tree, 'dsse-act-kill')
+  check('the first stop press only arms and asks the host nothing', armed?.props?.['data-armed'] === 'true' && log.filter((row) => row[0] === 'kill').length === 0, JSON.stringify({ armed: armed?.props?.['data-armed'], log }))
+  armed?.props?.onClick?.({ stopPropagation: () => {} })
+  await settle()
+  tree = await instance.renderer.deepRender(Jobs, { sessionId: 'session-a' })
+  check('the second stop press asks the host jobs service to kill the row once', JSON.stringify(log.filter((row) => row[0] === 'kill')) === '[["kill","job-1"]]', JSON.stringify(log))
+
+  // Settle the same job in place. The section stays mounted; only the live key
+  // changes, so the observation stream must be released by the effect cleanup
+  // the moment the row stops moving — not later at unmount.
+  state.rows['session-a'][0] = { ...state.rows['session-a'][0], status: 'completed', finishedAt: Date.now() }
+  repaint?.()
+  await settle()
+  tree = await instance.renderer.deepRender(Jobs, { sessionId: 'session-a' })
+  check('settling a job releases its observation stream while the section stays mounted', log.filter((row) => row[0] === 'release' && row[1] === 'job-1').length === 1 && log.filter((row) => row[0] === 'observe').length === 1 && log.some((row) => row[0] === 'watch'), JSON.stringify(log))
+
+  // The harness re-runs every cleanup it ever collected, including ones React
+  // already ran when a dependency changed, so a second `release job-1` here is
+  // the double's doing. The behaviour under test is the roster release, and
+  // the settle assertion above is the one that pins the stream release.
+  instance.renderer.unmount()
+  check('unmount releases the roster watch', log.filter((row) => row[0] === 'release' && row[1] === 'watch').length === 1, JSON.stringify(log))
+}
+
+{
+  // Five sections, five title seats, no button in any of them: the host hides
+  // `.section.actions` while the title is hovered, so a control there is
+  // unclickable exactly when the pointer arrives.
+  const instance = boot({
+    routes: panelRoutes(),
+    sessions: sessionsService(sessionSnapshot(Date.now(), [{ id: 'child-1', mode: 'one-shot', name: 'helper', createdAt: Date.now() - 2000 }], {
+      'child-1': { title: 'Helper', projectionValues: { subagentTiming: { lastTurnCompleted: false, active: { since: Date.now() - 2000 } } } },
+    })),
+    jobs: jobsService({ rows: { 'session-a': [{ id: 'job-1', label: 'run', status: 'running', startedAt: Date.now() - 2000 }] }, observed: {} }, []),
+  })
+  instance.module.apply(instance.ctx)
+  const actions = instance.registrations.filter((row) => row.spec.name === 'conversation.session.panel.section.actions')
+  const buttons = []
+  for (const row of actions) {
+    const tree = await instance.renderer.deepRender(row.Component, { sessionId: 'session-a' })
+    buttons.push(...byTag(tree, 'button').map((node) => row.spec.key))
+  }
+  check('five section action seats are registered', actions.length === 5 && JSON.stringify(actions.map((row) => row.spec.key).sort()) === '["background-jobs","subagents","ui-evolve.files","ui-evolve.skills","ui-evolve.workbench"]', JSON.stringify(actions.map((row) => row.spec.key)))
+  check('no section action seat contains a button', buttons.length === 0, JSON.stringify(buttons))
+}
+
+{
+  const instance = boot({
+    routes: panelRoutes(),
+    sessions: sessionsService(sessionSnapshot(Date.now(), [{ id: 'child-1', mode: 'one-shot', name: 'helper', createdAt: Date.now() - 2000 }], {
+      'child-1': { title: 'Helper', projectionValues: { subagentTiming: { lastTurnCompleted: false, active: { since: Date.now() - 2000 } } } },
+    })),
+    jobs: jobsService({ rows: { 'session-a': [{ id: 'job-1', label: 'run', status: 'running', startedAt: Date.now() - 2000 }] }, observed: {} }, []),
+  })
+  instance.module.apply(instance.ctx)
+  const ids = ['ui-evolve.workbench', 'subagents', 'background-jobs', 'ui-evolve.files', 'ui-evolve.skills']
+  const spotlighted = []
+  for (const id of ids) {
+    const tree = await instance.renderer.deepRender(sectionOf(instance, id), { sessionId: 'session-a' })
+    const card = byClass(tree, 'dsse-card').find((node) => String(node.props.className).split(/\s+/).includes('dsse-spot'))
+    if (card !== undefined) spotlighted.push(id)
+  }
+  check('all five sections draw a dsse-card.dsse-spot', spotlighted.length === 5, JSON.stringify({ spotlighted, ids }))
+}
+
+{
+  // The workbench body's bar has three modes. The store's answer picks the
+  // active segment; the CSS check above proves no refresh/propose button came
+  // back into it.
+  const modes = []
+  for (const topCard of ['recap', 'quick', 'git']) {
+    const routes = panelRoutes()
+    const base = routes['/api/ui-evolve/panel'].data
+    routes['/api/ui-evolve/panel'] = { ok: true, data: { ...base, topCard } }
+    routes['/api/ui-evolve/config'] = { ok: true, data: { panelSummary: true, topCard } }
+    const instance = boot({ routes })
+    instance.module.apply(instance.ctx)
+    const tree = await instance.renderer.deepRender(sectionOf(instance, 'ui-evolve.workbench'), { sessionId: 'session-a' })
+    const seg = firstByClass(tree, 'dsse-top-seg')
+    const pressed = byTag(tree, 'button').filter((node) => node.props?.['data-top'] !== undefined && node.props?.['aria-pressed'] === 'true').map((node) => node.props['data-top'])
+    modes.push({ topCard, index: seg?.props?.['data-index'], pressed })
+  }
+  check('the workbench bar selects each of its three modes', JSON.stringify(modes) === JSON.stringify([
+    { topCard: 'recap', index: '0', pressed: ['recap'] },
+    { topCard: 'quick', index: '1', pressed: ['quick'] },
+    { topCard: 'git', index: '2', pressed: ['git'] },
+  ]), JSON.stringify(modes))
+}
+
+{
+  // The pure helpers behind the rows. These boundaries are the difference
+  // between "no ETA" and "0s", between a version string and 3-of-4 progress,
+  // and between a log tail and the whole stream.
+  const M = booted.module
+  check('activityDuration keeps its scale boundaries', M.activityDuration(0) === '0s' && M.activityDuration(999) === '0s' && M.activityDuration(1000) === '1s' && M.activityDuration(61000) === '1m01s' && M.activityDuration(3661000) === '1h01m' && M.activityDuration(Number.NaN) === '0s', JSON.stringify([0, 999, 1000, 61000, 3661000, Number.NaN].map((ms) => M.activityDuration(ms))))
+  check('jobLogTail strips ANSI, splits carriage returns and keeps the newest 60 lines', JSON.stringify(M.jobLogTail('\u001b[31mred\u001b[0m\rnext\n\nlast')) === '["red","next","last"]' && M.jobLogTail(Array.from({ length: 70 }, (_, index) => `line-${index}`).join('\n')).length === 60 && M.jobLogTail(undefined).length === 0, JSON.stringify(M.jobLogTail('\u001b[31mred\u001b[0m\rnext\n\nlast')))
+  const counted = { level: 2, fraction: 0.75, label: 'step', detail: '3/4', etaMs: 1300, tail: '' }
+  const percent = { level: 2, fraction: 0.4, label: 'progress 40%', detail: '40%', etaMs: null, tail: '' }
+  check('progressWords removes the bar percentage from the words', M.progressWords(counted).left === 'step · 3/4' && M.progressWords(percent).left === 'progress' && M.progressWords(counted).right === '~1s' && M.progressWords(percent).mono === true, JSON.stringify([M.progressWords(counted), M.progressWords(percent)]))
+  check('progressRate only derives a rate from a counted fraction over a real second', M.progressRate(counted, 1000, 5000) === '0.8/s' && M.progressRate(counted, 1000, 1900) === '' && M.progressRate(percent, 1000, 5000) === '' && M.progressRate({ ...counted, fraction: null }, 1000, 5000) === '', JSON.stringify([M.progressRate(counted, 1000, 5000), M.progressRate(counted, 1000, 1900), M.progressRate(percent, 1000, 5000)]))
+
+  const instance = boot({
+    routes: panelRoutes(),
+    sessions: sessionsService(sessionSnapshot(Date.now(), [{ id: 'child-1', mode: 'one-shot', name: 'helper', createdAt: 1000 }], {
+      'child-1': { title: 'Helper', projectionValues: { subagentTiming: { lastTurnCompleted: true, lastTurnEndedAt: 4000 } } },
+    })),
+  })
+  instance.module.apply(instance.ctx)
+  const rows = instance.module.subagentRows('session-a')
+  check('subagentRows walks the host projection into one row', rows.length === 1 && rows[0].id === 'child-1' && rows[0].status === 'completed' && rows[0].modeLabel === '一次性' && rows[0].startedAt === 1000, JSON.stringify(rows))
+  check('subagentRows answers empty for an unknown parent or a missing catalog', instance.module.subagentRows('session-unknown').length === 0 && booted.module.subagentRows('session-a').length === 0, JSON.stringify([instance.module.subagentRows('session-unknown'), booted.module.subagentRows('session-a')]))
+}
+
+// ---------------------------------------------------------------------------
+// U1 regression: the popover's lifetime, its live clock and keyboard routing
+// ---------------------------------------------------------------------------
+
+/**
+ * Boot one subagent section with a single child, open its popover by hand and
+ * return the boot plus the Modals seat.
+ *
+ * @param {object} options - `{ now, live, startedAt, durationMs }`.
+ * @returns {Promise<object>} the fixture.
+ */
+async function popoverFixture(options = {}) {
+  const now = options.now ?? Date.now()
+  const startedAt = options.startedAt ?? now - 5000
+  const live = options.live !== false
+  const instance = boot({
+    now,
+    routes: {
+      ...panelRoutes(),
+      '/api/ui-evolve/subagent-preview': { ok: true, data: { available: false, live: false, text: '' } },
+    },
+    sessions: sessionsService(sessionSnapshot(now, [{ id: 'child-1', mode: 'continuable', name: 'helper', label: 'Helper', createdAt: startedAt }], {
+      'child-1': {
+        title: 'Helper',
+        projectionValues: {
+          subagentTiming: live === true
+            ? { lastTurnCompleted: false, active: { since: startedAt } }
+            : { lastTurnCompleted: true, lastTurnEndedAt: now - 1000, settledMs: options.durationMs ?? 0 },
+        },
+      },
+    })),
+    uiSession: { sessionStatus: { getSnapshot: () => ({ get: (id) => (id === 'child-1' && live === true ? { running: true } : undefined) }) } },
+    uiWorkspace: { openSession: () => {} },
+  })
+  instance.module.apply(instance.ctx)
+  const Section = sectionOf(instance, 'subagents')
+  let tree = await instance.renderer.deepRender(Section, { sessionId: 'session-a' })
+  const row = firstByClass(tree, 'dsse-act-row')
+  row?.props?.onPointerEnter?.({ pointerType: 'mouse' })
+  instance.timers.find((timer) => timer.ms === 150 && timer.cleared === false)?.fn()
+  await settle()
+  const Modals = sectionOf(instance, '@revxz/dsh-ui-evolve:modals')
+  const popover = await instance.renderer.deepRender(Modals, {})
+  return { instance, Section, Modals, row, popover }
+}
+
+{
+  // U1 P1 — a section that leaves, or changes session, closes the popover it
+  // owns. A different kind leaving the same session must not.
+  const { instance, Section, Modals } = await popoverFixture()
+  let popover = await instance.renderer.deepRender(Modals, {})
+  check('the U1 fixture opens one popover', byClass(popover, 'dsse-act-popover').length === 1, 'popover missing')
+
+  const Jobs = sectionOf(instance, 'background-jobs')
+  await instance.renderer.deepRender(Jobs, { sessionId: 'session-a' })
+  await instance.renderer.deepRender(Jobs, { sessionId: 'session-b' })
+  popover = await instance.renderer.deepRender(Modals, {})
+  check('a different kind leaving the same session does not close the popover', byClass(popover, 'dsse-act-popover').length === 1, 'the job section closed a subagent preview')
+
+  await instance.renderer.deepRender(Section, { sessionId: 'session-b' })
+  popover = await instance.renderer.deepRender(Modals, {})
+  check('the owning section changing session closes the popover immediately', popover === null || byClass(popover, 'dsse-act-popover').length === 0, 'popover survived the session switch')
+}
+
+{
+  // U1 P1 — unmounting the owning section closes it too.
+  const { instance, Modals } = await popoverFixture()
+  instance.renderer.unmount()
+  const popover = await instance.renderer.deepRender(Modals, {})
+  check('unmounting the owning section closes the popover', popover === null || byClass(popover, 'dsse-act-popover').length === 0, 'popover survived unmount')
+}
+
+{
+  // U1 P2-1 — a live popover counts from `startedAt`, and the 1s tick moves the
+  // displayed duration. Fixed clock, no sleep: advancing the clock and firing
+  // the interval is the whole passage of time.
+  const now = 1_000_000
+  const { instance, Modals } = await popoverFixture({ now, startedAt: now - 5000 })
+  let popover = await instance.renderer.deepRender(Modals, {})
+  let foot = textOf(firstByClass(popover, 'dsse-act-pop-foot'))
+  check('a live popover starts its duration from the row startedAt', foot.includes('5s'), foot)
+  instance.clock.at = now + 3000
+  for (const timer of instance.timers.filter((row) => row.ms === 1000 && row.cleared === false)) timer.fn()
+  await settle()
+  popover = await instance.renderer.deepRender(Modals, {})
+  foot = textOf(firstByClass(popover, 'dsse-act-pop-foot'))
+  check('the live popover 1s tick advances the duration without a new snapshot', foot.includes('8s') && foot.includes('5s') === false, foot)
+}
+
+{
+  // U1 P2-1 — a settled popover draws the finished span and arms no 1s timer.
+  const now = 1_000_000
+  const { instance, Modals } = await popoverFixture({ now, startedAt: now - 5000, live: false })
+  const popover = await instance.renderer.deepRender(Modals, {})
+  const foot = textOf(firstByClass(popover, 'dsse-act-pop-foot'))
+  check('a settled popover draws the finished span and arms no live clock', foot.includes('4s') && instance.timers.filter((row) => row.ms === 1000).length === 0, JSON.stringify({ foot, timers: instance.timers.map((row) => [row.ms, row.cleared]) }))
+}
+
+{
+  // U1 P2-2 — a key event that bubbled from a nested button belongs to that
+  // button. The row may not swallow it or open itself.
+  const now = Date.now()
+  const opened = []
+  const instance = boot({
+    routes: panelRoutes(),
+    sessions: sessionsService(sessionSnapshot(now, [{ id: 'child-1', mode: 'continuable', name: 'helper', createdAt: now - 2000 }], {
+      'child-1': { title: 'Helper', projectionValues: { subagentTiming: { lastTurnCompleted: false, active: { since: now - 2000 } } } },
+    })),
+    uiSession: { sessionStatus: { getSnapshot: () => ({ get: () => ({ running: true }) }) } },
+    uiWorkspace: { openSession: (address) => opened.push(address) },
+  })
+  instance.module.apply(instance.ctx)
+  const tree = await instance.renderer.deepRender(sectionOf(instance, 'subagents'), { sessionId: 'session-a' })
+  const row = firstByClass(tree, 'dsse-act-row')
+  const nested = { tagName: 'BUTTON' }
+  let prevented = 0
+  row?.props?.onKeyDown?.({ key: 'Enter', target: nested, currentTarget: row, preventDefault: () => { prevented += 1 } })
+  row?.props?.onKeyDown?.({ key: ' ', target: nested, currentTarget: row, preventDefault: () => { prevented += 1 } })
+  check('a nested button keeps Enter and Space for itself', prevented === 0 && opened.length === 0, JSON.stringify({ prevented, opened }))
+  row?.props?.onKeyDown?.({ key: 'Enter', target: row, currentTarget: row, preventDefault: () => { prevented += 1 } })
+  row?.props?.onKeyDown?.({ key: 'Spacebar', target: row, currentTarget: row, preventDefault: () => { prevented += 1 } })
+  check('the row itself consumes Enter and Space and opens once each', prevented === 2 && opened.length === 2 && opened.every((address) => address.childSessionId === 'child-1'), JSON.stringify({ prevented, opened }))
 }
 
 console.log(`

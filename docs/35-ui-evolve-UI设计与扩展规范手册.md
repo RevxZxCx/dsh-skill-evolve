@@ -1,6 +1,6 @@
 # 35 · `ui-evolve` UI 更新、动效设计与新卡片扩展规范手册
 
-> **状态**：**最新**（活手册，随 `packages/ui-evolve` UI 演进就地维护；§0 为 `docs/47` 落地后的 DSH `0.3.0+` 原生槽位架构，§4.1/§4.2/§4.6/§4.9 描述的旧独立监视列已随瘦身移除，仅作历史参考）  
+> **状态**：**最新**（活手册，随 `packages/ui-evolve` UI 演进就地维护；§0 为 `docs/47` 落地后的 DSH `0.3.0+` 原生槽位架构，§4.6 描述第三轮复原的自有「子智能体 / 后台任务」分栏，§4.1/§4.2/§4.9 描述的旧独立监视列已随瘦身移除，仅作历史参考）  
 > **前置必读**：[`27-开发与集成手册.md`](./27-开发与集成手册.md)（十步开发流程与注册点）、[`28-性能审查手册.md`](./28-性能审查手册.md)（7 条性能预算）  
 > **配套参考**：[`34-ui-evolve-紧凑交互与动效重构方案.md`](./34-ui-evolve-紧凑交互与动效重构方案.md)、[`packages/ui-evolve/README.md`](../packages/ui-evolve/README.md)、[`prototypes/34-ui-evolve-compact-ux.html`](./prototypes/34-ui-evolve-compact-ux.html)
 
@@ -23,20 +23,20 @@
 | --- | --- | --- |
 | `conversation.session.panel.environment.row` | `id: project` / `forge.checkout` / `forge.local` / `claude-style-computer` / `claude-style-preset`，`priority: -10` | 组件返回 `null`，遮蔽与 Git 顶栏重复的五行（含 `dsh-claude-style` 注册的两行）；官方 CSS 自动隐藏空「环境」分栏。**不遮蔽** `exec-host.execution` / `forge.connection` |
 | `conversation.session.header.utilities` | `@revxz/dsh-ui-evolve:queue`，`order: -5` | 紧挨官方灵动岛开关右侧的「建议 N」胶囊（`dsse-btn-sheen` 扫光 + `dsse-ping` 波纹 + `:active scale(0.95)`）；旧 `@revxz/dsh-ui-evolve:toggle` 已删除 |
-| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench`（**-10**）/ `ui-evolve.files`（**320**）/ `ui-evolve.skills`（**340**） | 进化工作台（Body 首行自带操控栏 `.dsse-wb-bar`：`总结 | 快捷 | Git` 弹簧滑块 + 沉淀为技能 / Git 刷新 / 设置；错误横幅「重试」）、产出文件（7 桶 `FileIcon` + 全套行微动效 + 列表底部折叠条 `.dsse-fold-bar`；0 交付时返回 `null` 由官方隐藏）、技能与 MCP（胶囊流 + Body 底栏 `.dsse-sec-foot`：折叠条 + 「归档箱」；0 活跃技能时渲染 28px 归档直达行，打开前 0 次 `GET /skills`）。**`.section.actions` 只放只读徽标（速率胶囊 / `.dsse-sec-badge` 计数药丸），0 个 `<button>`** |
-| `conversation.session.panel.activity.item.details` | `key: subagents`；`key: background-jobs`（`priority: -10`） | 只在官方行 HoverCard 挂载期间增强：子智能体走 `GET /subagent-preview`（`live` 时 600ms 轻轮询，unmount 立即 abort）；后台任务走 `ctx.jobs.observe` + 浏览器侧 L1/L2/L3 进度解析。静置 0 请求 |
+| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench`（**-10**）/ `subagents`（**200**）/ `background-jobs`（**300**）/ `ui-evolve.files`（**320**）/ `ui-evolve.skills`（**340**） | 五个自有分栏，正文一律包在 `.dsse-card.dsse-spot` 里（工作台用 `.dsse-card.dsse-spot.dsse-wb-surface`，**零双框套娃**）。进化工作台（Body 首行 `.dsse-wb-bar`：`总结 | 快捷 | Git` 弹簧滑块 + 极简工具条——`git`/`recap` 只有「展开 chevron（原地 `@property` 流光环）」+「设置 gear」，`quick` 多一支「编辑 pencil」；**顶栏不再有刷新按钮，也不再有提炼/沉淀按钮**；错误横幅保留「重试」）、子智能体 / 后台任务（见 §4.6）、产出文件（7 桶 `FileIcon` + 全套行微动效 + 列表底部折叠条 `.dsse-fold-bar`；0 交付时返回 `null` 由官方隐藏）、技能与 MCP（胶囊流 + Body 底栏 `.dsse-sec-foot`：折叠条 + 「归档箱」；0 活跃技能时渲染 28px 归档直达行，打开前 0 次 `GET /skills`）。**`.section.actions` 只放只读徽标（速率胶囊 / `.dsse-sec-badge` 计数药丸），0 个 `<button>`** |
+| ~~`conversation.session.panel.activity.item.details`~~ | **零注册**（`SLOT_MANIFEST.activityDetails === []`） | 两条 hover 增强已删除：子智能体与后台任务改由上面的自有分栏完全接管，官方同名活动列表被宿主 `projectSections` 的 `seen` 集合去重后不再重复绘制 |
 | `conversation.chat.turnTail` / `conversation.input.overlay` | `suggestions`（30）/ `ghost`（10） | 保持不变 |
-| `shell.overlay` | `@revxz/dsh-ui-evolve:modals`（60） | 只渲染**已打开**的弹窗/浮层（候选审核、设置、快捷编辑、归档、技能浮层）；无弹窗时返回 `null`，常驻零 DOM |
+| `shell.overlay` | `@revxz/dsh-ui-evolve:modals`（60） | 只渲染**已打开**的东西：一行的左侧预览浮层 `.dsse-act-popover` 与弹窗（候选审核、设置、快捷编辑、归档、技能浮层）可以同时存在、互不遮蔽（外层 `.dsse-review-root` 是 `display: contents`，不生成盒子，因此不会成为 fixed 层的包含块）；两者皆无时返回 `null`，常驻零 DOM |
 
-**单会话共享 Store**：三个分栏、顶栏胶囊与模态层位于不同槽位子树，因此按 `sessionId` 引用计数的轻量 store 持有唯一一条 `/api/ui-evolve/events` SSE 与唯一一次 `/panel` 拉取，并保留 60s 兜底刷新、15s `AbortController` 超时、deferred in-flight 重试（保留现有好载荷）与 `visibilitychange` 后台暂停。模态路由状态（`null | 'queue' | 'settings' | 'quick-edit' | 'archive' | { kind: 'skill', skill, anchorRect }`）同样是模块级单值，由 `shell.overlay` 按需渲染。
+**单会话共享 Store**：五个分栏、顶栏胶囊与模态层位于不同槽位子树，因此按 `sessionId` 引用计数的轻量 store 持有唯一一条 `/api/ui-evolve/events` SSE 与唯一一次 `/panel` 拉取，并保留 60s 兜底刷新、15s `AbortController` 超时、deferred in-flight 重试（保留现有好载荷）与 `visibilitychange` 后台暂停。模态路由状态（`null | 'queue' | 'settings' | 'quick-edit' | 'archive' | { kind: 'skill', skill, anchorRect }`）与活动浮层目标（`activityStore.value`）同样是模块级单值，由 `shell.overlay` 按需渲染。**两个活动分栏不读这个 store**：它们只消费宿主自己推送的状态（`sessions.list`、`uiSession.sessionStatus`、`jobs.state`），因此不产生任何自己的请求。
 
-**瘦身后的组件结构**：`EmptyRow` / `QueueCapsule` / `WorkbenchSection` + `WorkbenchActions` / `FilesSection` + `FilesActions` / `SkillsSection` + `SkillsActions` / `SubagentDetails` / `JobDetails` / `ModalsLayer`（含 `SettingsDialog`）。已删除：`Overlay`、`.dsse-monitor` / `.dsse-rail` / `.dsse-cards-region` / `.dsse-toggle`、`ActivityCard` / `ActivityPopover` 与 `/activity`、`/activity-stream` 轮询、`killJob` 注入、`panelLayout` 权重表、`monitorWidth` / `showActivityCard` 设置项。
+**组件结构**：`EmptyRow` / `QueueCapsule` / `WorkbenchSection` + `WorkbenchActions` / `SubagentsSection` + `SubagentsActions` / `BackgroundJobsSection` + `JobsActions` / `FilesSection` + `FilesActions` / `SkillsSection` + `SkillsActions` / `ActivityList` / `ActivityPopover` / `ModalsLayer`（含 `SettingsDialog`）。仍已删除：`Overlay`、`.dsse-monitor` / `.dsse-rail` / `.dsse-cards-region` / `.dsse-toggle`、`ActivityCard` 外壳与 `/activity`、`/activity-stream` 轮询、`killJob` 注入、`panelLayout` 权重表、`monitorWidth` / `showActivityCard` 设置项、顶栏的刷新与提炼按钮（`.dsse-git-refresh` / `.dsse-top-propose` 及其状态、CSS 与 `dsse-spin-once` 关键帧一并清零）。
 
-**首屏层级与一次性默认排序**：`ui-evolve.workbench` 注册 `order: -10` 绝对首位，我方 `files`（320）/ `skills`（340）排在官方 `subagents`（200）、`shared-tasks`（250）、`background-jobs`（300）之后；`apply()` 调用 `seedDefaultSectionOrder()`，仅在独立迁移键 `dsse.panelOrder.seeded.v1` 未置位且 `localStorage['dsh.sessionPanel.sectionOrder']` 缺失 / `'[]'` / 非法 JSON / 不含 `ui-evolve.workbench` 时写入 `RECOMMENDED_SECTION_ORDER`，**置位后永不覆盖用户手动拖拽**。第三方臃肿上下文分栏（`dsh-context`、`claude-style-*`）只加 `max-height: 180px` + 内滚守卫，绝不隐藏其功能。
+**首屏层级与一次性默认排序**：`ui-evolve.workbench` 注册 `order: -10` 绝对首位；我方 `subagents`（200）与 `background-jobs`（300）**故意占用官方活动源同名的 id**，宿主 `projectSections` 的 `seen` 集合因此跳过官方同名列表，每一项只画一次；随后是 `files`（320）/ `skills`（340），官方 `shared-tasks`（250）与第三方分栏按宿主自己的 order 落位。`apply()` 调用 `seedDefaultSectionOrder()`，仅在独立迁移键 `dsse.panelOrder.seeded.v1` 未置位且 `localStorage['dsh.sessionPanel.sectionOrder']` 缺失 / `'[]'` / 非法 JSON / 不含 `ui-evolve.workbench` 时写入 `RECOMMENDED_SECTION_ORDER`，**置位后永不覆盖用户手动拖拽**。第三方臃肿上下文分栏（`dsh-context`、`claude-style-*`）只加 `max-height: 180px` + 内滚守卫，绝不隐藏其功能。
 
 **铁律：`.section.actions` 严禁渲染 `<button>`**。官方 `SessionPanel.module.css` 在标题行 hover 且有拖拽手柄时对 `.actions` 置 `visibility: hidden` 并让 24×24px `.grip` 叠在右侧（实测：hover 时 `.actions` 计算样式确为 `hidden`）。所有可点交互一律放进 Body 自己的操控栏（`.dsse-wb-bar` / `.dsse-sec-foot` / `.dsse-fold-bar`），实测悬停标题行时这些按钮 `visibility === 'visible'` 且 `elementFromPoint` 100% 命中自身。
 
-**可测纯函数/常量导出**：`SLOT_MANIFEST`、`RECOMMENDED_SECTION_ORDER`、`seedDefaultSectionOrder`、`parseJobProgress`、`jobCommandPreview`、`fileBucket`、`FILE_MARKS`。
+**可测纯函数/常量导出**：`SLOT_MANIFEST`、`RECOMMENDED_SECTION_ORDER`、`seedDefaultSectionOrder`、`parseJobProgress`、`jobCommandPreview`、`progressWords`、`progressRate`、`subagentRows`、`subagentElapsed`、`activityDuration`、`jobLogTail`、`fileBucket`、`FILE_MARKS`。
 
 ---
 
@@ -122,7 +122,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 ### 2.4 双重无障碍降级纪律
 
 所有新特效必须同时满足 CSS 与 JS 两层降级（见 `client.js` `@media (prefers-reduced-motion: reduce)`）：
-- CSS 层覆盖 `.dsse-monitor`、`.dsse-layer`、`.dsse-suggest` 下全部元素及其 `::before`/`::after`（动画/过渡压缩至 `0.001ms`），隐藏装饰性伪元素动画（`.dsse-spot::before`、`.dsse-pill::after`、`.dsse-queue[data-pending="true"]::after`、`.dsse-spark`、`.dsse-ripple`）。
+- CSS 层覆盖 `.dsse-sec`、`.dsse-layer`、`.dsse-suggest`、`.dsse-ghost` 下全部元素及其 `::before`/`::after`（动画/过渡压缩至 `0.001ms`），隐藏装饰性伪元素动画（`.dsse-spot::before`、`.dsse-pill::after`、`.dsse-queue[data-pending="true"]::after`、`.dsse-spark`、`.dsse-ripple`）；第三轮新增的 `dsse-act-orbit` / `dsse-act-ring` / `dsse-act-bg-shimmer` / `dsse-card-enter` 在 `@media (prefers-reduced-motion: reduce)` 与 `html[data-dsse-reduced-motion="true"]` **双层**下停用（见 §4.6）。
 - **关键区别**：承载状态信息的指示器不能整个抹掉，例如 `.dsse-qa-expand[data-sweep="true"]::before` 在 `prefers-reduced-motion: reduce` **与** `html[data-dsse-reduced-motion="true"]` 双层降级下都只写 `animation: none`、**保留一圈静态彩色环**（不再额外重画 `background`），让关掉动效的用户仍能看清「这里还有折叠内容」。
 
 ---
@@ -215,56 +215,72 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 **动效与偏好**
 
-- 新增动效一律 `140–220 ms`，最长不超过 `240 ms`；`prefers-reduced-motion` 与面板内 `reducedMotion` 取并集：根属性 `html[data-dsse-reduced-motion="true"]` 与四个根节点（`.dsse-monitor`、`.dsse-layer`、`.dsse-suggest`、`.dsse-ghost`）的 `data-reduced-motion` 同时可读。
-- `panel-prefs.json` 只保存无宿主设置行的纯 UI 偏好：`topCard`、`showSpeedBadge`、`suggestSurface`、`reducedMotion`；其余键仍走进程内 override。`showActivityCard` 已随 `docs/47` 删除（活动行与后台任务由官方零轮询推送流负责）。
+- 新增动效一律 `140–220 ms`，最长不超过 `240 ms`；`prefers-reduced-motion` 与面板内 `reducedMotion` 取并集：根属性 `html[data-dsse-reduced-motion="true"]` 与各根节点（`.dsse-sec`、`.dsse-layer`、`.dsse-suggest`、`.dsse-ghost`）的 `data-reduced-motion` 同时可读。
+- `panel-prefs.json` 只保存无宿主设置行的纯 UI 偏好：`topCard`、`showSpeedBadge`、`suggestSurface`、`reducedMotion`；其余键仍走进程内 override。`showActivityCard` 已随 `docs/47` 删除（子智能体与后台任务由宿主自己的推送状态驱动，见 §4.6）。
 
-### 4.6 「代理与任务」活动卡（docs/38 落地；已随 `docs/47` 移除，改由官方活动行 + `activity.item.details` 增强）
+### 4.6 「子智能体 / 后台任务」自有分栏（docs/38 视觉；`docs/47` 第三轮复原，数据全部来自宿主推送）
 
-**位置与去框**
+**注册与去重**
 
-- 卡片插在 `.dsse-rail` 吸顶顶部卡之后、`技能与 MCP` 之前；空列表或 `showActivityCard: false` 时整卡返回 `null`（0 占位）。
-- 去框：18×18 无边框图标位 + `6px` 语义状态点 + `1px` 发丝分隔线；停止态压成单行 `min-height: 26px`。不做状态文字胶囊、不做工程术语。
-- 图标位动效：子代理活跃为轨道弧旋转（1.4s linear），后台任务活跃为脉冲呼吸环（1.8s）；停止态立刻停动画。
+- 两个一等公民分栏：`subagents`（`order: 200`，标题「子智能体」）与 `background-jobs`（`order: 300`，标题「后台任务」）。它们**故意占用官方活动源同名的 id**，宿主 `projectSections` 的 `seen` 集合因此跳过官方同名列表，每一项只画一次。
+- `.section.actions` 只放只读 `.dsse-sec-badge`：有运行中项时显示 `运行数/总数`，否则显示总数；**零 `<button>`**。
+- 0 行时两个 section 都返回 `null`，由官方 `SessionPanel` 自动隐藏整个分栏（不留空壳）。
+- `SLOT_MANIFEST.activityDetails === []`：两条 `activity.item.details` 注册已删除，官方行的 HoverCard 上不再叠加任何东西。
 
-**配色与 Token**
+**原生数据源（零轮询）**
 
-- 全部颜色走宿主 `--dsw-*` 并带兜底色。警告色 **必须** 用 `--dsw-alias-state-warn-primary`（宿主没有 `--dsw-alias-state-warning-primary`）；品牌 `--dsw-alias-state-business-primary`、成功 `--dsw-alias-state-success-primary`、错误 `--dsw-alias-state-error-primary`。
-- 轨道/进度条只用 `transform` / `width` / `opacity`；HTMLElement 上禁止 `innerHTML`，子代理正文走零 `innerHTML` 的安全 DOM Markdown（JSX 节点），思考片段、日志与工具芯片为 JSX 文本节点。
+- `apply(ctx)` 里全部走**可选子注入**，父子名成对声明，缺任一服务就安静降级为不渲染：
+  - `ctx.inject(['sessions'])` → `sessions.list`（`projectionsBySession` / `byId`）；
+  - `ctx.inject(['uiSession', 'uiSession.sessionStatus'])` → `uiSession.sessionStatus`（运行态表；只声明 `uiSession` 而不声明子服务会被 Cordis 拒绝）；
+  - `ctx.inject(['jobs', 'uiSession'])` → `jobs`（`state` / `watchRows` / `observe` / `kill`）与 `uiSession`（`whenAccess`）；
+  - `ctx.inject(['uiWorkspace'])` → `openSession`；`ctx.inject(['sidebarRight'])` → `openResource`。
+  - 每个注入都带 `child.effect` teardown，卸载时把模块级引用清零；订阅统一走 `notifyHost` 触发一次重渲染。
+- **没有任何列表请求**：`/activity` 与 `/activity-stream` 路由已删除，`client.js` 里零 `/activity` 字面量。唯一的请求是 `GET /api/ui-evolve/subagent-preview?agent=…&child=…`，**只在行被悬停或钉住、浮层挂载期间**发出（`live` 时 600ms 轻轮询，关闭或卸载立即 `AbortController.abort()`）；静置 0 请求。
+- 子代理遍历完全对齐宿主 `dsh-client-ui-subagent`：对 `subagentCatalog` 做前序递归、`visited` 去重；`running` 取 `sessionStatus.get(id).running ?? byId[id].running`；只有「本地子代理且最近一轮正常结束（`lastTurnCompleted === true`）」才是 `completed`，其余为 `inactive`；`external` 条目永远是静态 `inactive` 叶子且不再下钻。
+- 后台任务：`jobs.watchRows(sessionId)` 只在本分栏挂载期间订阅；`jobs.observe(sessionId, job.id)` **只对 `running` / `stopping` 的行按 id 集合挂载**，作业结束或分栏卸载立即释放；输出取 `jobs.state.getSnapshot().observed[String(id)].text`，实时喂给 `parseJobProgress(text, job.progress, job.startedAt, now)`。
 
-**交互与浮层**
+**自有卡片表面与行结构**
 
-- Hover 行 `150ms` 开、移出 `180ms` 关；浮层固定定位在列左侧，宽度 `260–360px`，头部 `36px` 纯图标栏（打开会话 / 钉住 / 关闭）。移入浮层取消关闭，移出重新计时。
-- 点击子代理走 `uiWorkspace.openSession(address)`，右侧小图标走 `sidebarRight.openResource(dsh-resource://subagentchat/session/...)`；外部子代理不提供本地跳转。
-- 点击后台任务钉住浮层；底部纯图标 `■` 第一次只进入 `2.5s` 二次确认（原地变红 `■ 确认`），第二次才调用 `jobs.kill(sessionId, jobId)`，无该服务时回退 `POST /activity { op: 'kill' }`。
-- 流式区显示 reasoning（左侧 2px 发丝引用）、正文与闪烁插入符；用户上滚时出现「回到底部」纯图标按钮。
+- 外壳：`.dsse-card.dsse-spot.dsse-act-card`（11px 圆角、`--dsw-alias-bg-layer-1` 底、`1px` 边线、轻阴影、`overflow: hidden`、`dsse-card-enter` 入场、悬停品牌混色描边 + 柔和阴影 + `translateY(-1px)`、`.dsse-spot::before` 240px 聚光灯由 `onPointerMove={trackSpotlight}` 驱动 `--dsse-mx` / `--dsse-my`）；正文 `.dsse-card-body[data-flush="true"]` 零内边距，`.dsse-act-wrap` 承担内边距与 `max-height: 310px` 自滚动。
+- 排序：**运行中按开始时间升序在最前**，已结束按结束时间降序在后，中间一条 `.dsse-act-divider` 发丝线；超过 `ACT_FOLD_COUNT = 4` 条在底部渲染 `.dsse-fold-bar`（折叠态 `.dsse-act-wrap[data-open="false"]` 176px + 底部渐隐）。
+- 行 `.dsse-act-row`：左侧 `2.5px` 弹簧竖条（悬停/钉住 `scaleY(1)`）、`18px` 无边框图标位、`6px` 语义状态点、主标题 + 右侧 `.dsse-act-metric` + 副行。已结束行压成单行 `min-height: 26px`。
+- 图标动效：子代理运行中为**轨道旋转环**（`.dsse-act-ico[data-kind="subagent"][data-live="true"]::after`，`dsse-act-orbit 1.4s linear infinite`），后台任务运行中为**雷达扩散环**（`dsse-act-ring 1.8s ease-out infinite`），停止态立刻停动画并露出 `.dsse-act-dot`。
+- 秒级计时器**只在存在 `running` 行时**开启（`setInterval(1000)`），没有运行项就不留任何时钟。
 
-**省流与降级**
+**交互与左侧浮层**
 
-- `/activity` 在列表非空时用 `after=<revision>` 长轮询；列表为空时停止长轮询，改为 `5s` 普通读。`document.visibilityState === 'hidden'` 时中止在途请求并停止计时器，回到前台立即刷新。
-- `/activity-stream` 仅在 Hover 或钉住时按需拉取（活跃项每 `500ms` 轮询，已停项仅首拉一次）；关闭浮层或 `document.visibilityState === 'hidden'` 时立即 abort 停拉，回到前台恢复。
-- `reducedMotion` 或 `prefers-reduced-motion` 下冻结轨道/脉冲/插入符，但保留静态品牌指示环。
+- 悬停行 `HOVER_OPEN_MS = 150` 开、移出 `HOVER_CLOSE_MS = 180` 关；已钉住别的行时不再换目标。浮层 `.dsse-act-popover` 是 `position: fixed`、`z-index: 80`，贴面板**左侧**（`popoverPosition`：宽 `max(260, min(360, 卡片左缘 - 24))`，左右夹取视口，**不裁切**），入场 `dsse-act-pop-in`。
+- 点击子代理主行 → `uiWorkspace.openSession({ parentSessionId, childSessionId, mode })`；悬停行右侧浮现 `.dsse-act-aside-btn`（同时隐退 metric）→ `sidebarRight.openResource('dsh-resource://subagentchat/session/' + encodeURIComponent(id) + '?parent=…&mode=…', { kind: 'subagentchat', preferNewPane: true })`。地址与 URI 的拼法与宿主自己的 subagent 客户端一致，不另造导航路径；`external` 子代理不提供本地跳转。
+- 点击后台任务行 = 钉住浮层（再次点击取消）。浮层头部是 `36px` 纯图标栏（打开会话 / 右侧打开 / 钉住 / 关闭），`Esc` 与点击外部关闭；浮层不是 `aria-modal`，所以不拦截 `Esc` 冒泡——否则在输入框有焦点时关浮层会连带取消当前回合。
+- 浮层正文：子代理走零 `innerHTML` 的安全 DOM Markdown（`renderMarkdownNodes(body, { compact: true })`）+ 左侧 `2px` 发丝引用的 `.dsse-sub-reasoning` 思考区 + 闪烁光标 `.dsse-act-pop-caret`；后台任务是等宽 `jobCommandPreview` + 进度条 `.dsse-act-pop-bar` + 实时输出尾部滚动区。用户上滚后出现「回到底部」纯图标按钮。
+- 浮层与弹窗可以同时存在、互不遮蔽：`ModalsLayer` 两者皆开时返回 `.dsse-review-root`（`display: contents`，不生成盒子，因此不会成为 fixed 层的包含块）包住 `[popover, body]`；两者皆无时返回 `null`。
 
-**进度语义（docs/39 增量）**
+**整行背景进度条与诚实降级**
 
-- 有确定进度条时，主行右侧与浮层不再重复 `%`：主行右侧显示 `rateText · ~ETA`，副行优先 `label · current/total`（无 `label` 时 `current/total`）→ `label · transferredText`（无 `label` 时 `transferredText`）→ `label` → 最新清洗行；浮层左 `current/total`/字节比/阶段，右 `rate · ~eta`。
-- 停止态只按 FIFO≤10 保留，**没有 10 分钟 TTL**；规则必须镜像宿主 `JobListAction`：普通前台 `bash`/`pwsh` 满 `1.5s` 才临时显示，宿主 `removed` 一到立刻移出、不留历史；只有真后台任务（显式 `run_in_background: true`、超时 `promoted`、`workflow`、`pty-send`）与子代理常驻 FIFO。显式后台从注册第 0ms 起显示并跳过防抖。
-- 冷回填只恢复真后台：`job/settled` 仅在持久化日志存在 `run_in_background: true` 的 `tool/call` 或 `started`/`moved to background job` 的 `tool/result` 标记时回填；普通前台 shell 命令无论跑多久都不回填。子代理由 `subagent/catalog` 回填。
-- 进度表现（docs/41 增量）：确定进度的后台任务用**整行背景填充**表达进度——行根节点 `data-determinate="true"`，背景层 `.dsse-act-bg` / `.dsse-act-bg-fill` 以品牌主色 `color-mix` 11%→19% 由左向右铺满（行底另有 5% 同色轨道），右缘保留 `1.5px` 前沿亮线；Hover / 钉住的左侧浮层保留自己的 `3px` 细进度条 `.dsse-act-pop-bar`。L3 无分母任务、子代理与停止态历史行**不画**背景填充（`data-determinate="false"`、无 `.dsse-act-bg`），避免伪进度。
-- 进度条色态：`stopping`/OSC 4 为 `warning`，`failed`/OSC 2 为 `danger`；行背景填充与浮层细条使用同一 `activityBarTone`，且 reduced-motion 下背景填充宽度不做过渡。
-- 解析按 `channel` 隔离，`gapBefore` 重置对应通道；`\r` 原地刷新只作为瞬态帧，不进入 60 行永久日志；F1–F6 覆盖 `tqdm`/`curl`/`wget`/`ffmpeg`/构建器与裸百分比，F6 对统计词与抖动有门控。
+- 有确定分母（`reading.fraction !== null`）且行仍在运行：行根 `data-determinate="true"`，`.dsse-act-bg` + `.dsse-act-bg-fill` 以品牌主色 `color-mix` 11%→19% 由左向右铺满**整行背景**，右缘 `1.5px` 前沿亮线，运行态叠 `dsse-act-bg-shimmer` 流光；`warning` / `danger` 语义色各有一套填充与亮线。
+- **主行右侧与浮层绝不重复 `%`**：主行右侧是 `rate · ~ETA`，副行是 `label · current/total`（无 label 时 `current/total`）→ `label · transferredText` → `label` → 最新清洗行。`progressRate` 只在**有计数分母**（`current/total`）且运行满 1 秒时给出速率；裸百分比没有单位，不编造「每秒多少」。
+- L3 无分母任务、子代理与停止态历史行**不画**背景填充（`data-determinate="false"`、无 `.dsse-act-bg`），改为实时耗时 + `.dsse-act-pulse` 圆点（正常绿，超过 `STALL_MS = 60000` 变琥珀）。
+- 进度色态：`stopping` / OSC 4 为 `warning`，`failed` / OSC 2 为 `danger`，行背景与浮层细条共用 `jobStatusTone`。
 
-**子代理正文的安全 Markdown 渲染（2026-12-11）**
+**两步停止**
 
-- 浮层里子代理的正文走 `client.js` 既有的零依赖渲染器 `renderMarkdownNodes(body, { compact: true })`（与候选审核弹窗同一份），**全程零 `innerHTML` / `dangerouslySetInnerHTML`**：标题、段落、有序/无序列表、加粗/斜体、行内代码、围栏代码块、引用块、分隔线都是带文本子节点的 React 元素，模型输出里的标记只会画成字、不会执行。
-- `compact: true` 只影响围栏代码块：不画复制按钮，改为 `.dsse-act-pop-code`（`overflow-x: auto; max-width: 100%; min-width: 0`），长行横向滚动而**不撑破 260–360px 浮层**；浮层正文容器 `.dsse-act-pop-prose` 同样 `min-width: 0` + `overflow-wrap: anywhere`。
-- 流式半截输出必须优雅降级：未闭合的代码围栏一直读到当前已到达的末尾、不会抛错也不会吞掉后续内容；未闭合的 `**` / `*` 保持为普通文本；`live === true && phase === 'writing'` 时 `.dsse-act-pop-caret` 仍跟在最后一个块之后闪烁。
-- 颜色一律 `--dsw-*` + 显式兜底色（代码底 `--dsw-alias-bg-layer-2`、描边 `--dsw-alias-border-l1`/`l2`），**禁用 `--dsw-alias-brand-text`**。
+- 只有 `job.status === 'running'` 且 `mayKill === true`（`uiSession.whenAccess(sessionId, 'job/kill', …)` 授权，卸载即撤销）时才有停止按钮；行内按钮只在悬停 / 聚焦 / 已武装时出现，浮层底栏常驻。
+- 第一次点击只武装：`停止` → `确认停止`，窗口 `KILL_ARM_MS = 4000`，超时自动复位；**第二次点击才**调用 `jobs.kill(sessionId, job.id)`。宿主没有 `jobs` 服务时静默解除武装——这条 bundle 不再有任何回退的 kill 路由。
+- 分栏卸载时 `cancelActivityHover()` 与 `clearActivityKill()` 一起跑，武装窗口不会比它的行活得更久。
 
-**已结束项的零耗时隐藏规则（2026-12-11）**
+**耗时与零耗时隐藏**
 
-- 宿主重启后的冷回填会传 `finishedAt: null`（后端不再伪造 `finishedAt === startedAt`），旧载荷也可能没有 `startedAt`。前端统一用 `activityFinishedDuration(item)` 判定：**已结束项**（`live === false`）在 `finishedAt` 非有限数字、或 `startedAt` 非有限数字/≤0、或 `finishedAt - startedAt < 1000`（格式化会落成 `0s`）时返回 `''`，**列表与浮层都不画时间**——`0s` 说的是「没花时间」，真相是「没人计时」。
-- 横扫范围：`activityMetric()`（子代理行与已结束任务行）与浮层底部 `footMeta`。浮层底部在耗时为空时只显示 `detail`；两者皆空时整个 `<span>` 不渲染，**严禁出现孤立的 ` · ` 分隔符**。
-- 运行中项（`live === true`）与真实耗时 ≥ 1s 的已结束项照常显示用时。
+- `activityDuration(ms)` 按量级降低精度：`s` → `m00s` → `h00m` → `d00h` → `mo00d` → `y00mo`，与宿主 subagent 目录 `formatDuration` 同向，避免「跑了几天」的分钟数撑破列宽。
+- 子代理行用宿主的**累计活跃轮次时长**（`subagentTiming.settledMs + active`），不是从创建起的墙钟；`subagentElapsed(row, now, live)` 在已结束且不足 1 秒时返回 `''`——`0s` 说的是「没花时间」，真相是「没人计时」。浮层底部同理：耗时为空只显示 `detail`，两者皆空整段不渲染，**严禁出现孤立的 ` · `**。
+
+**无障碍降级（双层）**
+
+- `@media (prefers-reduced-motion: reduce)` 与 `html[data-dsse-reduced-motion="true"]` 两层都停用 `dsse-act-orbit` / `dsse-act-ring` / `dsse-act-bg-shimmer` / `dsse-act-pop-in` / `dsse-card-enter` / `.dsse-act-pop-caret`，并隐藏 `.dsse-spot::before`、取消 `.dsse-act-bg-fill` 的宽度过渡。
+- 承载状态的指示器不整个抹掉：降级后运行中的图标位保留一圈静态品牌环（`border-color` + `opacity`），读者仍能看出「这条在跑」。
+
+**红线**
+
+- 这两个分栏只读宿主推送状态：不新增 `/panel` 字段、不开第二条 SSE、不扫描会话目录、不写磁盘；祖先链禁止 `container-type` / `transform` / `filter` / `will-change`（浮层无 portal）；颜色全部 `--dsw-*` + 显式兜底色，**禁用 `--dsw-alias-brand-text`**；零 `innerHTML` / `dangerouslySetInnerHTML`。
 
 ### 4.7 Git 卡写操作浮层（docs/43 落地）
 
@@ -281,8 +297,8 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 **术语去重与主动沉淀**
 
 - 顶栏候选入口的 `title` 是「技能候选」，`aria-label` 是「建议 技能候选」——**必须包含可见文字**（WCAG label-in-name），所以名字以「建议」开头而不是替换它。灰带折叠行改为「N 条快捷方式建议，点击展开」，两处不再同名。
-- 「沉淀为技能」是**仅图标**按钮 `.dsse-top-propose`（26×26，`title="将当前对话沉淀为技能"` + `aria-label`）：220px 档顶卡净宽只有 178px，**不得**为它加文字。调用 `POST /api/ui-evolve/propose { agent }`——路由只往下一步塞 hint，**前端绝不自己造候选**。
-- 反馈是内联 `.dsse-propose-note`（绝对定位、`pointer-events:none`、2.4s 自动消失），按 `status` 映射：`published`→「已请模型提炼技能」、`duplicate` / `exhausted` / `held` / `off` 各自一句中文；**不弹窗、不阻塞**。灰带编辑态的 `.dsse-qa-agent-propose` 传 `{ agent, skill: <shortcut id 或 label> }`，把快捷方式升级成技能。
+- **工作台顶栏的「沉淀为技能」按钮已随 `docs/47` 第三轮删除**（`.dsse-top-propose` 按钮、`proposeNow` / `proposeNote` 状态、`.dsse-propose-note-inline` / `.dsse-propose-wrap` 样式与 `useProposeNote` / `proposeNoteStore` 全部清零）：读卡片的人不会伸手去要一个 hint，占宽的按钮只会挤掉真正要看的数。路由 `POST /api/ui-evolve/propose { agent }` 仍是服务契约的一部分。**唯一剩下的调用点是快捷卡编辑态的 `.dsse-qa-agent-propose`**（`{ agent, skill: <shortcut id 或 label> }`），把一条快捷方式升级成技能——那是「我正在整理我的快捷方式」的语境，不是「我在读总结」。
+- 升级的反馈是内联提示（**不弹窗、不阻塞**），按 `status` 映射：`published`→「已请模型提炼技能」、`duplicate` / `exhausted` / `held` / `off` 各自一句中文。顶栏那条 2.4s 自动消失的 `.dsse-propose-note` 已随按钮一起删除；**不得**为了「留个反馈」把按钮或提示条加回工作台工具条。
 
 **无黑洞的 Diff 审批状态机**
 
@@ -310,9 +326,9 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 ### 4.9 顶栏收敛与卡片动态自适应高度（docs/46 落地；`CORE_CARDS` / `panelLayout` 已随 `docs/47` 移除）
 
 - **两个遗留 Bug**：
-  - 「沉淀为技能」提示被切换栏遮挡 = 层叠上下文陷阱（`.dsse-spot > *` 把两行都赋成 `z-index: 2`，同值时 DOM 靠后者胜出）+ 窄列左缘被 `overflow-x: hidden` 裁掉；修法是 `.dsse-col-top .dsse-top-row { z-index: 3 }` 与 `.dsse-propose-wrap { position: static }`（提示改锚整行）。同一行修复同时解除候选审核弹窗（`.dsse-review-root` 是 `display: contents`，其 `.dsse-layer` 落在 top-row 的上下文里）被压制的隐患。
+  - 「沉淀为技能」提示被切换栏遮挡 = 层叠上下文陷阱（`.dsse-spot > *` 把两行都赋成 `z-index: 2`，同值时 DOM 靠后者胜出）+ 窄列左缘被 `overflow-x: hidden` 裁掉；修法是 `.dsse-col-top .dsse-top-row { z-index: 3 }` 与 `.dsse-propose-wrap { position: static }`（提示改锚整行）。同一行修复同时解除候选审核弹窗（`.dsse-review-root` 是 `display: contents`，其 `.dsse-layer` 落在 top-row 的上下文里）被压制的隐患。**第三轮已删掉按钮与提示，这条坑留在手册里只是为了让下一个加顶栏提示的人知道层叠规则**；`.dsse-review-root` 的 `display: contents` 仍是浮层与弹窗共存时的写法（见 §0 与 §4.6）。
   - 220px 顶栏溢出 = 五子元素实测 258.3px > 净宽 178px；**删刷新 + 窄列隐藏「沉淀为技能」与「设置」后实测 160.3px、溢出 0px**（三位数角标最坏 170.3px 仍不溢出）。300px 档删刷新后余量 31.7px。
-- **删除顶栏刷新按钮**（D-254 清理纪律）：`client.js` 中的按钮、`refreshSpin` / `refreshTimer` 状态与清理、`.dsse-refresh` 旋转 CSS 全部清零；`dsse-spin-once` 关键帧与 Git 卡自带 `.dsse-git-refresh` 保留。面板自愈路径不变（其余调用点全是 `load(true, true)`）；候选审核两处「刷新后重试」文案改为「重新打开候选列表后重试」；**错误横幅右侧新增「重试」**（`.dsse-error-retry` → `load(false, true)`，正常态不渲染）。
+- **删除全部刷新按钮**（D-254 清理纪律，`docs/47` 第三轮收尾）：顶栏的按钮、`refreshSpin` / `refreshTimer` 状态与清理、`.dsse-refresh` 旋转 CSS 已清零；**Git 卡自带的 `.dsse-git-refresh`、`gitSpin` / `gitSpinTimer` 与 `dsse-spin-once` 关键帧也在第三轮一并删除**（`client.js` 里零 `.dsse-git-refresh` / `dsse-spin-once` 字面量）。面板自愈路径不变（其余调用点全是 `load(true, true)`）；候选审核两处「刷新后重试」文案改为「重新打开候选列表后重试」；**错误横幅右侧保留「重试」**（`.dsse-error-retry` → `load(false, true)`，正常态不渲染）——出错时给一个强制重读是唯一说得通的刷新入口。
 - **统一动态高度（方案 C，零 `ResizeObserver`）**：`.dsse-cards-region` 包裹三张核心卡，权重来自 `CORE_CARDS` 描述符（纯数据，`module.exports.panelLayout` 导出，可单测）：
 
 | 顺序与卡片 | `hideWhenEmpty` | `live` | `settled` / `normal` | `empty` |
