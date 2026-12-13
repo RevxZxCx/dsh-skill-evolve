@@ -14,7 +14,6 @@
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
-| [`2026-12-13-native-panel-ux-craftsmanship.md`](../tasks/2026-12-13-native-panel-ux-craftsmanship.md) | in_progress | stage-3-live-ux-and-screenshot-audit | pm (antigravity) | docs/47 第二轮 · 原生会话监控栏业界高标准视觉美学、交互可达性与首屏层级精修 |
 
 ## 3. 待闭环真机验收 / 阻塞项
 
@@ -28,8 +27,11 @@
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
 | 2026-12-13 | status | S-20261213-native-session-panel-upgrade / done | ui-evolve 原生会话监控栏升级与瘦身结项（docs/47）：净删 22k 行、门禁 4985/0、变异 0 survived、DSH 0.3.0-rc.1 桌面真机验收闭环 | [`2026-12-13-status-native-session-panel-upgrade.md`](./entries/2026-12-13-status-native-session-panel-upgrade.md) |
+| 2026-12-13 | status | S-20261213-native-panel-ux-craftsmanship / done | 原生会话监控栏业界高标准视觉与交互精修结项（docs/47 第二轮）：5017/0、变异 237/0、6/6 真机 DPI=2 截图通过 PM 终审 | [`2026-12-13-status-native-panel-ux-craftsmanship.md`](./entries/2026-12-13-status-native-panel-ux-craftsmanship.md) |
 | 2026-12-13 | review | R-20261213-native-session-panel-upgrade / closed | docs/47 原生会话监控栏升级与瘦身独立一次性 Codex 审查（U1–U3 + D1–D4 共 7 个实例）：0 P0/P1/P2 收敛 | [`2026-12-13-review-native-session-panel-upgrade.md`](./entries/2026-12-13-review-native-session-panel-upgrade.md) |
+| 2026-12-13 | review | R-20261213-native-panel-ux-craftsmanship / closed | docs/47 第二轮视觉精修独立 Codex 审查（U1/U2/D1/D2 共 4 个一次性实例）+ PM 两轮 6 图目视审图：0 P0/P1/P2 收敛 | [`2026-12-13-review-native-panel-ux-craftsmanship.md`](./entries/2026-12-13-review-native-panel-ux-craftsmanship.md) |
 | 2026-12-13 | decision | D-20261213-native-session-panel-upgrade / active | ui-evolve 路线 A 升级至 DSH 0.3.0+ 官方 SessionPanel 原生槽位与彻底瘦身（含环境栏去重、connection.admit 兼容与裸 UUID 预览） | [`2026-12-13-decision-native-session-panel-upgrade.md`](./entries/2026-12-13-decision-native-session-panel-upgrade.md) |
+| 2026-12-13 | decision | D-20261213-native-panel-ux-craftsmanship / active | 原生会话监控栏视觉美学、黄金层级、零按钮标题槽与 PM 6 图目视门禁决策（docs/47 第二轮） | [`2026-12-13-decision-native-panel-ux-craftsmanship.md`](./entries/2026-12-13-decision-native-panel-ux-craftsmanship.md) |
 | 2026-12-12 | status | S-20261212-skill-evolve-v2-phase2 / done | skill-evolve v2 Phase 2 完工验收：全门禁 6854/0、eval:skills 31/31、11 套变异 0 survived、10/10 真机 PASS（v2 重构全两阶段闭环） | [`2026-12-12-status-skill-evolve-v2-phase2.md`](./entries/2026-12-12-status-skill-evolve-v2-phase2.md) |
 | 2026-12-12 | status | S-20261212-skill-evolve-v2-phase1 / done | skill-evolve v2 Phase 1 完工验收：全门禁全绿、eval:skills 17/17、16 次一次性 Codex 审查收敛、13/13 Remote Web UI 真机 PASS | [`2026-12-12-status-skill-evolve-v2-phase1.md`](./entries/2026-12-12-status-skill-evolve-v2-phase1.md) |
 | 2026-12-12 | status | S-20261212-panel-layout-dynamic-height / done | ui-evolve 顶栏收敛与卡片动态高度完工验收（docs/46）：门禁 6909/0、6 套变异 639/639、Codex 0 P0/P1/P2、真机 10/10 PASS | [`2026-12-12-status-panel-layout-dynamic-height.md`](./entries/2026-12-12-status-panel-layout-dynamic-height.md) |
@@ -39,9 +41,6 @@
 | 2026-12-12 | decision | D-20261212-skill-evolve-v2-phase2 / active | skill-evolve v2 Phase 2 架构落地：活动量与失败优先 aux 复盘、跨会话多帧 zstd 证据闸门、确定性可恢复 Curator 归档与 verify-live 修复 | [`2026-12-12-decision-skill-evolve-v2-phase2.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase2.md) |
 | 2026-12-12 | decision | D-20261212-skill-evolve-v2-phase1 / active | skill-evolve v2 重构架构决策：stage→replay 不可变审批、内容寻址账本回滚、冻结索引+路径规则+CJK 检索、事件级归因与 UI 人类反馈闭环 | [`2026-12-12-decision-skill-evolve-v2-phase1.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase1.md) |
 | 2026-12-12 | decision | D-20261212-panel-layout-dynamic-height / active | ui-evolve 顶栏窄列收敛与卡片优先级动态高度重构（删刷新+错误重试、方案 C Flex+data-density、核心三卡空态 29px 标题占位） | [`2026-12-12-decision-panel-layout-dynamic-height.md`](./entries/2026-12-12-decision-panel-layout-dynamic-height.md) |
-| 2026-12-11 | status | S-20261211-activity-suggest-bugs-p3-verified / done | 活动卡 Markdown/0s 耗时、建议胶囊 hover 修复与 7 项 P3 完成双门禁、8 单元 Codex 审查与 Remote Web UI 真机验收 | [`2026-12-11-status-activity-suggest-bugs-p3-verified.md`](./entries/2026-12-11-status-activity-suggest-bugs-p3-verified.md) |
-| 2026-12-11 | review | R-20261211-activity-suggest-bugs-p3 / closed | 活动卡 Markdown/0s 耗时、建议胶囊 hover 与 7 项 P3 独立审查：8 单元全正确（0 P0/P1/P2，1 条 P3 只记） | [`2026-12-11-review-activity-suggest-bugs-p3.md`](./entries/2026-12-11-review-activity-suggest-bugs-p3.md) |
-| 2026-12-11 | defect | DEF-20261211-activity-md-zero-duration-suggest-hover / verified | 活动卡子代理 Markdown 未渲染、重启冷回填显示 0s、建议胶囊 hover 闪烁及 7 项 P3 收口 | [`2026-12-11-defect-activity-md-zero-duration-suggest-hover.md`](./entries/2026-12-11-defect-activity-md-zero-duration-suggest-hover.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

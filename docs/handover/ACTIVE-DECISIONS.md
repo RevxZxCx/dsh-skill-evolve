@@ -8,6 +8,7 @@
 | 编号 | 日期 | 影响范围 | 决策 | 文件 |
 | --- | --- | --- | --- | --- |
 | D-20261213-native-session-panel-upgrade | 2026-12-13 | ui-evolve, scripts, test, docs | ui-evolve 路线 A 升级至 DSH 0.3.0+ 官方 SessionPanel 原生槽位与彻底瘦身（含环境栏去重、connection.admit 兼容与裸 UUID 预览） | [`2026-12-13-decision-native-session-panel-upgrade.md`](./entries/2026-12-13-decision-native-session-panel-upgrade.md) |
+| D-20261213-native-panel-ux-craftsmanship | 2026-12-13 | ui-evolve, test, scripts, docs | 原生会话监控栏视觉美学、黄金层级、零按钮标题槽与 PM 6 图目视门禁决策（docs/47 第二轮） | [`2026-12-13-decision-native-panel-ux-craftsmanship.md`](./entries/2026-12-13-decision-native-panel-ux-craftsmanship.md) |
 | D-20261212-skill-evolve-v2-phase2 | 2026-12-12 | core, skill-evolve, ui-evolve, scripts, docs | skill-evolve v2 Phase 2 架构落地：活动量与失败优先 aux 复盘、跨会话多帧 zstd 证据闸门、确定性可恢复 Curator 归档与 verify-live 修复 | [`2026-12-12-decision-skill-evolve-v2-phase2.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase2.md) |
 | D-20261212-skill-evolve-v2-phase1 | 2026-12-12 | core, skill-evolve, ui-evolve, scripts, docs | skill-evolve v2 重构架构决策：stage→replay 不可变审批、内容寻址账本回滚、冻结索引+路径规则+CJK 检索、事件级归因与 UI 人类反馈闭环 | [`2026-12-12-decision-skill-evolve-v2-phase1.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase1.md) |
 | D-20261212-panel-layout-dynamic-height | 2026-12-12 | ui-evolve, scripts, test, docs | ui-evolve 顶栏窄列收敛与卡片优先级动态高度重构（删刷新+错误重试、方案 C Flex+data-density、核心三卡空态 29px 标题占位） | [`2026-12-12-decision-panel-layout-dynamic-height.md`](./entries/2026-12-12-decision-panel-layout-dynamic-height.md) |

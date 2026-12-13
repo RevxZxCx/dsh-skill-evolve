@@ -2,8 +2,8 @@
 id: T-20261213-native-panel-ux-craftsmanship
 title: docs/47 第二轮 · 原生会话监控栏业界高标准视觉美学、交互可达性与首屏层级精修
 owner: pm (antigravity)
-status: in_progress
-stage: stage-3-live-ux-and-screenshot-audit
+status: done
+stage: done
 design_doc: docs/47-ui-evolve-原生会话监控栏升级与瘦身方案.md
 base_commit: 216479a
 ---
@@ -242,7 +242,18 @@ base_commit: 216479a
 | `UX-09` | **FAIL（运行中前置）** | 静置 10s `/subagent-preview=0,/activity=0,/activity-stream=0`；`/api/ui-evolve/activity=404`；hover 裸 UUID child 恰 1×`GET /subagent-preview` HTTP **200**；移开无新增；官方 `PanelDetails` 98px 正常显示；我方 details slot=0（历史 child `available:false`）；无运行中子代理、无 background-jobs 分栏 | 06 |
 | `UX-10` | **PASS** | 浅色 body/frame `#fbfcff`、label `#131416`；深色 `#13161d`、label `#f4f9ff`（均 `--dsw-*`）；`client.js` 中 `--dsw-alias-brand-text` **0** 次；精简动效 `html[data-dsse-reduced-motion=true]`、morph `1e-06s`；`shell.overlay` 32 子节点/可见 0；`verify:live=200`；`perf-budget` **6/6**（payload 18856/32768、ceiling 60931/81920、elapsed 6.8ms、state 41941/65536）；Console 仅 9230 inspector WS 错误、无 `ui-evolve` error，`netFailures=[]` | 01–06 |
 
-**截图文件（`...\scratch\ux-shots\`）**：`01-wide-light-top.png` 2880×3200 / 1,112,186 B；`02-wide-light-hover-workbench.png` 2880×1800 / 591,820 B；`03-narrow-dark-float.png` 1600×1440 / 329,759 B；`04-files-7buckets-hover-copy.png` 2880×1800 / 578,804 B；`05-skills-empty-popover.png` 2880×1800 / 690,139 B；`06-subagents-hovercard.png` 2880×1800 / 707,554 B。
+**截图文件（`...\scratch\ux-shots\`）**：已于 `12a2990`（Round 2b 视觉精修）全部复拍覆写（DPI=2）：`01-wide-light-top.png` 2880×3200 / 1,130,791 B；`02-wide-light-hover-workbench.png` 2880×1800 / 693,445 B；`03-narrow-dark-float.png` 1600×1440 / 348,023 B；`04-files-7buckets-hover-copy.png` 2880×1800 / 599,668 B；`05-skills-empty-popover.png` 2880×1800 / 690,883 B；`06-subagents-hovercard.png` 2880×1800 / 582,420 B。
+
+### 3.4 PM 审图与 Round 2b 视觉精修闭环（`12a2990`）
+
+1. **首轮审图（`64dedd2`）**：PM 逐张 `read_file` 审查 6 张真机高清截图，确认环境栏清零、黄金排序、零按钮标题槽、顶栏胶囊零溢光与 6 桶彩色图标全部达标，同时目视抓出 **4 处低级视觉瑕疵**：
+   - **Bug A（高优）**：`.dsse-qa-expand[data-sweep="true"]::before` 用 `inset:-2px` 与 `transform:rotate(1turn)` 直接旋转 `28×28` 圆角方形框，转成发光蓝菱形撞进相邻 `↻`/`✦` 按钮；
+   - **Bug B**：`.dsse-git-badges` 与 `.dsse-git-menu` 重复 `margin-left:auto` 导致「本地」胶囊滞留行中，且 `[···]` 目录菜单按钮边框过重；
+   - **Bug C**：`.dsse-wb-surface .dsse-morph` 与 `.dsse-git` 叠加 `margin-top` 产生 20px 空洞；
+   - **Bug D**：文件复制下拉菜单 `.dsse-row-menu` 拉满整行偏空。
+2. **Round 2b 精修与复验（`12a2990`）**：前端以 `@property --dsse-sweep-angle` + `inset:0` 原地流光（零 `transform:rotate`、零 `filter:drop-shadow` 外溢、双层 `reduced-motion` 停动画）、`.dsse-git-menu` 右对齐去重边框、`.dsse-wb-surface .dsse-git` 收紧至 12px、`.dsse-row-menu` `width:fit-content` 紧凑右对齐一次修净；QA 增补 5 条 `strippedCss` 回归断言（`client` 115/0、`gate:fast` **5017/0**、`gate:mutate` **237 killed / 0 survived**）；一次性 Codex delta 复核员 D2 结论 `correct`（**0 P0 / 0 P1 / 0 P2**）。
+3. **二次审图与最终判定**：重启 DSH `0.3.0-rc.1` 加载 `12a2990`（`verify:live` HTTP 200），实测 4 处精确计算值全达标（`filter=none`、`::before transform=none/inset=0px`、按钮间距 `2px` 零交集、`git-menu margin-left=0/border transparent`、`.dsse-git margin-top=0/padding-top=6px`、`.dsse-row-menu` 紧凑 `124px` 右对齐），**PM 逐张 `read_file` 复审 6 张新图 6/6 通过**。
+4. **3 项前置/产品口径说明**（非缺陷）：`UX-07` `deliverable.js` 23 个交付白名单后缀全部精准落在 6 桶，`file` 桶为未知后缀纯兜底；`UX-08` MCP 胶囊按设计不可治理（`SkillPopover` 仅作用于技能，空态 28px 归档行与 `GET /skills` 0→1→1 全绿）；`UX-09` 历史子代理悬停按需 `GET /subagent-preview` 裸 UUID 返回 HTTP `200` 且静置 0 请求、`/activity` 404。
 
 ---
 
@@ -250,15 +261,15 @@ base_commit: 216479a
 
 - [x] 阶段 1a：QA 预写并冻结 §3 高标准视觉与真指针交互用例 `UX-01`–`UX-10`（含强制 6+ 截图清单）
 - [x] 阶段 1b：前端完成 `client.js` 业界高标准美学与交互精修、无头浏览器双宽双主题 9/9 按钮真命中自检、`docs/35` & `README.md` 同步（`tokens` 8/0、`route-prefix` 20/0、`docs` 74/0、红线 0 命中）
-- [x] 阶段 2a：QA 同步单测、变异脚本与 `docs/27` 登记，通过 `npm run gate:fast`（含 `perf-budget`）；**58 套件 5012 passed / 0 failed**（client 110、real-data 30、mutations 72、docs 74、registration 56；perf-budget 6/6 ok：payload 18856/32768、ceiling 60927/81920、elapsed 11ms、state 41941/65536；含 delta D1 的 CSS 注释配对/7 行高度/pop-in/6px/底栏 5 条断言）
-- [x] 阶段 2b：QA 独占运行 `npm run gate:mutate -- --changed`（**5 套件 165.0s，237 killed / 0 survived / 0 not applied / 0 crashed**；native-panel 13、git 38、git-actions 29、suggest 99、speed 58；无 `.mutate.lock`）
-- [x] 阶段 2.5：全新一次性 Codex 审查员（U1 + U2 + delta D1，共 3 个一次性实例）100% 收敛至 0 P0 / 0 P1 / 0 P2（拦下并修复 U1 未闭合 CSS 注释 P1 与 7 行文件折叠裁切 P2）
-- [x] 阶段 3：宿主 `64dedd2` 重启并执行 `UX-01`–`UX-10`；**7 PASS / 3 FAIL**（UX-07 第 7 桶被 deliverable 白名单过滤、UX-08 无活跃技能可测 SkillPopover、UX-09 无运行中子代理可渲染预览，均为前置/产品口径）；**6 张 DPI=2 PNG 已产出**（01 2880×3200/1.11MB、02/04/05/06 2880×1800、03 1600×1440，详见 §3.3），等待 PM 逐张 `read_file` 目视审查
-- [ ] 阶段 4：台账分片 + `npm run handover:build` + 终验 `gate:fast` + `verify:live` 200 + 推送远端
+- [x] 阶段 2a：QA 同步单测、变异脚本与 `docs/27` 登记，通过 `npm run gate:fast`（含 `perf-budget`）；**58 套件 5017 passed / 0 failed**（Round 2b 含 `strippedCss` 统一与 5 条视觉回归断言：`client` 115、`real-data` 30、`mutations` 72、`docs` 74、`registration` 56；`perf-budget` 6/6 ok：payload 18856/32768、ceiling 60908/81920、elapsed 4.3ms、state 41941/65536）
+- [x] 阶段 2b：QA 独占运行 `npm run gate:mutate -- --changed`（**5 套件 173.1s，237 killed / 0 survived / 0 not applied / 0 crashed**；`native-panel` 13、`git` 38、`git-actions` 29、`suggest` 99、`speed` 58；无 `.mutate.lock`）
+- [x] 阶段 2.5：全新一次性 Codex 审查员（U1 + U2 + delta D1 + Round 2b delta D2，共 4 个一次性实例）100% 收敛至 **0 P0 / 0 P1 / 0 P2**（拦下并修复 U1 未闭合 CSS 注释 P1 与 7 行文件折叠裁切 P2）
+- [x] 阶段 3：宿主 `64dedd2` → `12a2990` 两轮真机实测与两轮 6 张 DPI=2 高清截图 PM 逐张 `read_file` 审图，抓出并闭环 4 处视觉瑕疵，6/6 新截图通过终审（`verify:live` HTTP 200，浅深双主题与黄金排序达标）
+- [x] 阶段 4：台账分片（D/R/S）+ `npm run handover:build` + 无调试端口干净重启宿主 + 终验 `gate:fast` & `verify:live` 200 + 推送远端
 
 ---
 
 ## 5. Handoff Note
 
-- 当前阶段：阶段 3 真机实测完成（7 PASS / 3 FAIL），6 张 DPI=2 截图已存 `scratch\ux-shots\`，等待 PM 逐张目视审查与对 3 项 FAIL 的产品口径决策。
-- 阻塞项：UX-07 第 7 个 `file` 桶需决定是否把通用二进制后缀纳入 `DELIVERABLE_SUFFIXES`；UX-08 需活跃技能会话；UX-09 需运行中子代理会话。
+- 当前阶段：**已结项（`done`）**。宿主插件镜像 `F:\dsh-plugin\dsh-skill-evolve` 与远端 `origin/master` 已同步，宿主已无调试端口干净重启（浅色主题 + 黄金默认分栏序），`npm run verify:live` HTTP 200。
+- 后续扩展提示：凡涉及视觉/交互/面板布局改动，必须按 `docs/44` §4.2 执行「6+ 张 DPI=2 真机截图 + PM 逐张 `read_file` 目视审图 + 真指针 `elementFromPoint` 命中」硬门禁。
