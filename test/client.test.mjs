@@ -1639,27 +1639,37 @@ check('the old overlay helpers are gone', booted.module.panelLayout === undefine
 // fixes that are invisible to a component render.
 {
   const source = readFileSync(join(repo, 'packages', 'ui-evolve', 'lib', 'client.js'), 'utf8')
-  const cap = /\.dsse-cap\{([^}]*)\}/.exec(source)?.[1] ?? ''
+  const cssStart = source.indexOf('const CSS = `')
+  const cssEnd = source.indexOf('\n`\n', cssStart)
+  const css = cssStart === -1 || cssEnd < cssStart ? '' : source.slice(cssStart, cssEnd)
+  const strippedCss = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const cap = /\.dsse-cap\{([^}]*)\}/.exec(strippedCss)?.[1] ?? ''
   check('the capsule clips its sheen inside a 28px pill', cap.includes('overflow:hidden') && cap.includes('height:28px'), cap.slice(0, 180))
-  const speed = /\.dsse-speed\{([^}]*)\}/.exec(source)?.[1] ?? ''
-  check('the speed badge owns its full pill style without the old row prefix', speed.includes('font-variant-numeric:tabular-nums') && speed.includes('height:18px') && source.includes('.dsse-top-row .dsse-speed') === false, speed.slice(0, 180))
-  check('the speed badge draws its pulse dot', source.includes('.dsse-speed::before{content:""') && source.includes('@keyframes dsse-speed-pulse{'), 'pulse rule missing')
-  check('third-party context bodies are capped and scrollable', /\[data-session-panel-section="dsh-context"\][\s\S]{0,600}max-height: 180px[\s\S]{0,200}overflow-y: auto/.test(source), 'context guard missing')
+  const speed = /\.dsse-speed\{([^}]*)\}/.exec(strippedCss)?.[1] ?? ''
+  check('the speed badge owns its full pill style without the old row prefix', speed.includes('font-variant-numeric:tabular-nums') && speed.includes('height:18px') && strippedCss.includes('.dsse-top-row .dsse-speed') === false, speed.slice(0, 180))
+  check('the speed badge draws its pulse dot', strippedCss.includes('.dsse-speed::before{content:""') && strippedCss.includes('@keyframes dsse-speed-pulse{'), 'pulse rule missing')
+  check('third-party context bodies are capped and scrollable', /\[data-session-panel-section="dsh-context"\] > div:last-child,\s*\[data-session-panel-section\^="claude-style-"\] > div:last-child\s*\{[^}]*max-height: 180px[^}]*overflow-y: auto[^}]*\}/.test(strippedCss), 'context guard missing')
   const dead = ['.dsse-col-card', '.dsse-col-top', '.dsse-top-switch', '.dsse-head-toggle', '.dsse-expand-action', '.dsse-card-meta', '.dsse-top-row']
-  check('the replaced card, title and action classes are gone', dead.every((name) => source.includes(name) === false), JSON.stringify(dead.filter((name) => source.includes(name))))
+  check('the replaced card, title and action classes are gone', dead.every((name) => strippedCss.includes(name) === false), JSON.stringify(dead.filter((name) => strippedCss.includes(name))))
 
   // An unclosed CSS comment silently swallows every rule after it: the parser
   // stops at the marker and the browser drops the rest of the sheet. These pin
   // the comment balance and the three rules a real regression ate.
-  const cssStart = source.indexOf('const CSS = `')
-  const cssEnd = source.indexOf('\n`\n', cssStart)
-  const css = cssStart === -1 || cssEnd < cssStart ? '' : source.slice(cssStart, cssEnd)
   check('the CSS block has a comment for every opening', cssStart !== -1 && cssEnd > cssStart && (css.match(/\/\*/g) || []).length === (css.match(/\*\//g) || []).length, `${(css.match(/\/\*/g) || []).length} open vs ${(css.match(/\*\//g) || []).length} close`)
-  const strippedCss = css.replace(/\/\*[\s\S]*?\*\//g, '')
   check('stripping comments leaves the three rules that were eaten', ['.dsse-top-propose', '.dsse-skill-pop', '.dsse-diff'].every((selector) => strippedCss.includes(selector)), JSON.stringify(['.dsse-top-propose', '.dsse-skill-pop', '.dsse-diff'].filter((selector) => strippedCss.includes(selector) === false)))
-  check('the collapsed file list reserves seven 28px rows', /\.dsse-files\[data-open="false"\]\{[^}]*calc\(7 \* 28px \+ 6 \* 3px \+ 6px\)/.test(css), '7-row height missing')
-  check('the workbench pop-in and 6px surface padding are present', css.includes('@keyframes dsse-act-pop-in{') && /\.dsse-wb-surface\{[^}]*padding:6px 8px/.test(css), 'pop-in or surface padding missing')
-  check('the workbench bar and section foot declare their flex floors', /\.dsse-wb-bar\{[^}]*min-height:28px[^}]*min-width:0/.test(css) && /\.dsse-sec-foot\{[^}]*min-width:0/.test(css), 'flex floor missing')
+  check('the collapsed file list reserves seven 28px rows', /\.dsse-files\[data-open="false"\]\{[^}]*calc\(7 \* 28px \+ 6 \* 3px \+ 6px\)/.test(strippedCss), '7-row height missing')
+  check('the workbench pop-in and 6px surface padding are present', strippedCss.includes('@keyframes dsse-act-pop-in{') && /\.dsse-wb-surface\{[^}]*padding:6px 8px/.test(strippedCss), 'pop-in or surface padding missing')
+  check('the workbench bar and section foot declare their flex floors', /\.dsse-wb-bar\{[^}]*min-height:28px[^}]*min-width:0/.test(strippedCss) && /\.dsse-sec-foot\{[^}]*min-width:0/.test(strippedCss), 'flex floor missing')
+
+  // Round 2b: the sweep ring animates a registered angle property inside the
+  // border box. A transform/rotate or an outset inset would paint outside the
+  // button and drag a drop-shadow through the title row.
+  check('the sweep animates an angle property, not a rotated filter', strippedCss.includes('@property --dsse-sweep-angle{') && /@keyframes dsse-qa-sweep\{to\{--dsse-sweep-angle:360deg\}\}/.test(strippedCss) && !/@keyframes dsse-qa-sweep\{[^}]*transform:rotate/.test(strippedCss) && !/dsse-qa-sweep[^}]*filter:drop-shadow/.test(strippedCss), 'sweep drift')
+  const sweep = /\.dsse-qa-expand\[data-sweep="true"\]::before\{([^}]*)\}/.exec(strippedCss)?.[1] ?? ''
+  check('the sweep ring is inset on the border box', sweep.includes('inset:0') && sweep.includes('inset:-2px') === false && sweep.includes('animation:dsse-qa-sweep'), sweep.slice(0, 160))
+  check('reduced motion keeps a static ring', /@media \(prefers-reduced-motion: reduce\)\{\.dsse-qa-expand\[data-sweep="true"\]::before\{animation:none\}\}/.test(strippedCss) && strippedCss.includes('html[data-dsse-reduced-motion="true"] .dsse-qa-expand[data-sweep="true"]::before{animation:none}'), 'reduced-motion stop missing')
+  check('the git menu is icon-sized with no heavy border', /\.dsse-git-menu\{[^}]*margin-left:0/.test(strippedCss) && /\.dsse-git-menu button\{[^}]*border-color:transparent/.test(strippedCss) && strippedCss.includes('.dsse-wb-surface .dsse-git-pill[data-tone="neutral"]{background:'), 'git menu styling')
+  check('the git body starts tight and the row menu fits its content', /\.dsse-wb-surface \.dsse-git\{[^}]*margin-top:0[^}]*padding-top:6px/.test(strippedCss) && /\.dsse-row-menu\{[^}]*width:fit-content/.test(strippedCss), 'git/row menu spacing')
 }
 
 {

@@ -904,7 +904,7 @@ window.__ModuleLoader__.load({
 .dsse-row-copy[data-ok="true"]{color:var(--dsw-alias-state-success-primary,#1f7a4d);border-color:var(--dsw-alias-state-success-primary,#1f7a4d);background:var(--dsw-alias-state-success-tertiary,rgba(31,122,77,.1));transform:scale(1.08)}
 .dsse-row-copy[data-ok="false"]{color:var(--dsw-alias-state-error-primary,#b4232c);border-color:var(--dsw-alias-state-error-primary,#b4232c)}
 @keyframes dsse-menu-in{from{opacity:0;transform:translateY(-4px) scale(0.97)}to{opacity:1;transform:translateY(0) scale(1)}}
-.dsse-row-menu{display:grid;gap:1px;margin:0 0 2px 22px;padding:3px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:9px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 2px 8px rgba(15,17,21,.08);transform-origin:top right;animation:dsse-menu-in 160ms var(--dsse-ease-out,ease-out) both}
+.dsse-row-menu{display:grid;gap:1px;margin:2px 0 2px auto;width:fit-content;min-width:116px;max-width:calc(100% - 22px);padding:3px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:9px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 2px 8px rgba(15,17,21,.08);transform-origin:top right;animation:dsse-menu-in 160ms var(--dsse-ease-out,ease-out) both}
 .dsse-row-menuitem{display:flex;align-items:baseline;gap:8px;width:100%;padding:4px 7px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color 120ms ease}
 .dsse-row-menuitem:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
 .dsse-row-menuitem:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
@@ -1315,23 +1315,26 @@ html[data-dsse-reduced-motion="true"] .dsse-sec,html[data-dsse-reduced-motion="t
    会让整行右边那三个控件一起横跳一格。 */
 .dsse-qa-count{flex:0 0 auto;margin-right:1px;font:inherit;font-size:10px;line-height:1.5;letter-spacing:-0.01em;color:var(--dsw-alias-label-tertiary, #8b92a1);font-variant-numeric:tabular-nums;white-space:nowrap;user-select:none;cursor:default}
 /* 折叠时折叠按钮外圈的一道彩色流转光。整整一圈都是颜色（品牌蓝 → 成功绿 →
-   业务紫蓝 → 回到蓝），旋转时颜色沿圆周流动，读起来是光环在转，而不是一条
-   短线在扫。早先的写法只画了 58 度的一段弧，真机上就是「一根线在按钮旁边
-   转」，完全没起到提醒作用。
+   业务紫蓝 → 回到蓝），颜色沿圆周流动，读起来是光环在转，而不是一条短线在扫。
    用 ::before 而不是按钮自身背景，是因为按钮在编辑态下有自己的底色语义
    （主色淡底），两套底色叠在一起会互相打架。
    蒙版用 content-box 与整框两层做差集，得到的是环形而不是实心圆。
-   光晕必须挂在按钮上、不能挂在这个带 mask 的伪元素上：mask 在 filter 之后合成，
-   写在伪元素里的 drop-shadow 会被裁回那 2px 环带，而环带本身已经被彩条填满，
-   结果只剩一圈平的彩边，一点光都没有。挂到按钮上，环和图标一起发光，
-   22px 的按钮上那一圈 2px 才看得出来。
-   关掉动效的人仍然要看见「这里有东西」，所以 reduced-motion 下留一整圈静态
-   彩色环，只停旋转，不把提示整个撤掉。 */
+
+   **环带贴在按钮内部（inset:0，1.5px 宽），绝不外扩。** 早先的写法是
+   inset:-2px 加一个 transform:rotate(1turn) 的动画：方形伪元素一转就成了
+   对角线 39.6px 的菱形，撞进相邻的 ↻ 与 ✦ 按钮，而挂在按钮上的 drop-shadow
+   又把蓝光溢到邻近图标上。现在颜色靠 @property 注册的角度变量在
+   conic-gradient 内部流动，形状一个像素都不动；一个不认 @property 的引擎会
+   停在 0deg，得到一圈同样贴合的静态彩色环，不会退化成菱形。
+   关掉动效的人仍然要看见「这里有东西」，所以双层 reduced-motion 下只停动画，
+   静态环保留。 */
+@property --dsse-sweep-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
 .dsse-qa-expand{position:relative}
-.dsse-qa-expand[data-sweep="true"]{filter:drop-shadow(0 0 3px var(--dsw-alias-brand-primary, #2f4bd8))}
-.dsse-qa-expand[data-sweep="true"]::before{content:"";position:absolute;inset:-2px;padding:2px;border-radius:inherit;pointer-events:none;background:conic-gradient(from 0deg,var(--dsw-alias-brand-primary, #2f4bd8),var(--dsw-alias-state-success-primary, #12a150),var(--dsw-alias-state-business-primary, #4d6bfe),var(--dsw-alias-brand-primary, #2f4bd8));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;animation:dsse-qa-sweep 3s linear infinite}
-@keyframes dsse-qa-sweep{to{transform:rotate(1turn)}}
-@media (prefers-reduced-motion: reduce){.dsse-qa-expand[data-sweep="true"]::before{animation:none;background:conic-gradient(from 0deg,var(--dsw-alias-brand-primary, #2f4bd8),var(--dsw-alias-state-success-primary, #12a150),var(--dsw-alias-state-business-primary, #4d6bfe),var(--dsw-alias-brand-primary, #2f4bd8))}}
+.dsse-qa-expand[data-sweep="true"]{box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 10%,transparent)}
+.dsse-qa-expand[data-sweep="true"]::before{content:"";position:absolute;inset:0;padding:1.5px;border-radius:inherit;pointer-events:none;background:conic-gradient(from var(--dsse-sweep-angle,0deg),var(--dsw-alias-brand-primary,#2f4bd8),var(--dsw-alias-state-success-primary,#12a150),var(--dsw-alias-state-business-primary,#4d6bfe),var(--dsw-alias-brand-primary,#2f4bd8));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;animation:dsse-qa-sweep 3s linear infinite}
+@keyframes dsse-qa-sweep{to{--dsse-sweep-angle:360deg}}
+@media (prefers-reduced-motion: reduce){.dsse-qa-expand[data-sweep="true"]::before{animation:none}}
+html[data-dsse-reduced-motion="true"] .dsse-qa-expand[data-sweep="true"]::before{animation:none}
 /* 网格：自适应一行几个，格高 48px、格子最窄 48px。
    300px 列宽下网格实际只有 258px（卡片 300 − 边框 20 − 内边距 10+10 后再扣 2 边框），
    5 个格子 + 4 个间距 = 5×48 + 4×4 = 256 ≤ 258，正好 5 个。
@@ -1366,7 +1369,7 @@ html[data-dsse-reduced-motion="true"] .dsse-sec,html[data-dsse-reduced-motion="t
 .dsse-git-row{display:flex;align-items:center;gap:5px;min-width:0;min-height:20px}
 .dsse-git-ico{width:13px;height:13px;flex:0 0 auto;color:var(--dsw-alias-label-tertiary,#8b92a1);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .dsse-git-repo{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsse-git-badges{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}
+.dsse-git-badges{margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex:0 0 auto}
 .dsse-git-pill{display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:999px;font-size:10px;line-height:1.45;font-weight:500;white-space:nowrap;border:1px solid transparent}
 .dsse-git-pill[data-tone="neutral"]{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-secondary,#5b6270);border-color:var(--dsw-alias-border-l1,rgba(15,17,21,.06))}
 .dsse-git-pill[data-tone="brand"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 11%,transparent);color:var(--dsw-alias-state-business-primary,#2f4bd8);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 24%,transparent)}
@@ -1821,7 +1824,12 @@ html[data-dsse-reduced-motion="true"] .dsse-sec,html[data-dsse-reduced-motion="t
 .dsse-skills-empty{width:100%;min-height:28px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#8b92a1);font:inherit;text-align:start;cursor:pointer}
 .dsse-skills-empty:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
 .dsse-propose-note-inline{position:static;pointer-events:auto;max-width:none;margin:0 0 6px;padding:4px 8px;box-shadow:none;white-space:normal}
-.dsse-git-menu{margin-left:auto;display:inline-flex;align-items:center}
+/* 目录菜单跟着徽标组一起贴右：它自己再写一次 margin-left:auto 会把「本地」
+   胶囊孤立在行中间。宿主 contextMenu.button 自带硬边框，与上方无边框的图标
+   按钮不是一套东西，这里按图标按钮的样子重画。 */
+.dsse-git-menu{margin-left:0;flex:0 0 auto;display:inline-flex;align-items:center}
+.dsse-git-menu button{min-width:22px;height:22px;padding:0 4px;border-color:transparent;background:transparent;border-radius:6px;box-shadow:none;color:var(--dsw-alias-label-secondary,#5b6270)}
+.dsse-git-menu button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(15,17,21,.06));color:var(--dsw-alias-label-primary,#0f1115)}
 .dsse-sub-preview{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:340px;max-height:260px;overflow-y:auto;overscroll-behavior:contain;font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-primary,#0f1115)}
 .dsse-sub-reasoning{border-left:2px solid var(--dsw-alias-border-l2,rgba(15,17,21,.16));padding-left:8px;color:var(--dsw-alias-label-tertiary,#8b92a1);overflow-wrap:anywhere;white-space:pre-wrap}
 .dsse-sub-prose{min-width:0;overflow-wrap:anywhere}
@@ -1846,6 +1854,10 @@ html[data-dsse-reduced-motion="true"] .dsse-act-popover,html[data-dsse-reduced-m
 .dsse-wb-tools{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto}
 .dsse-wb-tools .dsse-icon-btn,.dsse-wb-tools .dsse-top-propose{width:24px;height:24px}
 .dsse-wb-surface .dsse-morph{margin-top:6px}
+/* 6px 边距 + 1px 发丝线 + 6px 内边距 = 12px；叠加默认的 7px+7px 会留出 20px 空洞。 */
+.dsse-wb-surface .dsse-git{margin-top:0;padding-top:6px}
+/* 工作台表面是 bg-layer-2，Git 首行的「本地」胶囊再用同一层底色就糊成一片。 */
+.dsse-wb-surface .dsse-git-pill[data-tone="neutral"]{background:var(--dsw-alias-bg-layer-1,#fff)}
 .dsse-wb-surface .dsse-propose-note-inline{margin:6px 0 0}
 /* ---- read-only title badges, the host's own 16px pill ---- */
 .dsse-sec-badge{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,rgba(15,17,21,.06));color:var(--dsw-alias-label-secondary,#5b6270);font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;line-height:16px}

@@ -72,7 +72,8 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 | `animation-fill-mode: both` 锁死常态 `transform` | `.dsse-card` 入场动画结束后，`forwards` 压住常规 `:hover { transform: translateY(-1px) }` 导致卡片悬停不浮起 | 入场动画统一用 `backwards`（如 `.dsse-card { animation: dsse-card-enter 280ms ... backwards }`） |
 | 入场动画残留 `transform` 捕获 `position: fixed` 后代 | `.dsse-morph` 用 `both` 把终帧 `translateY(0) scale(1)` 永久留在元素上；`transform` 非 `none` 时它就是所有 fixed 后代的包含块，Git 卡弹层被压进 180 px 的卡片（实测 `.dsse-git-dialog` 宽 148 px） | 入场动画一律 `backwards`；带 fixed 浮层的祖先链禁止 `transform` / `filter` / `contain` / `container-type`（见 §4.7） |
 | 规则书写顺序覆盖 `:hover` | `.dsse-monitor-body .dsse-card { box-shadow: none }` 特异性高于 `.dsse-card:hover`，压掉阴影与描边 | 必须在其后紧跟更高或同权重的 `.dsse-monitor-body .dsse-card:hover` |
-| `filter` 与 `mask` 同节点合成 | 把 `drop-shadow` 写在带 `mask-composite: exclude` 的 `::before` 伪元素上，光晕会被裁回 2 px 环带内部导致平直无光 | 旋转彩环写在 `::before` + `mask`，外发光 `filter: drop-shadow(...)` 写在宿主按钮本身（如 `.dsse-qa-expand[data-sweep="true"]`） |
+| `filter` 与 `mask` 同节点合成 | 把 `drop-shadow` 写在带 `mask-composite: exclude` 的 `::before` 伪元素上，光晕会被裁回环带内部导致平直无光 | 旋转彩环只写在 `::before` + `mask`；**不要再给宿主按钮加外发光 `filter: drop-shadow(...)`**——真机截图证实蓝光会溢到相邻图标上（`docs/47` 第二轮已改为 `box-shadow: 0 0 0 1px color-mix(… 10%, transparent)`） |
+| 伪元素旋转把方形框转成菱形 | `.dsse-qa-expand[data-sweep="true"]::before` 用 `inset:-2px` + `animation: … transform: rotate(1turn)`，28px 方形一转就是对角线 39.6px 的菱形，撞进相邻的 `↻` / `✦` 按钮 | **严禁对状态环做 `transform: rotate`**。用 `@property --dsse-sweep-angle{syntax:"<angle>";inherits:false;initial-value:0deg}` 声明角度变量，环带 `inset:0; padding:1.5px`，`conic-gradient(from var(--dsse-sweep-angle,0deg), …)`，`@keyframes dsse-qa-sweep{to{--dsse-sweep-angle:360deg}}`；不认 `@property` 的引擎停在 `0deg`，退化为贴合的静态彩色环，绝不变形 |
 | WAAPI 动画中途读高度 | `Clip` 收起/展开动画尚未结束时再次测量 `scrollHeight` / `clientHeight`，读到过渡中途帧高度 | 测量前先执行 `animRef.current?.cancel?.()` 清掉在途动画 |
 | 注释早闭破坏整段样式 | CSS 注释中误放 `*/` 导致紧随其后的第一条规则被当成语法错误吞掉 | `CSS` 模板内注释严禁嵌套 `*/`，单测需用正则校验注释后首条规则可解析 |
 | `padding` 留在 `.dsse-card-body` 造成渐隐“白条” | 当列表本身带有 `overflow:hidden` 与 `::after` 底部渐隐时，父容器外围 padding 会在底部留出一截透明/白条缝隙 | 启用 `Card` 的 `flush: true`（`data-flush="true"` 令 `.dsse-card-body` 零内边距），将 `padding` 下沉至可滚动/渐隐子容器内部（如 `.dsse-pill-wrap`、`.dsse-files`） |
@@ -116,13 +117,13 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 4. **`spawnSparks(anchorEl)` + `.dsse-spark`**：在锚点元素中心迸发 `6` 颗微光粒子（交替 `data-tone="success"|"brand"`），`400 ms` 后自动移除且定时器 `.unref()` 不阻塞进程退出。
 5. **通用样式态**：
    - `.dsse-morph`（视图切换时的柔焦浮入）；
-   - `.dsse-qa-expand[data-sweep="true"]`（待展开状态下的 `conic-gradient` 旋转彩色流光环 + 外发光，用于顶栏「快捷」与「总结」折叠态）。
+   - `.dsse-qa-expand[data-sweep="true"]`（待展开状态下的 `conic-gradient` 流光提示环：颜色靠 `@property` 角度变量在渐变内部流动、形状零变形、环带贴按钮内部 `inset:0`，无外发光；用于工作台「快捷」「总结」「Git」折叠态）。
 
 ### 2.4 双重无障碍降级纪律
 
 所有新特效必须同时满足 CSS 与 JS 两层降级（见 `client.js` `@media (prefers-reduced-motion: reduce)`）：
 - CSS 层覆盖 `.dsse-monitor`、`.dsse-layer`、`.dsse-suggest` 下全部元素及其 `::before`/`::after`（动画/过渡压缩至 `0.001ms`），隐藏装饰性伪元素动画（`.dsse-spot::before`、`.dsse-pill::after`、`.dsse-queue[data-pending="true"]::after`、`.dsse-spark`、`.dsse-ripple`）。
-- **关键区别**：承载状态信息的指示器不能整个抹掉，例如 `.dsse-qa-expand[data-sweep="true"]::before` 在 `reduced-motion` 下**保留一圈静态彩色环、只停止旋转**（`animation: none`），让关掉动效的用户仍能看清「这里还有折叠内容」。
+- **关键区别**：承载状态信息的指示器不能整个抹掉，例如 `.dsse-qa-expand[data-sweep="true"]::before` 在 `prefers-reduced-motion: reduce` **与** `html[data-dsse-reduced-motion="true"]` 双层降级下都只写 `animation: none`、**保留一圈静态彩色环**（不再额外重画 `background`），让关掉动效的用户仍能看清「这里还有折叠内容」。
 
 ---
 

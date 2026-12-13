@@ -14,7 +14,7 @@
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
-| [`2026-12-13-native-panel-ux-craftsmanship.md`](../tasks/2026-12-13-native-panel-ux-craftsmanship.md) | in_progress | stage-2-qa-tests-gates-and-mutation | pm (antigravity) | docs/47 第二轮 · 原生会话监控栏业界高标准视觉美学、交互可达性与首屏层级精修 |
+| [`2026-12-13-native-panel-ux-craftsmanship.md`](../tasks/2026-12-13-native-panel-ux-craftsmanship.md) | in_progress | stage-3-live-ux-and-screenshot-audit | pm (antigravity) | docs/47 第二轮 · 原生会话监控栏业界高标准视觉美学、交互可达性与首屏层级精修 |
 
 ## 3. 待闭环真机验收 / 阻塞项
 
