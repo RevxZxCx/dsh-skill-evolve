@@ -21,9 +21,9 @@
 
 | 宿主槽位 | 注册项 | 职责 |
 | --- | --- | --- |
-| `conversation.session.panel.environment.row` | `id: project` / `forge.checkout` / `forge.local`，`priority: -10` | 组件返回 `null`，遮蔽与 Git 顶栏重复的三行；官方 CSS 自动隐藏空「环境」分栏。**不遮蔽** `exec-host.execution` / `forge.connection` |
+| `conversation.session.panel.environment.row` | `id: project` / `forge.checkout` / `forge.local` / `claude-style-computer` / `claude-style-preset`，`priority: -10` | 组件返回 `null`，遮蔽与 Git 顶栏重复的五行（含 `dsh-claude-style` 注册的两行）；官方 CSS 自动隐藏空「环境」分栏。**不遮蔽** `exec-host.execution` / `forge.connection` |
 | `conversation.session.header.utilities` | `@revxz/dsh-ui-evolve:queue`，`order: -5` | 紧挨官方灵动岛开关右侧的「建议 N」胶囊（`dsse-btn-sheen` 扫光 + `dsse-ping` 波纹 + `:active scale(0.95)`）；旧 `@revxz/dsh-ui-evolve:toggle` 已删除 |
-| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench`（10）/ `ui-evolve.files`（50）/ `ui-evolve.skills`（60） | 进化工作台（`总结 | 快捷 | Git` + 错误横幅「重试」；标题行动作 = 沉淀为技能 + 实时速率胶囊 + 设置齿轮）、产出文件（7 桶 `FileIcon` + 全套行微动效；0 交付时返回 `null` 由官方隐藏）、技能与 MCP（胶囊流；0 活跃技能时渲染 28px 归档直达行绕开官方空分栏隐藏规则，打开归档箱前 0 次 `GET /skills`） |
+| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench`（**-10**）/ `ui-evolve.files`（**320**）/ `ui-evolve.skills`（**340**） | 进化工作台（Body 首行自带操控栏 `.dsse-wb-bar`：`总结 | 快捷 | Git` 弹簧滑块 + 沉淀为技能 / Git 刷新 / 设置；错误横幅「重试」）、产出文件（7 桶 `FileIcon` + 全套行微动效 + 列表底部折叠条 `.dsse-fold-bar`；0 交付时返回 `null` 由官方隐藏）、技能与 MCP（胶囊流 + Body 底栏 `.dsse-sec-foot`：折叠条 + 「归档箱」；0 活跃技能时渲染 28px 归档直达行，打开前 0 次 `GET /skills`）。**`.section.actions` 只放只读徽标（速率胶囊 / `.dsse-sec-badge` 计数药丸），0 个 `<button>`** |
 | `conversation.session.panel.activity.item.details` | `key: subagents`；`key: background-jobs`（`priority: -10`） | 只在官方行 HoverCard 挂载期间增强：子智能体走 `GET /subagent-preview`（`live` 时 600ms 轻轮询，unmount 立即 abort）；后台任务走 `ctx.jobs.observe` + 浏览器侧 L1/L2/L3 进度解析。静置 0 请求 |
 | `conversation.chat.turnTail` / `conversation.input.overlay` | `suggestions`（30）/ `ghost`（10） | 保持不变 |
 | `shell.overlay` | `@revxz/dsh-ui-evolve:modals`（60） | 只渲染**已打开**的弹窗/浮层（候选审核、设置、快捷编辑、归档、技能浮层）；无弹窗时返回 `null`，常驻零 DOM |
@@ -32,7 +32,11 @@
 
 **瘦身后的组件结构**：`EmptyRow` / `QueueCapsule` / `WorkbenchSection` + `WorkbenchActions` / `FilesSection` + `FilesActions` / `SkillsSection` + `SkillsActions` / `SubagentDetails` / `JobDetails` / `ModalsLayer`（含 `SettingsDialog`）。已删除：`Overlay`、`.dsse-monitor` / `.dsse-rail` / `.dsse-cards-region` / `.dsse-toggle`、`ActivityCard` / `ActivityPopover` 与 `/activity`、`/activity-stream` 轮询、`killJob` 注入、`panelLayout` 权重表、`monitorWidth` / `showActivityCard` 设置项。
 
-**可测纯函数导出**：`SLOT_MANIFEST`、`parseJobProgress`、`jobCommandPreview`、`fileBucket`、`FILE_MARKS`。
+**首屏层级与一次性默认排序**：`ui-evolve.workbench` 注册 `order: -10` 绝对首位，我方 `files`（320）/ `skills`（340）排在官方 `subagents`（200）、`shared-tasks`（250）、`background-jobs`（300）之后；`apply()` 调用 `seedDefaultSectionOrder()`，仅在独立迁移键 `dsse.panelOrder.seeded.v1` 未置位且 `localStorage['dsh.sessionPanel.sectionOrder']` 缺失 / `'[]'` / 非法 JSON / 不含 `ui-evolve.workbench` 时写入 `RECOMMENDED_SECTION_ORDER`，**置位后永不覆盖用户手动拖拽**。第三方臃肿上下文分栏（`dsh-context`、`claude-style-*`）只加 `max-height: 180px` + 内滚守卫，绝不隐藏其功能。
+
+**铁律：`.section.actions` 严禁渲染 `<button>`**。官方 `SessionPanel.module.css` 在标题行 hover 且有拖拽手柄时对 `.actions` 置 `visibility: hidden` 并让 24×24px `.grip` 叠在右侧（实测：hover 时 `.actions` 计算样式确为 `hidden`）。所有可点交互一律放进 Body 自己的操控栏（`.dsse-wb-bar` / `.dsse-sec-foot` / `.dsse-fold-bar`），实测悬停标题行时这些按钮 `visibility === 'visible'` 且 `elementFromPoint` 100% 命中自身。
+
+**可测纯函数/常量导出**：`SLOT_MANIFEST`、`RECOMMENDED_SECTION_ORDER`、`seedDefaultSectionOrder`、`parseJobProgress`、`jobCommandPreview`、`fileBucket`、`FILE_MARKS`。
 
 ---
 
@@ -180,7 +184,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 | 模板类型 | 代表卡片 | 关键几何参数 | 默认折叠门槛 |
 | --- | --- | --- | --- |
 | **流式胶囊流**（`.dsse-pill-flow`） | 技能与 MCP | `gap: 4px`，单枚 `.dsse-pill` 最小高 `24px`，圆角 `999px`，图标 + 单行缩略名 + 紧凑徽标 | `SKILLS_FOLD_COUNT = 6`，折叠态 `.dsse-pill-wrap` 高 `66px` |
-| **高密度单行列表**（`.dsse-files`） | 产出文件 | `.dsse-row` 最小高 `24px`、`gap: 2px`，文件大小常态靠右占位、悬停隐退让位给 `.dsse-row-actions` | `FOLDED_FILES = 7`，折叠高度 `calc(7 * 26px + 16px)`（`198px`），展开上限 `FILE_LIST_MAX_PX = 310px` |
+| **高密度单行列表**（`.dsse-files`） | 产出文件 | `.dsse-row` 最小高 `28px`（对齐官方 `[data-session-panel-row]`）、`.dsse-group` `gap: 3px`、`.dsse-files` `padding: 2px 0`，文件大小常态靠右占位、悬停隐退让位给 `.dsse-row-actions` | `FOLDED_FILES = 7`，折叠高度 `calc(7 * 28px + 6 * 3px + 6px)`（`220px`，7 行完整露出并留 2px 余量防亚像素裁切），展开上限 `FILE_LIST_MAX_PX = 310px` |
 | **自适应图标格**（`.dsse-qa-grid`） | 快捷操作 | `grid-template-columns: repeat(auto-fill, minmax(48px, 1fr))`，`48px × 48px`、`gap: 4px` | 默认 1 行 `48px`，展开上限 4 行 `204px` |
 
 ### 4.4 标准 `Card` 外壳与全宽渐隐准则

@@ -734,6 +734,13 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
+.dsse-speed{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:999px;color:var(--dsw-alias-label-secondary,#5b6270);font-size:11px;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;user-select:none;white-space:nowrap;transition:background-color 180ms ease,color 180ms ease}
+.dsse-speed[data-live="true"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.10));color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-speed::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#8b92a1);opacity:.45;transition:background-color 180ms ease,opacity 180ms ease,transform 180ms ease}
+.dsse-speed[data-live="true"]::before{background:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:1;animation:dsse-speed-pulse 1.2s ease-out infinite}
+.dsse-speed-idle{color:var(--dsw-alias-label-tertiary,#8b92a1);opacity:.7}
+.dsse-speed-previous{opacity:.85}
+.dsse-speed-unit{color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:9px}
 /* Motion timing tokens (GPU-composited curves) */
 .dsse-sec,.dsse-sec-actions,.dsse-cap,.dsse-layer,.dsse-suggest,.dsse-ghost{--dsse-ease-out:cubic-bezier(0.22,1,0.36,1);--dsse-ease-spring:cubic-bezier(0.34,1.52,0.64,1);--dsse-ease-smooth:cubic-bezier(0.4,0,0.2,1)}
 @keyframes dsse-card-enter{from{opacity:0;transform:translateY(10px) scale(0.975)}to{opacity:1;transform:translateY(0) scale(1)}}
@@ -743,18 +750,9 @@ window.__ModuleLoader__.load({
 .dsse-spot > *{position:relative;z-index:2}
 .dsse-candidates::-webkit-scrollbar,.dsse-detail-body::-webkit-scrollbar{width:6px}
 .dsse-candidates::-webkit-scrollbar-thumb,.dsse-detail-body::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2,rgba(15,17,21,.16));border-radius:3px}
-.dsse-top-row{flex:0 0 auto;display:flex;align-items:center;gap:4px;min-height:30px;padding:0}
 /* The queue is first in the row, so it takes the left edge; the auto margin on
    the speed badge is what pushes the three controls to the right as one group. */
-.dsse-top-row .dsse-queue{width:auto;min-height:28px;padding:0 10px}
-.dsse-top-row .dsse-speed{flex:0 0 auto;margin-left:auto;display:inline-flex;align-items:center;gap:4px;min-width:44px;justify-content:center;padding:2px 6px;border-radius:999px;color:var(--dsw-alias-label-secondary,#5b6270);font-size:max(.78em,11px);font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;user-select:none;white-space:nowrap;transition:background-color 180ms ease,color 180ms ease}
-.dsse-top-row .dsse-speed[data-live="true"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.10));color:var(--dsw-alias-state-business-primary,#2f4bd8)}
-.dsse-top-row .dsse-speed::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#8b92a1);opacity:.45;transition:background-color 180ms ease,opacity 180ms ease,transform 180ms ease}
-.dsse-top-row .dsse-speed[data-live="true"]::before{background:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:1;animation:dsse-speed-pulse 1.2s ease-out infinite}
 @keyframes dsse-speed-pulse{0%{box-shadow:0 0 0 0 var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.35))}70%,100%{box-shadow:0 0 0 5px transparent}}
-.dsse-top-row .dsse-speed-idle{color:var(--dsw-alias-label-tertiary,#8b92a1);opacity:.7}
-.dsse-top-row .dsse-speed-previous{opacity:.85}
-.dsse-top-row .dsse-speed-unit{color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.68em,9px)}
 .dsse-icon-btn{width:28px;height:28px;display:inline-grid;place-items:center;flex:0 0 auto;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),transform 140ms var(--dsse-ease-spring,ease)}
 .dsse-icon-btn:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
 .dsse-icon-btn:active{transform:scale(0.90)}
@@ -772,7 +770,6 @@ window.__ModuleLoader__.load({
 .dsse-count{position:relative;display:inline-block;min-width:22px;padding:1px 7px;border-radius:999px;background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.14));color:var(--dsw-alias-state-business-primary,#2f4bd8);font-size:max(.85em,11px);text-align:center}
 .dsse-queue[data-pending="true"] .dsse-count::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid var(--dsw-alias-state-business-primary,#2f4bd8);opacity:0;animation:dsse-ping 2.8s cubic-bezier(0,0,.2,1) infinite}
 @keyframes dsse-ping{0%{transform:scale(1);opacity:.55}70%,100%{transform:scale(1.55);opacity:0}}
-.dsse-top-switch{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.06))}
 .dsse-top-actions{margin-left:auto;display:flex;align-items:center;gap:2px;flex:0 0 auto}
 .dsse-seg{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
 .dsse-seg-thumb{position:absolute;top:2px;left:2px;bottom:2px;width:calc(50% - 2px);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 1px 4px rgba(15,17,21,.10);transform:translateX(0);transition:transform 260ms var(--dsse-ease-spring,ease);pointer-events:none}
@@ -790,13 +787,6 @@ window.__ModuleLoader__.load({
 .dsse-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,var(--dsw-alias-border-l2,rgba(15,17,21,.14)));box-shadow:0 6px 18px rgba(15,17,21,.08);transform:translateY(-1px)}
 .dsse-card-head{display:flex;align-items:baseline;gap:6px;padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.07))}
 .dsse-card-title{margin:0;font-size:.9em;line-height:1.35;font-weight:600;white-space:nowrap}
-.dsse-card-meta{margin-left:auto;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.8em,10.5px);text-align:right;white-space:nowrap}
-.dsse-head-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:max(.78em,10.5px);cursor:pointer;white-space:nowrap;pointer-events:auto;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),transform 120ms var(--dsse-ease-spring,ease)}
-.dsse-head-stats + .dsse-head-toggle,.dsse-card-meta + .dsse-head-toggle{margin-left:6px}
-.dsse-head-toggle:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-state-business-primary,#2f4bd8)}
-.dsse-head-toggle:active{transform:scale(0.94)}
-.dsse-head-toggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-1px}
-.dsse-head-toggle .dsse-icon{width:13px;height:13px;transition:transform 200ms var(--dsse-ease-spring,ease)}
 .dsse-card-head .dsse-icon-btn{width:30px;height:30px;border-radius:7px;align-self:center}
 .dsse-head-stats{display:flex;align-items:baseline;gap:8px;margin-left:auto;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px);white-space:nowrap;min-width:0;overflow:hidden}
 .dsse-head-stat{display:inline-flex;align-items:baseline;gap:3px;flex:0 0 auto}
@@ -844,8 +834,6 @@ window.__ModuleLoader__.load({
    part of it has to reveal the summary's badge. Without this the badge only
    answers a pointer that lands on the summary text itself, which reads as a
    card that has nothing to offer. Same for keyboard focus. */
-.dsse-col-top:hover .dsse-expand,
-.dsse-col-top:focus-within .dsse-expand{opacity:1}
 .dsse-expand .dsse-icon{width:15px;height:15px}
 /* Open, it stays visible without the pointer: closing is the one thing a reader
    should not have to hunt for. */
@@ -859,12 +847,10 @@ window.__ModuleLoader__.load({
 /* Open, the text is no longer clipped, so the badge steps out of the fade and
    becomes a row under what it revealed. */
 .dsse-recap[data-expanded="true"] .dsse-expand{position:static;left:auto;bottom:auto;transform:none;margin:6px auto 0}
-.dsse-expand-action{pointer-events:auto;font:inherit}
-.dsse-expand-action:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:2px}
 .dsse-loading{margin:0;padding:8px 4px;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px)}
 .dsse-list{display:grid;gap:2px}
 .dsse-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:max(.9em,12px)}
-.dsse-pill-wrap{position:relative;padding:6px 8px;box-sizing:border-box;max-height:480px;overflow-y:auto;overscroll-behavior:contain;transition:max-height 280ms var(--dsse-ease-out,ease-out)}
+.dsse-pill-wrap{position:relative;padding:2px 0;box-sizing:border-box;max-height:480px;overflow-y:auto;overscroll-behavior:contain;transition:max-height 280ms var(--dsse-ease-out,ease-out)}
 .dsse-pill-wrap[data-open="false"]{max-height:66px;overflow:hidden}
 .dsse-pill-wrap[data-open="false"][data-has-more="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:30px;pointer-events:none;background:linear-gradient(to bottom,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 0%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 58%,transparent) 52%,var(--dsw-alias-bg-layer-1,#fff) 96%)}
 .dsse-pill-flow{display:flex;flex-wrap:wrap;gap:4px}
@@ -878,7 +864,7 @@ window.__ModuleLoader__.load({
 .dsse-pill[data-own="true"]{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 28%,transparent);background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
 .dsse-pill .dsse-name{font-size:max(.85em,11px);min-width:0}
 .dsse-pill .dsse-badge{padding:1px 5px;font-size:10px;border-radius:999px}
-.dsse-row{position:relative;overflow:hidden;display:flex;align-items:center;gap:6px;min-width:0;min-height:24px;padding:1px 6px 1px 8px;border-radius:6px;box-sizing:border-box;transition:background-color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-row{position:relative;overflow:hidden;display:flex;align-items:center;gap:6px;min-width:0;min-height:28px;padding:3px 6px 3px 8px;border-radius:7px;box-sizing:border-box;transition:background-color 140ms var(--dsse-ease-smooth,ease)}
 .dsse-row::before{content:"";position:absolute;left:1px;top:4px;bottom:4px;width:2.5px;border-radius:99px;background:var(--dsw-alias-state-business-primary,#2f4bd8);transform:scaleY(0);opacity:0;pointer-events:none;transition:transform 200ms var(--dsse-ease-spring,ease),opacity 140ms var(--dsse-ease-smooth,ease)}
 .dsse-row:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
 .dsse-row:hover::before{transform:scaleY(1);opacity:1}
@@ -895,8 +881,8 @@ window.__ModuleLoader__.load({
 .dsse-row-main{flex:1;min-width:0}
 .dsse-where{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .dsse-size{flex:0 0 auto;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px);white-space:nowrap;transition:opacity 120ms var(--dsse-ease-out,ease-out)}
-.dsse-files{display:grid;gap:2px;position:relative;padding:6px 8px;box-sizing:border-box;transition:max-height 280ms var(--dsse-ease-out,ease-out)}
-.dsse-files[data-open="false"]{max-height:calc(7 * 26px + 16px);overflow:hidden}
+.dsse-files{display:grid;gap:2px;position:relative;padding:2px 0;box-sizing:border-box;transition:max-height 280ms var(--dsse-ease-out,ease-out)}
+.dsse-files[data-open="false"]{max-height:calc(7 * 28px + 6 * 3px + 6px);overflow:hidden}
 .dsse-files[data-open="false"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:36px;pointer-events:none;background:linear-gradient(to bottom,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 0%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 58%,transparent) 52%,var(--dsw-alias-bg-layer-1,#fff) 96%)}
 .dsse-files[data-open="false"][data-has-more="false"]::after{display:none}
 .dsse-files[data-open="true"]{max-height:${FILE_LIST_MAX_PX}px;overflow-y:auto;overscroll-behavior:contain}
@@ -1206,16 +1192,12 @@ window.__ModuleLoader__.load({
    query. The attribute lives on <html>, outside the three roots, so it is
    written as its own selector rather than folded into the media block. */
 html[data-dsse-reduced-motion="true"] .dsse-sec,html[data-dsse-reduced-motion="true"] .dsse-sec *,html[data-dsse-reduced-motion="true"] .dsse-sec *::before,html[data-dsse-reduced-motion="true"] .dsse-sec *::after,html[data-dsse-reduced-motion="true"] .dsse-cap,html[data-dsse-reduced-motion="true"] .dsse-layer,html[data-dsse-reduced-motion="true"] .dsse-layer *,html[data-dsse-reduced-motion="true"] .dsse-layer *::before,html[data-dsse-reduced-motion="true"] .dsse-layer *::after,html[data-dsse-reduced-motion="true"] .dsse-suggest,html[data-dsse-reduced-motion="true"] .dsse-suggest *,html[data-dsse-reduced-motion="true"] .dsse-suggest *::before,html[data-dsse-reduced-motion="true"] .dsse-suggest *::after,html[data-dsse-reduced-motion="true"] .dsse-ghost,html[data-dsse-reduced-motion="true"] .dsse-ghost *,html[data-dsse-reduced-motion="true"] .dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
-.dsse-col-top{margin:0;padding:0}
-.dsse-col-card{border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:11px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 2px 8px rgba(15,17,21,.04);padding:8px 10px 6px}
-.dsse-col-top .dsse-top-row{margin-bottom:0}
 /* The two rows of the header are both direct children of .dsse-spot, which
    gives each of them position:relative and z-index:2. Equal z-index means DOM
    order decides, and the switch row comes second — so the propose note, whose
    own z-index:4 only counts inside the top row's stacking context, could never
    rise above it. One point higher wins the tie without touching the spotlight
    layer underneath, and the row's own box never overlaps the switch row. */
-.dsse-col-top .dsse-top-row{z-index:3}
 /* The previous turn, in the header. One quiet line saying how fresh the telling
    is, then the telling. The rules are the card's rules, moved: same fade, same
    cap, so a summary behaves the same way in either place. */
@@ -1234,11 +1216,6 @@ html[data-dsse-reduced-motion="true"] .dsse-sec,html[data-dsse-reduced-motion="t
 .dsse-recap .dsse-text{max-height:calc(5 * 1.55 * 1em)}
 .dsse-recap[data-expanded="true"] .dsse-text{max-height:none}
 .dsse-recap .dsse-clip[data-clipped="true"][data-expanded="false"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:30px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--dsw-alias-bg-layer-1,#fff))}
-.dsse-col-top .dsse-top-switch .dsse-icon-btn{width:24px;height:24px;border-radius:6px}
-.dsse-col-top .dsse-top-switch .dsse-qa-expand .dsse-icon{width:14px;height:14px;transition:transform 200ms var(--dsse-ease-spring,ease)}
-.dsse-col-top .dsse-top-switch .dsse-qa-edit .dsse-icon{width:14px;height:14px}
-.dsse-col-top .dsse-top-switch .dsse-icon-btn[data-edittoggle][aria-pressed="true"]{color:var(--dsw-alias-brand-primary, #2f4bd8);background:var(--dsw-alias-state-business-tertiary, rgba(77,107,254,.12))}
-.dsse-col-top .dsse-top-switch .dsse-icon-btn[data-edittoggle][aria-pressed="true"]:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 18%,transparent)}
 /* ---- next-step suggestions ------------------------------------------------
    Two surfaces over one answer: a short list above the composer (the turn just
    finished, so here is what could come next) and a ghost line inside the empty
@@ -1690,142 +1667,23 @@ html[data-dsse-reduced-motion="true"] .dsse-sec,html[data-dsse-reduced-motion="t
    1px 发丝分隔线 + 纯图标操作。颜色全部走宿主 token 并带兜底色，警告色是
    --dsw-alias-state-warn-primary（不是 warning-primary）。
    ========================================================================== */
-.dsse-act-card{overflow:visible}
-.dsse-act-card .dsse-card-body{overflow:hidden}
-.dsse-act-wrap{position:relative;padding:5px 6px;box-sizing:border-box;max-height:310px;overflow-y:auto;overscroll-behavior:contain;transition:max-height 240ms var(--dsse-ease-out,ease-out);scrollbar-width:thin}
-.dsse-act-wrap[data-open="false"]{max-height:176px;overflow:hidden}
-.dsse-act-wrap[data-open="false"][data-has-more="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;pointer-events:none;z-index:1;background:linear-gradient(to bottom,transparent 0%,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 62%,transparent) 52%,var(--dsw-alias-bg-layer-1,#fff) 96%)}
-.dsse-act-wrap::-webkit-scrollbar{width:5px}
-.dsse-act-wrap::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:3px}
-.dsse-act-list{display:grid;gap:2px}
-.dsse-act-divider{height:1px;margin:3px 4px;background:var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
-.dsse-act-row{position:relative;overflow:hidden;display:flex;align-items:flex-start;gap:6px;min-width:0;padding:4px 6px 4px 8px;border:0;background:transparent;border-radius:7px;cursor:pointer;text-align:left;font:inherit;color:inherit;transition:background-color 140ms var(--dsse-ease-smooth,ease),box-shadow 140ms var(--dsse-ease-smooth,ease)}
-.dsse-act-row[data-determinate="true"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 5%,transparent)}
-.dsse-act-row[data-settled="true"]{align-items:center;min-height:26px}
-.dsse-act-row::before{content:"";position:absolute;left:1px;top:5px;bottom:5px;width:2.5px;border-radius:99px;z-index:2;background:var(--dsw-alias-state-business-primary,#2f4bd8);transform:scaleY(0);opacity:0;transition:transform 180ms var(--dsse-ease-spring,ease),opacity 140ms}
-.dsse-act-row:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
-.dsse-act-row[data-determinate="true"]:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 6%,var(--dsw-alias-bg-layer-2,#f6f7f9))}
-.dsse-act-row:hover::before{transform:scaleY(1);opacity:1}
-.dsse-act-row[data-pinned="true"]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 34%,transparent)}
-.dsse-act-row[data-pinned="true"][data-determinate="false"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
-.dsse-act-row[data-pinned="true"]::before{transform:scaleY(1);opacity:1}
-.dsse-act-row:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
-.dsse-act-ico,.dsse-act-main{position:relative;z-index:1}
-.dsse-act-ico{position:relative;width:18px;height:18px;flex:0 0 18px;margin-top:1px;display:grid;place-items:center;color:var(--dsw-alias-label-tertiary,#8b92a1);transition:color 160ms}
-.dsse-act-row[data-settled="true"] .dsse-act-ico{margin-top:0}
-.dsse-act-ico svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.dsse-act-ico[data-live="true"]{color:var(--dsw-alias-state-business-primary,#2f4bd8)}
-.dsse-act-ico[data-status="stopping"]{color:var(--dsw-alias-state-warn-primary,#b87314)}
-.dsse-act-ico[data-kind="subagent"][data-live="true"]::after{content:"";position:absolute;inset:-2px;border-radius:999px;border:1.5px solid transparent;border-top-color:var(--dsw-alias-state-business-primary,#2f4bd8);border-right-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,transparent);animation:dsse-act-orbit 1.4s linear infinite;pointer-events:none}
-.dsse-act-ico[data-kind="job"][data-live="true"]::after{content:"";position:absolute;inset:-1px;border-radius:999px;border:1.5px solid var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.55;animation:dsse-act-ring 1.8s var(--dsse-ease-out,ease-out) infinite;pointer-events:none}
-@keyframes dsse-act-orbit{to{transform:rotate(360deg)}}
-@keyframes dsse-act-ring{0%{transform:scale(.92);opacity:.65}75%,100%{transform:scale(1.42);opacity:0}}
-.dsse-act-dot{position:absolute;right:-1.5px;bottom:-1.5px;width:6px;height:6px;border-radius:999px;border:1.5px solid var(--dsw-alias-bg-layer-1,#fff);background:var(--dsw-alias-label-tertiary,#8b92a1)}
-.dsse-act-ico[data-live="true"] .dsse-act-dot{display:none}
-.dsse-act-dot[data-status="completed"]{background:var(--dsw-alias-state-success-primary,#1f7a4d)}
-.dsse-act-dot[data-status="failed"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
-.dsse-act-dot[data-status="killed"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
-.dsse-act-main{flex:1;min-width:0;display:grid;gap:2px}
-.dsse-act-top{display:flex;align-items:center;gap:5px;min-width:0}
-.dsse-act-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:500;line-height:1.35;color:var(--dsw-alias-label-primary,#0f1115)}
-.dsse-act-row[data-settled="true"] .dsse-act-title{color:var(--dsw-alias-label-secondary,#5b6270);font-weight:450}
-.dsse-act-metric{flex:0 0 auto;font-size:10px;color:var(--dsw-alias-label-tertiary,#8b92a1);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
-.dsse-act-metric[data-live="true"]{color:var(--dsw-alias-state-business-primary,#2f4bd8);font-weight:500}
-.dsse-act-metric[data-tone="danger"]{color:var(--dsw-alias-state-error-primary,#c8322b)}
-.dsse-act-metric[data-tone="warning"]{color:var(--dsw-alias-state-warn-primary,#b87314)}
-.dsse-act-aside-btn{display:none;flex:0 0 auto;width:18px;height:18px;padding:0;border:0;border-radius:5px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-secondary,#5b6270);place-items:center;cursor:pointer;transition:color 120ms,background-color 120ms}
-.dsse-act-row[data-kind="subagent"][data-external="false"]:hover .dsse-act-aside-btn,.dsse-act-row[data-kind="subagent"][data-external="false"]:focus-within .dsse-act-aside-btn{display:inline-grid}
-.dsse-act-row[data-kind="subagent"][data-external="false"]:hover .dsse-act-metric{display:none}
-.dsse-act-aside-btn:hover{color:var(--dsw-alias-state-business-primary,#2f4bd8);background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12))}
-.dsse-act-aside-btn svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.dsse-act-sub{display:flex;align-items:center;gap:5px;min-width:0;font-size:10.5px;line-height:1.3;color:var(--dsw-alias-label-tertiary,#8b92a1)}
-.dsse-act-sub-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsse-act-sub-text[data-mono="true"]{font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10px}
-.dsse-act-pulse{width:5px;height:5px;border-radius:50%;flex:0 0 auto;background:var(--dsw-alias-state-success-primary,#1f7a4d)}
-.dsse-act-pulse[data-stall="true"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
-.dsse-act-row[data-determinate="true"] .dsse-act-sub{color:var(--dsw-alias-label-secondary,#5b6270)}
-.dsse-act-bg{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:0}
-.dsse-act-bg-fill{position:relative;height:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 11%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 19%,transparent) 100%);transition:width 240ms var(--dsse-ease-out,ease-out),background 180ms var(--dsse-ease-smooth,ease)}
-.dsse-act-bg-fill::after{content:"";position:absolute;top:0;right:0;bottom:0;width:1.5px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 50%,transparent)}
-.dsse-act-bg-fill[data-tone="warning"]{background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b87314) 12%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b87314) 21%,transparent) 100%)}
-.dsse-act-bg-fill[data-tone="warning"]::after{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b87314) 54%,transparent)}
-.dsse-act-bg-fill[data-tone="danger"]{background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 12%,transparent) 0%,color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 21%,transparent) 100%)}
-.dsse-act-bg-fill[data-tone="danger"]::after{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 54%,transparent)}
-.dsse-act-card .dsse-act-wrap[data-open="true"]{max-height:310px}
 
 /* 左侧弹出浮层：中性背景 + 发丝边线 + 纯图标头栏 + 原点感知动效 */
-.dsse-act-popover{position:fixed;z-index:80;width:360px;max-width:calc(100vw - 24px);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:11px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 16px 42px rgba(15,17,21,.16),0 2px 8px rgba(15,17,21,.05);display:flex;flex-direction:column;overflow:hidden;transform-origin:right center;animation:dsse-act-pop-in 160ms var(--dsse-ease-out,ease-out) both;font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);color:var(--dsw-alias-label-primary,#0f1115)}
 @keyframes dsse-act-pop-in{from{opacity:0;transform:scale(.96) translateX(6px)}to{opacity:1;transform:scale(1) translateX(0)}}
-.dsse-act-pop-head{display:flex;align-items:center;gap:7px;height:36px;padding:0 8px 0 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
-.dsse-act-pop-dot{width:6px;height:6px;border-radius:999px;flex:0 0 6px;background:var(--dsw-alias-label-tertiary,#8b92a1)}
-.dsse-act-pop-dot[data-status="running"]{background:var(--dsw-alias-state-business-primary,#2f4bd8)}
-.dsse-act-pop-dot[data-status="stopping"],.dsse-act-pop-dot[data-status="killed"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
-.dsse-act-pop-dot[data-status="completed"]{background:var(--dsw-alias-state-success-primary,#1f7a4d)}
-.dsse-act-pop-dot[data-status="failed"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
-.dsse-act-pop-title{flex:1;min-width:0;font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsse-act-pop-actions{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto}
-.dsse-act-pop-ico{width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer;display:inline-grid;place-items:center;transition:background-color 120ms var(--dsse-ease-smooth,ease),color 120ms}
-.dsse-act-pop-ico:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
-.dsse-act-pop-ico[aria-pressed="true"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12));color:var(--dsw-alias-state-business-primary,#2f4bd8)}
-.dsse-act-pop-ico svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.dsse-act-pop-strip{padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));display:grid;gap:4px;font-size:11px}
-.dsse-act-pop-kv{display:flex;align-items:center;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
-.dsse-act-pop-k{color:var(--dsw-alias-label-secondary,#5b6270)}
-.dsse-act-pop-k[data-tone="warning"]{color:var(--dsw-alias-state-warn-primary,#b87314);font-weight:500}
-.dsse-act-pop-v{color:var(--dsw-alias-label-tertiary,#8b92a1)}
-.dsse-act-pop-bar{height:3px;border-radius:999px;background:var(--dsw-alias-bg-layer-3,#eef0f4);overflow:hidden}
-.dsse-act-pop-bar-fill{height:100%;background:var(--dsw-alias-state-business-primary,#2f4bd8);border-radius:inherit;transition:width 220ms var(--dsse-ease-out,ease-out)}
-.dsse-act-pop-bar-fill[data-tone="warning"]{background:var(--dsw-alias-state-warn-primary,#b87314)}
-.dsse-act-pop-bar-fill[data-tone="danger"]{background:var(--dsw-alias-state-error-primary,#c8322b)}
-.dsse-act-pop-chip{display:inline-flex;align-items:center;padding:2px 6px;border-radius:5px;background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.12));color:var(--dsw-alias-state-business-primary,#2f4bd8);font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsse-act-pop-viewport{position:relative;background:var(--dsw-alias-bg-base,#fff)}
-.dsse-act-pop-stream{max-height:220px;min-height:84px;overflow-y:auto;overscroll-behavior:contain;padding:8px 10px;font-size:11.5px;line-height:1.55;display:grid;gap:6px;scrollbar-width:thin}
-.dsse-act-pop-stream::-webkit-scrollbar{width:5px}
-.dsse-act-pop-stream::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:3px}
-.dsse-act-pop-reasoning{margin:0;padding:2px 0 2px 8px;border-left:2px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));color:var(--dsw-alias-label-tertiary,#8b92a1);font-style:italic;font-size:11px;white-space:pre-wrap;word-break:break-word}
+.dsse-act-popover{position:fixed;z-index:80;width:360px;max-width:calc(100vw - 24px);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:11px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 16px 42px rgba(15,17,21,.16),0 2px 8px rgba(15,17,21,.05);display:flex;flex-direction:column;overflow:hidden;transform-origin:right center;animation:dsse-act-pop-in 160ms var(--dsse-ease-out,ease-out) both;font-family:var(--dsse-font-family,inherit);font-size:var(--dsse-font-size,inherit);line-height:var(--dsse-line-height,inherit);color:var(--dsw-alias-label-primary,#0f1115)}
 /* The subagent's answer is Markdown, so it is drawn as structure: headings,
    lists, emphasis, quotes, rules and fenced code. Every node is a React element
    with text children -- there is no HTML string anywhere on this path. A
    paragraph keeps pre-wrap so a streamed half-line still breaks where the model
    broke it; a code block scrolls sideways instead of widening a 260-360px
    popover. */
-.dsse-act-pop-prose{margin:0;min-width:0;color:var(--dsw-alias-label-primary,#0f1115);word-break:break-word;overflow-wrap:anywhere}
-.dsse-act-pop-prose>*:first-child{margin-top:0}
-.dsse-act-pop-prose>*:last-child{margin-bottom:0}
-.dsse-act-pop-prose h4{margin:2px 0 4px;font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115)}
-.dsse-act-pop-prose p{margin:0 0 6px;font-size:11.5px;line-height:1.55;white-space:pre-wrap}
-.dsse-act-pop-prose ol,.dsse-act-pop-prose ul{margin:0 0 6px;padding-left:16px;font-size:11.5px;line-height:1.55}
-.dsse-act-pop-prose li{margin:2px 0}
-.dsse-act-pop-prose strong{font-weight:600}
-.dsse-act-pop-prose em{font-style:italic}
-.dsse-act-pop-prose code{font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.8px;padding:0 4px;border-radius:4px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
-.dsse-act-pop-prose blockquote{margin:0 0 6px;padding:2px 0 2px 8px;border-left:2px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));color:var(--dsw-alias-label-secondary,#5b6270)}
-.dsse-act-pop-prose blockquote p{margin:0}
-.dsse-act-pop-prose hr{margin:4px 0;border:0;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07))}
 .dsse-act-pop-code{margin:0 0 6px;padding:6px 8px;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:auto;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.8px;line-height:1.5;white-space:pre;color:var(--dsw-alias-label-primary,#0f1115);background:var(--dsw-alias-bg-layer-2,#f6f7f9);border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));border-radius:6px}
-.dsse-act-pop-caret{display:inline-block;width:5px;height:12px;margin-left:2px;vertical-align:-2px;background:var(--dsw-alias-state-business-primary,#2f4bd8);border-radius:1px;animation:dsse-act-blink 900ms steps(2) infinite}
-@keyframes dsse-act-blink{0%,100%{opacity:1}50%{opacity:0}}
-.dsse-act-pop-log{margin:0;font-family:var(--dsse-font-mono,var(--dsse-font-family,inherit));font-size:10.8px;line-height:1.5;color:var(--dsw-alias-label-primary,#0f1115);white-space:pre-wrap;word-break:break-word}
-.dsse-act-pop-empty{margin:0;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:11.5px}
-.dsse-act-pop-follow{position:absolute;right:10px;bottom:8px;z-index:2;display:inline-grid;width:24px;height:24px;padding:0;place-items:center;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:999px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-state-business-primary,#2f4bd8);cursor:pointer;box-shadow:0 3px 10px rgba(15,17,21,.14)}
-.dsse-act-pop-follow svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.dsse-act-pop-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:4px 8px 4px 10px;border-top:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));background:var(--dsw-alias-bg-layer-1,#fff);font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8b92a1);font-variant-numeric:tabular-nums}
-.dsse-act-kill{height:24px;min-width:24px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:11px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;transition:background-color 140ms,color 140ms}
-.dsse-act-kill:hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#c8322b) 10%,transparent);color:var(--dsw-alias-state-error-primary,#c8322b)}
-.dsse-act-kill[data-armed="true"]{background:var(--dsw-alias-state-error-primary,#c8322b);color:#fff;padding:0 8px}
-.dsse-act-kill svg{width:11px;height:11px;fill:currentColor}
-html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after,html[data-dsse-reduced-motion="true"] .dsse-act-pop-caret{animation:none!important}
-html[data-dsse-reduced-motion="true"] .dsse-act-bg-fill{transition:none!important}
-html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.7}
 @media (prefers-reduced-motion: reduce){
   .dsse-act-ico[data-live="true"]::after,.dsse-act-pop-caret,.dsse-act-popover{animation:none!important;transition-duration:0.001ms!important}
-  .dsse-act-bg-fill{transition:none!important}
-  .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.7}
 }
 @media (prefers-reduced-motion: reduce){
   .dsse-sec,.dsse-sec *,.dsse-sec *::before,.dsse-sec *::after,.dsse-cap,.dsse-layer,.dsse-layer *,.dsse-layer *::before,.dsse-layer *::after,.dsse-suggest,.dsse-suggest *,.dsse-suggest *::before,.dsse-suggest *::after,.dsse-spark{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
   .dsse-spot::before,.dsse-queue[data-pending="true"]::after,.dsse-queue[data-pending="true"] .dsse-count::after,.dsse-pill::after,.dsse-spark,.dsse-ripple{display:none !important}
-  .dsse-top-row .dsse-speed[data-live="true"]::before{animation:none !important}
   .dsse-card,.dsse-row-menu,.dsse-qa-agent-grid,.dsse-files[data-open="true"] .dsse-group{animation:none !important}
 }
 
@@ -1834,10 +1692,10 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
    business blue (never brand-text), and nothing here animates a layout
    property. The popover is a fixed layer with no portal, so nothing in its
    ancestor chain may gain containment -- the rules below only paint. */
-/* The note is anchored to the whole top row rather than to this 26px button: a
-   note wider than the button would grow leftwards out of the card and be cut by
-   the body's overflow-x:hidden. With the wrap static, the note's containing
-   block is .dsse-top-row, which is position:relative through .dsse-spot. */
+/* The propose button now lives in the workbench's own control bar, and the
+   answer is drawn as an inline note under that bar rather than as an overlay
+   anchored to the button: a note wider than a 24px button would grow leftwards
+   and be cut by the surface's overflow:hidden. */
 .dsse-propose-wrap{position:static;display:inline-flex;flex:0 0 auto}
 .dsse-top-propose{width:26px;height:26px;padding:0;display:inline-grid;place-items:center;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);cursor:pointer;transition:background-color 160ms var(--dsse-ease-smooth,ease),color 160ms var(--dsse-ease-smooth,ease),border-color 160ms var(--dsse-ease-smooth,ease)}
 .dsse-top-propose svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -1954,11 +1812,11 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
 .dsse-sec-actions{display:inline-flex;align-items:center;gap:4px;min-width:0}
 .dsse-sec .dsse-card{box-shadow:none}
 .dsse-sec .dsse-icon-btn{width:24px;height:24px;border-radius:6px}
-.dsse-cap{position:relative;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:max(.78em,11px);cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),transform 120ms var(--dsse-ease-spring,ease)}
+.dsse-cap{position:relative;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:max(.8em,11.5px);cursor:pointer;overflow:hidden;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),border-color 140ms var(--dsse-ease-smooth,ease),transform 120ms var(--dsse-ease-spring,ease)}
 .dsse-cap:hover{background:var(--dsw-alias-bg-layer-2,rgba(15,17,21,.06));color:var(--dsw-alias-label-primary,#0f1115)}
 .dsse-cap:active{transform:scale(0.95)}
-.dsse-cap[data-pending="true"]{color:var(--dsw-alias-state-business-primary,#2f4bd8)}
-.dsse-cap[data-pending="true"]::after{content:"";position:absolute;inset:-4px;width:44%;background:linear-gradient(105deg,transparent,var(--dsw-alias-bg-layer-1,rgba(255,255,255,.55)),transparent);opacity:.45;transform:translateX(-180%) skewX(-18deg);animation:dsse-btn-sheen 4.8s ease-in-out infinite;pointer-events:none}
+.dsse-cap[data-pending="true"]{background:var(--dsw-alias-state-business-tertiary,rgba(77,107,254,.10));border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,transparent);color:var(--dsw-alias-state-business-primary,#2f4bd8)}
+.dsse-cap[data-pending="true"]::after{content:"";position:absolute;inset:0;width:44%;background:linear-gradient(105deg,transparent,var(--dsw-alias-bg-layer-1,rgba(255,255,255,.55)),transparent);opacity:.45;transform:translateX(-180%) skewX(-18deg);animation:dsse-btn-sheen 4.8s ease-in-out infinite;pointer-events:none}
 .dsse-cap[data-pending="true"] .dsse-count::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid var(--dsw-alias-state-business-primary,#2f4bd8);opacity:0;animation:dsse-ping 2.8s cubic-bezier(0,0,.2,1) infinite}
 .dsse-skills-empty{width:100%;min-height:28px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#8b92a1);font:inherit;text-align:start;cursor:pointer}
 .dsse-skills-empty:hover{background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
@@ -1978,6 +1836,37 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
   .dsse-job-bar-fill{transition:none !important}
 }
 html[data-dsse-reduced-motion="true"] .dsse-cap[data-pending="true"]::after,html[data-dsse-reduced-motion="true"] .dsse-cap[data-pending="true"] .dsse-count::after{animation:none !important;display:none !important}
+html[data-dsse-reduced-motion="true"] .dsse-act-popover,html[data-dsse-reduced-motion="true"] .dsse-skill-pop{animation:none!important;transition-duration:0.001ms!important}
+@media (prefers-reduced-motion: reduce){.dsse-act-popover,.dsse-skill-pop{animation:none!important;transition-duration:0.001ms!important}}
+
+/* ---- workbench: one light surface, its own control bar ---- */
+.dsse-wb-surface{position:relative;border-radius:9px;padding:6px 8px;background:var(--dsw-alias-bg-layer-2,#f6f7f9);border:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));overflow:hidden}
+.dsse-wb-bar{display:flex;align-items:center;gap:6px;min-height:28px;min-width:0}
+.dsse-wb-bar .dsse-top-seg{flex:1 1 auto;min-width:0;height:26px}
+.dsse-wb-tools{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto}
+.dsse-wb-tools .dsse-icon-btn,.dsse-wb-tools .dsse-top-propose{width:24px;height:24px}
+.dsse-wb-surface .dsse-morph{margin-top:6px}
+.dsse-wb-surface .dsse-propose-note-inline{margin:6px 0 0}
+/* ---- read-only title badges, the host's own 16px pill ---- */
+.dsse-sec-badge{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,rgba(15,17,21,.06));color:var(--dsw-alias-label-secondary,#5b6270);font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;line-height:16px}
+/* ---- body footers: fold bar on the left, archive box on the right ---- */
+.dsse-sec-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:2px;min-width:0}
+.dsse-sec-foot-spacer{flex:1 1 auto}
+.dsse-fold-bar{display:inline-flex;align-items:center;gap:4px;padding:2px 0;border:0;border-radius:var(--dsw-radius-xs,4px);background:transparent;color:var(--dsw-alias-label-tertiary,#8b92a1);font:inherit;font-size:12px;cursor:pointer;transition:color 140ms var(--dsse-ease-smooth,ease)}
+.dsse-fold-bar:hover{color:var(--dsw-alias-label-primary,#0f1115)}
+.dsse-fold-bar:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:2px}
+.dsse-fold-bar-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px}
+.dsse-fold-bar-icon .dsse-icon{width:14px;height:14px;transition:transform 200ms var(--dsse-ease-spring,ease)}
+.dsse-sec-foot .dsse-archive-open{margin-left:auto}
+/* ---- third-party context sections: compact height, never hidden ---- */
+[data-session-panel-section="dsh-context"] > div:last-child,
+[data-session-panel-section^="claude-style-"] > div:last-child {
+  max-height: 180px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 `
     let typographyObserver = null
     let typographyContent = null
@@ -8608,13 +8497,16 @@ function openQuickUrl(value) {
 
     /** The slot ids, orders and keys this bundle registers. Pure data, so a test can assert the manifest without a host. */
     const SLOT_MANIFEST = Object.freeze({
-      environmentRows: Object.freeze(['project', 'forge.checkout', 'forge.local']),
+      environmentRows: Object.freeze(['project', 'forge.checkout', 'forge.local', 'claude-style-computer', 'claude-style-preset']),
       environmentRowPriority: -10,
       headerQueue: Object.freeze({ id: `${NS}:queue`, order: -5 }),
       sections: Object.freeze([
-        Object.freeze({ id: 'ui-evolve.workbench', order: 10, label: '进化工作台' }),
-        Object.freeze({ id: 'ui-evolve.files', order: 50, label: '产出文件' }),
-        Object.freeze({ id: 'ui-evolve.skills', order: 60, label: '技能与 MCP' }),
+        // The workbench leads; the host's own activity sections (subagents 200,
+        // shared tasks 250, background jobs 300) follow it, and our two lists come
+        // after those, so what is running is never pushed below the fold.
+        Object.freeze({ id: 'ui-evolve.workbench', order: -10, label: '进化工作台' }),
+        Object.freeze({ id: 'ui-evolve.files', order: 320, label: '产出文件' }),
+        Object.freeze({ id: 'ui-evolve.skills', order: 340, label: '技能与 MCP' }),
       ]),
       activityDetails: Object.freeze([
         Object.freeze({ key: 'subagents', priority: 0 }),
@@ -8624,6 +8516,76 @@ function openQuickUrl(value) {
       inputOverlay: Object.freeze({ id: GHOST_ID, order: 10 }),
       modals: Object.freeze({ id: `${NS}:modals`, order: 60 }),
     })
+
+    /**
+     * The first-run section order: the workbench first, the host's activity
+     * sections next, our two lists after them, and the third-party context
+     * sections last.
+     */
+    const RECOMMENDED_SECTION_ORDER = Object.freeze([
+      'ui-evolve.workbench',
+      'subagents',
+      'shared-tasks',
+      'background-jobs',
+      'ui-evolve.files',
+      'ui-evolve.skills',
+      'change-requests',
+      'cua',
+      'dsh-context',
+      'claude-style-context',
+      'claude-style-stats',
+      'claude-style-tokens',
+      'claude-style-outputs',
+    ])
+
+    /** The host's own key for the order the reader dragged sections into. */
+    const SECTION_ORDER_KEY = 'dsh.sessionPanel.sectionOrder'
+    /** Our own key, so a seeded default never overwrites a later drag. */
+    const SECTION_ORDER_SEED_KEY = 'dsse.panelOrder.seeded.v1'
+
+    /**
+     * Write the recommended order once, and never again.
+     *
+     * A reader who drags sections has an order of their own; overwriting it on
+     * every load would undo their work. The seed flag is what makes this a
+     * first-run default rather than a policy.
+     *
+     * @param {Storage} [storage] - the store to read and write; `localStorage` by default.
+     * @returns {boolean} whether the recommended order was written.
+     */
+    function seedDefaultSectionOrder(storage) {
+      let store = storage
+      if (store === undefined || store === null) {
+        try {
+          store = typeof localStorage === 'undefined' ? undefined : localStorage
+        } catch {
+          store = undefined
+        }
+      }
+      if (store === undefined || store === null) return false
+      try {
+        if (store.getItem(SECTION_ORDER_SEED_KEY) === 'true') return false
+        const current = store.getItem(SECTION_ORDER_KEY)
+        let keep = false
+        if (typeof current === 'string' && current.trim() !== '' && current !== '[]') {
+          try {
+            const parsed = JSON.parse(current)
+            keep = Array.isArray(parsed)
+              && parsed.some((id) => typeof id === 'string' && id !== '')
+              && parsed.includes('ui-evolve.workbench')
+          } catch {
+            keep = false
+          }
+        }
+        if (keep === false) store.setItem(SECTION_ORDER_KEY, JSON.stringify(RECOMMENDED_SECTION_ORDER))
+        store.setItem(SECTION_ORDER_SEED_KEY, 'true')
+        return keep === false
+      } catch {
+        // A storage that refuses writes (private mode, a stub) is not a reason
+        // to take the panel down.
+        return false
+      }
+    }
 
     /* ----------------------------------------------------------------------
      * One store per session, shared by every slot that reads the payload.
@@ -9097,68 +9059,19 @@ function openQuickUrl(value) {
       })
     }
 
-    /** The workbench title's trailing controls: propose, live speed, settings. */
+    /**
+     * The workbench title's trailing slot: the live speed reading and nothing else.
+     *
+     * The host hides `.section.actions` while the title row is hovered and a drag
+     * handle takes its place, so no control may live here. The capsule is a
+     * read-only badge; every action moved into the body's own bar.
+     */
     function WorkbenchActions(props) {
       const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
       const config = usePanelConfig()
-      const [sending, setSending] = React.useState(false)
-      const timer = React.useRef(null)
       React.useEffect(() => { ensureStyle() }, [])
-      React.useEffect(() => () => {
-        if (timer.current !== null) clearTimeout(timer.current)
-      }, [])
-
-      const propose = async () => {
-        if (sending === true || sessionId === '') return
-        setSending(true)
-        try {
-          const outcome = await call('/propose', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ agent: sessionId }),
-          })
-          const line = proposeStatusLabel(outcome)
-          publishProposeNote(line)
-        } catch (thrown) {
-          publishProposeNote({ text: String(thrown?.message ?? thrown), tone: 'error' })
-        } finally {
-          setSending(false)
-          if (timer.current !== null) clearTimeout(timer.current)
-          timer.current = setTimeout(() => {
-            timer.current = null
-            publishProposeNote(null)
-          }, 2400)
-        }
-      }
-
-      return jsxs('span', {
-        className: 'dsse-sec-actions',
-        children: [
-          jsx('button', {
-            className: 'dsse-top-propose',
-            type: 'button',
-            'data-action': 'propose',
-            disabled: sending === true || sessionId === '',
-            title: '将当前对话沉淀为技能',
-            'aria-label': '沉淀为技能',
-            onClick: () => { void propose() },
-            children: jsx('svg', {
-              viewBox: '0 0 16 16',
-              'aria-hidden': 'true',
-              children: [jsx('path', { d: 'M8 2.2l1.5 3.5 3.5 1.5-3.5 1.5L8 12.2 6.5 8.7 3 7.2l3.5-1.5z', key: 'spark' })],
-            }),
-          }, 'propose'),
-          config?.showSpeedBadge === false ? null : jsx(SpeedBadge, { sessionId }, 'speed'),
-          jsx('button', {
-            className: 'dsse-icon-btn dsse-settings-open',
-            type: 'button',
-            'aria-label': '面板设置',
-            title: '面板设置',
-            onClick: () => openModal(sessionId, 'settings'),
-            children: jsx(Icon, { name: 'settings' }),
-          }, 'settings'),
-        ],
-      })
+      if (config?.showSpeedBadge === false) return null
+      return jsx('span', { className: 'dsse-sec-actions', children: jsx(SpeedBadge, { sessionId }, 'speed') })
     }
 
     /** The workbench body: error banner, then `总结 | 快捷 | Git`. */
@@ -9179,8 +9092,10 @@ function openQuickUrl(value) {
       const [gitHasDetails, setGitHasDetails] = React.useState(false)
       const [gitRefresh, setGitRefresh] = React.useState(0)
       const [gitSpin, setGitSpin] = React.useState(false)
+      const [sending, setSending] = React.useState(false)
       const quickRequest = React.useRef(0)
       const gitSpinTimer = React.useRef(null)
+      const noteTimer = React.useRef(null)
 
       React.useEffect(() => { ensureStyle() }, [])
       React.useEffect(() => {
@@ -9188,6 +9103,7 @@ function openQuickUrl(value) {
       }, [quickExpanded])
       React.useEffect(() => () => {
         if (gitSpinTimer.current !== null) clearTimeout(gitSpinTimer.current)
+        if (noteTimer.current !== null) clearTimeout(noteTimer.current)
       }, [])
 
       const data = store?.status === 'ready' ? store.data : undefined
@@ -9304,41 +9220,193 @@ function openQuickUrl(value) {
       const quickFoldable = quickRows > 1 || quickAgentItems.length > 0
       const quickFolded = quickRows > 1 && quickExpanded === false
 
+      // 「沉淀为技能」asks the route to queue a hint for the model; the answer is
+      // an inline note under the bar, never a dialog and never over the switch.
+      const proposeNow = async () => {
+        if (sending === true || sessionId === '') return
+        setSending(true)
+        try {
+          const outcome = await call('/propose', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ agent: sessionId }),
+          })
+          const line = proposeStatusLabel(outcome)
+          publishProposeNote(line)
+        } catch (thrown) {
+          publishProposeNote({ text: String(thrown?.message ?? thrown), tone: 'error' })
+        } finally {
+          setSending(false)
+          if (noteTimer.current !== null) clearTimeout(noteTimer.current)
+          noteTimer.current = setTimeout(() => {
+            noteTimer.current = null
+            publishProposeNote(null)
+          }, 2400)
+        }
+      }
+
+      const modeTools = topCard === 'quick'
+        ? [
+            quickFilled > 0
+              ? jsx('span', {
+                  className: 'dsse-qa-count',
+                  'data-count': '1',
+                  title: `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+                  'aria-label': `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
+                  children: `${quickFilled}/${QUICK_SLOTS}`,
+                }, 'count')
+              : null,
+            jsx('button', {
+              type: 'button',
+              className: 'dsse-icon-btn dsse-qa-edit',
+              'data-edittoggle': '1',
+              'aria-pressed': quickEditing === true ? 'true' : 'false',
+              title: quickEditing === true ? '完成编辑' : '编辑快捷方式',
+              'aria-label': quickEditing === true ? '完成编辑' : '编辑快捷方式',
+              onClick: () => setQuickEditing((prior) => prior !== true),
+              children: jsx('svg', {
+                className: 'dsse-icon',
+                viewBox: '0 0 24 24',
+                'aria-hidden': 'true',
+                children: [
+                  jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }),
+                  jsx('path', { d: 'M13.5 6.5l4 4' }),
+                ],
+              }),
+            }, 'edit'),
+            jsx('button', {
+              type: 'button',
+              className: 'dsse-icon-btn dsse-qa-expand',
+              'aria-expanded': quickExpanded === true ? 'true' : 'false',
+              'data-foldable': quickFoldable === true ? 'true' : 'false',
+              'data-sweep': quickFolded === true ? 'true' : 'false',
+              title: quickExpanded === true ? '收起快捷方式' : '展开全部快捷方式',
+              'aria-label': quickExpanded === true ? '收起快捷操作' : '展开快捷操作',
+              onClick: () => setQuickExpanded((prior) => prior !== true),
+              children: jsx(Icon, { name: 'chevron', up: quickExpanded === true }),
+            }, 'expand'),
+          ]
+        : topCard === 'git'
+        ? [
+            jsx('button', {
+              type: 'button',
+              className: 'dsse-icon-btn dsse-git-refresh',
+              'data-spinning': gitSpin === true ? 'true' : 'false',
+              title: '刷新 Git 工作区状态',
+              'aria-label': '刷新 Git 状态',
+              onClick: () => {
+                setGitSpin(true)
+                if (gitSpinTimer.current !== null) clearTimeout(gitSpinTimer.current)
+                gitSpinTimer.current = setTimeout(() => {
+                  gitSpinTimer.current = null
+                  setGitSpin(false)
+                }, 520)
+                setGitRefresh((count) => count + 1)
+              },
+              children: jsx(Icon, { name: 'refresh' }),
+            }, 'refresh'),
+            jsx('button', {
+              type: 'button',
+              className: 'dsse-icon-btn dsse-qa-expand dsse-git-expand',
+              'aria-expanded': gitExpanded === true ? 'true' : 'false',
+              'data-foldable': gitHasDetails === true ? 'true' : 'false',
+              'data-sweep': gitHasDetails === true && gitExpanded !== true ? 'true' : 'false',
+              title: gitExpanded === true ? '收起变更清单' : '展开变更与提交',
+              'aria-label': gitExpanded === true ? '收起变更清单' : '展开变更与提交',
+              onClick: () => setGitExpanded((prior) => prior !== true),
+              children: jsx(Icon, { name: 'chevron', up: gitExpanded === true }),
+            }, 'expand'),
+          ]
+        : [
+            jsx('button', {
+              type: 'button',
+              className: 'dsse-icon-btn dsse-qa-expand dsse-recap-expand',
+              'aria-expanded': expanded === true ? 'true' : 'false',
+              'data-foldable': turnExpandable === true ? 'true' : 'false',
+              'data-sweep': turnExpandable === true && expanded !== true ? 'true' : 'false',
+              title: expanded === true ? '点击收起全文' : '点击展开全文',
+              'aria-label': expanded === true ? '点击收起全文' : '点击展开全文',
+              onClick: () => setPinnedTurn(turnPinned === true ? '' : turnId),
+              children: jsx(Icon, { name: 'chevron', up: expanded === true }),
+            }, 'expand'),
+          ]
+
+      const view = topCard === 'quick'
+        ? jsx('div', {
+            className: 'dsse-morph',
+            children: jsx(QuickCard, {
+              key: `quick:${sessionId}`,
+              model: quickModel,
+              sessionId,
+              projectKey: quickModel.projectKey,
+              expanded: quickExpanded,
+              editing: quickEditing,
+              onExpandedChange: setQuickExpanded,
+              onRows: setQuickRows,
+              onWrite: quickWrite,
+              onPropose: propose,
+              onEdit: (item) => openModal(sessionId, { kind: 'quick-edit', item: item === undefined ? {} : item }),
+            }),
+          }, 'quick')
+        : topCard === 'git'
+        ? jsx('div', {
+            className: 'dsse-morph',
+            children: jsx(GitTopCard, {
+              sessionId,
+              host: props,
+              expanded: gitExpanded,
+              refresh: gitRefresh,
+              pulse: store?.gitPulse ?? 0,
+              onDetails: setGitHasDetails,
+              onChanged: () => setGitRefresh((value) => value + 1),
+            }),
+          }, 'git')
+        : jsx('div', {
+            className: 'dsse-morph',
+            children: jsx(Recap, {
+              ago: summaryAgo,
+              detail: summaryReason.detail,
+              expanded,
+              clickable: turnExpandable,
+              hint: turnHinted === true ? (expanded === true ? '点击收起全文' : '点击展开全文') : undefined,
+              stamp: summaryAgo === '' ? undefined : `摘要生成于 ${new Date(summary.at).toLocaleString()}`,
+              text: summaryText,
+              onMouseEnter: () => setHoverTurn(turnId),
+              onMouseLeave: () => setHoverTurn(''),
+              onClick: () => setPinnedTurn(turnPinned === true ? '' : turnId),
+              onClipped: (hidden) => { setClippedTurn(hidden === true ? turnId : '') },
+            }),
+          }, 'recap')
+
+      // The bar is the body's own first row. It never sits in the host's title
+      // row, so the drag handle and the fold toggle can never cover it.
       return jsxs('div', {
-        className: 'dsse-sec dsse-col-top',
+        className: 'dsse-sec',
         children: [
+          error === '' ? null : jsxs('div', {
+            className: 'dsse-err-row',
+            children: [
+              jsx('p', { className: 'dsse-err', role: 'alert', children: error }, 'err'),
+              jsx('button', {
+                className: 'dsse-error-retry',
+                type: 'button',
+                onClick: () => { store?.load?.(false, true) },
+                children: '重试',
+              }, 'retry'),
+            ],
+          }, 'err-row'),
           jsxs('div', {
-            className: 'dsse-col-card dsse-spot',
+            className: 'dsse-wb-surface dsse-spot',
             onPointerMove: trackSpotlight,
             children: [
-              note === null
-                ? null
-                : jsx('p', {
-                    className: 'dsse-propose-note dsse-propose-note-inline',
-                    'data-tone': note.tone,
-                    role: 'status',
-                    children: note.text,
-                  }, 'propose-note'),
-              error === '' ? null : jsxs('div', {
-                className: 'dsse-err-row',
-                children: [
-                  jsx('p', { className: 'dsse-err', role: 'alert', children: error }, 'err'),
-                  jsx('button', {
-                    className: 'dsse-error-retry',
-                    type: 'button',
-                    onClick: () => { store?.load?.(false, true) },
-                    children: '重试',
-                  }, 'retry'),
-                ],
-              }, 'err-row'),
               jsxs('div', {
-                className: 'dsse-top-switch',
+                className: 'dsse-wb-bar',
                 children: [
                   jsxs('div', {
                     className: 'dsse-top-seg',
                     'data-index': topCard === 'git' ? '2' : (topCard === 'quick' ? '1' : '0'),
                     role: 'group',
-                    'aria-label': '顶部卡片模式',
+                    'aria-label': '工作台视图',
                     children: [
                       jsx('span', { className: 'dsse-seg-thumb', 'aria-hidden': 'true' }),
                       jsx('button', {
@@ -9365,155 +9433,59 @@ function openQuickUrl(value) {
                     ],
                   }),
                   jsxs('div', {
-                    className: 'dsse-top-actions',
-                    children: topCard === 'quick'
-                      ? [
-                          quickFilled > 0
-                            ? jsx('span', {
-                                className: 'dsse-qa-count',
-                                'data-count': '1',
-                                title: `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                                'aria-label': `已有 ${quickFilled} 个快捷方式，共 ${QUICK_SLOTS} 个位置`,
-                                children: `${quickFilled}/${QUICK_SLOTS}`,
-                              }, 'count')
-                            : null,
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-edit',
-                            'data-edittoggle': '1',
-                            'aria-pressed': quickEditing === true ? 'true' : 'false',
-                            title: quickEditing === true ? '完成编辑' : '编辑快捷方式',
-                            'aria-label': quickEditing === true ? '完成编辑' : '编辑快捷方式',
-                            onClick: () => setQuickEditing((prior) => prior !== true),
-                            children: jsx('svg', {
-                              className: 'dsse-icon',
-                              viewBox: '0 0 24 24',
-                              'aria-hidden': 'true',
-                              children: [
-                                jsx('path', { d: 'M4 20h4l10-10-4-4L4 16z' }),
-                                jsx('path', { d: 'M13.5 6.5l4 4' }),
-                              ],
-                            }),
-                          }, 'edit'),
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-expand',
-                            'aria-expanded': quickExpanded === true ? 'true' : 'false',
-                            'data-foldable': quickFoldable === true ? 'true' : 'false',
-                            'data-sweep': quickFolded === true ? 'true' : 'false',
-                            title: quickExpanded === true ? '收起快捷方式' : '展开全部快捷方式',
-                            'aria-label': quickExpanded === true ? '收起快捷操作' : '展开快捷操作',
-                            onClick: () => setQuickExpanded((prior) => prior !== true),
-                            children: jsx(Icon, { name: 'chevron', up: quickExpanded === true }),
-                          }, 'expand'),
-                        ]
-                      : topCard === 'git'
-                      ? [
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-git-refresh',
-                            'data-spinning': gitSpin === true ? 'true' : 'false',
-                            title: '刷新 Git 工作区状态',
-                            'aria-label': '刷新 Git 状态',
-                            onClick: () => {
-                              setGitSpin(true)
-                              if (gitSpinTimer.current !== null) clearTimeout(gitSpinTimer.current)
-                              gitSpinTimer.current = setTimeout(() => {
-                                gitSpinTimer.current = null
-                                setGitSpin(false)
-                              }, 520)
-                              setGitRefresh((count) => count + 1)
-                            },
-                            children: jsx(Icon, { name: 'refresh' }),
-                          }, 'refresh'),
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-expand dsse-git-expand',
-                            'aria-expanded': gitExpanded === true ? 'true' : 'false',
-                            'data-foldable': gitHasDetails === true ? 'true' : 'false',
-                            'data-sweep': gitHasDetails === true && gitExpanded !== true ? 'true' : 'false',
-                            title: gitExpanded === true ? '收起变更清单' : '展开变更与提交',
-                            'aria-label': gitExpanded === true ? '收起变更清单' : '展开变更与提交',
-                            onClick: () => setGitExpanded((prior) => prior !== true),
-                            children: jsx(Icon, { name: 'chevron', up: gitExpanded === true }),
-                          }, 'expand'),
-                        ]
-                      : [
-                          jsx('button', {
-                            type: 'button',
-                            className: 'dsse-icon-btn dsse-qa-expand dsse-recap-expand',
-                            'aria-expanded': expanded === true ? 'true' : 'false',
-                            'data-foldable': turnExpandable === true ? 'true' : 'false',
-                            'data-sweep': turnExpandable === true && expanded !== true ? 'true' : 'false',
-                            title: expanded === true ? '点击收起全文' : '点击展开全文',
-                            'aria-label': expanded === true ? '点击收起全文' : '点击展开全文',
-                            onClick: () => setPinnedTurn(turnPinned === true ? '' : turnId),
-                            children: jsx(Icon, { name: 'chevron', up: expanded === true }),
-                          }, 'expand'),
-                        ],
+                    className: 'dsse-wb-tools',
+                    children: [
+                      ...modeTools,
+                      jsx('button', {
+                        className: 'dsse-top-propose',
+                        type: 'button',
+                        'data-action': 'propose',
+                        disabled: sending === true || sessionId === '',
+                        title: '将当前对话沉淀为技能',
+                        'aria-label': '沉淀为技能',
+                        onClick: () => { void proposeNow() },
+                        children: jsx('svg', {
+                          viewBox: '0 0 16 16',
+                          'aria-hidden': 'true',
+                          children: [jsx('path', { d: 'M8 2.2l1.5 3.5 3.5 1.5-3.5 1.5L8 12.2 6.5 8.7 3 7.2l3.5-1.5z', key: 'spark' })],
+                        }),
+                      }, 'propose'),
+                      jsx('button', {
+                        className: 'dsse-icon-btn dsse-settings-open',
+                        type: 'button',
+                        'aria-label': '面板设置',
+                        title: '面板设置',
+                        onClick: () => openModal(sessionId, 'settings'),
+                        children: jsx(Icon, { name: 'settings' }),
+                      }, 'settings'),
+                    ],
                   }),
                 ],
               }),
-              topCard === 'quick'
-                ? jsx('div', {
-                    className: 'dsse-morph',
-                    children: jsx(QuickCard, {
-                      key: `quick:${sessionId}`,
-                      model: quickModel,
-                      sessionId,
-                      projectKey: quickModel.projectKey,
-                      expanded: quickExpanded,
-                      editing: quickEditing,
-                      onExpandedChange: setQuickExpanded,
-                      onRows: setQuickRows,
-                      onWrite: quickWrite,
-                      onPropose: propose,
-                      onEdit: (item) => openModal(sessionId, { kind: 'quick-edit', item: item === undefined ? {} : item }),
-                    }),
-                  }, 'quick')
-                : topCard === 'git'
-                ? jsx('div', {
-                    className: 'dsse-morph',
-                    children: jsx(GitTopCard, {
-                      sessionId,
-                      host: props,
-                      expanded: gitExpanded,
-                      refresh: gitRefresh,
-                      pulse: store?.gitPulse ?? 0,
-                      onDetails: setGitHasDetails,
-                      onChanged: () => setGitRefresh((value) => value + 1),
-                    }),
-                  }, 'git')
-                : jsx('div', {
-                    className: 'dsse-morph',
-                    children: jsx(Recap, {
-                      ago: summaryAgo,
-                      detail: summaryReason.detail,
-                      expanded,
-                      clickable: turnExpandable,
-                      hint: turnHinted === true ? (expanded === true ? '点击收起全文' : '点击展开全文') : undefined,
-                      stamp: summaryAgo === '' ? undefined : `摘要生成于 ${new Date(summary.at).toLocaleString()}`,
-                      text: summaryText,
-                      onMouseEnter: () => setHoverTurn(turnId),
-                      onMouseLeave: () => setHoverTurn(''),
-                      onClick: () => setPinnedTurn(turnPinned === true ? '' : turnId),
-                      onClipped: (hidden) => { setClippedTurn(hidden === true ? turnId : '') },
-                    }),
-                  }, 'recap'),
+              note === null
+                ? null
+                : jsx('p', {
+                    className: 'dsse-propose-note dsse-propose-note-inline',
+                    'data-tone': note.tone,
+                    role: 'status',
+                    children: note.text,
+                  }, 'propose-note'),
+              view,
             ],
           }),
         ],
       })
     }
 
-    /** The files title's trailing count. */
+    /** The files title's trailing slot: the host's own 16px count pill, read-only. */
     function FilesActions(props) {
       const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
       const store = useSessionPanel(sessionId)
       React.useEffect(() => { ensureStyle() }, [])
       const files = Array.isArray(store?.data?.files) ? store.data.files : []
       const delivered = files.filter((file) => file?.deliverable === true).length
-      return jsx('span', { className: 'dsse-sec-actions', children: jsx('span', { className: 'dsse-card-meta', children: String(delivered) }) })
+      if (delivered === 0) return null
+      return jsx('span', { className: 'dsse-sec-actions', children: jsx('span', { className: 'dsse-sec-badge', children: String(delivered) }) })
     }
 
     /** The files body: this turn's deliveries, then earlier ones, then what is gone. */
@@ -9630,20 +9602,6 @@ function openQuickUrl(value) {
       return jsxs('div', {
         className: 'dsse-sec',
         children: [
-          hiddenFiles > 0 || filesExpanded
-            ? jsxs('button', {
-                type: 'button',
-                className: 'dsse-head-toggle dsse-expand-action',
-                title: filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,
-                'aria-label': filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,
-                'aria-expanded': filesExpanded === true,
-                onClick: () => setFilesOpen(filesExpanded === false),
-                children: [
-                  jsx('span', { children: filesExpanded ? '收起' : `+${hiddenFiles}` }),
-                  jsx(Icon, { name: 'chevron', up: filesExpanded === true }),
-                ],
-              })
-            : null,
           jsx('div', {
             className: 'dsse-list dsse-files',
             'data-open': filesExpanded === true ? 'true' : 'false',
@@ -9767,11 +9725,27 @@ function openQuickUrl(value) {
               ],
             }, group.key)),
           }),
+          // The fold control sits under the list it folds, in the body's own
+          // space, so it can never be covered by the host's title-row handle.
+          hiddenFiles > 0 || filesExpanded
+            ? jsxs('button', {
+                type: 'button',
+                className: 'dsse-fold-bar',
+                title: filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,
+                'aria-label': filesExpanded ? '收起文件' : `显示其余 ${hiddenFiles} 个`,
+                'aria-expanded': filesExpanded === true,
+                onClick: () => setFilesOpen(filesExpanded === false),
+                children: [
+                  jsx('span', { className: 'dsse-fold-bar-icon', 'aria-hidden': 'true', children: jsx(Icon, { name: 'chevron', up: filesExpanded === true }) }),
+                  jsx('span', { children: filesExpanded ? '收起' : `显示其余 ${hiddenFiles} 个` }),
+                ],
+              }, 'fold')
+            : null,
         ],
       })
     }
 
-    /** The skills title's trailing controls: the archive box and the count. */
+    /** The skills title's trailing slot: the count pill only; the archive box lives in the body. */
     function SkillsActions(props) {
       const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
       const store = useSessionPanel(sessionId)
@@ -9779,32 +9753,9 @@ function openQuickUrl(value) {
       const data = store?.status === 'ready' ? store.data : undefined
       const skills = Array.isArray(data?.skills?.skills) ? data.skills.skills : []
       const mcp = Array.isArray(data?.mcp) ? data.mcp : []
-      return jsxs('span', {
+      return jsx('span', {
         className: 'dsse-sec-actions',
-        children: [
-          jsx('button', {
-            className: 'dsse-archive-open',
-            type: 'button',
-            'data-action': 'open-archive',
-            title: '已归档技能与清理治理',
-            'aria-label': '已归档技能与清理治理',
-            onClick: () => openModal(sessionId, 'archive'),
-            children: [
-              jsxs('svg', {
-                className: 'dsse-icon',
-                viewBox: '0 0 24 24',
-                'aria-hidden': 'true',
-                children: [
-                  jsx('path', { d: 'M3 7h18v4H3z', key: 'lid' }),
-                  jsx('path', { d: 'M5 11v9h14v-9', key: 'body' }),
-                  jsx('path', { d: 'M10 15h4', key: 'grip' }),
-                ],
-              }, 'icon'),
-              jsx('span', { className: 'dsse-archive-label', children: '归档' }, 'label'),
-            ],
-          }, 'open-archive'),
-          jsx('span', { className: 'dsse-card-meta', children: String(skills.length + mcp.length) }, 'count'),
-        ],
+        children: jsx('span', { className: 'dsse-sec-badge', children: String(skills.length + mcp.length) }, 'count'),
       })
     }
 
@@ -9832,11 +9783,11 @@ function openQuickUrl(value) {
             className: 'dsse-row dsse-skills-empty',
             type: 'button',
             'data-action': 'open-archive',
-            title: '暂无活跃技能 · 归档箱',
+            title: '暂无活跃技能 · 打开归档箱',
             onClick: () => openModal(sessionId, 'archive'),
             children: [
               jsx('span', { className: 'dsse-row-icon', 'data-kind': 'skill', children: jsx(Icon, { name: 'skill' }) }, 'icon'),
-              jsx('span', { className: 'dsse-name', children: '暂无活跃技能 · 归档箱' }, 'name'),
+              jsx('span', { className: 'dsse-name', children: '暂无活跃技能 · 打开归档箱' }, 'name'),
             ],
           }),
         })
@@ -9848,19 +9799,6 @@ function openQuickUrl(value) {
       return jsxs('div', {
         className: 'dsse-sec',
         children: [
-          skillsFoldable === false
-            ? null
-            : jsxs('button', {
-                type: 'button',
-                className: 'dsse-head-toggle',
-                'aria-expanded': skillsOpen === true,
-                title: skillsOpen === true ? '收起技能与服务' : `展开全部 ${items.length} 项`,
-                onClick: () => setSkillsOpen((open) => !open),
-                children: [
-                  jsx('span', { children: skillsOpen === true ? '收起' : `展开全部 (${items.length})` }, 'label'),
-                  jsx(Icon, { name: 'chevron', up: skillsOpen === true }, 'chevron'),
-                ],
-              }, 'toggle'),
           jsx('div', {
             className: 'dsse-pill-wrap',
             'data-open': skillsExpanded === true ? 'true' : 'false',
@@ -9899,6 +9837,47 @@ function openQuickUrl(value) {
                     }, `mcp:${item.name}`)
               }),
             }),
+          }),
+          // The fold and the archive box live in the body's own footer, where
+          // the host's title-row drag handle can never hide them.
+          jsxs('div', {
+            className: 'dsse-sec-foot',
+            children: [
+              skillsFoldable === false
+                ? jsx('span', { className: 'dsse-sec-foot-spacer' }, 'spacer')
+                : jsxs('button', {
+                    type: 'button',
+                    className: 'dsse-fold-bar',
+                    'aria-expanded': skillsOpen === true,
+                    title: skillsOpen === true ? '收起技能与服务' : `展开全部 ${items.length} 项`,
+                    onClick: () => setSkillsOpen((open) => !open),
+                    children: [
+                      jsx('span', { className: 'dsse-fold-bar-icon', 'aria-hidden': 'true', children: jsx(Icon, { name: 'chevron', up: skillsOpen === true }) }),
+                      jsx('span', { children: skillsOpen === true ? '收起' : `展开全部 (${items.length})` }),
+                    ],
+                  }, 'fold'),
+              jsx('button', {
+                className: 'dsse-archive-open',
+                type: 'button',
+                'data-action': 'open-archive',
+                title: '已归档技能与清理治理',
+                'aria-label': '已归档技能与清理治理',
+                onClick: () => openModal(sessionId, 'archive'),
+                children: [
+                  jsxs('svg', {
+                    className: 'dsse-icon',
+                    viewBox: '0 0 24 24',
+                    'aria-hidden': 'true',
+                    children: [
+                      jsx('path', { d: 'M3 7h18v4H3z', key: 'lid' }),
+                      jsx('path', { d: 'M5 11v9h14v-9', key: 'body' }),
+                      jsx('path', { d: 'M10 15h4', key: 'grip' }),
+                    ],
+                  }, 'icon'),
+                  jsx('span', { className: 'dsse-archive-label', children: '归档箱' }, 'label'),
+                ],
+              }, 'open-archive'),
+            ],
           }),
         ],
       })
@@ -10505,6 +10484,10 @@ function openQuickUrl(value) {
      * @param {any} ctx - the client plugin context.
      */
     function apply(ctx) {
+      // First run only: give the panel the order the reader is most likely to
+      // want, and never touch it again once they have dragged anything.
+      seedDefaultSectionOrder()
+
       // The official Environment section repeats what the Git top bar already
       // says. Shadowing its three local rows at a lower priority leaves the
       // remote rows alone, and the host's own CSS hides the section once no row
@@ -10794,6 +10777,8 @@ function openQuickUrl(value) {
     module.exports.inject = inject
     // Pure helpers and the slot manifest, so a unit test can assert them without a host.
     module.exports.SLOT_MANIFEST = SLOT_MANIFEST
+    module.exports.RECOMMENDED_SECTION_ORDER = RECOMMENDED_SECTION_ORDER
+    module.exports.seedDefaultSectionOrder = seedDefaultSectionOrder
     module.exports.parseJobProgress = parseJobProgress
     module.exports.jobCommandPreview = jobCommandPreview
     module.exports.fileBucket = fileBucket

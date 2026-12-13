@@ -152,9 +152,13 @@ flowchart TD
    - 代码通过 `gate:fast`、`gate:mutate` 与 Codex 审查收敛后，先重启 `DeepSeek Harness` 宿主（加载最新 `lib/*.js` 与 `client.js`）。
    - 测试工程师通过 **Remote Web UI 配对链接**连入真实运行的 DSH 宿主（可由 `npm run probe:live -- --steps <cases.json> --shot <out.png>` 自动签发配对链接并驱动无头 Chrome，或由 `POST /api/pair/issue` 获取配对链接后通过 Orca 内置浏览器 `orca-cli` 打开交互并截图），**严格逐条执行任务单里的全部 `TC-*` 用例**，记录实际结果与截图/DOM/接口证据。
    - **安全上下文例外显式标注**：若某用例依赖 HTTPS/安全上下文（例如非 HTTPS 局域网源下不可用的 `navigator.clipboard`），测试工程师必须明确标记为 `MANUAL_ELECTRON_CHECK`，由项目经理提示用户在 Electron 桌面窗口补做该项确认，严禁静默跳过或伪造 PASS。
-3. **阶段 3 · 唯一通过判据与 PM 验收**：
-   - **只有全部预写真机测试用例在真实 DSH 上真实执行通过并附带可核验实测证据，才算真机测试通过**；测试工程师不得以单测全绿或 `verify:live` 200 替代用例执行。
-   - 任一用例失败即判定真机验收不通过，由项目经理归因后派发对应后端/前端工程师修复，并重走受影响门禁、delta 复核与真机复测。
+3. **阶段 3 · 视觉美学与真指针交互硬门槛（2026-12-13 升级，缺一不可）**：
+   - **严禁「纯 DOM 数字假放行」**：涉及 UI 变更的真机验收必须同时满足三条刚性标准，缺任一条即判定不通过：
+     1. **真机高清截图强制目视审查（PM Eye-Check）**：QA 必须在真实宿主中截取关键状态的高清 PNG 截图（至少涵盖：浅色常态全览、深色常态全览、真实鼠标 hover 标题/工具栏状态、工作台三段切换与核心交互态、窄浮层态），存入 scratch 目录；**PM 必须用 `read_file` 亲眼逐张审视真实截图**，凡出现肉眼可见的错位、双框套娃、扫光溢出、文字截断、层次杂乱或按钮被遮挡，一律打回重修。
+     2. **真指针 Hover + 命中硬校验**：对每一个可交互按钮（不得仅测 DOM 存在！），必须用真实指针事件（CDP `Input.dispatchMouseEvent` `mouseMoved`）悬停至按钮中心坐标，强验 `getComputedStyle(btn).visibility === 'visible'`、`parseFloat(opacity) >= 0.9`、`document.elementFromPoint(cx, cy)` 命中该按钮（或其子图标），绝不被官方 `.grip` / `.headToggle` 或兄弟浮层遮挡，且真实点击生效。
+     3. **视觉洁净度与信息层级硬门槛**：核验所有扫光/波纹伪元素祖先必须 `overflow: hidden`（零溢出串色）、无冗余环境/上下文卡片霸占首屏压低核心代理与任务、所有按钮与行高对齐误差 ≤ 1px、窄浮层（280px）与停靠态（300–360px）均零横向溢出（`scrollWidth <= clientWidth`）。
+   - **只有全部预写真机测试用例在真实 DSH 上真实执行通过并经 PM 逐张审图放行，才算真机测试通过**；测试工程师不得以单测全绿或 `verify:live` 200 替代用例与审图。
+   - 任一用例或审图不通过，由项目经理归因后派发对应后端/前端工程师修复，并重走受影响门禁、delta 复核与真机审图复测。
 
 ### 4.3 三种场景快车道（避免过度流程化）
 

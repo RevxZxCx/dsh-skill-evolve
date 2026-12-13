@@ -261,6 +261,21 @@ function firstByClass(node, className) {
 }
 
 /**
+ * All element nodes of one tag.
+ *
+ * @param {any} node - the root.
+ * @param {string} tag - the element type (`button`, `span`, ...).
+ * @returns {object[]} the matches.
+ */
+function byTag(node, tag) {
+  const out = []
+  walk(node, (row) => {
+    if (row.type === tag) out.push(row)
+  })
+  return out
+}
+
+/**
  * A React stand-in that keeps hook state across renders and runs effects.
  *
  * The previous version returned initial state and no-op setters, so every
@@ -1563,9 +1578,11 @@ check('the old overlay helpers are gone', booted.module.panelLayout === undefine
 
 {
   const M = booted.module.SLOT_MANIFEST
-  check('environment rows are the three overlapping local rows at priority -10', JSON.stringify(M.environmentRows) === '["project","forge.checkout","forge.local"]' && M.environmentRowPriority === -10, JSON.stringify(M))
+  check('environment rows are the five overlapping local rows at priority -10', JSON.stringify(M.environmentRows) === '["project","forge.checkout","forge.local","claude-style-computer","claude-style-preset"]' && M.environmentRowPriority === -10, JSON.stringify(M))
+  check('the environment shim never hides execution or connection', M.environmentRows.includes('exec-host.execution') === false && M.environmentRows.includes('forge.connection') === false, JSON.stringify(M.environmentRows))
   check('the header capsule sits immediately right of the island', M.headerQueue.id === '@revxz/dsh-ui-evolve:queue' && M.headerQueue.order === -5, JSON.stringify(M.headerQueue))
-  check('three sections are ordered workbench, files, skills', JSON.stringify(M.sections.map((s) => [s.id, s.order, s.label])) === '[["ui-evolve.workbench",10,"进化工作台"],["ui-evolve.files",50,"产出文件"],["ui-evolve.skills",60,"技能与 MCP"]]', JSON.stringify(M.sections))
+  check('three sections lead with the workbench and put files/skills after the host activity', JSON.stringify(M.sections.map((s) => [s.id, s.order, s.label])) === '[["ui-evolve.workbench",-10,"进化工作台"],["ui-evolve.files",320,"产出文件"],["ui-evolve.skills",340,"技能与 MCP"]]', JSON.stringify(M.sections))
+  check('the host activity orders fall between the workbench and the two lists', M.sections[0].order < 200 && M.sections[1].order > 300 && M.sections[1].order < M.sections[2].order, JSON.stringify(M.sections.map((s) => s.order)))
   check('activity details cover subagents and jobs with job priority -10', JSON.stringify(M.activityDetails) === '[{"key":"subagents","priority":0},{"key":"background-jobs","priority":-10}]', JSON.stringify(M.activityDetails))
   check('turn tail, ghost and modals keep their orders', M.turnTail.order === 30 && M.inputOverlay.order === 10 && M.modals.order === 60 && M.modals.id === '@revxz/dsh-ui-evolve:modals', JSON.stringify({ turnTail: M.turnTail, inputOverlay: M.inputOverlay, modals: M.modals }))
 }
@@ -1578,12 +1595,71 @@ check('the old overlay helpers are gone', booted.module.panelLayout === undefine
   const queue = regs.find((r) => r.spec.name === 'conversation.session.header.utilities')
   const sections = regs.filter((r) => r.spec.name === 'conversation.session.panel.section')
   const details = regs.filter((r) => r.spec.name === 'conversation.session.panel.activity.item.details')
-  check('the three environment rows are shadowed at priority -10', env.length === 3 && env.every((r) => r.spec.priority === -10) && JSON.stringify(env.map((r) => r.spec.id)) === '["project","forge.checkout","forge.local"]', JSON.stringify(env.map((r) => r.spec)))
+  check('the five environment rows are shadowed at priority -10', env.length === 5 && env.every((r) => r.spec.priority === -10) && JSON.stringify(env.map((r) => r.spec.id)) === '["project","forge.checkout","forge.local","claude-style-computer","claude-style-preset"]', JSON.stringify(env.map((r) => r.spec)))
   check('the header capsule is queue: order -5 and no old toggle', queue?.spec.id === '@revxz/dsh-ui-evolve:queue' && queue?.spec.order === -5 && regs.every((r) => r.spec.id !== '@revxz/dsh-ui-evolve:toggle'), JSON.stringify(queue?.spec))
-  check('three native sections are registered in order', JSON.stringify(sections.map((r) => [r.spec.id, r.spec.order])) === '[["ui-evolve.workbench",10],["ui-evolve.files",50],["ui-evolve.skills",60]]', JSON.stringify(sections.map((r) => r.spec)))
+  check('three native sections are registered in order', JSON.stringify(sections.map((r) => [r.spec.id, r.spec.order])) === '[["ui-evolve.workbench",-10],["ui-evolve.files",320],["ui-evolve.skills",340]]', JSON.stringify(sections.map((r) => r.spec)))
   check('the activity details keys are subagents and background-jobs', JSON.stringify(details.map((r) => r.spec.key)) === '["subagents","background-jobs"]', JSON.stringify(details.map((r) => r.spec)))
   check('the modal layer is the only shell.overlay seat', regs.filter((r) => r.spec.name === 'shell.overlay').length === 1 && regs.find((r) => r.spec.name === 'shell.overlay')?.spec.id === '@revxz/dsh-ui-evolve:modals', JSON.stringify(regs.filter((r) => r.spec.name === 'shell.overlay').map((r) => r.spec)))
   check('the old panel/toggle overlay is not registered', regs.every((r) => !String(r.spec.id ?? '').includes('toggle') && r.spec.name !== 'shell.overlay.sidebar'), JSON.stringify(regs.map((r) => r.spec.id)))
+}
+
+// The first-run section order is a default, not a policy: it may run once, and
+// it must never undo a reader's own drag. These pin that distinction directly
+// against the exported function, because a manifest assertion cannot see it.
+{
+  const seed = booted.module.seedDefaultSectionOrder
+  const recommended = booted.module.RECOMMENDED_SECTION_ORDER
+  const mem = (init = {}) => {
+    const map = new Map(Object.entries(init))
+    return {
+      getItem: (key) => (map.has(key) ? map.get(key) : null),
+      setItem: (key, value) => map.set(key, String(value)),
+      read: (key) => map.get(key),
+    }
+  }
+  check('the recommended order is workbench, activity, lists, then context', JSON.stringify(recommended) === '["ui-evolve.workbench","subagents","shared-tasks","background-jobs","ui-evolve.files","ui-evolve.skills","change-requests","cua","dsh-context","claude-style-context","claude-style-stats","claude-style-tokens","claude-style-outputs"]', JSON.stringify(recommended))
+  const empty = mem()
+  check('a first run seeds the recommended order and the flag', seed(empty) === true && empty.read('dsh.sessionPanel.sectionOrder') === JSON.stringify(recommended) && empty.read('dsse.panelOrder.seeded.v1') === 'true', JSON.stringify({ order: empty.read('dsh.sessionPanel.sectionOrder'), flag: empty.read('dsse.panelOrder.seeded.v1') }))
+  check('a second run is idempotent', seed(empty) === false && empty.read('dsh.sessionPanel.sectionOrder') === JSON.stringify(recommended), JSON.stringify(empty.read('dsh.sessionPanel.sectionOrder')))
+  const dragged = mem({ 'dsh.sessionPanel.sectionOrder': JSON.stringify(['ui-evolve.files', 'ui-evolve.workbench']), 'dsse.panelOrder.seeded.v1': 'true' })
+  check('a reader order is never overwritten after seeding', seed(dragged) === false && JSON.parse(dragged.read('dsh.sessionPanel.sectionOrder'))[0] === 'ui-evolve.files', dragged.read('dsh.sessionPanel.sectionOrder'))
+  const draggedNoWorkbench = mem({ 'dsh.sessionPanel.sectionOrder': JSON.stringify(['ui-evolve.files', 'dsh-context']), 'dsse.panelOrder.seeded.v1': 'true' })
+  check('the seed flag preserves an order that no longer names the workbench', seed(draggedNoWorkbench) === false && draggedNoWorkbench.read('dsh.sessionPanel.sectionOrder') === JSON.stringify(['ui-evolve.files', 'dsh-context']), draggedNoWorkbench.read('dsh.sessionPanel.sectionOrder'))
+  const existing = mem({ 'dsh.sessionPanel.sectionOrder': JSON.stringify(['ui-evolve.files', 'ui-evolve.workbench']) })
+  check('an existing order that contains the workbench is kept on first seed', seed(existing) === false && JSON.parse(existing.read('dsh.sessionPanel.sectionOrder'))[0] === 'ui-evolve.files' && existing.read('dsse.panelOrder.seeded.v1') === 'true', JSON.stringify({ order: existing.read('dsh.sessionPanel.sectionOrder'), flag: existing.read('dsse.panelOrder.seeded.v1') }))
+  const corrupt = mem({ 'dsh.sessionPanel.sectionOrder': '{not json' })
+  check('corrupt JSON self-heals to the recommended order', seed(corrupt) === true && corrupt.read('dsh.sessionPanel.sectionOrder') === JSON.stringify(recommended) && corrupt.read('dsse.panelOrder.seeded.v1') === 'true', String(corrupt.read('dsh.sessionPanel.sectionOrder')).slice(0, 80))
+  check('no storage is a quiet no-op', seed(undefined) === false && seed(null) === false)
+  const refusing = { getItem: () => null, setItem: () => { throw new Error('private mode') } }
+  check('a storage that refuses writes is not a crash', seed(refusing) === false)
+}
+
+// The host hides `.section.actions` on title hover (`SessionPanel.module.css:419-421`),
+// so no clickable control may live there. The manifest and CSS checks below pin the
+// fixes that are invisible to a component render.
+{
+  const source = readFileSync(join(repo, 'packages', 'ui-evolve', 'lib', 'client.js'), 'utf8')
+  const cap = /\.dsse-cap\{([^}]*)\}/.exec(source)?.[1] ?? ''
+  check('the capsule clips its sheen inside a 28px pill', cap.includes('overflow:hidden') && cap.includes('height:28px'), cap.slice(0, 180))
+  const speed = /\.dsse-speed\{([^}]*)\}/.exec(source)?.[1] ?? ''
+  check('the speed badge owns its full pill style without the old row prefix', speed.includes('font-variant-numeric:tabular-nums') && speed.includes('height:18px') && source.includes('.dsse-top-row .dsse-speed') === false, speed.slice(0, 180))
+  check('the speed badge draws its pulse dot', source.includes('.dsse-speed::before{content:""') && source.includes('@keyframes dsse-speed-pulse{'), 'pulse rule missing')
+  check('third-party context bodies are capped and scrollable', /\[data-session-panel-section="dsh-context"\][\s\S]{0,600}max-height: 180px[\s\S]{0,200}overflow-y: auto/.test(source), 'context guard missing')
+  const dead = ['.dsse-col-card', '.dsse-col-top', '.dsse-top-switch', '.dsse-head-toggle', '.dsse-expand-action', '.dsse-card-meta', '.dsse-top-row']
+  check('the replaced card, title and action classes are gone', dead.every((name) => source.includes(name) === false), JSON.stringify(dead.filter((name) => source.includes(name))))
+
+  // An unclosed CSS comment silently swallows every rule after it: the parser
+  // stops at the marker and the browser drops the rest of the sheet. These pin
+  // the comment balance and the three rules a real regression ate.
+  const cssStart = source.indexOf('const CSS = `')
+  const cssEnd = source.indexOf('\n`\n', cssStart)
+  const css = cssStart === -1 || cssEnd < cssStart ? '' : source.slice(cssStart, cssEnd)
+  check('the CSS block has a comment for every opening', cssStart !== -1 && cssEnd > cssStart && (css.match(/\/\*/g) || []).length === (css.match(/\*\//g) || []).length, `${(css.match(/\/\*/g) || []).length} open vs ${(css.match(/\*\//g) || []).length} close`)
+  const strippedCss = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  check('stripping comments leaves the three rules that were eaten', ['.dsse-top-propose', '.dsse-skill-pop', '.dsse-diff'].every((selector) => strippedCss.includes(selector)), JSON.stringify(['.dsse-top-propose', '.dsse-skill-pop', '.dsse-diff'].filter((selector) => strippedCss.includes(selector) === false)))
+  check('the collapsed file list reserves seven 28px rows', /\.dsse-files\[data-open="false"\]\{[^}]*calc\(7 \* 28px \+ 6 \* 3px \+ 6px\)/.test(css), '7-row height missing')
+  check('the workbench pop-in and 6px surface padding are present', css.includes('@keyframes dsse-act-pop-in{') && /\.dsse-wb-surface\{[^}]*padding:6px 8px/.test(css), 'pop-in or surface padding missing')
+  check('the workbench bar and section foot declare their flex floors', /\.dsse-wb-bar\{[^}]*min-height:28px[^}]*min-width:0/.test(css) && /\.dsse-sec-foot\{[^}]*min-width:0/.test(css), 'flex floor missing')
 }
 
 {
@@ -1661,8 +1737,8 @@ const sectionOf = (instance, id) => instance.registrations.find((row) => row.spe
   const tree = await instance.renderer.deepRender(Files, { sessionId: 'session-a' })
   await settle()
   const settled = await instance.renderer.deepRender(Files, { sessionId: 'session-a' })
-  check('the file section keeps the compact fold affordance', firstByClass(settled, 'dsse-expand-action') !== undefined, textOf(settled).slice(0, 120))
-  firstByClass(settled, 'dsse-expand-action')?.props?.onClick?.()
+  check('the file section keeps the compact fold affordance at the list bottom', firstByClass(settled, 'dsse-fold-bar') !== undefined && firstByClass(settled, 'dsse-head-toggle') === undefined, textOf(settled).slice(0, 120))
+  firstByClass(settled, 'dsse-fold-bar')?.props?.onClick?.()
   const opened = await instance.renderer.deepRender(Files, { sessionId: 'session-a' })
   const buckets = byClass(opened, 'dsse-fileicon').map((node) => node.props?.['data-bucket'])
   check('the file section renders all seven buckets', JSON.stringify(buckets.slice(0, 7)) === '["doc","sheet","slide","markup","image","video","file"]' && buckets.length === 8, JSON.stringify(buckets))
@@ -1695,7 +1771,7 @@ const sectionOf = (instance, id) => instance.registrations.find((row) => row.spe
   const tree = await instance.renderer.deepRender(Skills, { sessionId: 'session-a' })
   await settle()
   const settled = await instance.renderer.deepRender(Skills, { sessionId: 'session-a' })
-  check('empty skills keep the archive row reachable', firstByClass(settled, 'dsse-skills-empty') !== undefined && textOf(settled).includes('暂无活跃技能 · 归档箱'), textOf(settled).slice(0, 160))
+  check('empty skills keep the archive row reachable', firstByClass(settled, 'dsse-skills-empty') !== undefined && textOf(settled).includes('暂无活跃技能 · 打开归档箱'), textOf(settled).slice(0, 160))
   check('empty skills ask for /skills zero times before the archive is opened', instance.calls.filter((row) => String(row.url).includes('/api/ui-evolve/skills') && row.init?.method !== 'POST').length === 0, JSON.stringify(instance.calls.map((row) => row.url).filter((url) => url.includes('/skills'))))
 }
 
@@ -1828,8 +1904,39 @@ const sectionOf = (instance, id) => instance.registrations.find((row) => row.spe
   const tree = await instance.renderer.deepRender(Actions, { sessionId: 'session-a' })
   await settle()
   const settled = await instance.renderer.deepRender(Actions, { sessionId: 'session-a' })
-  check('the workbench actions carry propose, speed and settings', firstByClass(settled, 'dsse-top-propose') !== undefined && firstByClass(settled, 'dsse-speed') !== undefined && firstByClass(settled, 'dsse-settings-open') !== undefined, textOf(settled).slice(0, 180))
+  const titleButtons = byTag(settled, 'button')
+  check('the workbench title actions carry the read-only speed badge and zero buttons', firstByClass(settled, 'dsse-speed') !== undefined && firstByClass(settled, 'dsse-top-propose') === undefined && firstByClass(settled, 'dsse-settings-open') === undefined && titleButtons.length === 0, `${titleButtons.length} button(s): ${textOf(settled).slice(0, 180)}`)
   check('the live speed reading schedules the fast cadence', instance.calls.some((row) => String(row.url).includes('/speed')) && instance.timers.some((row) => row.ms === 500 && row.cleared === false), JSON.stringify(instance.timers.map((row) => row.ms)))
+}
+
+// The official `.head:hover` rule hides `.actions` while the grip is visible, so
+// every clickable control moved into the body. A render-level assertion on each
+// of the three registered action slots is what keeps that from regressing.
+{
+  const routes = panelRoutes()
+  routes['/api/ui-evolve/panel'] = {
+    ok: true,
+    data: {
+      ...routes['/api/ui-evolve/panel'].data,
+      files: [{ path: '/work/a.md', deliverable: true, bytes: 1, mtimeMs: 1, turn: true, address: 'dsh-resource://file/session/session-a/work/a.md' }],
+    },
+  }
+  const instance = boot({ routes })
+  instance.module.apply(instance.ctx)
+  const component = (key) => instance.registrations.find((row) => row.spec.name === 'conversation.session.panel.section.actions' && row.spec.key === key)?.Component
+  const render = async (key) => {
+    const Actions = component(key)
+    check(`the ${key} title action slot is registered`, typeof Actions === 'function')
+    await instance.renderer.deepRender(Actions, { sessionId: 'session-a' })
+    await settle()
+    return instance.renderer.deepRender(Actions, { sessionId: 'session-a' })
+  }
+  const wb = await render('ui-evolve.workbench')
+  const files = await render('ui-evolve.files')
+  const skills = await render('ui-evolve.skills')
+  const buttons = [...byTag(wb, 'button'), ...byTag(files, 'button'), ...byTag(skills, 'button')]
+  check('all three title action slots render zero buttons', buttons.length === 0, `${buttons.length} button(s)`)
+  check('the file and skill title slots are read-only count pills', firstByClass(files, 'dsse-sec-badge') !== undefined && firstByClass(skills, 'dsse-sec-badge') !== undefined && firstByClass(files, 'dsse-archive-open') === undefined && firstByClass(skills, 'dsse-archive-open') === undefined, textOf(files).slice(0, 80))
 }
 
 {

@@ -54,9 +54,9 @@ lets the reader drag them into another order:
 
 | Host slot | Entry | What it draws |
 | --- | --- | --- |
-| `conversation.session.panel.environment.row` | `id: project` / `forge.checkout` / `forge.local`, `priority: -10` | Nothing — these three official rows repeat the Git top bar, and the host's own CSS hides the Environment section once no row renders. `exec-host.execution` and `forge.connection` are left alone |
-| `conversation.session.header.utilities` | `@revxz/dsh-ui-evolve:queue`, `order: -5` | The compact 「建议 N」 capsule beside the host's island toggle (`dsse-btn-sheen` + `dsse-ping` while something is pending) |
-| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench` (`order: 10`), `ui-evolve.files` (`order: 50`), `ui-evolve.skills` (`order: 60`) | 进化工作台 (`总结 | 快捷 | Git`, error banner with retry, propose / live speed / settings in the title row), 产出文件 (7-bucket `FileIcon`, row micro-motions, `null` when nothing was delivered so the host hides the section), 技能与 MCP (pill flow, and a 28px archive row when nothing is active so the archive box stays reachable) |
+| `conversation.session.panel.environment.row` | `id: project` / `forge.checkout` / `forge.local` / `claude-style-computer` / `claude-style-preset`, `priority: -10` | Nothing — these five rows repeat the Git top bar (two of them come from `dsh-claude-style`), and the host's own CSS hides the Environment section once no row renders. `exec-host.execution` and `forge.connection` are left alone |
+| `conversation.session.header.utilities` | `@revxz/dsh-ui-evolve:queue`, `order: -5` | The compact 「建议 N」 capsule beside the host's island toggle: `height: 28px` level with the host's own toggle, `overflow: hidden` so the `dsse-btn-sheen` sweep can never leave the pill, `dsse-ping` on the count while something is pending |
+| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench` (`order: -10`), `ui-evolve.files` (`order: 320`), `ui-evolve.skills` (`order: 340`) | 进化工作台 (its own control bar `.dsse-wb-bar` in the body: `总结 | 快捷 | Git` spring switch plus propose / Git refresh / settings, error banner with retry), 产出文件 (7-bucket `FileIcon`, row micro-motions, a fold bar under the list, `null` when nothing was delivered so the host hides the section), 技能与 MCP (pill flow plus a body footer with the fold bar and the 归档箱 button, and a 28px archive row when nothing is active). **`.section.actions` carries read-only badges only — no `<button>` ever**, because the host hides that slot while the title row is hovered and the drag handle takes its place |
 | `conversation.session.panel.activity.item.details` | `key: subagents`; `key: background-jobs`, `priority: -10` | Hover-only enrichment of the official rows: a live streaming Markdown/thinking preview fetched from `GET /subagent-preview` while hovered, and the command preview plus an L1/L2/L3 progress bar with ETA over the official job hover card |
 | `conversation.chat.turnTail` / `conversation.input.overlay` | `suggestions` (`order: 30`) / `ghost` (`order: 10`) | Unchanged next-step chips and ghost completion |
 | `shell.overlay` | `@revxz/dsh-ui-evolve:modals`, `order: 60` | Only an open modal: candidate review, settings, quick-edit, archive, skill popover. **Zero DOM while nothing is open** |
@@ -77,7 +77,17 @@ folding own that geometry now. The bundle still requires only `react` and
 `react/jsx-runtime`; every host service is optional and reached through
 `ctx.slots.inject` / `ctx.inject`.
 
-Pure helpers exported for unit tests: `SLOT_MANIFEST`, `parseJobProgress`,
+**First-run section order.** `apply()` calls `seedDefaultSectionOrder()` once: it
+writes `RECOMMENDED_SECTION_ORDER` (workbench → host activity sections → our two
+lists → third-party context sections) into `dsh.sessionPanel.sectionOrder` only
+while the separate `dsse.panelOrder.seeded.v1` flag is unset and the stored order
+is missing, `'[]'`, invalid JSON, or does not contain `ui-evolve.workbench`. Once
+flagged it never overwrites what the reader dragged. Third-party context sections
+(`dsh-context`, `claude-style-*`) get a compact `max-height: 180px` scroll guard —
+never hidden.
+
+Pure helpers and constants exported for unit tests: `SLOT_MANIFEST`,
+`RECOMMENDED_SECTION_ORDER`, `seedDefaultSectionOrder`, `parseJobProgress`,
 `jobCommandPreview`, `fileBucket`, `FILE_MARKS`.
 
 ## Configuration
@@ -213,7 +223,12 @@ tree, what did I just commit — without becoming a Git GUI. The reading lives i
   `.dsse-top-seg` (≈104 px) rather than the settings dialog's 162 px
   `.dsse-seg-3`, because 220 px leaves only 178 px inside this card.
 
-### The activity card
+### The activity card（已随 `docs/47` 删除，历史归档）
+
+> 本节描述的是 `docs/47` 之前的自建活动卡：`lib/activity.js`、`/activity` 与
+> `/activity-stream` 路由、`ActivityCard` / `ActivityPopover` 组件均已删除。子智能体与
+> 后台任务现在由官方 `SessionPanel` 零轮询推送流负责，本插件只在官方行的 HoverCard 上
+> 叠加按需增强（见上文槽位表）。以下内容仅供历史参考。
 
 The "代理与任务" card lists the subagents and background jobs that belong to
 this conversation. It is fed from host events only — `subagent/start`,
@@ -387,7 +402,11 @@ only looked correct until someone switched the theme.
 
 ---
 
-### The cards beside the conversation
+### The cards beside the conversation（已随 `docs/47` 删除，历史归档）
+
+> 本节描述的是 `docs/47` 之前的独立监视列：`gutter.js`、`placeMonitor()`、
+> `--dsse-monitor-reserve`、拖拽调宽手柄与 `.dsse-cards-region` 均已删除，面板现在
+> 是官方 `SessionPanel` 的原生分栏。以下内容仅供历史参考。
 
 This package is that client half. It is a real panel built from the host's own
 components — not a drawn mock — in a reserved strip on the right of the conversation
@@ -1055,7 +1074,7 @@ host conversation font.
 graph is rebuilt, and editing `package.json` does not trigger that. If the panel
 does not appear after restarting, the Plugins page names the reason per entry.
 
-**The cards below the header share one column.** `.dsse-cards-region` is the only
+**The cards below the header share one column（历史归档）.** `.dsse-cards-region` is the only
 scroller; every fixed layer (skill popover, archive dialog, review and settings
 dialogs) stays outside it so nothing can clip them. The three core cards are drawn
 in priority order — **代理与任务 → 产出文件 → 技能与 MCP** — and each takes its

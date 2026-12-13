@@ -610,7 +610,7 @@ const card = firstByClass(tree, 'dsse-sec')
 check('the native files section draws from a real stored session', card !== undefined, textOf(tree).slice(0, 200))
 
 const rows = byClass(card, 'dsse-row')
-const badge = firstByClass(card, 'dsse-expand-action')
+const fold = firstByClass(card, 'dsse-fold-bar')
 
 // The list the card owes the reader is the delivered subset of what was
 // recorded -- on this session two of two hundred. Everything below compares
@@ -624,11 +624,11 @@ const refused = files.length - delivered.length
 // many there are — and the card is only honest if the badge offers them. Both
 // halves are checked because either one alone lets the other rot: rows without a
 // badge hide the rest, a badge without rows claims files it cannot show.
-const offered = Number((String(badge?.props?.['aria-label'] ?? '').match(/(\d+) 个/u) ?? [])[1] ?? 0)
+const offered = Number((String(fold?.props?.['aria-label'] ?? '').match(/(\d+) 个/u) ?? [])[1] ?? 0)
 check(
   'a collapsed card either draws rows or offers to draw them',
   rows.length > 0 || offered > 0,
-  JSON.stringify({ drawn: rows.length, badge: badge?.props?.['aria-label'] }),
+  JSON.stringify({ drawn: rows.length, fold: fold?.props?.['aria-label'] }),
 )
 check(
   'and what it offers plus what it draws is the list',
@@ -647,8 +647,8 @@ check(
 // Press it, so the rows are on screen for every assertion below. Reading a
 // collapsed card and concluding anything about its rows is how a test ends up
 // describing the fold instead of the list.
-if (rows.length < delivered.length && badge !== undefined && typeof badge.props?.onClick === 'function') {
-  badge.props.onClick()
+if (rows.length < delivered.length && fold !== undefined && typeof fold.props?.onClick === 'function') {
+  fold.props.onClick()
 }
 const reopened = await react.__render(filesSeat.Component, { sessionId })
 const openCard = firstByClass(reopened, 'dsse-sec')
@@ -657,13 +657,15 @@ check('opening the card draws every row it holds', openRows.length === delivered
 const full = openRows.length >= rows.length ? openRows : rows
 
 // The header action is a separate native slot now. Render it from the same
-// store and compare the real `.dsse-card-meta` number with the delivered rows.
+// store and compare the real `.dsse-sec-badge` number with the delivered rows.
 const actionsSeat = registrations.find((row) => row.spec.name === 'conversation.session.panel.section.actions' && row.spec.key === 'ui-evolve.files')
 check('the files section registered its title action', actionsSeat !== undefined)
 const actionsTree = actionsSeat === undefined ? null : await react.__render(actionsSeat.Component, { sessionId })
 for (let turn = 0; turn < 8; turn += 1) await Promise.resolve()
 const actionsSettled = actionsSeat === undefined ? null : await react.__render(actionsSeat.Component, { sessionId })
-const shown = Number(textOf(firstByClass(actionsSettled, 'dsse-card-meta')))
+const countBadge = firstByClass(actionsSettled, 'dsse-sec-badge')
+const shown = Number(textOf(countBadge))
+check('the header badge is a real count, not an absent node', countBadge !== undefined && Number.isFinite(shown) && String(textOf(countBadge)).trim() !== '', JSON.stringify({ hasBadge: countBadge !== undefined, shown }))
 check(
   'the header counts exactly the delivered documents',
   shown === delivered.length,

@@ -37,6 +37,14 @@ const mutations = [
     why: 'priority 0 ties the official row and the environment section stops collapsing',
   },
   {
+    label: 'the environment shim forgets the neighboring plugins rows',
+    file: client,
+    from: `      environmentRows: Object.freeze(['project', 'forge.checkout', 'forge.local', 'claude-style-computer', 'claude-style-preset']),`,
+    to: `      environmentRows: Object.freeze(['project', 'forge.checkout', 'forge.local']),`,
+    suites: SUITES,
+    why: 'dsh-claude-style injects two rows; leaving them registered keeps the environment section visible above the workbench',
+  },
+  {
     label: 'the candidate capsule drifts left of the island',
     file: client,
     from: '      headerQueue: Object.freeze({ id: `${NS}:queue`, order: -5 }),',
@@ -47,7 +55,7 @@ const mutations = [
   {
     label: 'the workbench loses its first position',
     file: client,
-    from: `        Object.freeze({ id: 'ui-evolve.workbench', order: 10, label: '进化工作台' }),`,
+    from: `        Object.freeze({ id: 'ui-evolve.workbench', order: -10, label: '进化工作台' }),`,
     to: `        Object.freeze({ id: 'ui-evolve.workbench', order: 70, label: '进化工作台' }),`,
     suites: SUITES,
     why: 'the environment section is hidden so the workbench must lead the panel',
@@ -87,8 +95,8 @@ const mutations = [
   {
     label: 'the error banner retry does nothing',
     file: client,
-    from: `                    onClick: () => { store?.load?.(false, true) },`,
-    to: `                    onClick: () => {},`,
+    from: `onClick: () => { store?.load?.(false, true) },`,
+    to: `onClick: () => {},`,
     suites: SUITES,
     why: 'the retry is the only manual recovery path left in the native panel',
   },
@@ -99,6 +107,35 @@ const mutations = [
     to: '          const outcome = await call(`/skills/not-feedback${query}`, {',
     suites: SUITES,
     why: 'feedback is a persisted governance write; a wrong route silently drops the vote',
+  },
+  // The first-run order is a default, never a policy. Two independent guards
+  // keep it from undoing a reader's drag: the seeded flag, and the check that
+  // the stored order still names the workbench. Each gets its own break.
+  {
+    label: 'the seed runs again after a reader dragged',
+    file: client,
+    from: `        if (store.getItem(SECTION_ORDER_SEED_KEY) === 'true') return false`,
+    to: `        if (false) return false`,
+    suites: SUITES,
+    why: 'without the flag a first-run default overwrites a hand-dragged order on every load',
+  },
+  {
+    label: 'an existing hand-dragged order is overwritten on first seed',
+    file: client,
+    from: `              && parsed.includes('ui-evolve.workbench')`,
+    to: `              && false`,
+    suites: SUITES,
+    why: 'an unseeded install that already has a workbench order belongs to the reader, not the default',
+  },
+  // The host hides title actions on hover, so a clickable control returning to
+  // that slot is the exact regression this contract exists to prevent.
+  {
+    label: 'a section component moves back into the title actions',
+    file: client,
+    from: `        "ui-evolve.workbench": WorkbenchActions,`,
+    to: `        "ui-evolve.workbench": WorkbenchSection,`,
+    suites: SUITES,
+    why: 'the title slot is hidden on hover; any button there is unclickable exactly when the pointer arrives',
   },
 ]
 
