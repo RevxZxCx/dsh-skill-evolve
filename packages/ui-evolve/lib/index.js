@@ -1346,6 +1346,62 @@ export function apply(ctx, config, options) {
       }
     }
 
+    // DSH 0.3.0's `connection.admit` reads `this.authentication`, and cordis
+    // rewrites that read as a lookup of `connection.authentication` on the
+    // *calling* context. A context that never injected the sub-service throws
+    // "cannot get property ... without inject", so calling admit from this
+    // plugin's own context turned every cold-start request into a fail-closed
+    // 503. The child context below declares both services, so the same call
+    // resolves authentication normally from the first millisecond.
+    //
+    // Optional on purpose: a host with no connection service, or a 0.2.x host
+    // with only `requestRejection`, never satisfies the inject, and admission
+    // falls back to the per-request `service('connection')` read. The effect
+    // cleanup drops the reference when either service unloads or reloads, so a
+    // disposed connection is never used and the reload window falls back to
+    // the pending-503 guard below.
+    let admittedConnection
+    let lastAdmitError = ''
+    if (typeof ctx.inject === 'function') {
+      ctx.inject(['connection', 'connection.authentication'], (connCtx) => {
+        const conn = connCtx.connection
+        if (conn === undefined || conn === null || typeof conn.admit !== 'function') return
+        connCtx.effect(() => {
+          admittedConnection = conn
+          return () => {
+            if (admittedConnection === conn) admittedConnection = undefined
+          }
+        }, 'ui-evolve: connection admission')
+      })
+    }
+
+    /**
+     * Call `admit` with a deduplicated diagnostic on failure.
+     *
+     * The fail-closed decision stays in the anchored catch inside `admission`;
+     * this wrapper only makes a throwing provider visible in the log — once per
+     * distinct message, cleared on the next success — instead of a silent 503
+     * nobody can diagnose. The error is rethrown so that catch still decides.
+     *
+     * @param {any} conn - the connection service to ask.
+     * @param {any} req - the request.
+     * @returns {any} the host's decision, untouched.
+     */
+    const admitWithLog = (conn, req) => {
+      try {
+        const decision = conn.admit(req)
+        lastAdmitError = ''
+        return decision
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (message !== lastAdmitError) {
+          lastAdmitError = message
+          log('panel: connection.admit failed:', message)
+        }
+        throw error
+      }
+    }
+
     const api = createPanelApi({
       config: () => liveConfig(),
       whenReady: () => whenPrefs,
@@ -1370,12 +1426,21 @@ export function apply(ctx, config, options) {
        *
        * Read through `service()` on every request rather than captured at apply
        * time: a host that installs its connection service after this plugin would
-       * otherwise be permanently unauthenticated. Deliberately absent from
-       * `inject` — the panel must still load, and still work, on a host with no
-       * connection service at all.
+       * otherwise be permanently unauthenticated. Deliberately absent from the
+       * top-level `inject` — the panel must still load, and still work, on a host
+       * with no connection service at all. The optional child-context inject
+       * above is the preferred source when it resolves: only a context that
+       * declared `connection.authentication` may call `admit` without cordis
+       * throwing on the `this.authentication` read, and its effect cleanup keeps
+       * the reference from outliving the connection.
        */
       admission(req) {
-        const connection = service('connection')
+        const found = admittedConnection ?? service('connection')
+        // Watched rather than raw so a throwing provider is logged once per
+        // distinct message; the anchored gates below are unchanged.
+        const connection = found !== undefined && typeof found.admit === 'function'
+          ? { admit: (req) => admitWithLog(found, req) }
+          : found
         if (connection !== undefined && typeof connection.admit === 'function') {
           let decision
           try {

@@ -444,6 +444,27 @@ const mutations = [
           }`,
     why: 'a provider that throws is the one case the plugin cannot evaluate; treating it as a yes is the classic fail-open',
   },
+  // The cold-start sub-service trap: cordis rewrites `connection.admit`'s
+  // internal authentication read as a lookup on the calling context, so the
+  // plugin must keep a connection from a child context that declares both
+  // names. Dropping the sub-service, or reading only the request-time service,
+  // restores the 503-on-every-cold-start failure.
+  {
+    file: index,
+    suites: ['test/index.test.mjs'],
+    label: 'the admission child context drops the authentication sub-service',
+    from: `      ctx.inject(['connection', 'connection.authentication'], (connCtx) => {`,
+    to: `      ctx.inject(['connection'], (connCtx) => {`,
+    why: 'without connection.authentication declared on the calling context, cordis throws on the this.authentication read and the first request fails closed',
+  },
+  {
+    file: index,
+    suites: ['test/index.test.mjs'],
+    label: 'the admission ignores the injected connection',
+    from: `        const found = admittedConnection ?? service('connection')`,
+    to: `        const found = service('connection')`,
+    why: 'the request-time service is the context-less one that throws; only the injected child connection can call admit on a cold start',
+  },
 
   // ---------------------------------------------------------------------
   // The client: mount, segment, poll and the draft button

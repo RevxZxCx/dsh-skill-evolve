@@ -76,6 +76,14 @@ function fakeHost(options = {}) {
   const routes = new Map()
   const deferred = []
   const withWebServer = options.webServer !== false
+  // Cold-start trap fixture: the generic `ctx.get('connection')` read returns a
+  // service whose `admit` throws exactly like cordis does when the calling
+  // context never declared `connection.authentication`. The dedicated
+  // `ctx.inject([...])` branch below hands back a working child context.
+  const connectionInject = options.connectionInject === true
+  const connectionTrap = options.connectionTrap
+  const connectionAdmit = options.connectionAdmit
+  const connectionCleanups = []
 
   const ctx = {
     logger: { info: (line) => logs.push(line) },
@@ -104,6 +112,23 @@ function fakeHost(options = {}) {
     // inside `apply` saw undefined and skipped route registration entirely. The
     // panel then rendered and every request hit the host's 404 fallback.
     inject(names, callback) {
+      // Real cordis: reading `connection.admit` from a context that did not
+      // declare the sub-service throws. The dedicated branch models the child
+      // context that does declare it, so the plugin's optional inject is
+      // exercised exactly as the host resolves it.
+      if (connectionInject && names.includes('connection') && names.includes('connection.authentication')) {
+        const conn = { admit: (req) => connectionAdmit(req) }
+        const child = {
+          connection: conn,
+          effect(register, label) {
+            const cleanup = register()
+            effects.push({ dispose: cleanup, label })
+            connectionCleanups.push(cleanup)
+            return cleanup
+          },
+        }
+        return callback(child)
+      }
       const missing = names.filter((name) => ctx[name] === undefined)
       if (missing.length > 0) {
         deferred.push({ names, callback })
@@ -154,6 +179,7 @@ function fakeHost(options = {}) {
     // declares reachable through the same seam.
     services: new Map(),
     get(name) {
+      if (name === 'connection' && connectionTrap !== undefined) return connectionTrap
       return ctx.services.has(name) ? ctx.services.get(name) : ctx[name]
     },
     // Cordis publishes a service so a sibling plugin can read it with `ctx.get`.
@@ -174,6 +200,7 @@ function fakeHost(options = {}) {
     agents,
     logs,
     routes,
+    connectionCleanups,
     emit(event, ...payload) {
       for (const handler of handlers.get(event) ?? []) handler(...payload)
     },
@@ -4216,6 +4243,75 @@ try {
   check('the legacy requestRejection still refuses', (await ask()) === 401, 'the fallback stopped relaying a refusal')
   withConnection({ requestRejection: () => undefined })
   check('the legacy requestRejection still allows', (await ask()) === 200, 'the fallback refused a legacy allow')
+}
+
+// ---------------------------------------------------------------------------
+// The cold-start sub-service trap (DSH 0.3.0)
+// ---------------------------------------------------------------------------
+//
+// `connection.admit` reads `this.authentication`, and cordis rewrites that read
+// as a lookup on the *calling* context. A context that never declared
+// `connection.authentication` throws, which the panel's fail-closed catch turned
+// into 503 for every request on a freshly started host. The plugin now keeps a
+// connection from an optional child `inject` that declares both names; these
+// assertions reproduce the trap and prove the child context, its teardown, and
+// the deduplicated diagnostic.
+{
+  const root = await makeTempRoot('skill-evolve-coldstart-')
+  process.env.DSH_HOME = root
+  const trapMessage = 'cannot get property "connection.authentication" without inject'
+  const trap = { admit() { throw new Error(trapMessage) } }
+  let mode = 'ok'
+  const working = {
+    admit() {
+      if (mode === 'throw') throw new Error('provider exploded')
+      if (mode === 'bad') return { rejection: 401 }
+      return { peer: { principal: { kind: 'owner' } } }
+    },
+  }
+  const host = fakeHost({
+    connectionInject: true,
+    connectionTrap: trap,
+    connectionAdmit: (req) => working.admit(req),
+  })
+  applyPanel(host.ctx, PanelConfig({ panelSummary: false }))
+  const agent = fakeAgent('session-coldstart', 'F:/proj')
+  host.agents.set(agent.id, agent)
+  const route = host.routes.get('/api/ui-evolve')
+  const ask = async () => {
+    const res = {
+      statusCode: undefined,
+      writableEnded: false,
+      once() { return this },
+      writeHead(code) { this.statusCode = code; return this },
+      end(body) { this.writableEnded = true; this.body = body; return this },
+    }
+    await route.handler({ url: `/api/ui-evolve/panel?agent=${encodeURIComponent(agent.id)}`, method: 'GET', headers: { host: '127.0.0.1:19387' } }, res)
+    return res.statusCode
+  }
+  const failureLogs = () => host.logs.filter((line) => String(line).includes('connection.admit failed')).length
+
+  check('the fixture reproduces the cordis sub-service trap', (() => {
+    try { host.ctx.get('connection').admit({}); return false } catch (error) { return error.message === trapMessage }
+  })(), 'the trap did not throw')
+  check('the first cold-start request is served by the injected context', (await ask()) === 200, 'the first request failed closed')
+  mode = 'bad'
+  check('a bad credential from the injected context is a 401', (await ask()) === 401, 'a bad credential was not relayed')
+  const before = failureLogs()
+  mode = 'throw'
+  check('a throwing provider fails closed', (await ask()) === 503, 'a throwing provider was not refused')
+  check('the throwing provider is logged once', failureLogs() === before + 1, `${failureLogs()} vs ${before + 1}`)
+  check('the same message is not logged twice', (await ask()) === 503 && failureLogs() === before + 1, `${failureLogs()} vs ${before + 1}`)
+  mode = 'ok'
+  check('a success clears the dedupe', (await ask()) === 200, 'the success did not clear the dedupe')
+  mode = 'throw'
+  check('the same message is logged again after a success', (await ask()) === 503 && failureLogs() === before + 2, `${failureLogs()} vs ${before + 2}`)
+
+  const cleanup = host.connectionCleanups[host.connectionCleanups.length - 1]
+  check('the injected child context registered a teardown', typeof cleanup === 'function')
+  if (typeof cleanup === 'function') cleanup()
+  mode = 'ok'
+  check('after the connection unloads the route fails closed', (await ask()) === 503, 'the route served after the connection unloaded')
 }
 
 console.log(`\n${pass} passed, ${fail} failed`)
