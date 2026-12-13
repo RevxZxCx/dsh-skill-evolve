@@ -5,16 +5,15 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-13-status-native-session-panel-upgrade.md`](./entries/2026-12-13-status-native-session-panel-upgrade.md)（2026-12-13）
-- **摘要**：ui-evolve 原生会话监控栏升级与瘦身结项（docs/47）：净删 22k 行、门禁 4985/0、变异 0 survived、DSH 0.3.0-rc.1 桌面真机验收闭环
-- **记录基线**：gate:fast 58 套件 4985 passed / 0 failed；gate:mutate 0 survived；DSH 0.3.0-rc.1 桌面真机验收结项
+- **最近状态条目**：[`2026-12-14-status-native-panel-original-ui-restoration.md`](./entries/2026-12-14-status-native-panel-original-ui-restoration.md)（2026-12-14）
+- **摘要**：自有高级前端 UI 全面复原与原生数据源融合结项（docs/47 第三轮）：5070/0、变异 243/0、纯干净冷启动五路由 200、6/6 真机 DPI=2 截图终审通过
+- **记录基线**：gate:fast 58 套件 5070 passed / 0 failed；gate:mutate 243 killed / 0 survived；纯干净冷启动五路由全 200 + 6/6 真机高清图通过 PM 终审
 
 ## 2. 进行中任务（`docs/tasks/`）
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
-| [`2026-12-13-native-panel-original-ui-restoration.md`](../tasks/2026-12-13-native-panel-original-ui-restoration.md) | in_progress | stage-2-qa-sync-and-review | pm (antigravity) | docs/47 第三轮 · 原有卡片动效与活动卡 UI 全面复原（原生数据源驱动）+ 移除刷新与提炼按钮 |
 
 ## 3. 待闭环真机验收 / 阻塞项
 
@@ -27,6 +26,9 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-14 | status | S-20261214-native-panel-original-ui-restoration / done | 自有高级前端 UI 全面复原与原生数据源融合结项（docs/47 第三轮）：5070/0、变异 243/0、纯干净冷启动五路由 200、6/6 真机 DPI=2 截图终审通过 | [`2026-12-14-status-native-panel-original-ui-restoration.md`](./entries/2026-12-14-status-native-panel-original-ui-restoration.md) |
+| 2026-12-14 | review | R-20261214-native-panel-original-ui-restoration / closed | docs/47 第三轮独立 Codex 审查（U1/U2/D1/D2 共 4 个一次性实例）+ PM 6 图目视审图：0 P0/P1/P2 收敛 | [`2026-12-14-review-native-panel-original-ui-restoration.md`](./entries/2026-12-14-review-native-panel-original-ui-restoration.md) |
+| 2026-12-14 | decision | D-20261214-native-panel-original-ui-restoration / active | 自有高级前端 UI 全面复原（原生数据源驱动、槽位替换 subagents/background-jobs）与彻底移除刷新/提炼按钮（docs/47 第三轮） | [`2026-12-14-decision-native-panel-original-ui-restoration.md`](./entries/2026-12-14-decision-native-panel-original-ui-restoration.md) |
 | 2026-12-13 | status | S-20261213-native-session-panel-upgrade / done | ui-evolve 原生会话监控栏升级与瘦身结项（docs/47）：净删 22k 行、门禁 4985/0、变异 0 survived、DSH 0.3.0-rc.1 桌面真机验收闭环 | [`2026-12-13-status-native-session-panel-upgrade.md`](./entries/2026-12-13-status-native-session-panel-upgrade.md) |
 | 2026-12-13 | status | S-20261213-native-panel-ux-craftsmanship / done | 原生会话监控栏业界高标准视觉与交互精修结项（docs/47 第二轮）：5017/0、变异 237/0、6/6 真机 DPI=2 截图通过 PM 终审 | [`2026-12-13-status-native-panel-ux-craftsmanship.md`](./entries/2026-12-13-status-native-panel-ux-craftsmanship.md) |
 | 2026-12-13 | review | R-20261213-native-session-panel-upgrade / closed | docs/47 原生会话监控栏升级与瘦身独立一次性 Codex 审查（U1–U3 + D1–D4 共 7 个实例）：0 P0/P1/P2 收敛 | [`2026-12-13-review-native-session-panel-upgrade.md`](./entries/2026-12-13-review-native-session-panel-upgrade.md) |
@@ -39,9 +41,6 @@
 | 2026-12-12 | status | S-20261212-panel-layout-dynamic-height / done | ui-evolve 顶栏收敛与卡片动态高度完工验收（docs/46）：门禁 6909/0、6 套变异 639/639、Codex 0 P0/P1/P2、真机 10/10 PASS | [`2026-12-12-status-panel-layout-dynamic-height.md`](./entries/2026-12-12-status-panel-layout-dynamic-height.md) |
 | 2026-12-12 | review | R-20261212-skill-evolve-v2-phase2 / closed | skill-evolve v2 Phase 2 独立一次性 Codex 审查（U1–U9 + delta D1–D2）：2 P1 / 10 P2 全修复收敛 | [`2026-12-12-review-skill-evolve-v2-phase2.md`](./entries/2026-12-12-review-skill-evolve-v2-phase2.md) |
 | 2026-12-12 | review | R-20261212-skill-evolve-v2-phase1 / closed | skill-evolve v2 Phase 1 独立一次性 Codex 审查（R1–R12 + delta D1–D4）：1 P1 / 17 P2 全修复收敛 | [`2026-12-12-review-skill-evolve-v2-phase1.md`](./entries/2026-12-12-review-skill-evolve-v2-phase1.md) |
-| 2026-12-12 | review | R-20261212-panel-layout-dynamic-height / closed | docs/46 顶栏收敛与卡片动态高度独立一次性 Codex 审查（U1–U3 + delta D1）：0 P0/P1、3 P2 全修复收敛 | [`2026-12-12-review-panel-layout-dynamic-height.md`](./entries/2026-12-12-review-panel-layout-dynamic-height.md) |
-| 2026-12-12 | decision | D-20261212-skill-evolve-v2-phase2 / active | skill-evolve v2 Phase 2 架构落地：活动量与失败优先 aux 复盘、跨会话多帧 zstd 证据闸门、确定性可恢复 Curator 归档与 verify-live 修复 | [`2026-12-12-decision-skill-evolve-v2-phase2.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase2.md) |
-| 2026-12-12 | decision | D-20261212-skill-evolve-v2-phase1 / active | skill-evolve v2 重构架构决策：stage→replay 不可变审批、内容寻址账本回滚、冻结索引+路径规则+CJK 检索、事件级归因与 UI 人类反馈闭环 | [`2026-12-12-decision-skill-evolve-v2-phase1.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase1.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

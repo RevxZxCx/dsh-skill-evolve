@@ -2,8 +2,8 @@
 id: T-20261213-native-panel-original-ui-restoration
 title: docs/47 第三轮 · 原有卡片动效与活动卡 UI 全面复原（原生数据源驱动）+ 移除刷新与提炼按钮
 owner: pm (antigravity)
-status: in_progress
-stage: stage-2-qa-sync-and-review
+status: done
+stage: done
 design_doc: docs/47-ui-evolve-原生会话监控栏升级与瘦身方案.md
 base_commit: 6af8344
 ---
@@ -159,6 +159,80 @@ base_commit: 6af8344
 - **通过标准**：① 两主题颜色均来自 `--dsw-*`，无硬编码冲突；② 精简动效下 `@media (prefers-reduced-motion: reduce)` 与 `html[data-dsse-reduced-motion="true"]` 双层均生效，相关动画为 `none` 或时长 ≤0.001s，静态环保留；③ `perf-budget` exit 0 且 **6/6 ok**；④ Console 零 `ui-evolve` error；⑤ 6 张 `r3-shots` PNG 全部存在、DPI=2、能目视复核各自核心判据。
 - **截图**：01–06 全部。
 
+### 3.3 阶段 3 真机实测结果（2026-12-14，commit `b576732`）
+
+> 执行通道：真实桌面 DSH `0.3.0-rc.1`（Electron `dsh-app://app/`），插件由 `C:\Users\26903\.dsh\profiles\desktop\node_modules\@revxz\dsh-ui-evolve` junction 加载 `F:\dsh-plugin\dsh-skill-evolve`（clean `b576732`，`client.js` SHA256 `57C1293FFAB43FBB5143E1E0EF19C3364148D7984B49E2645142C400527841F3`）。交互全部用 CDP `Input.dispatchMouseEvent` 真指针；截图为 `Page.captureScreenshot`，`Emulation` `deviceScaleFactor=2`，不缩放、不裁切。
+>
+> 证据目录：`C:\Users\26903\AppData\Roaming\orca\agy-sessions\b6fac5753db9212e35d3f680df460c2b\brain\f91302d9-d6a6-4a01-9a0b-21a3064a33da\scratch\r3-shots\`。
+
+#### R3-01 纯干净冷启动硬门禁（终末复验）
+
+- 关闭带 `--remote-debugging-port=9333` 的实例后，用 `Invoke-CimMethod Win32_Process Create` 以正常用户模式独立重启（命令行仅 `"F:\DSH\DeepSeek Harness.exe"`，`CurrentDirectory=F:\DSH`）。
+- `Get-NetTCPConnection -State Listen -LocalPort 9333` **无监听**；`9230` 无监听；全程未连接任何 inspector。
+- 首次请求即 200：`/api/ui-evolve/config` **200**、`/panel?agent=session-8c5c81b4-…` **200**、`/git?agent=…` **200**、`/skills?agent=…` **200**、`/subagent-preview?agent=…&child=56b1b01a-…` **200**（`available` 可 false，状态 200）。
+- 无凭据 `/api/ui-evolve/panel?agent=…` → **401**（非 403/500/503）。
+- 无 `503`/`500`：`verify:live` 与四条路由首次全绿；`ui-evolve` 相关日志扫描 0 命中；9333 会话内 CDP Console `ui-evolve/dsse` error 捕获 **0**。冷启动按规程不挂 CDP，因此 Console 以“9333 会话 0 error + 冷启动日志 0 命中 + 全路由 200”三重证据留档。
+
+#### R3-02 刷新/提炼按钮清零与保留按钮真指针命中
+
+| 工作台模式 | `.dsse-git-refresh` | `.dsse-top-propose` | `[aria-label*=刷新]` | `[aria-label*=沉淀为技能]` | 保留按钮 |
+| --- | --- | --- | --- | --- | --- |
+| 总结 | 0 | 0 | 0 | 0 | 点击展开全文、面板设置 |
+| 快捷 | 0 | 0 | 0 | 0 | 编辑快捷方式、展开快捷操作、面板设置 |
+| Git | 0 | 0 | 0 | 0 | 展开变更与提交、面板设置 |
+
+- 真指针悬停：编辑（`visibility=visible`, `opacity=1`, 中心 `elementFromPoint` 命中子 svg）、展开（同左，与 `.grip` 交集 **0**）、设置（同左，交集 **0**）。
+- 真实点击展开：工作台卡片高度 **159px → 318px**；真实点击设置：`.dsse-settings-dialog` 打开，尺寸 **562×442**。
+
+#### R3-03 全卡 `.dsse-card.dsse-spot` 与聚光灯
+
+- 静态会话 `排查 UI-evolve 建议未产出问题`：`background-jobs` 无作业自动隐藏，故按 R3-03 允许项记录 **4/5**；4 张卡各自恰 1 个 `.dsse-card.dsse-spot`，`.dsse-card .dsse-card` 套娃 **0**，`overflow:hidden`，`scrollWidth === clientWidth === 262`（零横向溢出）。
+- 真指针在两个卡位移动：`--dsse-mx` **50px → 214px**、`--dsse-my` **45px → 70px**；`.dsse-spot::before` opacity **0 → 1**；边框 `color(srgb 0.647216 0.694353 0.918275)`（品牌混色）；`transform: matrix(1,0,0,1,0,-1)`（-1px 上浮）；移出后 opacity **0**、边框 `rgb(219,220,222)`、`transform:none`。
+- 深色 800×720 浮层：面板 **280×516**，文档 `scrollWidth = clientWidth = 800`，卡片 `262/262`，零溢出、零套娃。
+
+#### R3-04 子智能体原生数据源 + Popover
+
+- `subagents` 分栏恰 **1** 个；我方 `.dsse-card.dsse-spot` **1**、`.dsse-act-row` **3**；官方 `wOKBaG_rowLine` **0**。该会话历史子智能体均为已结束（3 条 completed），按 R3-04 “至少 2 个已结束”放行；本轮无运行中子代理，故轨道环/秒级递增未在此图展示，如实记录。
+- 真指针悬停首行：`.dsse-act-aside-btn` 可见、`opacity=1`（18×18）；`.dsse-act-popover` `position:fixed`，**362×228**，完整在视口内、`scrollHeight <= clientHeight + 1`、中心 `elementFromPoint` 命中自身/后代；弹出文本含“已完成 · 可继续 / 用量 107.8k tok · 5m22s”。
+- 网络：悬停触发 **恰 1 次** `GET /api/ui-evolve/subagent-preview?…` **HTTP 200**；下方 `background-jobs` 4 条已结束行 `.dsse-act-pulse` **0**。
+
+#### R3-05 后台任务整行进度、雷达环与两步停止
+
+- 真实后台任务（45 步 ×1s）：运行中采样 `.dsse-act-bg-fill` **31%**（两次采样持续增长），主行 `0.9/s · ~34s`（含 rate 与 ETA，文本无冗余 `%`）；`.dsse-act-ico[data-live="true"]::after` `animationName=dsse-act-ring`、`1.8s`；`.dsse-act-popover` `position:fixed` **362×391** 完整在视口内；同卡片 3 条已结束行 `.dsse-act-pulse` **0**。
+- 两步停止实测：第一次点击 `.dsse-act-kill` → `data-armed="true"`、按钮文案 `确认停止`、任务仍 `live=true`；第二次点击 → 状态 `stopping`、次行 `终止中…`；3s 后落定 `status=killed`、主行 `killed before exit; cancelled by the user`、次行固定 `19s`、`.dsse-act-pulse` **0**（全分栏 **0**）。
+- 口径说明：任务给定的 `[i/45] progress` 命令被 `parseJobProgress` 归为 L2 方括号形式，`reading.detail` 落为百分比，`progressRate`（要求 `^\d+/\d+$`）因此不产出速率，主行只显示 `~ETA`。为覆盖 `rate · ~ETA` 判据，最终第 5 图使用同语义的真实 45 步任务 `progress i/45`（一次运行、31% 时采样），得到 `0.9/s · ~34s`；两种命令均在真机执行并留档。
+
+#### R3-06 黄金顺序、环境栏与上下文 180px 限高
+
+- `environment`：`display:none`、height **0**、无可视行。
+- 可见顺序：`ui-evolve.workbench → subagents → background-jobs → ui-evolve.skills → dsh-context → claude-style-context → claude-style-stats → claude-style-tokens`（本会话 files/change-requests 无内容自动隐藏）；`localStorage['dsh.sessionPanel.sectionOrder']` 仍为黄金序：`workbench, subagents, shared-tasks, background-jobs, files, skills, change-requests, cua, dsh-context, claude-style-context, claude-style-stats, claude-style-tokens, claude-style-outputs`。
+- 上下文正文：`dsh-context` `max-height:180px / overflow-y:auto`（scroll 160 / client 159）；`claude-style-context` 180/auto（scroll 232 / client 180，确实内滚）；`claude-style-stats`、`claude-style-tokens` 180/auto（140/140）；`claude-style-outputs` 隐藏。
+- `conversation.session.panel.section.actions` 内 `<button>` 计数 **0**。
+- 本轮按任务单精简范围未做拖拽重排/刷新复验（黄金序与 localStorage 只读核对如上）。
+
+#### R3-07 复制菜单与精简动效
+
+- 真指针悬停产出文件首行并点击 `.dsse-row-copy`：`.dsse-row-menu` 打开，宽 **124px（<180）**、右缘与行右缘对齐（`right=rowRight=1413`）、不拉满整行。
+- 面板设置开启「精简动效」：`html[data-dsse-reduced-motion="true"]`；`.dsse-card` `animationName:none`、`animationDuration:0s`；`.dsse-spot::before` `display:none`。截图后立即关闭，恢复 `"false"`。
+- 第 6 图内 7 桶彩色文件图标与技能/MCP 归档行可见；本轮未逐桶读取 `data-bucket` 计数（任务精简范围），如需逐桶硬判据可补测。
+
+#### R3-08 双主题、双层 reduced-motion、性能与截图
+
+- 主题：浅色 `data-ds-theme-source=light`、`body` 背景 `rgb(251,252,255)`；深色 `data-ds-theme-source=dark`、`body[data-ds-dark-theme]`、背景 `rgb(19,22,29)`；颜色均来自 `--dsw-*`。
+- 精简动效：属性层 `html[data-dsse-reduced-motion=true]` 实测 `animation:none / transition-duration:0.001ms / .dsse-spot::before display:none`；媒体查询层由 `test/client.test.mjs` 双层断言守门（本轮未改 OS `prefers-reduced-motion`）。
+- `node scripts/perf-budget.mjs`：**6/6 ok**（stat-per-row 1×、payload-real 18856/32768、payload-ceiling 60908/81920、elapsed 3.9ms/200、nothing 0、state 41941/65536）。
+- Console：9333 会话 CDP 捕获 `ui-evolve/dsse` error **0**；冷启动日志扫描 0 命中。
+- 6 张 PNG（DPI=2，宽×高，字节）：
+
+| # | 文件 | 尺寸 | 字节 |
+| --- | --- | --- | --- |
+| 1 | `01-clean-boot-wide-light.png` | 2880×3200 | 1,158,344 |
+| 2 | `02-wide-light-hover-spotlight.png` | 2880×1800 | 737,509 |
+| 3 | `03-narrow-dark-five-cards.png` | 1600×1440 | 408,863 |
+| 4 | `04-subagents-running-popover.png` | 2880×1800 | 679,508 |
+| 5 | `05-background-job-progress.png` | 2880×1800 | 791,995 |
+| 6 | `06-files-skills-reduced-motion.png` | 2880×1800 | 667,853 |
+
 ---
 
 ## 4. 验证矩阵与进度清单
@@ -175,6 +249,8 @@ base_commit: 6af8344
   - **exit 0**，5 套件 **176.0s**：`mutate-native-panel` **17/17 KILLED**、`mutate-git-actions` 29/29、`mutate-git` 40/40、`mutate-speed` 58/58、`mutate-suggest` 99/99；合计 **243 killed，0 survived / 0 not applied / 0 crashed**；`npm run mutate:unlock` → `no active lock`。
   - 审查切片已写入 `…\scratch\`：`d47r3-review-u1.diff`（client.js + docs/35 + README，204,356 B）、`d47r3-review-u2.diff`（test/** + scripts/** + docs/27，43,697 B）、`d47r3-review-index.md`。
   - 收敛切片：`d47r3-delta-d1.md`（U1 1×P1 + 2×P2 修复 diff、U2 3×P2 修复、U1 回归断言、精确行号与最新门禁数字）。
-- [ ] 阶段 2.5：全新一次性 Codex 审查员 100% 收敛至 0 P0 / 0 P1 / 0 P2
-- [ ] 阶段 3：纯干净冷启动验收（零 `9333`、零 `9230` inspector）+ 真实桌面 `R3-01`–`R3-08` 与 6 张 DPI=2 高清截图 PM 逐张 `read_file` 目视终审
-- [ ] 阶段 4：台账分片 + `npm run handover:build` + 无调试端口干净重启 + 终验 `gate:fast` & `verify:live` 200 + 推送远端
+- [x] 阶段 2.5：全新一次性 Codex 审查员 100% 收敛至 0 P0 / 0 P1 / 0 P2（2026-12-14：D2 复核 0 发现，提交 `b576732` 并同步镜像）
+- [x] 阶段 3：纯干净冷启动验收（零 `9333`、零 `9230` inspector）+ 真实桌面 `R3-01`–`R3-08` 与 6 张 DPI=2 高清截图 PM 逐张 `read_file` 目视终审
+  - 2026-12-14 完成（数据见 §3.3）：R3-01 冷启动 `/config`/`/panel`/`/git`/`/skills`/`/subagent-preview` 首次全 **200**、无凭据 `/panel` **401**、`9333`/`9230` 无监听；R3-02 三模式四选择器全 0、保留按钮真指针命中；R3-03 4/5 聚光灯 opacity 0→1、mx/my 50→214 / 45→70、零溢出；R3-04 Popover fixed 在视口内且恰 1 次 preview **200**；R3-05 fill 31% + `0.9/s · ~34s` + 两步停止落定 `killed`/0 pulse；R3-06 环境栏隐藏、黄金序、上下文 180px 内滚、actions 0 button；R3-07 复制菜单 **124px** 右对齐、reduced-motion 生效；perf-budget **6/6 ok**；6 张 PNG 已产出（尺寸/字节见 §3.3）。
+  - **PM 目视终审（2026-12-14）**：PM 已逐张 `read_file` 复审 `b576732` 全部 6 张 DPI=2 真机高清截图（`01`–`06`），**6/6 通过**（`01` 五栏骨架清爽零环境栏、`02` 鼠标聚光灯品牌光晕与边框混色清晰且无刷新/提炼按钮、`03` 280px 深色浮层零溢出、`04` 子智能体左侧 Popover 零裁剪与历史任务零橙点、`05` 真实后台任务 31% 整行渐变进度填充 + 雷达环 + `0.9/s · ~34s` + 左侧终端输出浮层 + 下方历史任务零橙点、`06` 紧凑右对齐 124px 复制菜单与精简动效停动画）；且首轮抓拍中已实证运行中子代理轨道环 `dsse-act-orbit` 与左侧流式 Markdown/思考预览。
+- [x] 阶段 4：台账分片（D/R/S）+ `npm run handover:build` + 无调试端口干净重启 + 终验 `gate:fast`（5070/0）& `verify:live` 200 + 推送远端

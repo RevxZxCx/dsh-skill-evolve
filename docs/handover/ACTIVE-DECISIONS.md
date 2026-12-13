@@ -7,6 +7,7 @@
 
 | 编号 | 日期 | 影响范围 | 决策 | 文件 |
 | --- | --- | --- | --- | --- |
+| D-20261214-native-panel-original-ui-restoration | 2026-12-14 | ui-evolve, test, scripts, docs | 自有高级前端 UI 全面复原（原生数据源驱动、槽位替换 subagents/background-jobs）与彻底移除刷新/提炼按钮（docs/47 第三轮） | [`2026-12-14-decision-native-panel-original-ui-restoration.md`](./entries/2026-12-14-decision-native-panel-original-ui-restoration.md) |
 | D-20261213-native-session-panel-upgrade | 2026-12-13 | ui-evolve, scripts, test, docs | ui-evolve 路线 A 升级至 DSH 0.3.0+ 官方 SessionPanel 原生槽位与彻底瘦身（含环境栏去重、connection.admit 兼容与裸 UUID 预览） | [`2026-12-13-decision-native-session-panel-upgrade.md`](./entries/2026-12-13-decision-native-session-panel-upgrade.md) |
 | D-20261213-native-panel-ux-craftsmanship | 2026-12-13 | ui-evolve, test, scripts, docs | 原生会话监控栏视觉美学、黄金层级、零按钮标题槽与 PM 6 图目视门禁决策（docs/47 第二轮） | [`2026-12-13-decision-native-panel-ux-craftsmanship.md`](./entries/2026-12-13-decision-native-panel-ux-craftsmanship.md) |
 | D-20261212-skill-evolve-v2-phase2 | 2026-12-12 | core, skill-evolve, ui-evolve, scripts, docs | skill-evolve v2 Phase 2 架构落地：活动量与失败优先 aux 复盘、跨会话多帧 zstd 证据闸门、确定性可恢复 Curator 归档与 verify-live 修复 | [`2026-12-12-decision-skill-evolve-v2-phase2.md`](./entries/2026-12-12-decision-skill-evolve-v2-phase2.md) |
