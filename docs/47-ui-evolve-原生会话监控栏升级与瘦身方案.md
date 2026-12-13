@@ -1,6 +1,6 @@
 # 47 · `ui-evolve` 原生会话监控栏升级与瘦身方案（DSH `0.3.0+` 路线 A）
 
-> **状态**：实施中（2026-12-13；原型与方案已完成评审定稿，任务交接单见 [`tasks/2026-12-13-native-session-panel-upgrade.md`](./tasks/2026-12-13-native-session-panel-upgrade.md)，原型归档于 [`prototypes/47-ui-evolve-native-session-panel.html`](./prototypes/47-ui-evolve-native-session-panel.html)）。
+> **状态**：已实施并完成 DSH `0.3.0-rc.1` 真实桌面验收结项（2026-12-13；实施提交 `d224014` + 真机 P0/P1 修复 `38174e9` / `d2a361a`，任务交接单见 [`tasks/2026-12-13-native-session-panel-upgrade.md`](./tasks/2026-12-13-native-session-panel-upgrade.md)，原型归档于 [`prototypes/47-ui-evolve-native-session-panel.html`](./prototypes/47-ui-evolve-native-session-panel.html)）。
 > **前置决策**：用户已确认选择 **路线 A（原生一等公民升级，不替换官方 `SessionPanel` 外壳）+ 全面瘦身（面向 DSH `0.3.0+`，淘汰旧 `shell.overlay`/`gutter.js` 与自建活动轮询）**；旧版 `docs/46` 第二轮遗留改动已备份至 `archive/d46-round2-adaptive-polish`（`eb916ca`）。
 
 ---

@@ -11,7 +11,12 @@
  *   node scripts/verify-live.mjs --session <session-id>  # probe /api/ui-evolve/panel?agent=<id>
  *   node scripts/verify-live.mjs --host 127.0.0.1:19387  # custom authority
  *   node scripts/verify-live.mjs --print-cookie          # only print signed Cookie header
- *   node scripts/verify-live.mjs --port-in-cookie        # hash host:port in the cookie name (old hosts)
+ *   node scripts/verify-live.mjs --no-port-in-cookie     # hash host without :port (pre-0.3.0 hosts)
+ *
+ * The cookie name is hashed from the full `host:port` authority by default: DSH
+ * 0.3.0+ binds the browser-session cookie name to the exact listener authority.
+ * `--port-in-cookie` remains accepted for scripts written against the old
+ * default; `--no-port-in-cookie` restores the pre-0.3.0 spelling.
  */
 
 import { createHash, createHmac } from 'node:crypto'
@@ -41,7 +46,7 @@ function readBrowserSessionSecret(dshHome) {
   return secretBytes
 }
 
-function signCookie(authority, secretBytes, { portInCookie = false } = {}) {
+function signCookie(authority, secretBytes, { portInCookie = true } = {}) {
   const now = Date.now()
   const payload = {
     version: 1,
@@ -51,9 +56,9 @@ function signCookie(authority, secretBytes, { portInCookie = false } = {}) {
   }
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
   const sig = createHmac('sha256', secretBytes).update(body).digest('base64url')
-  // The current host derives the cookie name from the authority *without* the
-  // port, so the default strips it; `--port-in-cookie` keeps the full authority
-  // for an older host that hashed host:port.
+  // DSH 0.3.0+ derives the cookie name from the full `host:port` authority, so
+  // that is the default. A pre-0.3.0 host hashed the host without the port;
+  // `--no-port-in-cookie` restores that spelling for it.
   const nameAuthority = portInCookie ? authority : authority.replace(/:\d+$/, '')
   const nameHash = createHash('sha256').update(nameAuthority).digest('base64url')
   return `dsh-auth-${nameHash}=v1.${body}.${sig}`
@@ -68,7 +73,7 @@ async function main() {
     sessionId ? `/api/ui-evolve/panel?agent=${encodeURIComponent(sessionId)}` : '/api/ui-evolve/config',
   )
   const printOnly = process.argv.includes('--print-cookie')
-  const portInCookie = process.argv.includes('--port-in-cookie')
+  const portInCookie = process.argv.includes('--no-port-in-cookie') ? false : true
 
   const secret = readBrowserSessionSecret(dshHome)
   const cookie = signCookie(authority, secret, { portInCookie })

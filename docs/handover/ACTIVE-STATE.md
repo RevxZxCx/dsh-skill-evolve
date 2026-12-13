@@ -5,16 +5,15 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-12-status-skill-evolve-v2-phase2.md`](./entries/2026-12-12-status-skill-evolve-v2-phase2.md)（2026-12-12）
-- **摘要**：skill-evolve v2 Phase 2 完工验收：全门禁 6854/0、eval:skills 31/31、11 套变异 0 survived、10/10 真机 PASS（v2 重构全两阶段闭环）
-- **记录基线**：gate:fast 6854 passed / 0 failed；eval:skills 31/31；gate:mutate 11 套 0 survived（mutate-skill-v2 17/17）；TC-01..TC-10 10/10 PASS
+- **最近状态条目**：[`2026-12-13-status-native-session-panel-upgrade.md`](./entries/2026-12-13-status-native-session-panel-upgrade.md)（2026-12-13）
+- **摘要**：ui-evolve 原生会话监控栏升级与瘦身结项（docs/47）：净删 22k 行、门禁 4985/0、变异 0 survived、DSH 0.3.0-rc.1 桌面真机验收闭环
+- **记录基线**：gate:fast 58 套件 4985 passed / 0 failed；gate:mutate 0 survived；DSH 0.3.0-rc.1 桌面真机验收结项
 
 ## 2. 进行中任务（`docs/tasks/`）
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
-| [`2026-12-13-native-session-panel-upgrade.md`](../tasks/2026-12-13-native-session-panel-upgrade.md) | in_progress | stage-3-host-restart-and-live-verify | pm (antigravity) | ui-evolve 原生会话监控栏升级与彻底瘦身（DSH 0.3.0+ 路线 A） |
 
 ## 3. 待闭环真机验收 / 阻塞项
 
@@ -27,6 +26,9 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-13 | status | S-20261213-native-session-panel-upgrade / done | ui-evolve 原生会话监控栏升级与瘦身结项（docs/47）：净删 22k 行、门禁 4985/0、变异 0 survived、DSH 0.3.0-rc.1 桌面真机验收闭环 | [`2026-12-13-status-native-session-panel-upgrade.md`](./entries/2026-12-13-status-native-session-panel-upgrade.md) |
+| 2026-12-13 | review | R-20261213-native-session-panel-upgrade / closed | docs/47 原生会话监控栏升级与瘦身独立一次性 Codex 审查（U1–U3 + D1–D4 共 7 个实例）：0 P0/P1/P2 收敛 | [`2026-12-13-review-native-session-panel-upgrade.md`](./entries/2026-12-13-review-native-session-panel-upgrade.md) |
+| 2026-12-13 | decision | D-20261213-native-session-panel-upgrade / active | ui-evolve 路线 A 升级至 DSH 0.3.0+ 官方 SessionPanel 原生槽位与彻底瘦身（含环境栏去重、connection.admit 兼容与裸 UUID 预览） | [`2026-12-13-decision-native-session-panel-upgrade.md`](./entries/2026-12-13-decision-native-session-panel-upgrade.md) |
 | 2026-12-12 | status | S-20261212-skill-evolve-v2-phase2 / done | skill-evolve v2 Phase 2 完工验收：全门禁 6854/0、eval:skills 31/31、11 套变异 0 survived、10/10 真机 PASS（v2 重构全两阶段闭环） | [`2026-12-12-status-skill-evolve-v2-phase2.md`](./entries/2026-12-12-status-skill-evolve-v2-phase2.md) |
 | 2026-12-12 | status | S-20261212-skill-evolve-v2-phase1 / done | skill-evolve v2 Phase 1 完工验收：全门禁全绿、eval:skills 17/17、16 次一次性 Codex 审查收敛、13/13 Remote Web UI 真机 PASS | [`2026-12-12-status-skill-evolve-v2-phase1.md`](./entries/2026-12-12-status-skill-evolve-v2-phase1.md) |
 | 2026-12-12 | status | S-20261212-panel-layout-dynamic-height / done | ui-evolve 顶栏收敛与卡片动态高度完工验收（docs/46）：门禁 6909/0、6 套变异 639/639、Codex 0 P0/P1/P2、真机 10/10 PASS | [`2026-12-12-status-panel-layout-dynamic-height.md`](./entries/2026-12-12-status-panel-layout-dynamic-height.md) |
@@ -39,9 +41,6 @@
 | 2026-12-11 | status | S-20261211-activity-suggest-bugs-p3-verified / done | 活动卡 Markdown/0s 耗时、建议胶囊 hover 修复与 7 项 P3 完成双门禁、8 单元 Codex 审查与 Remote Web UI 真机验收 | [`2026-12-11-status-activity-suggest-bugs-p3-verified.md`](./entries/2026-12-11-status-activity-suggest-bugs-p3-verified.md) |
 | 2026-12-11 | review | R-20261211-activity-suggest-bugs-p3 / closed | 活动卡 Markdown/0s 耗时、建议胶囊 hover 与 7 项 P3 独立审查：8 单元全正确（0 P0/P1/P2，1 条 P3 只记） | [`2026-12-11-review-activity-suggest-bugs-p3.md`](./entries/2026-12-11-review-activity-suggest-bugs-p3.md) |
 | 2026-12-11 | defect | DEF-20261211-activity-md-zero-duration-suggest-hover / verified | 活动卡子代理 Markdown 未渲染、重启冷回填显示 0s、建议胶囊 hover 闪烁及 7 项 P3 收口 | [`2026-12-11-defect-activity-md-zero-duration-suggest-hover.md`](./entries/2026-12-11-defect-activity-md-zero-duration-suggest-hover.md) |
-| 2026-12-11 | decision | D-20261211-pm-boundary-and-live-testcase-flow / active | 确立项目经理纯管理边界（不参与开发测试）并升级真机测试为「用例先行 + Remote Web UI 配对实机逐条验收」 | [`2026-12-11-decision-pm-boundary-and-live-testcase-flow.md`](./entries/2026-12-11-decision-pm-boundary-and-live-testcase-flow.md) |
-| 2026-12-11 | decision | D-20261211-multi-agent-orchestration / active | 建立多 Agent 编排团队（qoder-cn 后端 / hermes 前端 / claude 测试与 Codex 审查）并固化开源人格与协作流程 | [`2026-12-11-decision-multi-agent-orchestration.md`](./entries/2026-12-11-decision-multi-agent-orchestration.md) |
-| 2026-12-09 | status | S-20261209-plugin-served-from-worktree / verified | 切分支后 Git 栏目消失：插件按工作区磁盘加载，切到不含本特性的分支即失去新 UI（非代码缺陷） | [`2026-12-09-status-plugin-served-from-worktree.md`](./entries/2026-12-09-status-plugin-served-from-worktree.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
