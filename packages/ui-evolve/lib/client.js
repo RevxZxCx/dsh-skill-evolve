@@ -10301,12 +10301,24 @@ function openQuickUrl(value) {
      * carries the fraction or the newest output instead — never a second copy
      * of the number. A row with no denominator says so with a pulse.
      *
+     * A job that has finished has nothing left to wait for: it draws no pulse
+     * and no stall dot, and never a second count that keeps growing after it
+     * stopped. When the main row already carries the host's own detail
+     * (`exit code: 0`) the subline adds the time it took; when the detail is
+     * empty the main row already shows that time, so the subline is not drawn
+     * at all and the settled row stays one line tall.
+     *
      * @param {object} job - the host's job view.
      * @param {object} reading - its parsed progress.
      * @param {number} now - the render clock.
-     * @returns {{ text: string, mono: boolean, pulse: boolean, stall: boolean }} the subline.
+     * @returns {{ text: string, mono: boolean, pulse: boolean, stall: boolean } | null} the subline, or null to draw none.
      */
     function jobSubline(job, reading, now) {
+      if (jobLive(job) === false) {
+        if (typeof job?.detail !== 'string' || job.detail === '') return null
+        const elapsed = finishedDuration(job.startedAt, job.finishedAt)
+        return elapsed === '' ? null : { text: elapsed, mono: false, pulse: false, stall: false }
+      }
       if (job?.status === 'stopping') return { text: '终止中…', mono: false, pulse: true, stall: true }
       if (reading.fraction !== null) {
         const words = progressWords(reading)

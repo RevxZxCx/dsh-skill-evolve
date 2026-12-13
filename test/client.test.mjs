@@ -2414,6 +2414,34 @@ function jobsService(state, log, hooks = {}) {
 }
 
 {
+  // docs/47 Round 3b: a finished job has nothing left to wait for. Its subline
+  // carries the fixed wall-clock span the host recorded, never a count that
+  // keeps growing against the render clock, and it draws no pulse. The old
+  // timestamps make that distinction observable: `now - startedAt` would print
+  // decades here, while the settled span stays exactly 4s.
+  const startedAt = 1_000_000
+  const finishedAt = startedAt + 4000
+  const state = {
+    rows: {
+      'session-a': [
+        { id: 'job-exit', label: 'npm test', status: 'completed', detail: 'exit code: 0', startedAt, finishedAt },
+        { id: 'job-plain', label: 'build', status: 'completed', startedAt, finishedAt },
+      ],
+    },
+    observed: {},
+  }
+  const instance = boot({ routes: panelRoutes(), jobs: jobsService(state, []) })
+  instance.module.apply(instance.ctx)
+  const Jobs = sectionOf(instance, 'background-jobs')
+  const tree = await instance.renderer.deepRender(Jobs, { sessionId: 'session-a' })
+  const [withDetail, withoutDetail] = byClass(tree, 'dsse-act-row')
+  const detailSub = withDetail === undefined ? undefined : firstByClass(withDetail, 'dsse-act-sub')
+  check('a finished job keeps its detail on the main row and only its fixed duration below', textOf(firstByClass(withDetail, 'dsse-act-metric')) === 'exit code: 0' && detailSub !== undefined && textOf(detailSub) === '4s', JSON.stringify({ metric: textOf(firstByClass(withDetail, 'dsse-act-metric')), sub: textOf(detailSub) }))
+  check('a finished job with a detail draws no pulse', byClass(withDetail, 'dsse-act-pulse').length === 0, JSON.stringify(byClass(withDetail, 'dsse-act-pulse').length))
+  check('a finished job with no detail draws no subline and no pulse', byClass(withoutDetail, 'dsse-act-sub').length === 0 && byClass(withoutDetail, 'dsse-act-pulse').length === 0, JSON.stringify({ sub: byClass(withoutDetail, 'dsse-act-sub').map((node) => textOf(node)), pulse: byClass(withoutDetail, 'dsse-act-pulse').length }))
+}
+
+{
   // Five sections, five title seats, no button in any of them: the host hides
   // `.section.actions` while the title is hovered, so a control there is
   // unclickable exactly when the pointer arrives.
