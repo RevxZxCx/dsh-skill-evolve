@@ -132,7 +132,7 @@ for (const [label, source, want] of [
 // cannot see.
 for (const [name, expected] of [
   ["mutate-subagent-preview.mjs", 11],
-  ["mutate-native-panel.mjs", 17],
+  ["mutate-native-panel.mjs", 19],
   ["mutate-git.mjs", 40],
   ["mutate-git-actions.mjs", 29],
   ["mutate-language-and-files.mjs", 139],

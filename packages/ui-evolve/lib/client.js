@@ -155,29 +155,43 @@ window.__ModuleLoader__.load({
       }
     }
 
-    const spotlightFrames = typeof WeakMap === "function" ? new WeakMap() : null
-
-    function trackSpotlight(event) {
-      if (reducedMotion() === true) return
-      const card = event?.currentTarget
-      if (!card || typeof card.getBoundingClientRect !== "function" || !card.style?.setProperty) return
-      const cx = event.clientX
-      const cy = event.clientY
-      if (!Number.isFinite(cx) || !Number.isFinite(cy)) return
-      if (typeof requestAnimationFrame !== "function") {
-        const rect = card.getBoundingClientRect()
-        card.style.setProperty("--dsse-mx", `${cx - rect.left}px`)
-        card.style.setProperty("--dsse-my", `${cy - rect.top}px`)
-        return
+    /**
+     * One delegated listener that drives the spotlight on every native section
+     * card: our five sections and the third-party ones alike.
+     *
+     * The card is the host's own `<section data-session-panel-section>`, so the
+     * coordinates have to be written onto that element. A per-card listener
+     * could only ever reach our own sections and would leave every other card
+     * dark, so this listens once on the document and resolves the section from
+     * the event target.
+     *
+     * @param {any} doc - the document to listen on.
+     * @returns {() => void} the teardown that removes the listener.
+     */
+    function attachPanelSpotlight(doc) {
+      const off = () => {}
+      if (doc === null || doc === undefined || typeof doc.addEventListener !== "function") return off
+      const quiet = () => doc.documentElement?.getAttribute?.("data-dsse-reduced-motion") === "true"
+      if (quiet() === true) return off
+      const onMove = (event) => {
+        if (quiet() === true) return
+        const target = event?.target
+        const section = typeof target?.closest === "function"
+          ? target.closest("[data-session-panel] > [data-session-panel-section]")
+          : null
+        if (section === null || section === undefined) return
+        if (typeof section.getBoundingClientRect !== "function" || typeof section.style?.setProperty !== "function") return
+        const rect = section.getBoundingClientRect()
+        const cx = event?.clientX
+        const cy = event?.clientY
+        if (rect === null || rect === undefined || !Number.isFinite(cx) || !Number.isFinite(cy)) return
+        section.style.setProperty("--dsse-mx", `${Math.round(cx - rect.left)}px`)
+        section.style.setProperty("--dsse-my", `${Math.round(cy - rect.top)}px`)
       }
-      if (spotlightFrames !== null && spotlightFrames.get(card) === true) return
-      if (spotlightFrames !== null) spotlightFrames.set(card, true)
-      requestAnimationFrame(() => {
-        if (spotlightFrames !== null) spotlightFrames.delete(card)
-        const rect = card.getBoundingClientRect()
-        card.style.setProperty("--dsse-mx", `${cx - rect.left}px`)
-        card.style.setProperty("--dsse-my", `${cy - rect.top}px`)
-      })
+      doc.addEventListener("pointermove", onMove, { passive: true })
+      return () => {
+        if (typeof doc.removeEventListener === "function") doc.removeEventListener("pointermove", onMove)
+      }
     }
 
     function spawnRipple(container, event) {
@@ -745,10 +759,6 @@ window.__ModuleLoader__.load({
 /* Motion timing tokens (GPU-composited curves) */
 .dsse-sec,.dsse-sec-actions,.dsse-cap,.dsse-layer,.dsse-suggest,.dsse-ghost{--dsse-ease-out:cubic-bezier(0.22,1,0.36,1);--dsse-ease-spring:cubic-bezier(0.34,1.52,0.64,1);--dsse-ease-smooth:cubic-bezier(0.4,0,0.2,1)}
 @keyframes dsse-card-enter{from{opacity:0;transform:translateY(10px) scale(0.975)}to{opacity:1;transform:translateY(0) scale(1)}}
-.dsse-spot{position:relative}
-.dsse-spot::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1;background:radial-gradient(240px circle at var(--dsse-mx,50%) var(--dsse-my,50%),color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 14%,transparent),transparent 68%);opacity:0;transition:opacity 220ms var(--dsse-ease-smooth,ease)}
-.dsse-spot:hover::before{opacity:1}
-.dsse-spot > *{position:relative;z-index:2}
 .dsse-candidates::-webkit-scrollbar,.dsse-detail-body::-webkit-scrollbar{width:6px}
 .dsse-candidates::-webkit-scrollbar-thumb,.dsse-detail-body::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2,rgba(15,17,21,.16));border-radius:3px}
 /* The queue is first in the row, so it takes the left edge; the auto margin on
@@ -778,19 +788,6 @@ window.__ModuleLoader__.load({
 @keyframes dsse-morph-in{from{opacity:0;transform:translateY(5px) scale(0.985)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes dsse-expand-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
 .dsse-morph{animation:dsse-morph-in 220ms var(--dsse-ease-out,ease-out) backwards}
-.dsse-card[data-clickable="true"]{cursor:pointer}
-.dsse-card[data-clickable="true"]:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f4bd8);outline-offset:-2px}
-.dsse-card{position:relative;flex:0 0 auto;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1));border-radius:11px;box-shadow:0 2px 8px rgba(15,17,21,.04);overflow:hidden;animation:dsse-card-enter 280ms var(--dsse-ease-out,ease-out) backwards;transition:border-color 200ms var(--dsse-ease-smooth,ease),box-shadow 200ms var(--dsse-ease-smooth,ease),transform 200ms var(--dsse-ease-out,ease-out)}
-.dsse-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,var(--dsw-alias-border-l2,rgba(15,17,21,.14)));box-shadow:0 6px 18px rgba(15,17,21,.08);transform:translateY(-1px)}
-/* A non-none transform is the containing block of every position:fixed
-   descendant, and the Git card's four dialogs are fixed layers with no portal.
-   While one is mounted the card keeps its brand border and its shadow, and
-   gives up only the lift. The host's own empty-section rule already needs
-   :has, so this cannot be the one thing that fails. */
-.dsse-card:has(.dsse-git-layer):hover{transform:none}
-.dsse-card-head{display:flex;align-items:baseline;gap:6px;padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.07))}
-.dsse-card-title{margin:0;font-size:.9em;line-height:1.35;font-weight:600;white-space:nowrap}
-.dsse-card-head .dsse-icon-btn{width:30px;height:30px;border-radius:7px;align-self:center}
 .dsse-head-stats{display:flex;align-items:baseline;gap:8px;margin-left:auto;color:var(--dsw-alias-label-tertiary,#8b92a1);font-size:max(.85em,11px);white-space:nowrap;min-width:0;overflow:hidden}
 .dsse-head-stat{display:inline-flex;align-items:baseline;gap:3px;flex:0 0 auto}
 .dsse-head-stat b{color:var(--dsw-alias-label-primary,#0f1115);font-weight:600;font-variant-numeric:tabular-nums}
@@ -799,8 +796,6 @@ window.__ModuleLoader__.load({
 .dsse-clip[data-clipped="true"][data-expanded="false"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:34px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--dsw-alias-bg-layer-1,#fff))}
 .dsse-clip .dsse-text{max-height:9.3em;overflow:hidden}
 .dsse-clip[data-expanded="true"] .dsse-text{max-height:none}
-.dsse-card-body{padding:6px 8px}
-.dsse-card-body[data-flush="true"]{padding:0}
 .dsse-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .dsse-summary-title{margin:0 0 6px;font-size:1em;line-height:1.45;font-weight:500}
 .dsse-muted{color:var(--dsw-alias-label-secondary,#5b6270)}
@@ -816,10 +811,6 @@ window.__ModuleLoader__.load({
    The float is what the folded state needs; the row is what the open state needs.
    One rule for both is what kept putting the circle on top of a file name. */
 .dsse-expand{box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:26px;height:26px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.12));border-radius:999px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-secondary,#5b6270);box-shadow:0 1px 3px rgba(15,17,21,.10);user-select:none;pointer-events:none;opacity:0;transition:opacity 160ms ease}
-/* Folded: out of the flow, riding the fade band, centred like a page turn. */
-.dsse-card[data-open="false"] .dsse-expand{position:absolute;left:50%;bottom:6px;transform:translateX(-50%)}
-/* Open: a row under what it revealed. */
-.dsse-card[data-open="true"] .dsse-expand{position:static;left:auto;bottom:auto;transform:none;margin:6px auto 0}
 /* The badge is a hint, not furniture: it fades in when the pointer reaches the
    card and leaves when it goes. Two cards learnt one shape for one gesture, so
    both follow it — and the fade also means a folded list no longer carries a
@@ -827,9 +818,6 @@ window.__ModuleLoader__.load({
    It stays on screen while the card is open. The open state is the one place a
    reader needs the way back out without hunting for it with the pointer, and
    aria-expanded already says the card is in that state for a screen reader. */
-.dsse-card:hover .dsse-expand,
-.dsse-card:focus-within .dsse-expand,
-.dsse-card[data-open="true"] .dsse-expand,
 .dsse-recap:hover .dsse-expand,
 .dsse-recap:focus-visible .dsse-expand,
 .dsse-recap[data-expanded="true"] .dsse-expand,
@@ -838,9 +826,6 @@ window.__ModuleLoader__.load({
    answers a pointer that lands on the summary text itself, which reads as a
    card that has nothing to offer. Same for keyboard focus. */
 .dsse-expand .dsse-icon{width:15px;height:15px}
-/* Open, it stays visible without the pointer: closing is the one thing a reader
-   should not have to hunt for. */
-.dsse-card[data-open="true"] .dsse-expand{opacity:1;pointer-events:auto}
 /* The summary gets the same two placements as the file card, and for the same
    reason. A cut-off summary is a folded list of lines: it already owns a fade
    over its last visible line, and there is no spare row under the text to park
@@ -1667,7 +1652,6 @@ html[data-dsse-reduced-motion="true"] .dsse-qa-expand[data-sweep="true"]::before
    token 并带兜底色，警告色是 --dsw-alias-state-warn-primary（不是
    warning-primary）。这两张卡只读宿主推送状态，不轮询任何列表路由。
    ========================================================================== */
-.dsse-act-card .dsse-card-body{overflow:hidden}
 .dsse-act-wrap{position:relative;padding:5px 6px;box-sizing:border-box;max-height:310px;overflow-y:auto;overscroll-behavior:contain;transition:max-height 240ms var(--dsse-ease-out,ease-out);scrollbar-width:thin}
 .dsse-act-wrap[data-open="false"]{max-height:176px;overflow:hidden}
 .dsse-act-wrap[data-open="false"][data-has-more="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;pointer-events:none;z-index:1;background:linear-gradient(to bottom,transparent 0%,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#fff) 62%,transparent) 52%,var(--dsw-alias-bg-layer-1,#fff) 96%)}
@@ -1795,19 +1779,15 @@ html[data-dsse-reduced-motion="true"] .dsse-qa-expand[data-sweep="true"]::before
 .dsse-act-row:hover .dsse-act-kill,.dsse-act-row:focus-within .dsse-act-kill,.dsse-act-row .dsse-act-kill[data-armed="true"]{display:inline-flex}
 /* 双层 reduced-motion：轨道环、雷达环、整行流光、聚光灯与卡片入场全部停用。 */
 @media (prefers-reduced-motion: reduce){
-  .dsse-act-ico[data-live="true"]::after,.dsse-act-pop-caret,.dsse-act-popover,.dsse-act-bg-fill::before,.dsse-card{animation:none!important;transition-duration:0.001ms!important}
-  .dsse-act-bg-fill,.dsse-spot::before{transition:none!important}
-  .dsse-spot::before{display:none!important}
+  .dsse-act-ico[data-live="true"]::after,.dsse-act-pop-caret,.dsse-act-popover,.dsse-act-bg-fill::before{animation:none!important;transition-duration:0.001ms!important}
+  .dsse-act-bg-fill{transition:none!important}
   .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.7}
 }
 html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after,
 html[data-dsse-reduced-motion="true"] .dsse-act-pop-caret,
 html[data-dsse-reduced-motion="true"] .dsse-act-popover,
-html[data-dsse-reduced-motion="true"] .dsse-act-bg-fill::before,
-html[data-dsse-reduced-motion="true"] .dsse-card{animation:none!important;transition-duration:0.001ms!important}
-html[data-dsse-reduced-motion="true"] .dsse-act-bg-fill,
-html[data-dsse-reduced-motion="true"] .dsse-spot::before{transition:none!important}
-html[data-dsse-reduced-motion="true"] .dsse-spot::before{display:none!important}
+html[data-dsse-reduced-motion="true"] .dsse-act-bg-fill::before{animation:none!important;transition-duration:0.001ms!important}
+html[data-dsse-reduced-motion="true"] .dsse-act-bg-fill{transition:none!important}
 html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{border-color:var(--dsw-alias-state-business-primary,#2f4bd8);opacity:.7}
 /* The whole section tree still honours both switches: the act rules above name
    the few animations that carry state, and this is the blanket one. */
@@ -1889,7 +1869,6 @@ html[data-dsse-reduced-motion="true"] .dsse-act-ico[data-live="true"]::after{bor
 .dsse-xev-outcome[data-outcome="supported"],.dsse-xev-outcome[data-outcome="helpful"]{color:var(--dsw-alias-state-success-primary,#1f7a4d);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary,#1f7a4d) 32%,transparent)}
 .dsse-xev-quote{min-width:0;font-size:10.5px;line-height:1.5;color:var(--dsw-alias-label-secondary,#5b6270);overflow-wrap:anywhere}
 
-.dsse-card-actions{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}
 .dsse-archive-open{display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.11));border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#5b6270);font:inherit;font-size:10.5px;cursor:pointer;transition:background-color 140ms var(--dsse-ease-smooth,ease),color 140ms var(--dsse-ease-smooth,ease),border-color 140ms var(--dsse-ease-smooth,ease)}
 .dsse-archive-open svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .dsse-archive-open:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2,#f6f7f9);color:var(--dsw-alias-label-primary,#0f1115)}
@@ -1954,15 +1933,15 @@ html[data-dsse-reduced-motion="true"] .dsse-act-popover,html[data-dsse-reduced-m
 @media (prefers-reduced-motion: reduce){.dsse-act-popover,.dsse-skill-pop{animation:none!important;transition-duration:0.001ms!important}}
 
 /* ---- workbench: one light surface, its own control bar ---- */
-.dsse-wb-surface{position:relative;padding:6px 8px;overflow:hidden}
+.dsse-wb-surface{position:relative;padding:0;background:transparent;border:0;box-shadow:none;border-radius:0}
 .dsse-wb-bar{display:flex;align-items:center;gap:6px;min-height:28px;min-width:0}
 .dsse-wb-bar .dsse-top-seg{flex:1 1 auto;min-width:0;height:26px}
 .dsse-wb-tools{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto}
 .dsse-wb-surface .dsse-morph{margin-top:6px}
 /* 6px 边距 + 1px 发丝线 + 6px 内边距 = 12px；叠加默认的 7px+7px 会留出 20px 空洞。 */
 .dsse-wb-surface .dsse-git{margin-top:0;padding-top:6px}
-/* 工作台表面是 bg-layer-2，Git 首行的「本地」胶囊再用同一层底色就糊成一片。 */
-.dsse-wb-surface .dsse-git-pill[data-tone="neutral"]{background:var(--dsw-alias-bg-layer-1,#fff)}
+/* 卡片底是 bg-layer-1，Git 首行的「本地」胶囊再用同一层就糊成一片。 */
+.dsse-wb-surface .dsse-git-pill[data-tone="neutral"]{background:var(--dsw-alias-bg-layer-2,#f6f7f9)}
 /* ---- read-only title badges, the host's own 16px pill ---- */
 .dsse-sec-badge{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,rgba(15,17,21,.06));color:var(--dsw-alias-label-secondary,#5b6270);font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;line-height:16px}
 /* ---- body footers: fold bar on the left, archive box on the right ---- */
@@ -1982,6 +1961,63 @@ html[data-dsse-reduced-motion="true"] .dsse-act-popover,html[data-dsse-reduced-m
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
+[data-session-panel-section="dsh-context"] > div:last-child::-webkit-scrollbar,
+[data-session-panel-section^="claude-style-"] > div:last-child::-webkit-scrollbar{width:5px}
+[data-session-panel-section="dsh-context"] > div:last-child::-webkit-scrollbar-thumb,
+[data-session-panel-section^="claude-style-"] > div:last-child::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(15,17,21,.18));border-radius:3px}
+
+/* ==========================================================================
+   The host's panel is the card flow. There is no inner card any more: the
+   native section element is the card, ours and every third-party one alike, so
+   the title row and the body share one surface and one spotlight.
+   ========================================================================== */
+[data-session-panel]{display:flex;flex-direction:column;gap:8px}
+[data-session-panel="docked"]{background:transparent;box-shadow:none;border-radius:0;padding:2px calc(6px - var(--dsh-scrollbar-width,0px)) 8px 2px}
+[data-session-panel="overlay"]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2,#f6f7f9) 94%,transparent);backdrop-filter:blur(12px);padding:8px calc(8px - 2px - var(--dsh-scrollbar-width,0px)) 8px 8px}
+/* A backdrop-filter is a containing block for every position:fixed descendant,
+   and the Git card's four dialogs are fixed layers with no portal. While one is
+   mounted the frosted plate steps aside, so the dialog stays on the viewport. */
+[data-session-panel="overlay"]:has(.dsse-git-layer){backdrop-filter:none}
+/* No display here on purpose: the host's own :has() rule hides a section whose
+   body rendered nothing, and writing display would bring every empty section
+   back. */
+[data-session-panel] > [data-session-panel-section]{margin:0!important;padding:0!important;border:1px solid var(--dsw-alias-border-l2,rgba(15,17,21,.1))!important;border-radius:11px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 2px 8px rgba(15,17,21,.04);overflow:hidden;position:relative;box-sizing:border-box;flex:0 0 auto;animation:dsse-card-enter 280ms var(--dsse-ease-out,ease-out) backwards;transition:border-color 200ms var(--dsse-ease-smooth,ease),box-shadow 200ms var(--dsse-ease-smooth,ease),transform 200ms var(--dsse-ease-out,ease-out)}
+[data-session-panel] > [data-session-panel-section]:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 38%,var(--dsw-alias-border-l2,rgba(15,17,21,.14)))!important;box-shadow:0 6px 18px rgba(15,17,21,.08);transform:translateY(-1px)}
+/* A non-none transform is the containing block of every position:fixed
+   descendant, and the Git card's four dialogs are fixed layers with no portal.
+   While one is mounted the section keeps its brand border and its shadow, and
+   gives up only the lift -- and it gives the lift up at once. The base rule
+   declares a 200ms transform transition, so without cancelling it here the
+   value would interpolate out of translateY(-1px) and for that whole 200ms the
+   section would still be the containing block: the dialog would flash clipped
+   and offset. The unhovered guard is the one that cancels the transition --
+   it outranks the base rule whether or not the pointer is over the section, so
+   it also covers the pointer leaving while the dialog stays open -- and the
+   hover rule below only has to name the transform. The host's own
+   empty-section rule already needs :has, so this cannot be the one thing that
+   fails. */
+[data-session-panel] > [data-session-panel-section]:has(.dsse-git-layer){overflow:visible;transform:none;transition:none}
+[data-session-panel] > [data-session-panel-section]:has(.dsse-git-layer):hover{transform:none}
+/* The spotlight is the section's own ::before, which the host leaves free --
+   its drop indicator is on ::after. */
+[data-session-panel] > [data-session-panel-section]::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1;background:radial-gradient(240px circle at var(--dsse-mx,50%) var(--dsse-my,50%),color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f4bd8) 14%,transparent),transparent 68%);opacity:0;transition:opacity 220ms var(--dsse-ease-smooth,ease)}
+[data-session-panel] > [data-session-panel-section]:hover::before{opacity:1}
+[data-session-panel] > [data-session-panel-section] > *{position:relative;z-index:2}
+/* An overflow:hidden card would clip the host's drop line, so a section being
+   dragged over opens up and the line lands in the middle of the 8px gap. */
+[data-session-panel] > [data-session-panel-section][data-drop-target]{overflow:visible}
+[data-session-panel] > [data-session-panel-section][data-drop-target="before"]::after{top:-5px;z-index:4}
+[data-session-panel] > [data-session-panel-section][data-drop-target="after"]::after{bottom:-5px;z-index:4}
+[data-session-panel] > [data-session-panel-section] > div:first-child{padding:6px 10px;min-height:30px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,17,21,.07));border-radius:10px 10px 0 0}
+[data-session-panel] > [data-session-panel-section][data-section-collapsed] > div:first-child{border-bottom-color:transparent;border-radius:10px}
+[data-session-panel] > [data-session-panel-section] > div:last-child{padding:6px 8px;box-sizing:border-box}
+/* 双层 reduced-motion：整卡入场、上浮与聚光灯全部停用。 */
+@media (prefers-reduced-motion: reduce){
+  [data-session-panel] > [data-session-panel-section]{animation:none!important;transform:none!important;transition:none!important}
+  [data-session-panel] > [data-session-panel-section]::before{display:none!important}
+}
+html[data-dsse-reduced-motion="true"] [data-session-panel] > [data-session-panel-section]{animation:none!important;transform:none!important;transition:none!important}
+html[data-dsse-reduced-motion="true"] [data-session-panel] > [data-session-panel-section]::before{display:none!important}
 
 `
     let typographyObserver = null
@@ -9315,8 +9351,7 @@ function openQuickUrl(value) {
             ],
           }, 'err-row'),
           jsxs('div', {
-            className: 'dsse-card dsse-spot dsse-wb-surface',
-            onPointerMove: trackSpotlight,
+            className: 'dsse-wb-surface',
             children: [
               jsxs('div', {
                 className: 'dsse-wb-bar',
@@ -9497,8 +9532,7 @@ function openQuickUrl(value) {
       const canPreview = typeof openResource === 'function'
 
       return jsxs('div', {
-        className: 'dsse-sec dsse-card dsse-spot',
-        onPointerMove: trackSpotlight,
+        className: 'dsse-sec',
         children: [
           jsx('div', {
             className: 'dsse-list dsse-files',
@@ -9676,8 +9710,7 @@ function openQuickUrl(value) {
       // list still draws one row: the archive box has to stay reachable.
       if (items.length === 0) {
         return jsx('div', {
-          className: 'dsse-sec dsse-card dsse-spot',
-          onPointerMove: trackSpotlight,
+          className: 'dsse-sec',
           children: jsx('button', {
             className: 'dsse-row dsse-skills-empty',
             type: 'button',
@@ -9696,8 +9729,7 @@ function openQuickUrl(value) {
       const skillsExpanded = skillsOpen === true || skillsFoldable === false
 
       return jsxs('div', {
-        className: 'dsse-sec dsse-card dsse-spot',
-        onPointerMove: trackSpotlight,
+        className: 'dsse-sec',
         children: [
           jsx('div', {
             className: 'dsse-pill-wrap',
@@ -10917,8 +10949,11 @@ function openQuickUrl(value) {
       let anchorRect
       let cardRect
       try {
+        // The card is the host's own `<section>` now, so the preview is measured
+        // from that box rather than from the borderless body inside it.
+        const host = typeof cardEl?.closest === 'function' ? cardEl.closest('[data-session-panel-section]') : null
         anchorRect = anchorEl?.getBoundingClientRect?.()
-        cardRect = cardEl?.getBoundingClientRect?.()
+        cardRect = (host ?? cardEl)?.getBoundingClientRect?.()
       } catch {
         return { left: 12, top: 12, width: 360 }
       }
@@ -11083,21 +11118,16 @@ function openQuickUrl(value) {
 
       return jsxs('section', {
         ref: cardRef,
-        className: 'dsse-card dsse-spot dsse-act-card',
+        className: 'dsse-act-card',
         'aria-label': kind === 'subagent' ? '子智能体' : '后台任务',
         'data-open': total > ACT_FOLD_COUNT && open === true ? 'true' : undefined,
-        onPointerMove: trackSpotlight,
         children: [
           jsx('div', {
-            className: 'dsse-card-body',
-            'data-flush': 'true',
-            children: jsx('div', {
-              className: 'dsse-act-wrap',
-              'data-open': folded === true ? 'false' : 'true',
-              'data-has-more': folded === true ? 'true' : 'false',
-              children: jsx('div', { className: 'dsse-act-list', children: elements }),
-            }),
-          }, 'body'),
+            className: 'dsse-act-wrap',
+            'data-open': folded === true ? 'false' : 'true',
+            'data-has-more': folded === true ? 'true' : 'false',
+            children: jsx('div', { className: 'dsse-act-list', children: elements }),
+          }, 'wrap'),
           total > ACT_FOLD_COUNT
             ? jsxs('button', {
                 type: 'button',
@@ -11750,6 +11780,13 @@ function openQuickUrl(value) {
       // want, and never touch it again once they have dragged anything.
       seedDefaultSectionOrder()
 
+      // One delegated pointer listener paints the spotlight on every native
+      // section card, including the ones other plugins own.
+      ctx.effect(
+        () => (typeof document === "undefined" ? undefined : attachPanelSpotlight(document)),
+        "ui-evolve: panel spotlight",
+      )
+
       // The official Environment section repeats what the Git top bar already
       // says. Shadowing its three local rows at a lower priority leaves the
       // remote rows alone, and the host's own CSS hides the section once no row
@@ -12074,6 +12111,7 @@ function openQuickUrl(value) {
     module.exports.progressRate = progressRate
     module.exports.progressWords = progressWords
     module.exports.subagentRows = subagentRows
+module.exports.attachPanelSpotlight = attachPanelSpotlight
     module.exports.activityDuration = activityDuration
     module.exports.subagentElapsed = subagentElapsed
     module.exports.jobLogTail = jobLogTail

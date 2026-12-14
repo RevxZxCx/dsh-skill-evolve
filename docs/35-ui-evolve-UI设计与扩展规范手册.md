@@ -23,20 +23,35 @@
 | --- | --- | --- |
 | `conversation.session.panel.environment.row` | `id: project` / `forge.checkout` / `forge.local` / `claude-style-computer` / `claude-style-preset`，`priority: -10` | 组件返回 `null`，遮蔽与 Git 顶栏重复的五行（含 `dsh-claude-style` 注册的两行）；官方 CSS 自动隐藏空「环境」分栏。**不遮蔽** `exec-host.execution` / `forge.connection` |
 | `conversation.session.header.utilities` | `@revxz/dsh-ui-evolve:queue`，`order: -5` | 紧挨官方灵动岛开关右侧的「建议 N」胶囊（`dsse-btn-sheen` 扫光 + `dsse-ping` 波纹 + `:active scale(0.95)`）；旧 `@revxz/dsh-ui-evolve:toggle` 已删除 |
-| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench`（**-10**）/ `subagents`（**200**）/ `background-jobs`（**300**）/ `ui-evolve.files`（**320**）/ `ui-evolve.skills`（**340**） | 五个自有分栏，正文一律包在 `.dsse-card.dsse-spot` 里（工作台用 `.dsse-card.dsse-spot.dsse-wb-surface`，**零双框套娃**）。进化工作台（Body 首行 `.dsse-wb-bar`：`总结 | 快捷 | Git` 弹簧滑块 + 极简工具条——`git`/`recap` 只有「展开 chevron（原地 `@property` 流光环）」+「设置 gear」，`quick` 多一支「编辑 pencil」；**顶栏不再有刷新按钮，也不再有提炼/沉淀按钮**；错误横幅保留「重试」）、子智能体 / 后台任务（见 §4.6）、产出文件（7 桶 `FileIcon` + 全套行微动效 + 列表底部折叠条 `.dsse-fold-bar`；0 交付时返回 `null` 由官方隐藏）、技能与 MCP（胶囊流 + Body 底栏 `.dsse-sec-foot`：折叠条 + 「归档箱」；0 活跃技能时渲染 28px 归档直达行，打开前 0 次 `GET /skills`）。**`.section.actions` 只放只读徽标（速率胶囊 / `.dsse-sec-badge` 计数药丸），0 个 `<button>`** |
+| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench`（**-10**）/ `subagents`（**200**）/ `background-jobs`（**300**）/ `ui-evolve.files`（**320**）/ `ui-evolve.skills`（**340**） | 五个自有分栏，**正文里不再有任何内层卡片**——宿主原生 `<section data-session-panel-section>` 本身就是卡片（见 §0.1），正文只渲染无边框内容体（工作台 `.dsse-wb-surface` / 活动 `.dsse-act-card` / 列表 `.dsse-sec`），运行态 DOM 中 `[data-session-panel-section] .dsse-card` 恒为 **0**。进化工作台（Body 首行 `.dsse-wb-bar`：`总结 | 快捷 | Git` 弹簧滑块 + 极简工具条——`git`/`recap` 只有「展开 chevron（原地 `@property` 流光环）」+「设置 gear」，`quick` 多一支「编辑 pencil」；**顶栏不再有刷新按钮，也不再有提炼/沉淀按钮**；错误横幅保留「重试」）、子智能体 / 后台任务（见 §4.6）、产出文件（7 桶 `FileIcon` + 全套行微动效 + 列表底部折叠条 `.dsse-fold-bar`；0 交付时返回 `null` 由官方隐藏）、技能与 MCP（胶囊流 + Body 底栏 `.dsse-sec-foot`：折叠条 + 「归档箱」；0 活跃技能时渲染 28px 归档直达行，打开前 0 次 `GET /skills`）。**`.section.actions` 只放只读徽标（速率胶囊 / `.dsse-sec-badge` 计数药丸），0 个 `<button>`** |
 | ~~`conversation.session.panel.activity.item.details`~~ | **零注册**（`SLOT_MANIFEST.activityDetails === []`） | 两条 hover 增强已删除：子智能体与后台任务改由上面的自有分栏完全接管，官方同名活动列表被宿主 `projectSections` 的 `seen` 集合去重后不再重复绘制 |
 | `conversation.chat.turnTail` / `conversation.input.overlay` | `suggestions`（30）/ `ghost`（10） | 保持不变 |
 | `shell.overlay` | `@revxz/dsh-ui-evolve:modals`（60） | 只渲染**已打开**的东西：一行的左侧预览浮层 `.dsse-act-popover` 与弹窗（候选审核、设置、快捷编辑、归档、技能浮层）可以同时存在、互不遮蔽（外层 `.dsse-review-root` 是 `display: contents`，不生成盒子，因此不会成为 fixed 层的包含块）；两者皆无时返回 `null`，常驻零 DOM |
 
 **单会话共享 Store**：五个分栏、顶栏胶囊与模态层位于不同槽位子树，因此按 `sessionId` 引用计数的轻量 store 持有唯一一条 `/api/ui-evolve/events` SSE 与唯一一次 `/panel` 拉取，并保留 60s 兜底刷新、15s `AbortController` 超时、deferred in-flight 重试（保留现有好载荷）与 `visibilitychange` 后台暂停。模态路由状态（`null | 'queue' | 'settings' | 'quick-edit' | 'archive' | { kind: 'skill', skill, anchorRect }`）与活动浮层目标（`activityStore.value`）同样是模块级单值，由 `shell.overlay` 按需渲染。**两个活动分栏不读这个 store**：它们只消费宿主自己推送的状态（`sessions.list`、`uiSession.sessionStatus`、`jobs.state`），因此不产生任何自己的请求。
 
-**组件结构**：`EmptyRow` / `QueueCapsule` / `WorkbenchSection` + `WorkbenchActions` / `SubagentsSection` + `SubagentsActions` / `BackgroundJobsSection` + `JobsActions` / `FilesSection` + `FilesActions` / `SkillsSection` + `SkillsActions` / `ActivityList` / `ActivityPopover` / `ModalsLayer`（含 `SettingsDialog`）。仍已删除：`Overlay`、`.dsse-monitor` / `.dsse-rail` / `.dsse-cards-region` / `.dsse-toggle`、`ActivityCard` 外壳与 `/activity`、`/activity-stream` 轮询、`killJob` 注入、`panelLayout` 权重表、`monitorWidth` / `showActivityCard` 设置项、顶栏的刷新与提炼按钮（`.dsse-git-refresh` / `.dsse-top-propose` 及其状态、CSS 与 `dsse-spin-once` 关键帧一并清零）。
+**组件结构**：`EmptyRow` / `QueueCapsule` / `WorkbenchSection` + `WorkbenchActions` / `SubagentsSection` + `SubagentsActions` / `BackgroundJobsSection` + `JobsActions` / `FilesSection` + `FilesActions` / `SkillsSection` + `SkillsActions` / `ActivityList` / `ActivityPopover` / `ModalsLayer`（含 `SettingsDialog`）/ `attachPanelSpotlight`（全卡聚光灯委托，见 §0.1）。仍已删除：`Overlay`、`.dsse-monitor` / `.dsse-rail` / `.dsse-cards-region` / `.dsse-toggle`、`ActivityCard` 外壳与 `/activity`、`/activity-stream` 轮询、`killJob` 注入、`panelLayout` 权重表、`monitorWidth` / `showActivityCard` 设置项、顶栏的刷新与提炼按钮（`.dsse-git-refresh` / `.dsse-top-propose` 及其状态、CSS 与 `dsse-spin-once` 关键帧一并清零）。
 
 **首屏层级与一次性默认排序**：`ui-evolve.workbench` 注册 `order: -10` 绝对首位；我方 `subagents`（200）与 `background-jobs`（300）**故意占用官方活动源同名的 id**，宿主 `projectSections` 的 `seen` 集合因此跳过官方同名列表，每一项只画一次；随后是 `files`（320）/ `skills`（340），官方 `shared-tasks`（250）与第三方分栏按宿主自己的 order 落位。`apply()` 调用 `seedDefaultSectionOrder()`，仅在独立迁移键 `dsse.panelOrder.seeded.v1` 未置位且 `localStorage['dsh.sessionPanel.sectionOrder']` 缺失 / `'[]'` / 非法 JSON / 不含 `ui-evolve.workbench` 时写入 `RECOMMENDED_SECTION_ORDER`，**置位后永不覆盖用户手动拖拽**。第三方臃肿上下文分栏（`dsh-context`、`claude-style-*`）只加 `max-height: 180px` + 内滚守卫，绝不隐藏其功能。
 
 **铁律：`.section.actions` 严禁渲染 `<button>`**。官方 `SessionPanel.module.css` 在标题行 hover 且有拖拽手柄时对 `.actions` 置 `visibility: hidden` 并让 24×24px `.grip` 叠在右侧（实测：hover 时 `.actions` 计算样式确为 `hidden`）。所有可点交互一律放进 Body 自己的操控栏（`.dsse-wb-bar` / `.dsse-sec-foot` / `.dsse-fold-bar`），实测悬停标题行时这些按钮 `visibility === 'visible'` 且 `elementFromPoint` 100% 命中自身。
 
 **可测纯函数/常量导出**：`SLOT_MANIFEST`、`RECOMMENDED_SECTION_ORDER`、`seedDefaultSectionOrder`、`parseJobProgress`、`jobCommandPreview`、`progressWords`、`progressRate`、`subagentRows`、`subagentElapsed`、`activityDuration`、`jobLogTail`、`fileBucket`、`FILE_MARKS`。
+
+---
+
+### 0.1 第四轮：宿主分栏即卡片，全分栏一体化聚光灯卡片流（`docs/47` 第四轮）
+
+上一轮把 `.dsse-card.dsse-spot` 渲染在正文内部，造成「宿主白壳 + 标题栏在框外 + 正文再套一层小卡片 + 聚光灯只照正文 + 第三方卡片样式割裂」。本轮把容器层彻底重写：**正文里不再有任何内层卡片**，宿主原生 `<section data-session-panel-section>` 本身就是卡片。
+
+- **外层轨道**：`[data-session-panel]{display:flex;flex-direction:column;gap:8px}`；`[data-session-panel="docked"]` 透明、无阴影、圆角 0（悬浮独立卡片流）；`[data-session-panel="overlay"]` 保留半透明磨砂底板（`color-mix(in srgb, var(--dsw-alias-bg-layer-2) 94%, transparent)` + `backdrop-filter: blur(12px)`），280px 窄浮层下卡片间隙不透字。
+- **全部分栏（含第三方卡）统一卡片化**：`[data-session-panel] > [data-session-panel-section]` 拿 11px 圆角、`--dsw-alias-border-l2` 发丝边、`--dsw-alias-bg-layer-1` 底、环境阴影、`overflow: hidden`、`flex: 0 0 auto`、`dsse-card-enter` 入场与三向过渡；`margin` / `padding` / `border` 带 `!important`，压住宿主 `:nth-child(n+2 of ...)` 的分割线。**绝对不写 `display`**：宿主 `:has()` 的空分栏自动隐藏必须 100% 原生生效。
+- **整卡聚光灯**：分栏自己的 `::before`（宿主的拖拽指示线占用 `::after`）画 240px 径向渐变，坐标由文档级委托 `attachPanelSpotlight(doc)` 写入 `--dsse-mx` / `--dsse-my`，**标题栏与正文一起亮**；子节点 `> *{position:relative;z-index:2}` 压在聚光层之上。
+- **卡头 / 卡体**：`> div:first-child` 为 `padding:6px 10px;min-height:30px` + 发丝底边（折叠态 `[data-section-collapsed]` 去底边、圆角收成 10px）；`> div:last-child` 为 `padding:6px 8px`。第三方上下文 `dsh-context` / `claude-style-*` 的卡体保留 `max-height:180px` 自滚动与细滚动条。
+- **拖拽线保护**：`[data-drop-target]` 打开 `overflow: visible`，`[data-drop-target="before"]::after{top:-5px}` / `[data-drop-target="after"]::after{bottom:-5px}` 落在 8px 卡片间隙正中（`z-index: 4`）。
+- **固定浮层保护（新增）**：分栏悬停的 `transform` 与 overlay 的 `backdrop-filter` 都会成为 `position: fixed` 后代的包含块，而 Git 卡的四个对话框正是无 portal 的固定层；因此 `[data-session-panel] > [data-session-panel-section]:has(.dsse-git-layer):hover{transform:none}` 与 `[data-session-panel="overlay"]:has(.dsse-git-layer){backdrop-filter:none}` 在对话框挂载期间让出包含块。`.dsse-act-popover` / `.dsse-layer` 渲染在 `shell.overlay`（AppFrame 层，不在面板内），不受影响。
+- **双层 reduced-motion**：`@media (prefers-reduced-motion: reduce)` 与 `html[data-dsse-reduced-motion="true"]` 都把分栏的 `animation` / `transform` / `transition` 归零并把 `::before` 设为 `display:none`。
+- **我方正文只剩无边框内容体**：工作台 `.dsse-wb-surface`（`padding:0;background:transparent;border:0;box-shadow:none;border-radius:0`，Git 首行「本地」胶囊改用 `--dsw-alias-bg-layer-2` 才分得出层次）、活动 `.dsse-act-card` → `.dsse-act-wrap`、文件 / 技能 `.dsse-sec`。`.dsse-card` / `.dsse-spot` / `.dsse-card-body` / `.dsse-card-head` / `.dsse-card-title` / `.dsse-card-actions` 及其 `.dsse-card`-作用域的 `.dsse-expand` 规则与 `trackSpotlight` 全部清零；仍保留设置弹窗复用的 `.dsse-card-grid` 与整卡入场用的 `@keyframes dsse-card-enter`。
 
 ---
 
@@ -69,14 +84,14 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 | 坑点 | 症状 | 规范写法 |
 | --- | --- | --- |
-| `animation-fill-mode: both` 锁死常态 `transform` | `.dsse-card` 入场动画结束后，`forwards` 压住常规 `:hover { transform: translateY(-1px) }` 导致卡片悬停不浮起 | 入场动画统一用 `backwards`（如 `.dsse-card { animation: dsse-card-enter 280ms ... backwards }`） |
+| `animation-fill-mode: both` 锁死常态 `transform` | 入场动画结束后 `forwards` 压住常规 `:hover { transform: translateY(-1px) }`，卡片悬停不浮起 | 入场动画统一用 `backwards`（如 `[data-session-panel] > [data-session-panel-section] { animation: dsse-card-enter 280ms ... backwards }`） |
 | 入场动画残留 `transform` 捕获 `position: fixed` 后代 | `.dsse-morph` 用 `both` 把终帧 `translateY(0) scale(1)` 永久留在元素上；`transform` 非 `none` 时它就是所有 fixed 后代的包含块，Git 卡弹层被压进 180 px 的卡片（实测 `.dsse-git-dialog` 宽 148 px） | 入场动画一律 `backwards`；带 fixed 浮层的祖先链禁止 `transform` / `filter` / `contain` / `container-type`（见 §4.7） |
-| 规则书写顺序覆盖 `:hover` | `.dsse-monitor-body .dsse-card { box-shadow: none }` 特异性高于 `.dsse-card:hover`，压掉阴影与描边 | 必须在其后紧跟更高或同权重的 `.dsse-monitor-body .dsse-card:hover` |
+| 规则书写顺序覆盖 `:hover` | 一条更高特异性的规则压掉悬停阴影与描边 | 悬停态必须写在基础规则之后，且选择性不低于基础规则（我方分栏基础规则用 `!important` 压住宿主 `:nth-child(n+2 of ...)` 分割线，悬停规则同样带 `!important`） |
 | `filter` 与 `mask` 同节点合成 | 把 `drop-shadow` 写在带 `mask-composite: exclude` 的 `::before` 伪元素上，光晕会被裁回环带内部导致平直无光 | 旋转彩环只写在 `::before` + `mask`；**不要再给宿主按钮加外发光 `filter: drop-shadow(...)`**——真机截图证实蓝光会溢到相邻图标上（`docs/47` 第二轮已改为 `box-shadow: 0 0 0 1px color-mix(… 10%, transparent)`） |
 | 伪元素旋转把方形框转成菱形 | `.dsse-qa-expand[data-sweep="true"]::before` 用 `inset:-2px` + `animation: … transform: rotate(1turn)`，28px 方形一转就是对角线 39.6px 的菱形，撞进相邻的 `↻` / `✦` 按钮 | **严禁对状态环做 `transform: rotate`**。用 `@property --dsse-sweep-angle{syntax:"<angle>";inherits:false;initial-value:0deg}` 声明角度变量，环带 `inset:0; padding:1.5px`，`conic-gradient(from var(--dsse-sweep-angle,0deg), …)`，`@keyframes dsse-qa-sweep{to{--dsse-sweep-angle:360deg}}`；不认 `@property` 的引擎停在 `0deg`，退化为贴合的静态彩色环，绝不变形 |
 | WAAPI 动画中途读高度 | `Clip` 收起/展开动画尚未结束时再次测量 `scrollHeight` / `clientHeight`，读到过渡中途帧高度 | 测量前先执行 `animRef.current?.cancel?.()` 清掉在途动画 |
 | 注释早闭破坏整段样式 | CSS 注释中误放 `*/` 导致紧随其后的第一条规则被当成语法错误吞掉 | `CSS` 模板内注释严禁嵌套 `*/`，单测需用正则校验注释后首条规则可解析 |
-| `padding` 留在 `.dsse-card-body` 造成渐隐“白条” | 当列表本身带有 `overflow:hidden` 与 `::after` 底部渐隐时，父容器外围 padding 会在底部留出一截透明/白条缝隙 | 启用 `Card` 的 `flush: true`（`data-flush="true"` 令 `.dsse-card-body` 零内边距），将 `padding` 下沉至可滚动/渐隐子容器内部（如 `.dsse-pill-wrap`、`.dsse-files`） |
+| 内边距留在外层容器造成渐隐“白条” | 列表自带 `overflow:hidden` 与 `::after` 底部渐隐时，外层 padding 会在底部留出一截透明/白条缝隙 | 宿主卡体（`> div:last-child`）统一 `padding: 6px 8px`，渐隐与内边距下沉到内部可滚动/裁剪包裹器（`.dsse-pill-wrap`、`.dsse-files`、`.dsse-act-wrap`）；我方正文不再自带 `.dsse-card-body` |
 | 会话切换时 `useEffect` 覆盖 `useLayoutEffect` | 切换会话引发的异步 `useEffect` 把折叠行数复位，打掉子组件刚刚测出来的真实网格行数 | 由子组件 `useLayoutEffect` 报告行数，父级仅在非当前视图时重置（如 `if (topCard !== "quick") setQuickRows(1)`） |
 
 ---
@@ -105,14 +120,14 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 1. **高频与悬停动效只改 `transform` 和 `opacity`**（配合 `border-color` / `box-shadow` 小范围使用），严禁动画 `width`、`height`、`top`、`left`、`margin`、`padding`。
 2. **折叠高度例外边界**：`max-height` 仅用于可预测上限的容器展开/收起（如 `.dsse-pill-wrap`、` .dsse-files`、`.dsse-qa-grid` `260–280 ms`），`Clip` 长文本使用 WAAPI `node.animate`；长列表内部滚动条严禁绑定逐帧滚动动画。
-3. **零悬停零开销**：全卡片跟随聚光灯 `.dsse-spot::before` 在不悬停时保持 `opacity: 0`，仅在指针进入且移动时通过事件回调更新坐标。
+3. **零悬停零开销**：整卡聚光灯 `[data-session-panel] > [data-session-panel-section]::before` 在不悬停时保持 `opacity: 0`，仅在指针进入且移动时由文档级委托监听写入坐标（见 §0.1）。
 
 ### 2.3 内置可复用特效原语（优先复用，不重复造轮子）
 
 [`packages/ui-evolve/lib/client.js`](../packages/ui-evolve/lib/client.js#L144-L220) 已封装好四项基础原语与若干通用 CSS 类，新增交互或卡片时直接复用：
 
 1. **`reducedMotion()`**：检查 `(prefers-reduced-motion: reduce)`；JS 触发瞬时 DOM 特效前先调用，命中则直接跳过。
-2. **`trackSpotlight(event)` + `.dsse-spot`**：使用 `WeakMap`（`spotlightFrames`）+ `requestAnimationFrame` 将每帧多次 `pointermove` 合成为最多 1 次 `getBoundingClientRect()` 读取与 `--dsse-mx` / `--dsse-my` 写入，配合 `.dsse-spot::before` 绘制 `240px` 辐射聚光灯。
+2. **`attachPanelSpotlight(doc)` + 宿主 `<section>` 的 `::before`**：在 `apply(ctx)` 里注册**单一**文档级 `pointermove`（`{ passive: true }`），用 `event.target.closest('[data-session-panel] > [data-session-panel-section]')` 定位原生分栏，把整数像素坐标写进该元素的 `--dsse-mx` / `--dsse-my`，整张卡（标题栏 + 正文）画 `240px` 辐射聚光灯；返回的清理函数由 `ctx.effect` 自动释放。`html[data-dsse-reduced-motion="true"]` 时直接短路、不注册监听。**我方五个分栏与全部第三方卡片因此共享同一套聚光灯**，我方组件不再各自挂 `onPointerMove`。
 3. **`spawnRipple(container, event)` + `.dsse-ripple`**：在点击坐标生成点击水波纹，利用 `.unref()` 定时器在 `460 ms` 后自动 `.remove()` 清理 DOM。
 4. **`spawnSparks(anchorEl)` + `.dsse-spark`**：在锚点元素中心迸发 `6` 颗微光粒子（交替 `data-tone="success"|"brand"`），`400 ms` 后自动移除且定时器 `.unref()` 不阻塞进程退出。
 5. **通用样式态**：
@@ -122,7 +137,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 ### 2.4 双重无障碍降级纪律
 
 所有新特效必须同时满足 CSS 与 JS 两层降级（见 `client.js` `@media (prefers-reduced-motion: reduce)`）：
-- CSS 层覆盖 `.dsse-sec`、`.dsse-layer`、`.dsse-suggest`、`.dsse-ghost` 下全部元素及其 `::before`/`::after`（动画/过渡压缩至 `0.001ms`），隐藏装饰性伪元素动画（`.dsse-spot::before`、`.dsse-pill::after`、`.dsse-queue[data-pending="true"]::after`、`.dsse-spark`、`.dsse-ripple`）；第三轮新增的 `dsse-act-orbit` / `dsse-act-ring` / `dsse-act-bg-shimmer` / `dsse-card-enter` 在 `@media (prefers-reduced-motion: reduce)` 与 `html[data-dsse-reduced-motion="true"]` **双层**下停用（见 §4.6）。
+- CSS 层覆盖 `.dsse-sec`、`.dsse-layer`、`.dsse-suggest`、`.dsse-ghost` 下全部元素及其 `::before`/`::after`（动画/过渡压缩至 `0.001ms`），隐藏装饰性伪元素动画（`.dsse-pill::after`、`.dsse-queue[data-pending="true"]::after`、`.dsse-spark`、`.dsse-ripple`）；第三轮新增的 `dsse-act-orbit` / `dsse-act-ring` / `dsse-act-bg-shimmer` 在两层下停用（见 §4.6）；**整卡入场 / 上浮 / 聚光灯在两层下停用**：`[data-session-panel] > [data-session-panel-section]{animation:none!important;transform:none!important;transition:none!important}` 且 `::before{display:none!important}`（见 §0.1）。
 - **关键区别**：承载状态信息的指示器不能整个抹掉，例如 `.dsse-qa-expand[data-sweep="true"]::before` 在 `prefers-reduced-motion: reduce` **与** `html[data-dsse-reduced-motion="true"]` 双层降级下都只写 `animation: none`、**保留一圈静态彩色环**（不再额外重画 `background`），让关掉动效的用户仍能看清「这里还有折叠内容」。
 
 ---
@@ -191,7 +206,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 ### 4.4 标准 `Card` 外壳与全宽渐隐准则
 
 - **头部固定，不放悬浮底角遮挡按钮**：下层卡片的折叠开关使用头部右侧常驻 `.dsse-head-toggle`，保证展开与收起前后鼠标坐标完全不动、且不遮挡列表最后一行内容。
-- **`flush: true` 全宽渐隐**：凡内容存在折叠与底部渐变遮罩（`::after`）的卡片，**务必**传入 `flush: true`（`data-flush="true"`），把内边距 `6px 8px` 放在内部的滚动/裁剪包裹器上，令 `::after` 渐隐渐变左右贴齐卡片边线 `left: 0; right: 0; bottom: 0`，杜绝内容区域与边框之间出现内部“白条”错层。
+- **内边距下沉**：正文不再有 `.dsse-card` / `.dsse-card-body`，宿主卡体（`> div:last-child`）统一 `padding: 6px 8px`；凡内容存在折叠与底部渐变遮罩（`::after`）的列表，把内边距放在内部滚动/裁剪包裹器上，令渐隐左右贴齐容器边线，杜绝内容与卡片边线之间出现“白条”错层。
 
 ### 4.5 设置与候选审核弹窗规范（docs/37 落地）
 
@@ -241,7 +256,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 **自有卡片表面与行结构**
 
-- 外壳：`.dsse-card.dsse-spot.dsse-act-card`（11px 圆角、`--dsw-alias-bg-layer-1` 底、`1px` 边线、轻阴影、`overflow: hidden`、`dsse-card-enter` 入场、悬停品牌混色描边 + 柔和阴影 + `translateY(-1px)`、`.dsse-spot::before` 240px 聚光灯由 `onPointerMove={trackSpotlight}` 驱动 `--dsse-mx` / `--dsse-my`）；正文 `.dsse-card-body[data-flush="true"]` 零内边距，`.dsse-act-wrap` 承担内边距与 `max-height: 310px` 自滚动。
+- 外壳：**没有内层卡片**——宿主 `<section data-session-panel-section>` 即卡片（11px 圆角、`--dsw-alias-bg-layer-1` 底、`1px` 边线、轻阴影、`overflow: hidden`、`dsse-card-enter` 入场、悬停品牌混色描边 + 柔和阴影 + `translateY(-1px)`、整卡 `::before` 240px 聚光灯由 `attachPanelSpotlight` 驱动，见 §0.1）。我方正文是 `.dsse-act-card`（无边框内容体）→ `.dsse-act-wrap`（内边距 + `max-height: 310px` 自滚动）→ `.dsse-act-list`。运行态 `[data-session-panel-section] .dsse-card` 计数恒为 0。
 - 排序：**运行中按开始时间升序在最前**，已结束按结束时间降序在后，中间一条 `.dsse-act-divider` 发丝线；超过 `ACT_FOLD_COUNT = 4` 条在底部渲染 `.dsse-fold-bar`（折叠态 `.dsse-act-wrap[data-open="false"]` 176px + 底部渐隐）。
 - 行 `.dsse-act-row`：左侧 `2.5px` 弹簧竖条（悬停/钉住 `scaleY(1)`）、`18px` 无边框图标位、`6px` 语义状态点、主标题 + 右侧 `.dsse-act-metric` + 副行。已结束行压成单行 `min-height: 26px`。
 - 图标动效：子代理运行中为**轨道旋转环**（`.dsse-act-ico[data-kind="subagent"][data-live="true"]::after`，`dsse-act-orbit 1.4s linear infinite`），后台任务运行中为**雷达扩散环**（`dsse-act-ring 1.8s ease-out infinite`），停止态立刻停动画并露出 `.dsse-act-dot`。
@@ -275,7 +290,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 **无障碍降级（双层）**
 
-- `@media (prefers-reduced-motion: reduce)` 与 `html[data-dsse-reduced-motion="true"]` 两层都停用 `dsse-act-orbit` / `dsse-act-ring` / `dsse-act-bg-shimmer` / `dsse-act-pop-in` / `dsse-card-enter` / `.dsse-act-pop-caret`，并隐藏 `.dsse-spot::before`、取消 `.dsse-act-bg-fill` 的宽度过渡。
+- `@media (prefers-reduced-motion: reduce)` 与 `html[data-dsse-reduced-motion="true"]` 两层都停用 `dsse-act-orbit` / `dsse-act-ring` / `dsse-act-bg-shimmer` / `dsse-act-pop-in` / `.dsse-act-pop-caret`，取消 `.dsse-act-bg-fill` 的宽度过渡；整卡入场、上浮与聚光灯由 §0.1 的两条规则停用。
 - 承载状态的指示器不整个抹掉：降级后运行中的图标位保留一圈静态品牌环（`border-color` + `opacity`），读者仍能看出「这条在跑」。
 
 **红线**

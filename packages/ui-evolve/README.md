@@ -57,7 +57,7 @@ lets the reader drag them into another order:
 | --- | --- | --- |
 | `conversation.session.panel.environment.row` | `id: project` / `forge.checkout` / `forge.local` / `claude-style-computer` / `claude-style-preset`, `priority: -10` | Nothing — these five rows repeat the Git top bar (two of them come from `dsh-claude-style`), and the host's own CSS hides the Environment section once no row renders. `exec-host.execution` and `forge.connection` are left alone |
 | `conversation.session.header.utilities` | `@revxz/dsh-ui-evolve:queue`, `order: -5` | The compact 「建议 N」 capsule beside the host's island toggle: `height: 28px` level with the host's own toggle, `overflow: hidden` so the `dsse-btn-sheen` sweep can never leave the pill, `dsse-ping` on the count while something is pending |
-| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench` (`order: -10`), `subagents` (`200`), `background-jobs` (`300`), `ui-evolve.files` (`320`), `ui-evolve.skills` (`340`) | Five sections of our own, each body wrapped in `.dsse-card.dsse-spot` (the workbench in `.dsse-card.dsse-spot.dsse-wb-surface` — one surface, never two). 进化工作台 (its own control bar `.dsse-wb-bar` in the body: `总结 | 快捷 | Git` spring switch, and a minimal tool strip — `git`/`recap` carry only the expand chevron with its in-place `@property` sweep ring plus the settings gear, `quick` adds the edit pencil; **no refresh button and no propose button**, error banner with retry), 子智能体 / 后台任务 (see **The activity sections** below), 产出文件 (7-bucket `FileIcon`, row micro-motions, a fold bar under the list, `null` when nothing was delivered so the host hides the section), 技能与 MCP (pill flow plus a body footer with the fold bar and the 归档箱 button, and a 28px archive row when nothing is active). **`.section.actions` carries read-only badges only — no `<button>` ever**, because the host hides that slot while the title row is hovered and the drag handle takes its place |
+| `conversation.session.panel.section` + `.section.actions` | `ui-evolve.workbench` (`order: -10`), `subagents` (`200`), `background-jobs` (`300`), `ui-evolve.files` (`320`), `ui-evolve.skills` (`340`) | Five sections of our own, and **no inner card any more**: the host's native `<section data-session-panel-section>` is the card (11px radius, hairline border, layer-1 background, hover lift, whole-card spotlight), so `[data-session-panel-section] .dsse-card` is always 0. Our bodies are borderless content containers (`.dsse-wb-surface`, `.dsse-act-card`, `.dsse-sec`). 进化工作台 (its own control bar `.dsse-wb-bar` in the body: `总结 | 快捷 | Git` spring switch, and a minimal tool strip — `git`/`recap` carry only the expand chevron with its in-place `@property` sweep ring plus the settings gear, `quick` adds the edit pencil; **no refresh button and no propose button**, error banner with retry), 子智能体 / 后台任务 (see **The activity sections** below), 产出文件 (7-bucket `FileIcon`, row micro-motions, a fold bar under the list, `null` when nothing was delivered so the host hides the section), 技能与 MCP (pill flow plus a body footer with the fold bar and the 归档箱 button, and a 28px archive row when nothing is active). **`.section.actions` carries read-only badges only — no `<button>` ever**, because the host hides that slot while the title row is hovered and the drag handle takes its place |
 | ~~`conversation.session.panel.activity.item.details`~~ | **no registration** (`SLOT_MANIFEST.activityDetails === []`) | Both hover enrichments are gone: subagents and background jobs are first-class sections now, and the host's `projectSections` `seen` set skips its own lists for those ids so nothing is drawn twice |
 | `conversation.chat.turnTail` / `conversation.input.overlay` | `suggestions` (`order: 30`) / `ghost` (`order: 10`) | Unchanged next-step chips and ghost completion |
 | `shell.overlay` | `@revxz/dsh-ui-evolve:modals`, `order: 60` | Only what is open: a row's left-hand preview `.dsse-act-popover` and a dialog (candidate review, settings, quick-edit, archive, skill popover) may be open at once and neither hides the other — the wrapper `.dsse-review-root` is `display: contents`, so it generates no box and can never become the containing block of the fixed layers inside it. **Zero DOM while nothing is open** |
@@ -80,7 +80,12 @@ propose button (`.dsse-top-propose`, `proposeNow` / `proposeNote`, the
 `.dsse-propose-wrap` styles and `proposeNoteStore`) — `POST /propose` stays part
 of the service contract, and the quick card's edit-mode upgrade is its only caller.
 Settings lost `monitorWidth` and `showActivityCard`; the host's own docking and
-folding own that geometry now. The bundle still requires only `react` and
+folding own that geometry now. Round 4 removed the last inner card: the host's
+native `<section data-session-panel-section>` is the card for our five sections
+and for every third-party one, `.dsse-card` / `.dsse-spot` / `.dsse-card-body` /
+`.dsse-card-head` / `.dsse-card-title` / `.dsse-card-actions` and `trackSpotlight`
+are gone, and one delegated `attachPanelSpotlight(doc)` listener paints the
+whole-card spotlight on all of them. The bundle still requires only `react` and
 `react/jsx-runtime`; every host service is optional and reached through
 `ctx.slots.inject` / `ctx.inject`.
 
@@ -96,7 +101,7 @@ never hidden.
 Pure helpers and constants exported for unit tests: `SLOT_MANIFEST`,
 `RECOMMENDED_SECTION_ORDER`, `seedDefaultSectionOrder`, `parseJobProgress`,
 `jobCommandPreview`, `progressWords`, `progressRate`, `subagentRows`,
-`subagentElapsed`, `activityDuration`, `jobLogTail`,
+`subagentElapsed`, `activityDuration`, `jobLogTail`, `attachPanelSpotlight`,
 `fileBucket`, `FILE_MARKS`.
 
 ## Configuration
@@ -285,11 +290,14 @@ zero requests at rest.
 - **Motion.** A running subagent icon carries an orbiting ring
   (`dsse-act-orbit 1.4s linear`), a running job icon a radar ring
   (`dsse-act-ring 1.8s ease-out`); a one-second clock runs only while something is
-  running. Every card is a `.dsse-card.dsse-spot`, so all five sections share the
-  same surface and the same pointer-following spotlight. Under
+  running. There is no inner card: the host's own `<section>` is the card for our
+  five sections and for every third-party one, and one delegated document
+  listener (`attachPanelSpotlight`) writes `--dsse-mx` / `--dsse-my` onto that
+  element, so the title row and the body light up together. Under
   `prefers-reduced-motion` **and** `html[data-dsse-reduced-motion="true"]` the
-  orbit, the radar ring, the shimmer, the caret, the popover entrance and
-  `dsse-card-enter` all stop, while the running icon keeps a static ring so
+  orbit, the radar ring, the shimmer, the caret and the popover entrance all
+  stop, and so does the whole-card entrance, the hover lift and the spotlight
+  (`::before` is `display: none`), while the running icon keeps a static ring so
   "this one is still running" survives.
 - **The left-hand preview.** Hovering a row opens `.dsse-act-popover` after
   `HOVER_OPEN_MS = 150` and closes it after `HOVER_CLOSE_MS = 180`; it is
@@ -1093,12 +1101,12 @@ what is really just a line of text explaining the card.
 The badge is positioned against the card (`position: absolute` inside a
 `position: relative` card) rather than laid out under the summary, so revealing it
 on hover costs no layout at all — the card does not grow, and the text below it in
-the column does not move. The one case that reserves room is the open card:
-`.dsse-card-body` gets `padding-bottom: 44px`, which clears the 26px badge and its
-8px offset with 10px to spare. That height was already changing when the card
-opened, so it adds no new class of jitter. Floating the badge over the text without
-reserving anything was the alternative, and it hides the last line of the summary
-the click was for.
+the column does not move. The one case that reserved room was the open card: the inner
+`.dsse-card-body` got `padding-bottom: 44px`, which cleared the 26px badge and its
+8px offset with 10px to spare. **That badge and its reserved room went with the
+inner card in round 4** — the host's `<section>` is the card now, and a click
+anywhere on it still toggles the summary through the workbench's own chevron in
+the tool strip.
 
 There is no `title` on the badge. It has `pointer-events: none`, so it is never a
 hit target and a native tooltip could not appear on it; `aria-label` carries the

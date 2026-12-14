@@ -1676,7 +1676,10 @@ check('the old overlay helpers are gone', booted.module.panelLayout === undefine
   check('the CSS block has a comment for every opening', cssStart !== -1 && cssEnd > cssStart && (css.match(/\/\*/g) || []).length === (css.match(/\*\//g) || []).length, `${(css.match(/\/\*/g) || []).length} open vs ${(css.match(/\*\//g) || []).length} close`)
   check('stripping comments leaves the surviving rules and the removed propose selector stays gone', ['.dsse-skill-pop', '.dsse-diff'].every((selector) => strippedCss.includes(selector)) && strippedCss.includes('.dsse-top-propose') === false && strippedCss.includes('.dsse-git-refresh') === false, JSON.stringify([...['.dsse-skill-pop', '.dsse-diff'].filter((selector) => strippedCss.includes(selector) === false), ...['.dsse-top-propose', '.dsse-git-refresh'].filter((selector) => strippedCss.includes(selector) === true)]))
   check('the collapsed file list reserves seven 28px rows', /\.dsse-files\[data-open="false"\]\{[^}]*calc\(7 \* 28px \+ 6 \* 3px \+ 6px\)/.test(strippedCss), '7-row height missing')
-  check('the workbench pop-in and 6px surface padding are present', strippedCss.includes('@keyframes dsse-act-pop-in{') && /\.dsse-wb-surface\{[^}]*padding:6px 8px/.test(strippedCss), 'pop-in or surface padding missing')
+  // Round 4: the workbench surface is a bare content container inside the
+  // native section card. An inner padding box with a border, radius or shadow
+  // is exactly the nested-card regression this round removes.
+  check('the workbench surface is a bare, borderless content container', /\.dsse-wb-surface\{[^}]*padding:0[^}]*background:transparent[^}]*border:0[^}]*box-shadow:none[^}]*border-radius:0/.test(strippedCss) && strippedCss.includes('@keyframes dsse-act-pop-in{'), 'surface or pop-in missing')
   check('the workbench bar and section foot declare their flex floors', /\.dsse-wb-bar\{[^}]*min-height:28px[^}]*min-width:0/.test(strippedCss) && /\.dsse-sec-foot\{[^}]*min-width:0/.test(strippedCss), 'flex floor missing')
 
   // Round 3: the native activity rows draw their own motion. A running
@@ -1689,10 +1692,33 @@ check('the old overlay helpers are gone', booted.module.panelLayout === undefine
   // rules (and vice versa), which is exactly how one of the two stops could be
   // deleted without any test noticing.
   const mediaStop = /@media \(prefers-reduced-motion: reduce\)\{\s*\.dsse-act-ico\[data-live="true"\]::after,[^\n]*\.dsse-act-bg-fill::before[^\n]*animation:none!important/.test(strippedCss)
-  const attributeStop = /html\[data-dsse-reduced-motion="true"\] \.dsse-act-ico\[data-live="true"\]::after,[\s\S]*?html\[data-dsse-reduced-motion="true"\] \.dsse-act-bg-fill::before,[\s\S]*?html\[data-dsse-reduced-motion="true"\] \.dsse-card\{animation:none!important/.test(strippedCss)
+  const attributeStop = /html\[data-dsse-reduced-motion="true"\] \.dsse-act-ico\[data-live="true"\]::after,[\s\S]*?html\[data-dsse-reduced-motion="true"\] \.dsse-act-bg-fill::before\{animation:none!important[\s\S]*?html\[data-dsse-reduced-motion="true"\] \[data-session-panel\] > \[data-session-panel-section\]\{animation:none!important/.test(strippedCss)
   check('the media query stops the orbit, ring and shimmer', mediaStop, 'media-query reduced-motion stop missing')
   check('the attribute switch stops the orbit, ring and shimmer', attributeStop, 'attribute reduced-motion stop missing')
-  check('every section card is a spotlight card', /\.dsse-spot\{position:relative\}/.test(strippedCss) && strippedCss.includes('.dsse-card{') && strippedCss.includes('.dsse-spot:hover::before{opacity:1}'), 'spotlight styling missing')
+  // Round 4: the host's own `<section data-session-panel-section>` is the card,
+  // ours and every third-party one alike. These pin the exact CSS contract the
+  // generation depends on: the transparent docked rail, the frosted 280px
+  // overlay, one 11px surface, the section's own spotlight ::before, the drop
+  // line guard, the collapsed divider and the double reduced-motion stop.
+  const sectionBase = /\[data-session-panel\] > \[data-session-panel-section\]\{([^}]*)\}/.exec(strippedCss)?.[1] ?? ''
+  check('the native section is the only card surface and keeps the host display', sectionBase.includes('display:') === false && sectionBase.includes('border-radius:11px') && sectionBase.includes('border:1px solid') && sectionBase.includes('background:var(--dsw-alias-bg-layer-1') && sectionBase.includes('overflow:hidden') && sectionBase.includes('position:relative'), sectionBase.slice(0, 240))
+  const docked = /\[data-session-panel="docked"\]\{([^}]*)\}/.exec(strippedCss)?.[1] ?? ''
+  check('the docked rail is a transparent 8px card flow', docked.includes('background:transparent') && docked.includes('box-shadow:none') && /\[data-session-panel\]\{[^}]*gap:8px/.test(strippedCss), docked.slice(0, 180))
+  const overlay = /\[data-session-panel="overlay"\]\{([^}]*)\}/.exec(strippedCss)?.[1] ?? ''
+  check('the 280px overlay keeps its frosted plate', overlay.includes('backdrop-filter:blur(12px)') && overlay.includes('background:color-mix('), overlay.slice(0, 220))
+  const spot = /\[data-session-panel\] > \[data-session-panel-section\]::before\{([^}]*)\}/.exec(strippedCss)?.[1] ?? ''
+  check('the section paints a 240px radial spotlight on its own ::before', spot.includes('radial-gradient(240px circle at var(--dsse-mx,50%) var(--dsse-my,50%)') && spot.includes('opacity:0') && spot.includes('border-radius:inherit') && strippedCss.includes('[data-session-panel] > [data-session-panel-section]:hover::before{opacity:1}'), spot.slice(0, 240))
+  check('the header and body share the one rounded card', /\[data-session-panel\] > \[data-session-panel-section\] > div:first-child\{[^}]*padding:6px 10px[^}]*min-height:30px[^}]*border-bottom:1px solid/.test(strippedCss) && /\[data-session-panel\] > \[data-session-panel-section\] > div:last-child\{[^}]*padding:6px 8px/.test(strippedCss), 'header/body card split missing')
+  check('the drop line survives the clipped card', strippedCss.includes('[data-session-panel] > [data-session-panel-section][data-drop-target]{overflow:visible}'), 'drop-target guard missing')
+  check('a collapsed card hides its divider and keeps its radius', strippedCss.includes('[data-session-panel] > [data-session-panel-section][data-section-collapsed] > div:first-child{border-bottom-color:transparent;border-radius:10px}'), 'collapsed divider missing')
+  check('a mounted git dialog drops every fixed-position containing block', strippedCss.includes('[data-session-panel="overlay"]:has(.dsse-git-layer){backdrop-filter:none}') && strippedCss.includes('[data-session-panel] > [data-session-panel-section]:has(.dsse-git-layer):hover{transform:none}'), 'git-layer guard missing')
+  // The unhovered guard is the one that cancels the base 200ms transform
+  // transition, so the fixed dialog is released in 0ms. Without the whole
+  // declaration the transform interpolates and the dialog flashes clipped.
+  check('a mounted git dialog releases the containing block at once', strippedCss.includes('[data-session-panel] > [data-session-panel-section]:has(.dsse-git-layer){overflow:visible;transform:none;transition:none}'), 'git-layer instant release missing')
+  const sectionMediaStop = /@media \(prefers-reduced-motion: reduce\)\{\s*\[data-session-panel\] > \[data-session-panel-section\]\{animation:none!important;transform:none!important;transition:none!important\}\s*\[data-session-panel\] > \[data-session-panel-section\]::before\{display:none!important\}/.test(strippedCss)
+  const sectionAttrStop = strippedCss.includes('html[data-dsse-reduced-motion="true"] [data-session-panel] > [data-session-panel-section]{animation:none!important;transform:none!important;transition:none!important}') && strippedCss.includes('html[data-dsse-reduced-motion="true"] [data-session-panel] > [data-session-panel-section]::before{display:none!important}')
+  check('both reduced-motion switches stop the section entrance, lift and spotlight', sectionMediaStop && sectionAttrStop, JSON.stringify({ sectionMediaStop, sectionAttrStop }))
 
   // Round 2b: the sweep ring animates a registered angle property inside the
   // border box. A transform/rotate or an outset inset would paint outside the
@@ -1703,6 +1729,98 @@ check('the old overlay helpers are gone', booted.module.panelLayout === undefine
   check('reduced motion keeps a static ring', /@media \(prefers-reduced-motion: reduce\)\{\.dsse-qa-expand\[data-sweep="true"\]::before\{animation:none\}\}/.test(strippedCss) && strippedCss.includes('html[data-dsse-reduced-motion="true"] .dsse-qa-expand[data-sweep="true"]::before{animation:none}'), 'reduced-motion stop missing')
   check('the git menu is icon-sized with no heavy border', /\.dsse-git-menu\{[^}]*margin-left:0/.test(strippedCss) && /\.dsse-git-menu button\{[^}]*border-color:transparent/.test(strippedCss) && strippedCss.includes('.dsse-wb-surface .dsse-git-pill[data-tone="neutral"]{background:'), 'git menu styling')
   check('the git body starts tight and the row menu fits its content', /\.dsse-wb-surface \.dsse-git\{[^}]*margin-top:0[^}]*padding-top:6px/.test(strippedCss) && /\.dsse-row-menu\{[^}]*width:fit-content/.test(strippedCss), 'git/row menu spacing')
+}
+
+{
+  // The delegated spotlight: one document-level pointermove listener has to
+  // reach the host's own sections, including third-party ones we never render.
+  // These exercise the exported function directly so the two lifecycle guards
+  // (reduced-motion short circuit and teardown) have a test that fails without
+  // them, rather than only a CSS assertion.
+  const attach = booted.module.attachPanelSpotlight
+  const makeDoc = (initial = {}) => {
+    const attributes = new Map(Object.entries(initial))
+    const listeners = {}
+    const doc = {
+      listeners,
+      documentElement: {
+        getAttribute: (name) => attributes.get(name) ?? null,
+        setAttribute: (name, value) => attributes.set(name, String(value)),
+      },
+      addEventListener(type, handler) {
+       ;(listeners[type] ??= []).push(handler)
+      },
+      removeEventListener(type, handler) {
+        listeners[type] = (listeners[type] ?? []).filter((entry) => entry !== handler)
+      },
+    }
+    const emit = (target, clientX = 0, clientY = 0) => {
+      for (const handler of (listeners.pointermove ?? []).slice()) handler({ target, clientX, clientY })
+    }
+    return { doc, attributes, emit }
+  }
+  const makeSection = (id, left, top) => ({
+    id,
+    writes: [],
+    style: {
+      setProperty(name, value) {
+        this.owner.writes.push([name, value])
+      },
+    },
+    getBoundingClientRect: () => ({ left, top, width: 300, height: 120 }),
+  })
+  // Wire the writer back to its own record. Keeping the array off `style`
+  // makes the assertion read as [property, value] pairs only.
+  const section = (id, left, top) => {
+    const node = makeSection(id, left, top)
+    node.style.owner = node
+    return node
+  }
+  const hit = (node) => ({ closest: (selector) => (selector === '[data-session-panel] > [data-session-panel-section]' ? node : null) })
+
+  const live = makeDoc()
+  const off = attach(live.doc)
+  check('one delegated pointermove listener is installed', (live.doc.listeners.pointermove ?? []).length === 1, JSON.stringify(live.doc.listeners))
+  const ours = section('ui-evolve.workbench', 10, 20)
+  live.emit(hit(ours), 42, 55)
+  const thirdParty = section('dsh-context', 100, 200)
+  live.emit(hit(thirdParty), 130, 260)
+  check('the spotlight writes integer section pixels for our and third-party sections', JSON.stringify(ours.writes) === '[["--dsse-mx","32px"],["--dsse-my","35px"]]' && JSON.stringify(thirdParty.writes) === '[["--dsse-mx","30px"],["--dsse-my","60px"]]', JSON.stringify({ ours: ours.writes, thirdParty: thirdParty.writes }))
+
+  const before = ours.writes.length + thirdParty.writes.length
+  live.emit({ closest: () => null }, 42, 55)
+  live.emit(null, 42, 55)
+  check('a pointer outside every section writes nothing', ours.writes.length + thirdParty.writes.length === before, JSON.stringify({ ours: ours.writes.length, thirdParty: thirdParty.writes.length }))
+
+  // Anchor A: this is the reduced-motion guard inside the handler. Attaching
+  // while quiet never installs a listener at all, so only a switch flipped
+  // after attach can tell the handler-level guard from the attach-level one.
+  live.attributes.set('data-dsse-reduced-motion', 'true')
+  live.emit(hit(ours), 200, 200)
+  check('the reduced-motion switch stops the handler from writing', ours.writes.length + thirdParty.writes.length === before, JSON.stringify(ours.writes))
+
+  // Anchor B: the teardown has to remove the listener, not just return.
+  off()
+  check('the returned teardown removes the delegated listener', (live.doc.listeners.pointermove ?? []).length === 0, JSON.stringify(live.doc.listeners))
+  live.emit(hit(ours), 250, 250)
+  check('a removed listener no longer writes', ours.writes.length + thirdParty.writes.length === before, JSON.stringify(ours.writes))
+
+  const preQuiet = makeDoc({ 'data-dsse-reduced-motion': 'true' })
+  attach(preQuiet.doc)
+  check('a quiet document never installs the listener', (preQuiet.doc.listeners.pointermove ?? []).length === 0, JSON.stringify(preQuiet.doc.listeners))
+}
+
+{
+  // The plugin's own effect cleanup must release the spotlight. This runs the
+  // real `apply()` path, not just the exported function, because the wiring is
+  // what a forgotten `ctx.effect` return would break.
+  const instance = boot({ routes: panelRoutes(), jobs: { observe: () => {}, state: {} } })
+  instance.module.apply(instance.ctx)
+  const installed = (instance.document.listeners.pointermove ?? []).length
+  check('apply installs exactly one delegated spotlight listener', installed === 1, String(installed))
+  instance.disposePlugin()
+  const remaining = (instance.document.listeners.pointermove ?? []).length
+  check('the plugin teardown releases the delegated spotlight listener', remaining === 0, String(remaining))
 }
 
 {
@@ -2302,7 +2420,7 @@ function jobsService(state, log, hooks = {}) {
   let tree = await instance.renderer.deepRender(Subagents, { sessionId: 'session-a' })
 
   check('the subagent section draws one row from the host catalog', byClass(tree, 'dsse-act-row').length === 1 && textOf(tree).includes('Helper'), textOf(tree).slice(0, 160))
-  check('the subagent row is a spotlight card', byClass(tree, 'dsse-card').some((node) => String(node.props.className).split(/\s+/).includes('dsse-spot')), JSON.stringify(byClass(tree, 'dsse-card').map((node) => node.props.className)))
+  check('the subagent section draws no inner card or spotlight wrapper', byClass(tree, 'dsse-card').length === 0 && byClass(tree, 'dsse-spot').length === 0, JSON.stringify({ card: byClass(tree, 'dsse-card').length, spot: byClass(tree, 'dsse-spot').length }))
   check('an idle subagent row issues no preview request', instance.calls.filter((row) => String(row.url).includes('/subagent-preview')).length === 0, JSON.stringify(instance.calls.map((row) => row.url).filter((url) => url.includes('/subagent-preview'))))
 
   const row = firstByClass(tree, 'dsse-act-row')
@@ -2473,13 +2591,15 @@ function jobsService(state, log, hooks = {}) {
   })
   instance.module.apply(instance.ctx)
   const ids = ['ui-evolve.workbench', 'subagents', 'background-jobs', 'ui-evolve.files', 'ui-evolve.skills']
-  const spotlighted = []
+  const nested = []
+  const surfaces = []
   for (const id of ids) {
     const tree = await instance.renderer.deepRender(sectionOf(instance, id), { sessionId: 'session-a' })
-    const card = byClass(tree, 'dsse-card').find((node) => String(node.props.className).split(/\s+/).includes('dsse-spot'))
-    if (card !== undefined) spotlighted.push(id)
+    if (byClass(tree, 'dsse-card').length > 0 || byClass(tree, 'dsse-spot').length > 0) nested.push(id)
+    if (byClass(tree, 'dsse-wb-surface').length > 0) surfaces.push(id)
   }
-  check('all five sections draw a dsse-card.dsse-spot', spotlighted.length === 5, JSON.stringify({ spotlighted, ids }))
+  check('no section component draws an inner card or spotlight wrapper', nested.length === 0, JSON.stringify({ nested, ids }))
+  check('the workbench still renders its bare surface', JSON.stringify(surfaces) === '["ui-evolve.workbench"]', JSON.stringify(surfaces))
 }
 
 {

@@ -176,6 +176,26 @@ const mutations = [
     suites: SUITES,
     why: 'the title slot is hidden on hover; any button there is unclickable exactly when the pointer arrives',
   },
+  // Round 4: the delegated spotlight is one document listener with two
+  // lifecycle guards. Neither is CSS, so each carries an anchor: dropping
+  // either is a live repaint leak or a reduced-motion violation on real cards.
+  {
+    label: 'the spotlight ignores the reduced-motion switch',
+    file: client,
+    from: `        if (quiet() === true) return
+        const target = event?.target`,
+    to: `        const target = event?.target`,
+    suites: SUITES,
+    why: 'a reader who turned motion off must not get a pointer-driven spotlight repaint',
+  },
+  {
+    label: 'the spotlight teardown leaves the listener attached',
+    file: client,
+    from: `        if (typeof doc.removeEventListener === "function") doc.removeEventListener("pointermove", onMove)`,
+    to: `        if (typeof doc.removeEventListener === "function") void 0`,
+    suites: SUITES,
+    why: 'a document listener kept after unload is a leak that outlives the plugin',
+  },
 ]
 
 const backups = new Map()
