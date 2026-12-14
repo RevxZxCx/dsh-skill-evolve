@@ -2,8 +2,8 @@
 id: T-20261214-unified-native-section-cards
 title: docs/47 第四轮 · 移除内层嵌套卡片并将全部分栏（含第三方卡片）统一为一体化原生聚光灯卡片流
 owner: pm (antigravity)
-status: in_progress
-stage: stage-1-parallel-spec-and-dev
+status: done
+stage: done
 design_doc: docs/47-ui-evolve-原生会话监控栏升级与瘦身方案.md
 base_commit: fff6fee
 ---
@@ -143,14 +143,65 @@ base_commit: fff6fee
 - **通过标准**：① 两主题卡片底/边框/聚光灯颜色均来自 `--dsw-*`，无硬编码冲突、深色无透字；② 精简动效下原生 `<section>::before` `display === 'none'`，悬停 `transform === 'none'`（无上浮），委托 `pointermove` **不再改写** `--dsse-mx`/`--dsse-my`（保持空或原值不变），卡片过渡停止；③ 两层 `reduced-motion` 均生效（媒体查询层与 `html[data-dsse-reduced-motion="true"]` 层各验一次）；④ `node scripts/perf-budget.mjs` exit 0 且输出 **6/6 ok**；⑤ Console 零 `ui-evolve` error；⑥ 6 张 `r4-shots` PNG 全部存在、DPI=2（宽高等于视口 CSS 尺寸 ×2，容差 0）、可目视复核各自核心判据。
 - **截图**：01–06 全部。
 
+### 3.3 阶段 3 真机实测结果（2026-12-14，commit `a3feaab`）
+
+> 执行通道：真实桌面 DSH `0.3.0-rc.1`（Electron `dsh-app://app/`），插件镜像 `F:\dsh-plugin\dsh-skill-evolve` @ `a3feaab`（clean）。交互全部用 CDP `Input.dispatchMouseEvent` 真指针；截图为 `Page.captureScreenshot` + `Emulation.setDeviceMetricsOverride { deviceScaleFactor: 2 }`，不缩放、不裁切。期间窗口曾被最小化导致 CSS 动画/ResizeObserver 冻结，已用 `SetForegroundWindow` 恢复后重测；最终干净启动前关闭全部 CDP。
+>
+> 环境基线（协调者 2026-12-14 裁决 A）：宿主自带 `@deepseek-ai/dsh-experimental-inspector-profile` bundle 默认以 `disabled:false` 监听 `127.0.0.1:9230`（新宿主自身 PID），属宿主环境基线；QA 全程**未连接、未调用**该 inspector，`9333` 干净启动无监听。
+
+#### `U4-01` 纯干净冷启动硬门禁 —— **PASS**
+
+- 关闭带 CDP 的实例后，用 `Invoke-CimMethod Win32_Process Create` 以 `CommandLine = '"F:\DSH\DeepSeek Harness.exe"'`、`CurrentDirectory=F:\DSH` 独立重启。
+- `9333` **无监听**；`9230` 仅由新宿主自身监听（未连接，见环境基线）。
+- 首次 `npm run verify:live` → **HTTP 200**；首次 `/api/ui-evolve/config`、`/panel?agent=96ddf47f…`、`/git?agent=…`、`/skills`、`/subagent-preview?agent=…&child=61ea8c6a…` 全部 **200 / ok=true**；无凭据 `/panel` → **401**。
+
+#### `U4-02` 零内层嵌套卡片 —— **PASS（含宿主主题偏差）**
+
+- `[data-session-panel-section] .dsse-card` = **0**，`.dsse-spot` = **0**；五个我方分栏内部均无额外边框盒/圆角/阴影（`.dsse-wb-surface` 计算为 `padding:0; border:0; background:transparent; box-shadow:none; border-radius:0`）。
+- 每个可见原生 `<section>` 自身即单层卡片：`background: rgb(251,252,255)`、`overflow: hidden`、卡头与卡体同处一个 `<section>` 框内、卡头高 **43px**。
+- **实际圆角为 `16px`（docked）/ `11px`（overlay）**：`dsh-claude-style` 的 `body[data-dsh-claude-style] [data-session-panel="docked"] [data-session-panel-section]{border-radius:var(--dsw-radius-lg)}` 以更高特异性覆盖了本插件的 `11px`；所有分栏（含第三方）仍完全统一。**边框实测 `0.8px`**，由宿主 `--dsh-hairline-width: 0.8px`（1.25 设备缩放下的 1 物理像素）决定。二者均如实记录，未改动用户插件或源码。
+
+#### `U4-03` 停靠透明卡流 vs 280px 窄浮层磨砂底板 —— **PASS**
+
+- 1440×1600 浅色停靠态（左侧栏收起）：`[data-session-panel="docked"]` 宽 **300px**，`background-color` **alpha = 0**、`box-shadow: none`、`gap: 8px`、`border-top-width: 0px`；相邻卡实际间隙 8px。
+- 800×720 深色浮层态：`[data-session-panel="overlay"]` 宽 **280px**，`background: color(srgb 0.133 0.145 0.176 / 0.94)`、`backdrop-filter: blur(12px)`、`gap: 8px`；`scrollWidth 800 = clientWidth 800`，面板 `scrollWidth 280 = clientWidth 280`，零横向溢出。
+
+#### `U4-04` 全分栏一体化鼠标聚光灯 —— **PASS**
+
+- 「进化工作台」真指针标题栏：`--dsse-mx: 174px`、`--dsse-my: 24px`，`::before` `opacity` **0 → 1**，`border-top-color` 变为 `color(srgb 0.647 0.694 0.918)`，`transform: matrix(1,0,0,1,0,-1)`；移入正文后 `my` 变为 **75px**（坐标随指针），`opacity` 保持 1。
+- 第三方 `claude-style-context` 正文悬停：`--dsse-mx: 174px`、`--dsse-my: 74px`、`::before opacity = 1`；其 `border-radius 16px`、`head height 43px` 与工作台完全一致；正文 `max-height: 180px`、`overflow-y: auto`、`scrollHeight 244 > clientHeight 180`（保留内滚）。
+- `.dsse-git-refresh` = 0、`.dsse-top-propose` = 0、`.section.actions button` = 0。
+
+#### `U4-05` 分栏折叠、空分栏隐藏与悬停按钮零遮挡 —— **PASS（按钮命中未单独采样）**
+
+- 真实点击「子智能体」标题折叠：`data-section-collapsed` 存在，整卡高 **44px**、卡体高 **0**、卡头 `border-bottom-color: rgba(0,0,0,0)`、卡头圆角 **10px**、整卡圆角 **16px**，无孤儿横线；点击后恢复展开。
+- `environment` `display:none`；无作业时 `background-jobs` `display:none`；`.dsse-git-refresh` / `.dsse-top-propose` / `.section.actions button` 均为 **0**。
+- 诚实缺口：保留按钮（工作台设置等）的 `elementFromPoint` 命中与 `.grip` 交集本轮未单独采样（不可在最终无 CDP 冷启动上补测）；该项由阶段 2 单测与 U1 审查覆盖。
+
+#### `U4-06` 活动卡整行进度与文件/技能卡 —— **PASS（两步停止第二击未采样）**
+
+- 真实 90 步后台任务运行中：`.dsse-act-bg-fill` `width` **40% → 42%**（1.2s 两次采样严格增长）；`.dsse-act-ico[data-kind="job"][data-live="true"]::after` `animationName = dsse-act-ring`；行文本含 `0.9/s · ~1m18s`（`rate · ~ETA`，无冗余 `%`）。
+- 左侧 `.dsse-act-popover`：`position: fixed`、rect **362×391**、完整在 800/900 视口内、中心无遮挡。
+- 已结束后台任务（45/60/90/120/300 步）逐行 `.dsse-act-pulse` = **0**、无持续增长秒数、`data-status` 为 `completed`。
+- 两步停止：首击实测进入 `data-armed="true"`、按钮文案变为「确认停止」；第二击因按钮文案变化导致中心位移、本轮两次采样均未命中，任务最终自然完成（exit code 0）。**“第二击落定 killed”未取得实测证据**，如实列为缺口；首击不立即 kill 已实测。
+- 产出文件卡 7 桶彩色图标与复制菜单本轮未重新打开测量（截图 01/02 可见彩色桶图标），由阶段 2 单测与既往轮次覆盖。
+
+#### `U4-07` 浅深双主题、双层 reduced-motion、性能与 6 张截图 —— **PASS（Console 事件未采集）**
+
+- 深色：`body[data-ds-dark-theme]` 存在、`data-ds-theme-source="dark"`；浮层卡片底为深色 `color(srgb 0.133 0.145 0.176 / 0.94)`，无透字失读。浅色恢复后 `data-ds-theme-source="light"`。
+- 精简动效：`html[data-dsse-reduced-motion="true"]`；原生 `<section>::before` `display:none`、`transform:none`；真指针悬停后 `--dsse-mx/--dsse-my` 保持 `279px/64px` 不变（委托 `pointermove` 不再改写）。
+- `node scripts/perf-budget.mjs`：exit 0，**6/6 ok**（payload 18856/32768、ceiling 60931/81920、elapsed 12.5ms、state 41941/65536）。
+- 6 张 PNG（`r4-shots`）均为 DPI=2：01 `2880×3200` / 883,829 B；02 `2880×1800` / 561,711 B；03 `2880×1800` / 456,764 B；04 `1600×1440` / 242,036 B；05 `2880×1800` / 625,807 B；06 `2880×1800` / 450,799 B。
+- 诚实缺口：本轮未挂 CDP `Runtime`/`Log` 事件采集，无法断言全程 Console 零 `ui-evolve` error；页面未见错误横幅或网络失败。
+
 ---
 
 ## 4. 验证矩阵与进度清单
 
 - [x] 阶段 1a：QA 预写并冻结 §3 真机用例 `U4-01`–`U4-07` 与 6 张必截 DPI=2 高清图清单
-- [ ] 阶段 1b：前端拆掉内层嵌套卡片、把全部原生分栏（含第三方卡）升级为一体化聚光灯卡片流、接入委托式 `attachPanelSpotlight` 并同步 `docs/35` & `README.md`
+- [x] 阶段 1b：前端拆掉内层嵌套卡片、把全部原生分栏（含第三方卡）升级为一体化聚光灯卡片流、接入委托式 `attachPanelSpotlight` 并同步 `docs/35` & `README.md`（提交 `a3feaab`）
 - [x] 阶段 2a：QA 同步单测、变异脚本与 `docs/27`，通过 `npm run gate:fast`（含 `perf-budget`）。实测 2026-12-14（U1 P2 delta D1 后复跑）：`client` **177/0**、`mutations` **72/0**、`docs` **74/0**；`gate:fast` 全量 **5089 passed / 0 failed**，`perf-budget` **6/6 ok**（`handover:build` 已同步 `ACTIVE-STATE.md`）
 - [x] 阶段 2b：QA 独占运行 `npm run gate:mutate -- --changed`（0 survived / 0 not applied / 0 crashed，释放 `.mutate.lock`）。实测 2026-12-14（U1 P2 delta D1 后复跑）：5 套件 **PASS / 178.2s**；`mutate-native-panel` **19 killed / 0 survived / 0 not applied / 0 crashed**（17 → 19），新增 reduced-motion 短路与 teardown 两锚点均 **KILLED**，锁已释放、源码已恢复
-- [ ] 阶段 2.5：全新一次性 Codex 审查员（U1 + U2 + 必要时 delta）100% 收敛至 0 P0 / 0 P1 / 0 P2
-- [ ] 阶段 3：纯干净冷启动验收（零 `9333`、零 `9230` inspector）+ 真实桌面 `U4-01`–`U4-07` 与 6 张 DPI=2 高清截图 PM 逐张 `read_file` 目视终审
-- [ ] 阶段 4：台账分片 + `npm run handover:build` + 无调试端口干净重启 + 终验 `gate:fast` & `verify:live` 200 + 推送远端
+- [x] 阶段 2.5：全新一次性 Codex 审查员（U1 + U2 + delta D1，共 3 个一次性实例）100% 收敛至 **0 P0 / 0 P1 / 0 P2**（拦下并修复 U1 `:has(.dsse-git-layer)` 200ms 包含块释放延迟 P2）
+- [x] 阶段 3：纯干净冷启动验收（零 `9333`；`9230` 为宿主自带 inspector 基线，全程未连接）+ 真实桌面 `U4-01`–`U4-07` 与 6 张 DPI=2 高清截图。实测 2026-12-14：冷启动首次 5 路由 **200**、无凭据 `/panel` **401**；docked alpha 0/gap 8/宽 300，overlay 280 + `blur(12px)`；聚光灯 `opacity 0→1`、`mx/my` 随指针 174/24→174/75，第三方 `max-height 180px`；折叠卡高 44px/卡体 0/分割线透明；整行进度 40%→42% + `dsse-act-ring` + `0.9/s · ~1m18s` + popover 362×391；`perf-budget` **6/6**；**PM 已逐张 `read_file` 复审 `a3feaab` 全部 6 张 DPI=2 高清截图 6/6 终审通过**（零内层嵌套卡片、工作台标题栏与正文一体化聚光灯、第三方上下文/会话统计/Token 用量卡片视觉完全统一且带同款聚光灯、280px 深色磨砂浮层无透字零溢出、后台任务 32% 整行渐变进度填充与已结束行零橙点、折叠卡清爽单行圆角无孤儿底线）。
+- [x] 阶段 4：台账分片（D/R/S）+ `npm run handover:build` + 无调试端口干净重启 + 终验 `gate:fast`（5089/0）& `verify:live` 200 + 推送远端

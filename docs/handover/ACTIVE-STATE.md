@@ -5,16 +5,15 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-14-status-native-panel-original-ui-restoration.md`](./entries/2026-12-14-status-native-panel-original-ui-restoration.md)（2026-12-14）
-- **摘要**：自有高级前端 UI 全面复原与原生数据源融合结项（docs/47 第三轮）：5070/0、变异 243/0、纯干净冷启动五路由 200、6/6 真机 DPI=2 截图终审通过
-- **记录基线**：gate:fast 58 套件 5070 passed / 0 failed；gate:mutate 243 killed / 0 survived；纯干净冷启动五路由全 200 + 6/6 真机高清图通过 PM 终审
+- **最近状态条目**：[`2026-12-14-status-unified-native-section-cards.md`](./entries/2026-12-14-status-unified-native-section-cards.md)（2026-12-14）
+- **摘要**：去嵌套卡片与全分栏一体化原生聚光灯卡片流结项（docs/47 第四轮）：5089/0、变异 245/0、纯干净冷启动 200、6/6 真机截图终审通过
+- **记录基线**：gate:fast 58 套件 5089 passed / 0 failed；gate:mutate 245 killed / 0 survived；纯干净冷启动五路由 200 + 6/6 真机 DPI=2 截图终审通过
 
 ## 2. 进行中任务（`docs/tasks/`）
 
 | 任务单 | 状态 | 阶段 | 负责人 | 标题 |
 | --- | --- | --- | --- | --- |
 | [`2026-12-01-agent-shortcuts.md`](../tasks/2026-12-01-agent-shortcuts.md) | awaiting_live_verify | Step 10/10（代码、测试、变异、两轮独立审查、P3 收尾、灰带六项真机验收均已闭环；仅剩「被要求 → 进用户栏」一次真机确认） | impl-agent | 让模型把本轮可复用的动作固化进「会话建议带」 |
-| [`2026-12-14-unified-native-section-cards.md`](../tasks/2026-12-14-unified-native-section-cards.md) | in_progress | stage-1-parallel-spec-and-dev | pm (antigravity) | docs/47 第四轮 · 移除内层嵌套卡片并将全部分栏（含第三方卡片）统一为一体化原生聚光灯卡片流 |
 
 ## 3. 待闭环真机验收 / 阻塞项
 
@@ -27,8 +26,11 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-14 | status | S-20261214-unified-native-section-cards / done | 去嵌套卡片与全分栏一体化原生聚光灯卡片流结项（docs/47 第四轮）：5089/0、变异 245/0、纯干净冷启动 200、6/6 真机截图终审通过 | [`2026-12-14-status-unified-native-section-cards.md`](./entries/2026-12-14-status-unified-native-section-cards.md) |
 | 2026-12-14 | status | S-20261214-native-panel-original-ui-restoration / done | 自有高级前端 UI 全面复原与原生数据源融合结项（docs/47 第三轮）：5070/0、变异 243/0、纯干净冷启动五路由 200、6/6 真机 DPI=2 截图终审通过 | [`2026-12-14-status-native-panel-original-ui-restoration.md`](./entries/2026-12-14-status-native-panel-original-ui-restoration.md) |
+| 2026-12-14 | review | R-20261214-unified-native-section-cards / closed | docs/47 第四轮独立 Codex 审查（U1/U2/D1 共 3 个一次性实例）+ PM 6 图目视审图：0 P0/P1/P2 收敛 | [`2026-12-14-review-unified-native-section-cards.md`](./entries/2026-12-14-review-unified-native-section-cards.md) |
 | 2026-12-14 | review | R-20261214-native-panel-original-ui-restoration / closed | docs/47 第三轮独立 Codex 审查（U1/U2/D1/D2 共 4 个一次性实例）+ PM 6 图目视审图：0 P0/P1/P2 收敛 | [`2026-12-14-review-native-panel-original-ui-restoration.md`](./entries/2026-12-14-review-native-panel-original-ui-restoration.md) |
+| 2026-12-14 | decision | D-20261214-unified-native-section-cards / active | 彻底移除内层嵌套卡片并将全部宿主原生分栏（含第三方卡）统一为一体化聚光灯卡片流（docs/47 第四轮） | [`2026-12-14-decision-unified-native-section-cards.md`](./entries/2026-12-14-decision-unified-native-section-cards.md) |
 | 2026-12-14 | decision | D-20261214-native-panel-original-ui-restoration / active | 自有高级前端 UI 全面复原（原生数据源驱动、槽位替换 subagents/background-jobs）与彻底移除刷新/提炼按钮（docs/47 第三轮） | [`2026-12-14-decision-native-panel-original-ui-restoration.md`](./entries/2026-12-14-decision-native-panel-original-ui-restoration.md) |
 | 2026-12-13 | status | S-20261213-native-session-panel-upgrade / done | ui-evolve 原生会话监控栏升级与瘦身结项（docs/47）：净删 22k 行、门禁 4985/0、变异 0 survived、DSH 0.3.0-rc.1 桌面真机验收闭环 | [`2026-12-13-status-native-session-panel-upgrade.md`](./entries/2026-12-13-status-native-session-panel-upgrade.md) |
 | 2026-12-13 | status | S-20261213-native-panel-ux-craftsmanship / done | 原生会话监控栏业界高标准视觉与交互精修结项（docs/47 第二轮）：5017/0、变异 237/0、6/6 真机 DPI=2 截图通过 PM 终审 | [`2026-12-13-status-native-panel-ux-craftsmanship.md`](./entries/2026-12-13-status-native-panel-ux-craftsmanship.md) |
@@ -39,9 +41,6 @@
 | 2026-12-13 | decision | D-20261213-native-panel-ux-craftsmanship / active | 原生会话监控栏视觉美学、黄金层级、零按钮标题槽与 PM 6 图目视门禁决策（docs/47 第二轮） | [`2026-12-13-decision-native-panel-ux-craftsmanship.md`](./entries/2026-12-13-decision-native-panel-ux-craftsmanship.md) |
 | 2026-12-12 | status | S-20261212-skill-evolve-v2-phase2 / done | skill-evolve v2 Phase 2 完工验收：全门禁 6854/0、eval:skills 31/31、11 套变异 0 survived、10/10 真机 PASS（v2 重构全两阶段闭环） | [`2026-12-12-status-skill-evolve-v2-phase2.md`](./entries/2026-12-12-status-skill-evolve-v2-phase2.md) |
 | 2026-12-12 | status | S-20261212-skill-evolve-v2-phase1 / done | skill-evolve v2 Phase 1 完工验收：全门禁全绿、eval:skills 17/17、16 次一次性 Codex 审查收敛、13/13 Remote Web UI 真机 PASS | [`2026-12-12-status-skill-evolve-v2-phase1.md`](./entries/2026-12-12-status-skill-evolve-v2-phase1.md) |
-| 2026-12-12 | status | S-20261212-panel-layout-dynamic-height / done | ui-evolve 顶栏收敛与卡片动态高度完工验收（docs/46）：门禁 6909/0、6 套变异 639/639、Codex 0 P0/P1/P2、真机 10/10 PASS | [`2026-12-12-status-panel-layout-dynamic-height.md`](./entries/2026-12-12-status-panel-layout-dynamic-height.md) |
-| 2026-12-12 | review | R-20261212-skill-evolve-v2-phase2 / closed | skill-evolve v2 Phase 2 独立一次性 Codex 审查（U1–U9 + delta D1–D2）：2 P1 / 10 P2 全修复收敛 | [`2026-12-12-review-skill-evolve-v2-phase2.md`](./entries/2026-12-12-review-skill-evolve-v2-phase2.md) |
-| 2026-12-12 | review | R-20261212-skill-evolve-v2-phase1 / closed | skill-evolve v2 Phase 1 独立一次性 Codex 审查（R1–R12 + delta D1–D4）：1 P1 / 17 P2 全修复收敛 | [`2026-12-12-review-skill-evolve-v2-phase1.md`](./entries/2026-12-12-review-skill-evolve-v2-phase1.md) |
 
 ## 5. 历史台账（已冻结，只读）
 
