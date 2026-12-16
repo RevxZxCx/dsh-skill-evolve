@@ -1,7 +1,11 @@
 # 47 · `ui-evolve` 原生会话监控栏升级与瘦身方案（DSH `0.3.0+` 路线 A）
 
-> **状态**：已实施并完成 DSH `0.3.0-rc.1` 真实桌面验收结项（2026-12-13；实施提交 `d224014` + 真机 P0/P1 修复 `38174e9` / `d2a361a`，任务交接单见 [`tasks/2026-12-13-native-session-panel-upgrade.md`](./tasks/2026-12-13-native-session-panel-upgrade.md)，原型归档于 [`prototypes/47-ui-evolve-native-session-panel.html`](./prototypes/47-ui-evolve-native-session-panel.html)）。
-> **前置决策**：用户已确认选择 **路线 A（原生一等公民升级，不替换官方 `SessionPanel` 外壳）+ 全面瘦身（面向 DSH `0.3.0+`，淘汰旧 `shell.overlay`/`gutter.js` 与自建活动轮询）**；旧版 `docs/46` 第二轮遗留改动已备份至 `archive/d46-round2-adaptive-polish`（`eb916ca`）。
+> **状态**：**Round 1–4 全部实施并完成 DSH `0.3.0-rc.1` 真机终验结项**（2026-12-13–14；原型归档于 [`prototypes/47-ui-evolve-native-session-panel.html`](./prototypes/47-ui-evolve-native-session-panel.html)）。
+> - **Round 1（原型迁槽与瘦身）**：原生接入 DSH `0.3.0+` `SessionPanel`，净删 22k 行旧 `gutter.js` / `activity.js` / `sync-gutter.mjs`，新增按需 `subagent-preview.js` + `connection.admit(req)` + 裸 UUID 预览修复（`d224014` / `38174e9` / `d2a361a` / `216479a`，任务单 [`tasks/2026-12-13-native-session-panel-upgrade.md`](./tasks/2026-12-13-native-session-panel-upgrade.md)）。
+> - **Round 2（视觉美学精修 & P0 冷启动 503 根治）**：遮蔽 5 个冗余环境行、黄金默认排序 + `seedDefaultSectionOrder()` + 180px 上下文内滚守卫、`.section.actions` 零 `<button>` 铁律、`@property` 原地流光环与 PM 6 图目视门禁（`64dedd2` / `12a2990` / `62f5b43`，任务单 [`tasks/2026-12-13-native-panel-ux-craftsmanship.md`](./tasks/2026-12-13-native-panel-ux-craftsmanship.md)）；并用可选子注入 `ctx.inject(['connection', 'connection.authentication'])` 根治冷启动 503 陷阱（`b17c6dd` / `6af8344`）。
+> - **Round 3（自有高级前端 UI 全面复原）**：完全基于宿主推送数据源接管 `subagents`（200）与 `background-jobs`（300）分栏（移除 `activity.item.details`），复原轨道/雷达环、整行背景进度条、两步停止与左侧预览浮层，修复已结束作业橙点，彻底移除工作台刷新与提炼按钮（`8ac313a` / `b576732` / `fff6fee`，任务单 [`tasks/2026-12-13-native-panel-original-ui-restoration.md`](./tasks/2026-12-13-native-panel-original-ui-restoration.md)）。
+> - **Round 4（去嵌套全分栏一体化聚光灯卡片流）**：清零全部内层 `.dsse-card`/`.dsse-spot`，将宿主全部原生 `<section data-session-panel-section>`（含第三方卡）统一为 11px 聚光灯卡片流，单文档委托 `attachPanelSpotlight(doc)` + 0ms `:has(.dsse-git-layer)` 包含块释放（`a3feaab` / `c717621`，任务单 [`tasks/2026-12-14-unified-native-section-cards.md`](./tasks/2026-12-14-unified-native-section-cards.md)；最终基线见 [`docs/35`](./35-ui-evolve-UI设计与扩展规范手册.md) §0/§0.1）。
+> **前置决策**：用户已确认选择 **路线 A（原生一等公民升级，不替换官方 `SessionPanel` 外壳）+ 全面瘦身（面向 DSH `0.3.0+`，淘汰旧 `shell.overlay`/`gutter.js` 与自建活动轮询）**；旧版 `docs/46` 第二轮遗留改动已备份至 `archive/d46-round2-adaptive-polish`（`eb916ca`）。下文 §0–§4 保留 Round 1 初始设计记录，现行终态架构与注册表以 `docs/35` §0/§0.1 与 `docs/27` §7 为准。
 
 ---
 

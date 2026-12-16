@@ -29,7 +29,7 @@ npm run gate:fast                       # 建立当前基线（单测 + 契约 +
 
 ## 3. 硬红线（违反会直接导致故障或审查退回）
 
-1. **禁止覆盖官方 `SessionPanel` 外壳或破坏槽位所有权**：`packages/ui-evolve/lib/client.js` 仅通过 DSH `0.3.0+` 原生槽位（`conversation.session.panel.section` / `.section.actions` / `environment.row` / `activity.item.details` / `header.utilities` / 按需 `shell.overlay`）接入，严禁遮蔽 `conversation.chat.aside` 或声明已由官方拥有的子槽位，改动槽位或路由后必须同步 `SLOT_MANIFEST` 与 `docs/27` §7 注册点表。
+1. **禁止覆盖官方 `SessionPanel` 外壳或破坏槽位所有权**：`packages/ui-evolve/lib/client.js` 仅通过 DSH `0.3.0+` 原生槽位（`conversation.session.panel.section` 五个分栏 / `.section.actions` 零 `<button>` 只读徽标 / `environment.row` 五行遮蔽 / `header.utilities` / `turnTail` / `input.overlay` / 按需 `shell.overlay`）接入，严禁遮蔽 `conversation.chat.aside` 或声明已由官方拥有的子槽位，改动槽位或路由后必须同步 `SLOT_MANIFEST` 与 `docs/27` §7 注册点表。
 2. **禁止修改既有历史记录**：`docs/01`–`26` 与 `docs/handover/01`–`04` 历史台账只读/只增不改；新交接记录一律在 `docs/handover/entries/` 新建分片文件，再运行 `npm run handover:build`。
 3. **禁止盲目 `git add -A`**：提交前用 `git status` 核对并显式 `git add <文件列表>`，严禁提交 `.tmp-*`、`.review/`、`.research/`、`.pair-url` 等临时产物。
 4. **改任何 `lib/*.js` 必须重启宿主才能真机验收**：主进程 ESM 缓存不会热更新；重启后用 `npm run verify:live` 验证 `/panel` 返回 200 且含新字段。

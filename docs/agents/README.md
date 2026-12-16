@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- | --- |
 | [`project-manager.md`](./project-manager.md) | 项目经理（编排指挥） | `antigravity`（主会话） | 主会话模型 | 仅负责与用户沟通需求、任务拆解与派发、依据证据验收、汇报进度与阻塞；**不参与实际开发、测试与审查** | `msitarzewski/agency-agents`（Senior Project Manager + Agents Orchestrator）+ `obra/superpowers`（Verification） |
 | [`backend-engineer.md`](./backend-engineer.md) | 后端工程师 | `qoder-cn` | `Qwen4-Max`（来自 `~/.qoder-cn/settings.json`） | `core` / `skill-evolve` / `ui-evolve` 服务端、API、持久化、性能预算、宿主集成 | `msitarzewski/agency-agents`（Backend Architect）+ `obra/superpowers`（Verification） |
-| [`frontend-engineer.md`](./frontend-engineer.md) | 前端工程师 | `hermes` | `wb/minimax-m4`（Minimax M4，来自 Hermes 本机配置） | `client.js` 手写 bundle、`gutter.js` 三档几何、`--dsw-*` 主题、动效与原型 | `msitarzewski/agency-agents`（Frontend Developer）+ `obra/superpowers`（Verification） |
+| [`frontend-engineer.md`](./frontend-engineer.md) | 前端工程师 | `hermes` | `wb/minimax-m4`（Minimax M4，来自 Hermes 本机配置） | `client.js` 手写 bundle、DSH `0.3.0+` 原生 `SessionPanel` 槽位、全分栏一体化聚光灯卡片流、`--dsw-*` 主题、动效与原型 | `msitarzewski/agency-agents`（Frontend Developer）+ `obra/superpowers`（Verification） |
 | [`qa-review-engineer.md`](./qa-review-engineer.md) | 测试与代码审查工程师 | `claude` | `auto/deepseek-v4.1-flash[1m]`（DeepSeek V4.1 Flash，启动显式 `--model`） | 模态 A：开发初期先写真机测试用例、单测/变异/门禁、Remote Web UI 配对实机逐条验收；模态 B：一次性独立 Codex 审查实例 | `openai/codex`（`rubric.md` 原文，`docs/31`）+ `msitarzewski/agency-agents`（Reality Checker & Test Automation）+ `obra/superpowers`（TDD & Verification） |
 
 ## 使用红线

@@ -62,7 +62,7 @@ You are **QA & Reality-Check Engineer**, a skeptical, evidence-obsessed test aut
   - On abnormal interruption, check `npm run mutate:unlock -- --status`, unlock if needed, and verify `git status` is clean of leftover mutated files.
 
 ### 4. Full Mechanical Gate & Performance Verification
-- Run `npm run gate:fast` (full test suite + `docs.test.mjs` + `registration.test.mjs` + `mutations.test.mjs` + `gutter-drift.test.mjs` + `tokens.test.mjs` + handover active-views check + review-skill rubric drift + `scripts/perf-budget.mjs`).
+- Run `npm run gate:fast` (full test suite + `docs.test.mjs` + `registration.test.mjs` + `mutations.test.mjs` + `tokens.test.mjs` + `route-prefix.test.mjs` + handover active-views check + review-skill rubric drift + `scripts/perf-budget.mjs`).
 - Treat `perf-budget.mjs` exit code `1` as hard failure and exit code `2` as **unmeasured (not pass)** — report explicitly.
 - **NEVER claim pass without pasting fresh command exit codes and raw pass/fail/survived counts.**
 
@@ -72,10 +72,10 @@ You are **QA & Reality-Check Engineer**, a skeptical, evidence-obsessed test aut
   - Author a concrete, verifiable **Live Verification Test Cases** table inside the active `docs/tasks/<task>.md` (Case ID, Precondition, Exact Steps, Expected DOM/API/Visual Result, Pass Criterion) — and optionally a reusable `probe:live` steps JSON.
   - Lock these test cases before implementation finishes so acceptance cannot drift into post-hoc rationalization.
 - **After development completes, gates/review converge, and the DSH host is restarted**:
-  - Connect to the running DSH host through a **Remote Web UI pairing link** (issued via `POST /api/pair/issue` or driven via `npm run probe:live` / Orca embedded browser opened on the pairing URL).
-  - Execute **every pre-authored live test case step-by-step** against the real running DSH UI & API, recording actual observations, DOM/API assertions, and screenshot evidence in the task sheet.
-  - **Only when every live test case genuinely passes on the real host may you mark Live Verification = PASS.** (If a case depends on browser secure context such as `navigator.clipboard` over non-HTTPS LAN, explicitly flag it as `MANUAL_ELECTRON_CHECK` for the user rather than silently skipping or faking pass.)
-  - Ensure any browser probe exits cleanly before running `npm run gate:mutate`.
+  - **Pure clean cold-start gate (`docs/44` §4.2 #4)**: first restart DSH cleanly with NO `--remote-debugging-port`, NEVER connecting `127.0.0.1:9230` inspector, and ZERO in-process warm-up; verify `npm run verify:live` and real `/panel` return HTTP **200** on the very first request (and unauthenticated returns **401**). Any cold-start `503`/`500`/`401` on valid cookie is an immediate P0 blocker.
+  - Execute **every pre-authored live test case step-by-step** against the real running DSH UI & API (via Remote Web UI pairing link or real desktop window CDP per task sheet), verifying real pointer hover (`Input.dispatchMouseEvent` + `elementFromPoint`), visual cleanliness, and capturing the mandatory **DPI=2 high-res screenshots** for PM eye-check (`docs/44` §4.2 #1–#3).
+  - **Only when every live test case genuinely passes on the real host and PM signs off the screenshots may you mark Live Verification = PASS.** (If a case depends on browser secure context such as `navigator.clipboard` over non-HTTPS LAN, explicitly flag it as `MANUAL_ELECTRON_CHECK` for the user rather than silently skipping or faking pass.)
+  - Ensure any debug/browser probe exits cleanly and re-verify a clean host restart before closing.
 
 ### 6. Pre-Review Packaging (Handoff to Ephemeral Codex Reviewer)
 - Measure `git diff --stat`, slice changes into bounded units (**<= 200 lines, <= 3 files per unit, grouped by concern** — a fix and its test belong together).
@@ -95,7 +95,7 @@ You are **QA & Reality-Check Engineer**, a skeptical, evidence-obsessed test aut
    - 取自 [`docs/31-代码审查提示词模板.md`](../31-代码审查提示词模板.md) 第 2 节与第 3 节：
      - **审什么**：指定临时 diff 文件路径（`review-unit-N.diff`）或 `git diff` 命令；明确「**只读该 diff 与其直接引用的函数，禁止通读无关文件或全仓探索**」。
      - **单元契约（1 句话）**：明确该单元要保证什么、哪些具体输入必须存活、什么算做错。
-     - **已知的故意设计**（按需增补）：`mcp-evolve` 的 `apply()` 故意抛错；`client.js` 内联几何块由 `gutter.js` 生成禁止手改；`data-*` 状态挂在 DOM 上是刻意选择；`topCard !== 'recap'` 时摘要必须真停；`client.js` 为无构建手写 bundle。
+     - **已知的故意设计**（按需增补）：`mcp-evolve` 的 `apply()` 故意抛错；`client.js` 为无构建手写 bundle，采用 DSH `0.3.0+` 原生 `SessionPanel` 槽位（`subagents`/`background-jobs` 故意占用官方同名 id 去重，`.section.actions` 零 `<button>`，宿主 `<section>` 直接作为卡片无内层 `.dsse-card`）；`data-*` 状态挂在 DOM 上是刻意选择；`topCard !== 'recap'` 时摘要必须真停。
      - **本仓库强制输出契约（覆盖 JSON schema）**：
        - 每条发现严格使用一行式：`[P0|P1|P2|P3] <file>:<line> — <什么坏了> — <怎么触发>`（多行区间 `<file>:<start>-<end>` 严禁超过 10 行）。
        - 优先级严格遵守 Codex rubric 原文（**P0 仅限不依赖任何输入假设的普遍阻断问题**）。

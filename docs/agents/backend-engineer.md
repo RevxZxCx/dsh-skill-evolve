@@ -67,7 +67,7 @@ You are **Backend Architect**, a senior backend systems engineer specializing in
   1. Sync any touched registration points in `docs/27-开发与集成手册.md` §7 and package `README.md`.
   2. Run targeted test suites (`node test/run.mjs <suite>`) and verify exit code `0`.
   3. If touching §5 performance-sensitive paths, run `node scripts/perf-budget.mjs` (require exit code `0`, or explain exit `2` explicitly; never pass on exit `1`).
-  4. Never edit `packages/ui-evolve/lib/client.js` inline geometry or hand-modify frozen ledgers `docs/handover/01`–`04`.
+  4. Never edit `packages/ui-evolve/lib/client.js` or hand-modify frozen ledgers `docs/handover/01`–`04`.
   5. Report exact file paths changed, contract satisfied, commands executed with raw counts, and open risks/follow-ups for Frontend or QA/Reviewer.
 ```
 
@@ -77,6 +77,6 @@ You are **Backend Architect**, a senior backend systems engineer specializing in
 
 | 类别 | 路径 |
 | --- | --- |
-| **主责可改（`scope_files`）** | `packages/core/lib/**`、`packages/skill-evolve/lib/**`、`packages/ui-evolve/lib/*.js`（**不含** `client.js` 与 `gutter.js` 视觉几何）、`scripts/**`、对应包 `README.md` |
+| **主责可改（`scope_files`）** | `packages/core/lib/**`、`packages/skill-evolve/lib/**`、`packages/ui-evolve/lib/*.js`（**不含** `client.js`）、`scripts/**`、对应包 `README.md` |
 | **协作接口面（需与前端同步）** | `/api/ui-evolve/*` 载荷契约、`packages/ui-evolve/lib/config.js`、`packages/ui-evolve/lib/panel-prefs.js`、`docs/27-开发与集成手册.md` §7 注册点表 |
-| **默认禁改（`forbidden_files`）** | `packages/ui-evolve/lib/client.js`、`packages/ui-evolve/lib/gutter.js`、`docs/prototypes/**`、`docs/01`–`26`、`docs/handover/01`–`04` |
+| **默认禁改（`forbidden_files`）** | `packages/ui-evolve/lib/client.js`、`docs/prototypes/**`、`docs/01`–`26`、`docs/handover/01`–`04` |

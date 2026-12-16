@@ -9,7 +9,7 @@ the pair is better than either.
 |---|---|---|
 | [`packages/core`](packages/core) | Shared machinery: the candidate queue, the evidence gate, the skill file format, the lifecycle counters, the ledger. No host plugin, no `apply()`. | `@revxz/dsh-evolve-core` |
 | [`packages/skill-evolve`](packages/skill-evolve) | Detects a repeated procedure or a finished turn worth remembering, proposes a skill, verifies the evidence, ages it out when it stops helping. | `@revxz/dsh-skill-evolve` |
-| [`packages/ui-evolve`](packages/ui-evolve) | The three cards beside the conversation, the candidate review dialog, and the panel settings. | `@revxz/dsh-ui-evolve` |
+| [`packages/ui-evolve`](packages/ui-evolve) | Five unified native `SessionPanel` spotlight sections (workbench, subagents, background jobs, files, skills & MCP), the candidate review dialog, and panel settings. | `@revxz/dsh-ui-evolve` |
 | [`packages/mcp-evolve`](packages/mcp-evolve) | A reserved placeholder. `apply()` throws on purpose — see below. | `@revxz/dsh-mcp-evolve` |
 
 ## Why they are separate
@@ -23,7 +23,7 @@ who wanted the engine got a bundled client bundle they never asked for.
 
 The split is by **feature, not by layer**. `ui-evolve` is not the "front end" of
 `skill-evolve`: it reads the host's own session events, owns its own transcript
-bookkeeping and its own five configuration keys, and renders from data it collected
+bookkeeping and its own ten configuration keys, and renders from data it collected
 itself. The only thing it borrows is the candidate queue, and it borrows that at
 runtime.
 
@@ -105,8 +105,8 @@ what it deliberately does not do. Start with the package you are changing.
   the two `ageInDays` that must stay separate
 - [`packages/skill-evolve/README.md`](packages/skill-evolve/README.md) — detection,
   the hint channel, the evidence gate, lifecycle, 28 config keys
-- [`packages/ui-evolve/README.md`](packages/ui-evolve/README.md) — the cards, the
-  panel routes, the theme contract, 5 config keys
+- [`packages/ui-evolve/README.md`](packages/ui-evolve/README.md) — the native panel
+  sections, the panel routes, the theme contract, 10 config keys
 - [`packages/mcp-evolve/README.md`](packages/mcp-evolve/README.md) — why the
   placeholder is empty and what it would take to fill it
 
@@ -125,7 +125,7 @@ separately.
 **AI agents start at [`AGENTS.md`](AGENTS.md); everyone reads [`docs/27-开发与集成手册.md`](docs/27-开发与集成手册.md) first.** It is the
 one entry point for a change: how the two plugins get into the host, the ten steps a
 change has to walk (tests, mutation, review, handover, push, restart, verify), the full
-list of 11 mutation harnesses, and the fifteen numbers that are not negotiable.
+list of 13 mutation harnesses, and the fifteen numbers that are not negotiable.
 [`docs/28-性能审查手册.md`](docs/28-性能审查手册.md) holds the performance budgets
 and the command that enforces them. Multi-agent in-flight tasks live in [`docs/tasks/`](docs/tasks/README.md),
 and the auto-generated handover snapshot is [`docs/handover/ACTIVE-STATE.md`](docs/handover/ACTIVE-STATE.md).
@@ -139,33 +139,31 @@ npm run verify:live               # sign local cookie and probe running host
 node test/run.mjs signal          # one suite
 ```
 
-Two generators keep generated content honest, and both are safe to re-run:
+One generator keeps the host theme token contract honest, and is safe to re-run:
 
 ```bash
-node scripts/sync-gutter.mjs          # inline packages/ui-evolve/lib/gutter.js into client.js
 node scripts/extract-host-tokens.mjs  # refresh test/host-tokens.txt from the installed theme
 ```
 
-`lib/client.js` is a hand-written bundle with no build step, so anything it needs
-from another module has to be copied into it. `sync-gutter.mjs` is that copy, and
-`test/gutter-drift.test.mjs` fails if the copy and the module disagree.
+`lib/client.js` is a hand-written bundle with no build step; on DSH `0.3.0+`, panel
+docking, width, collapse, and section ordering are owned natively by the host's
+`SessionPanel` (legacy `lib/gutter.js` and `scripts/sync-gutter.mjs` were retired in
+`docs/47`).
 
-Ten mutation harnesses prove the tests can fail at all — one per area, each
-re-introducing a defect a review found. The list, with which one a change has to run to
-zero, is in [`docs/27-开发与集成手册.md`](docs/27-开发与集成手册.md) §3; the three
-that cover most changes are:
+Thirteen mutation harnesses prove the tests can fail at all — one per area, each
+re-introducing a defect a review found. The full list, with which suites a change has to
+run to zero, is in [`docs/27-开发与集成手册.md`](docs/27-开发与集成手册.md) §3; in daily work, let
+`gate:mutate` pick and run every affected suite serially under `.mutate.lock`:
 
 ```bash
-node test/mutate-panel.mjs
-node scripts/mutate-guards.mjs
-node scripts/mutate-checklist-panel.mjs
+npm run gate:mutate -- --changed      # auto-selects affected suites (e.g. mutate-native-panel, mutate-subagent-preview, mutate-panel)
+node scripts/mutate-native-panel.mjs  # native SessionPanel slots, spotlight & card guards
+node test/mutate-panel.mjs            # server panel payload & SSE invariants
 ```
 
-Each re-introduces a defect a review found and fails if the suite stays green.
-`mutate-guards.mjs` also refuses to start when `lib/gutter.js` differs from git
-HEAD, because it holds a mutated copy on disk while running: an interrupted run
-leaves the mutation behind, and the next run would read that file as its baseline
-and report every anchor as missing.
+Each harness re-introduces a defect a review found and fails if the suite stays green,
+and restores every mutated file on exit (releasing `.mutate.lock`; see `npm run mutate:unlock`
+if an interrupted run leaves a lock behind).
 
 ## The placeholder
 

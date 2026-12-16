@@ -11,7 +11,7 @@
 1. **怎么改**：后续更新插件 UI 的标准流程、Token 契约与常见 CSS/DOM 深坑；
 2. **怎么做特效**：缓动物理曲线、合成层策略、内置动效原语与无障碍降级；
 3. **哪里做 / 哪里不做**：不同交互与刷新路径的动效分级决策矩阵；
-4. **怎么排与怎么扩**：三档宽度下的卡片布局规范，以及新增一张卡片部件时的完整设计思路与代码骨架。
+4. **怎么排与怎么扩**：停靠/浮层双形态下的原生分栏卡片布局规范，以及新增一张原生分栏部件时的完整设计思路与代码骨架。
 
 ---
 
@@ -49,7 +49,7 @@
 - **整卡聚光灯**：分栏自己的 `::before`（宿主的拖拽指示线占用 `::after`）画 240px 径向渐变，坐标由文档级委托 `attachPanelSpotlight(doc)` 写入 `--dsse-mx` / `--dsse-my`，**标题栏与正文一起亮**；子节点 `> *{position:relative;z-index:2}` 压在聚光层之上。
 - **卡头 / 卡体**：`> div:first-child` 为 `padding:6px 10px;min-height:30px` + 发丝底边（折叠态 `[data-section-collapsed]` 去底边、圆角收成 10px）；`> div:last-child` 为 `padding:6px 8px`。第三方上下文 `dsh-context` / `claude-style-*` 的卡体保留 `max-height:180px` 自滚动与细滚动条。
 - **拖拽线保护**：`[data-drop-target]` 打开 `overflow: visible`，`[data-drop-target="before"]::after{top:-5px}` / `[data-drop-target="after"]::after{bottom:-5px}` 落在 8px 卡片间隙正中（`z-index: 4`）。
-- **固定浮层保护（新增）**：分栏悬停的 `transform` 与 overlay 的 `backdrop-filter` 都会成为 `position: fixed` 后代的包含块，而 Git 卡的四个对话框正是无 portal 的固定层；因此 `[data-session-panel] > [data-session-panel-section]:has(.dsse-git-layer):hover{transform:none}` 与 `[data-session-panel="overlay"]:has(.dsse-git-layer){backdrop-filter:none}` 在对话框挂载期间让出包含块。`.dsse-act-popover` / `.dsse-layer` 渲染在 `shell.overlay`（AppFrame 层，不在面板内），不受影响。
+- **固定浮层保护（新增）**：分栏悬停的 `transform` 与 overlay 的 `backdrop-filter` 都会成为 `position: fixed` 后代的包含块，而 Git 卡的四个对话框正是无 portal 的固定层；因此未悬停守卫 `[data-session-panel] > [data-session-panel-section]:has(.dsse-git-layer){overflow:visible;transform:none;transition:none}` 与悬停守卫 `:hover{transform:none}` 联合在对话框挂载期间以 **0ms** 释放包含块（同时取消基础规则的 `200ms` transform 过渡），`[data-session-panel="overlay"]:has(.dsse-git-layer){backdrop-filter:none}` 让出浮层包含块。`.dsse-act-popover` / `.dsse-layer` 渲染在 `shell.overlay`（AppFrame 层，不在面板内），不受影响。
 - **双层 reduced-motion**：`@media (prefers-reduced-motion: reduce)` 与 `html[data-dsse-reduced-motion="true"]` 都把分栏的 `animation` / `transform` / `transition` 归零并把 `::before` 设为 `display:none`。
 - **我方正文只剩无边框内容体**：工作台 `.dsse-wb-surface`（`padding:0;background:transparent;border:0;box-shadow:none;border-radius:0`，Git 首行「本地」胶囊改用 `--dsw-alias-bg-layer-2` 才分得出层次）、活动 `.dsse-act-card` → `.dsse-act-wrap`、文件 / 技能 `.dsse-sec`。`.dsse-card` / `.dsse-spot` / `.dsse-card-body` / `.dsse-card-head` / `.dsse-card-title` / `.dsse-card-actions` 及其 `.dsse-card`-作用域的 `.dsse-expand` 规则与 `trackSpotlight` 全部清零；仍保留设置弹窗复用的 `.dsse-card-grid` 与整卡入场用的 `@keyframes dsse-card-enter`。
 
@@ -78,7 +78,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - **禁止自造色板**：颜色一律复用 [`test/host-tokens.txt`](../test/host-tokens.txt) 中定义好的宿主 `--dsw-*` 变量，确保浅色/深色主题自动跟随切换。
 - **必须带兜底色**：每处 `var(--dsw-..., fallback)` 都必须写回退色，禁止出现无回退的裸 `var(--dsw-...)`（`test/tokens.test.mjs` 直接拦截）。
 - **透明度混色统一用 `color-mix`**：深浅双主题下需要主色调透明底色或渐变停靠点时，优先使用 `color-mix(in srgb, var(--dsw-alias-state-business-primary, #2f4bd8) 14%, transparent)`，不要硬编码仅在浅色模式下成立的白色/黑色 `rgba`。
-- **挂载到 `document.body` 的元素自带曲线回退**：例如 `.dsse-spark` 直接追加到 `document.body` 上，处于 `.dsse-monitor` / `.dsse-layer` / `.dsse-suggest` 作用域外，动画声明必须写成 `var(--dsse-ease-out, cubic-bezier(0.22,1,0.36,1))`。
+- **挂载到 `document.body` 的元素自带曲线回退**：例如 `.dsse-spark` 直接追加到 `document.body` 上，处于 `.dsse-sec` / `.dsse-sec-actions` / `.dsse-cap` / `.dsse-layer` / `.dsse-suggest` / `.dsse-ghost` 作用域外，动画声明必须写成 `var(--dsse-ease-out, cubic-bezier(0.22,1,0.36,1))`。
 
 ### 1.3 本仓库已踩过的 CSS / DOM 深坑清单
 
@@ -100,7 +100,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 ### 2.1 三条物理曲线与非对称时序
 
-在 `.dsse-monitor,.dsse-layer,.dsse-suggest` 上统一声明三条标准缓动曲线，禁止散落自定义线性或乱跳的 `cubic-bezier`：
+在 `.dsse-sec,.dsse-sec-actions,.dsse-cap,.dsse-layer,.dsse-suggest,.dsse-ghost` 上统一声明三条标准缓动曲线，禁止散落自定义线性或乱跳的 `cubic-bezier`：
 
 | Token | 值 | 物理手感与用途 |
 | --- | --- | --- |
@@ -154,7 +154,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 | --- | --- | --- | --- |
 | **Ⅰ 应该做**（高频直接反馈） | 用户主动悬停、点击、拖拽、切换页签、弹窗打开、复制成功 | 微浮缩放 + 边框/光柱亮起 + 图标轻歪、点击水波纹、成功粒子、滑块弹簧位移、内容 `.dsse-morph` | `.dsse-pill:hover`、`.dsse-row:hover`、`spawnRipple`、`spawnSparks`、`.dsse-seg-thumb` |
 | **Ⅱ 克制做**（可消退状态提示） | 待处理队列、流式输出实时状态、折叠态待展开引导 | 柔和低频扫描或小圆点呼吸，**状态一结束立刻停止动画** | `.dsse-queue[data-pending="true"]`、`.dsse-speed[data-live="true"]`、`.dsse-qa-expand[data-sweep="true"]`、`.dsse-qa-del[data-confirm="true"]` |
-| **Ⅲ 严禁做**（反模式与性能禁忌） | **1. SSE 增量刷新**<br>**2. 流式输出高频路径与幽灵提示**<br>**3. 会顶动他人坐标的布局动画**<br>**4. 不可交互/已失效条目** | 禁止后台刷新重播 `.dsse-rail[data-enter="true"]`；禁止在 `childList` 上做每 token 动画，**已定稿不做 `SuggestGhost` 流光或键帽呼吸**；禁止在按钮自身上做高度变化导致连点偏移；禁止给失效行加可点击悬停假象 | `entered` 仅随首次就绪/切会话触发；`test/client.test.mjs` 断言 `dsse-text-shimmer`/`dsse-key-breathe` 保持排除；`.dsse-row[data-status="missing\|invalid\|unresolved\|folder"]` 屏蔽光柱与图标倾斜 |
+| **Ⅲ 严禁做**（反模式与性能禁忌） | **1. SSE 增量刷新**<br>**2. 流式输出高频路径与幽灵提示**<br>**3. 会顶动他人坐标的布局动画**<br>**4. 不可交互/已失效条目** | 禁止后台刷新重播整卡入场动画（`dsse-card-enter`）；禁止在 `childList` 上做每 token 动画，**已定稿不做 `SuggestGhost` 流光或键帽呼吸**；禁止在按钮自身上做高度变化导致连点偏移；禁止给失效行加可点击悬停假象 | 分栏挂载才播入场动画、SSE 仅更新内容；`test/client.test.mjs` 断言 `dsse-text-shimmer`/`dsse-key-breathe` 保持排除；`.dsse-row[data-status="missing\|invalid\|unresolved\|folder"]` 屏蔽光柱与图标倾斜 |
 
 ---
 
@@ -205,7 +205,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 ### 4.4 标准 `Card` 外壳与全宽渐隐准则
 
-- **头部固定，不放悬浮底角遮挡按钮**：下层卡片的折叠开关使用头部右侧常驻 `.dsse-head-toggle`，保证展开与收起前后鼠标坐标完全不动、且不遮挡列表最后一行内容。
+- **底栏折叠、标题零按钮**：下层分栏的折叠开关统一放在正文底栏（`.dsse-fold-bar` / `.dsse-sec-foot`），严禁在 `.section.actions` 里放 `<button>`（避免被官方悬停 `.grip` 隐藏或遮挡），且不放悬浮底角遮挡列表最后一行内容。
 - **内边距下沉**：正文不再有 `.dsse-card` / `.dsse-card-body`，宿主卡体（`> div:last-child`）统一 `padding: 6px 8px`；凡内容存在折叠与底部渐变遮罩（`::after`）的列表，把内边距放在内部滚动/裁剪包裹器上，令渐隐左右贴齐容器边线，杜绝内容与卡片边线之间出现“白条”错层。
 
 ### 4.5 设置与候选审核弹窗规范（docs/37 落地）
@@ -273,8 +273,8 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 **整行背景进度条与诚实降级**
 
 - 有确定分母（`reading.fraction !== null`）且行仍在运行：行根 `data-determinate="true"`，`.dsse-act-bg` + `.dsse-act-bg-fill` 以品牌主色 `color-mix` 11%→19% 由左向右铺满**整行背景**，右缘 `1.5px` 前沿亮线，运行态叠 `dsse-act-bg-shimmer` 流光；`warning` / `danger` 语义色各有一套填充与亮线。
-- **主行右侧与浮层绝不重复 `%`**：主行右侧是 `rate · ~ETA`，副行是 `label · current/total`（无 label 时 `current/total`）→ `label · transferredText` → `label` → 最新清洗行。`progressRate` 只在**有计数分母**（`current/total`）且运行满 1 秒时给出速率；裸百分比没有单位，不编造「每秒多少」。
-- L3 无分母任务、子代理与停止态历史行**不画**背景填充（`data-determinate="false"`、无 `.dsse-act-bg`），改为实时耗时 + `.dsse-act-pulse` 圆点（正常绿，超过 `STALL_MS = 60000` 变琥珀）。
+- **主行右侧与浮层绝不重复 `%`**：主行右侧是 `rate · ~ETA`，副行按层级诚实展示——计数分母（`level === 2` 且 `current/total`）画 `label · current/total`（无 label 或超 24 字时只画 `current/total`），L1 或裸百分比画去掉 `%` 的清洗标签，L3 无分母运行态画最新清洗行或实时耗时。`progressRate` 只在**有计数分母**（`current/total`）且运行满 1 秒时给出速率；裸百分比没有单位，不编造「每秒多少」。
+- **运行中**的 L3 无分母任务与子代理**不画**背景填充（`data-determinate="false"`、无 `.dsse-act-bg`），L3 无分母运行态改为实时耗时 + `.dsse-act-pulse` 圆点（正常绿，超过 `STALL_MS = 60000` 变琥珀）。**已结束的历史作业严禁画 `.dsse-act-pulse` 或持续递增秒数**（`b576732`）：`jobLive(job) === false` 时 `detail` 非空只画固定 `finishedDuration`（`pulse: false, stall: false`），`detail` 为空返回 `null` 压成单行。
 - 进度色态：`stopping` / OSC 4 为 `warning`，`failed` / OSC 2 为 `danger`，行背景与浮层细条共用 `jobStatusTone`。
 
 **两步停止**
@@ -299,7 +299,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 ### 4.7 Git 卡写操作浮层（docs/43 落地）
 
-- **四个浮层共用 `GitDialog`**：分支选择、新建分支、脏树确认、提交或推送。结构是 `.dsse-git-layer`（`position:fixed;inset:0;z-index:60` 的遮罩 + 居中 flex）内嵌 `.dsse-git-dialog`，几何为 `width:min(420px,calc(100vw - 32px))`、`max-height:min(560px,calc(100vh - 32px))`，正文区 `overflow-y:auto;min-height:0` 自行滚动。**没有 portal**，因此从渲染点到 `.dsse-monitor` 的祖先链上禁止 `container-type` / `transform` / `filter` / `will-change`（前三者都会成为 `position:fixed` 的包含块，220 px 窄列里弹窗会被压进列宽或飞出视口）。
+- **四个浮层共用 `GitDialog`**：分支选择、新建分支、脏树确认、提交或推送。结构是 `.dsse-git-layer`（`position:fixed;inset:0;z-index:60` 的遮罩 + 居中 flex）内嵌 `.dsse-git-dialog`，几何为 `width:min(420px,calc(100vw - 32px))`、`max-height:min(560px,calc(100vh - 32px))`，正文区 `overflow-y:auto;min-height:0` 自行滚动。**没有 portal**，因此从渲染点到 `[data-session-panel-section]` / `[data-session-panel="overlay"]` 的祖先链上禁止额外引入 `container-type` / `transform` / `filter` / `will-change`；分栏悬停 `transform` 与浮层 `backdrop-filter` 在 `.dsse-git-layer` 挂载期由 §0.1 的 `:has(.dsse-git-layer)` 守卫以 **0ms** 释放包含块，避免弹窗被压进 280–300 px 面板列或飞出视口。
 - **忙碌锁**：`write !== ''`（任一 `/git/*` 在途）时遮罩点击与 `Esc` 都不关闭弹窗，所有动作按钮 `disabled`，正在跑的按钮文案变「切换中… / 提交中… / 推送中… / 审查中…」，避免半途切走留下未归位的 stash 或半提交。
 - **分支名双端同规**：前端 `branchNameProblem` 只做即时的「不能包含 …／路径段不能以 .lock 结尾」提示，唯一裁决仍是后端 `validateBranchName`；前端规则放宽只影响提示，不影响安全。
 - **分支行可达性**：行是 `role="button"` + `tabIndex=0` + Enter/Space 触发，当前分支行 `cursor:default` 且点击无动作；行内「复制」按钮 `stopPropagation`，避免复制同时切分支。
@@ -335,7 +335,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 - **候选来源徽标**：候选列表行与详情头部的 `.dsse-src-badge`（`aux-review`→「自动复盘」、`panel`→「主动沉淀」、`foreground`→「对话提炼」；字段缺失时不渲染）。只加文字与描边，不动行高。
 - **跨会话验证卡片**：详情「证据」页签顶部固定一张 `.dsse-xev`，先答「这条经验在别的会话里站不站得住」，再列当前会话引文（现有 `.dsse-ev-list` 结构不变）。`verdict` 五态文案固定：`strong`→「跨 N 个历史会话证实」、`moderate`→「发现 N 个相关历史会话」、`contradicted`→「发现 N 处历史矛盾（请谨慎审阅）」、`single-session`→「仅当前会话提炼」、`unavailable`/缺失→「未检索到其他历史会话」；`snippets` 最多 5 条，每条带 `outcome` 徽标 + 120 字符截断摘要。跨会话片段是**别人会话**的内容，同样禁止 `innerHTML`，一律 React 文本节点。
 - **技能浮层「归档」**：只对 `owned === true && locked !== true` 渲染可点按钮；外部技能或已锁定技能渲染禁用按钮并用 `title` 说明原因（外部技能不归本插件管理 / 已锁定需先解锁）。二次确认：文案「归档」→「确认归档（移入 .archive/，可恢复）」，**2.5s 自动复位**，确认后 `POST /skills/archive { name }`；成功后失效 `/skills` 缓存并重读（归档技能会离开活跃列表，必须以服务端为准），内联提示「已归档到 `.archive/`，可在归档箱恢复」。
-- **「技能与 MCP」卡头归档入口**：`.dsse-archive-open`（`data-action="open-archive"`，`title`/`aria-label` = 「已归档技能与清理治理」），与折叠开关并排放在 `.dsse-card-actions` 里；`data-narrow="true"` 时隐藏文字只留图标，保住 178px 净宽。**卡头本身不发任何请求**，只有点开弹窗才 `loadSkillsMeta({ force: true })`。
+- **「技能与 MCP」底栏归档入口**：`.dsse-archive-open`（`data-action="open-archive"`，`title`/`aria-label` = 「已归档技能与清理治理」），放在正文底栏 `.dsse-sec-foot` 里与折叠条并排（0 活跃技能时渲染 28px 归档直达行 `.dsse-skills-empty`），**绝不放进 `.section.actions`**（旧 `.dsse-card-actions` 与 `data-narrow` 已随 `docs/47` 删除）。**入口本身不发任何请求**，只有点开弹窗才 `loadSkillsMeta({ force: true })`。
 - **「技能归档与治理」弹窗**：复用候选审核弹窗的 `Modal` 容器（`Esc` 关闭 + 焦点归还，祖先链零 containment）。顶部概览条画 Curator 计数（`active`/`stale`/`archived`/`pinned`/`locked`）与上次巡检时间（无则「尚未运行，首跑将延迟保护」）；治理操作栏是**纯确定性、零模型调用**的：「预览清理（dry-run）」→ `POST /skills/curator-run { dryRun: true }` 行内列出拟标陈旧 / 拟归档 / 受保护豁免，并明写「仅预览，未修改磁盘」；「执行清理」二次确认后 `{ dryRun: false }`，执行后失效缓存、重读列表并汇报本次归档数。已归档列表空态文案固定：「暂无已归档技能（仅本插件自进化技能在长期未用后移入 `.archive/`，手写/置顶/锁定技能永久豁免）」；每行 `name`/`description`/归档时间与原因/历史 `uses` + 「恢复」按钮（`pendingIds` 防重入 + `finally` 解锁，`POST /skills/restore { name }`；撞名等失败只显示后端错误文案，**不删行**）。
 
 ### 4.9 顶栏收敛与卡片动态自适应高度（docs/46 落地；`CORE_CARDS` / `panelLayout` 已随 `docs/47` 移除）
@@ -375,7 +375,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 新卡片组件必须在实现前明确四种状态的表现：
 1. **未就绪 / 无内容**：返回 `null`，绝不提前画空白占位框；
-2. **精简折叠态**（默认态）：控制首屏垂直占用 ≤ 2–4 行，超限由尾部全宽渐变引导 + 头部 `.dsse-head-toggle` 展开，且只有真的超出上限才渲染 `.dsse-head-toggle`；
+2. **精简折叠态**（默认态）：控制首屏垂直占用 ≤ 2–4 行，超限由尾部全宽渐变引导 + 正文底栏 `.dsse-fold-bar` 展开，且只有真的超出上限才渲染折叠条（禁止在 `.section.actions` 放 `<button>`）；
 3. **展开滚动态**：设好明确的 `max-height` 滚动封顶（如 `<= 320px`）与 `overscroll-behavior: contain`，防止一张超长卡片把其余卡片推离视口；
 4. **错误 / 不可用态**：不可点条目置 `cursor: default`、降灰（`--dsw-alias-label-tertiary`）并屏蔽 hover 微动效；破坏性操作（删除/清空）复用 `2500 ms` 原地二次确认 + 组件卸载/切会话清理定时器。
 
@@ -386,7 +386,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 新部件不再自建卡片外壳（`Card(props)` 已随 `docs/47` 删除），而是**注册为官方 `SessionPanel` 的自定义分栏**，外层容器、折叠与拖拽排序全部交给宿主：
 
 ```js
-// 1) 注册分栏与它的标题行尾控件（见 §0 的槽位表）
+// 1) 注册分栏与它的标题行尾只读徽标（见 §0 的槽位表；.section.actions 严禁放 <button>）
 ctx.slots.register({
   name: 'conversation.session.panel.section',
   id: 'ui-evolve.my-part',
@@ -439,7 +439,7 @@ function MySection(props) {
 
 ### 第 3 步：上线前核对清单
 
-- [ ] **三档宽 × 双主题 × 减弱动效**：在 `220px`、`300px`、`460px` 列宽与浅色、深色主题以及 `prefers-reduced-motion: reduce` 下均无文字截断失效、无横向溢出、无刺眼白边；
+- [ ] **双形态 × 双主题 × 减弱动效**：在停靠宽态（`300–360px`）与窄浮层（`280px`）、浅色/深色主题以及 `prefers-reduced-motion: reduce` / `html[data-dsse-reduced-motion="true"]` 双层降级下均无文字截断失效、无横向溢出、无刺眼白边；
 - [ ] **门禁零异常**：`npm run gate:fast` 全绿（`test/tokens.test.mjs`、`test/route-prefix.test.mjs`、`test/docs.test.mjs`、`scripts/perf-budget.mjs` 全部通过；`test/gutter-drift.test.mjs` 已随 `gutter.js` 删除）；
 - [ ] **测试与变异对齐**：在 [`test/client.test.mjs`](../test/client.test.mjs) 为新组件补齐渲染、空态隐藏、折叠/展开、键盘可达性、会话切换清理及 CSS 规则断言，并在 `scripts/mutate-*.mjs`（与 [`test/mutations.test.mjs`](../test/mutations.test.mjs)）登记防退化变异点；
 - [ ] **审查、重启与台账**：经独立一次性审查子代理收敛 `0 P0/P1/P2`、重启 DSH 宿主实机验收，并在 `docs/handover/entries/` 追加分片记录后运行 `npm run handover:build`。

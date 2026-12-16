@@ -20,10 +20,10 @@
    - `packages/skill-evolve`（`@revxz/dsh-skill-evolve`）：检测器、hint 通道、目录预算、工具与命令，提供 `skillEvolve` Cordis 服务，**无任何 `/api/*` 路由**；
    - `packages/ui-evolve`（`@revxz/dsh-ui-evolve`）：`/api/ui-evolve/*` 路由、会话持久化、SSE、摘要/建议/速度/活动卡/Git 概览与写引擎，以及手写客户端 bundle `lib/client.js`，按请求可选消费 `skillEvolve` 服务（不缓存）；
    - `packages/mcp-evolve`（`@revxz/dsh-mcp-evolve`）：占位包，**`apply()` 故意抛错**，严禁“修复”它。
-2. **前端零构建与单源几何**：
+2. **前端零构建与原生 `SessionPanel` 槽位**：
    - `packages/ui-evolve/lib/client.js` 是手写无构建 bundle（注册 id 必须逐字等于 `@revxz/dsh-ui-evolve`，禁 `import`）。
-   - 几何唯一源码是 `packages/ui-evolve/lib/gutter.js`（三档宽 `220 / 300 / 460 px`），**严禁手改 `client.js` 内联几何块**；改 `gutter.js` 后必须执行 `npm run sync` 并通过 `test/gutter-drift.test.mjs`。
-   - 主题颜色全部来自宿主 `--dsw-*`（见 `test/host-tokens.txt`），必须带兜底色，**禁用 `--dsw-alias-brand-text`**（`test/tokens.test.mjs` 强制 0 出现），零 `innerHTML`；`.dsse-monitor` 祖先链禁止 `container-type` / `transform` / `filter`（避免捕获无 portal 的 `position: fixed` 弹窗）。
+   - 面板几何与停靠/折叠/排序由 DSH `0.3.0+` 官方 `SessionPanel` 负责（旧 `gutter.js` 与 `npm run sync` 已随 `docs/47` 退役），本插件通过 `SLOT_MANIFEST` 原生注册五个分栏（无内层 `.dsse-card` 嵌套，`.section.actions` 零 `<button>`）与五行环境遮蔽，改槽位/路由须同步 `docs/27` §7。
+   - 主题颜色全部来自宿主 `--dsw-*`（见 `test/host-tokens.txt`），必须带兜底色，**禁用 `--dsw-alias-brand-text`**（`test/tokens.test.mjs` 强制 0 出现），零 `innerHTML`；分栏祖先链禁止 `container-type` / `filter` / `will-change`，并保留 `:has(.dsse-git-layer)` 0ms 包含块释放守卫（避免捕获无 portal 的 `position: fixed` 弹窗）。
 3. **付费与性能护栏不可松动**：
    - 摘要每回合最多 1 次调用（≤ 6000 字、20s 超时、60s 失败冷却），**任意 `topCard !== 'recap'` 必须派生 `panelSummary = false`**；
    - `/suggestions` 无事件监听、按需 GET、HEAD 免费、**prepared 配置必须原样派发**（改动任意被 `callConfigEquals` 检查的字段即 `INVALID_PREPARED_CALL`）；
@@ -55,8 +55,8 @@
 | 角色 | Orca Agent ID | 目标模型 | 人格文件 | 核心职责 | 默认 `scope_files` | 默认 `forbidden_files` |
 | --- | --- | --- | --- | --- | --- | --- |
 | **0. 项目经理（PM / 编排指挥）** | `antigravity`（主会话） | 主会话模型 | [`docs/agents/project-manager.md`](./agents/project-manager.md) | **仅负责**：与用户讨论需求与方案、拆解并冻结任务单/接口契约、派发专业队友与一次性 Codex 审查、按实证证据验收放行、向用户汇报进度与阻塞 | `docs/tasks/**`、`docs/agents/**`、`docs/44-*.md`（治理与编排协调） | **严禁直接改动 `packages/**`、`scripts/**`、`test/**`、`docs/prototypes/**`**；严禁亲自跑开发测试/变异或降级自审 |
-| **1. 后端工程师** | `qoder-cn` | `Qwen4-Max`（配置文件） | [`docs/agents/backend-engineer.md`](./agents/backend-engineer.md) | `core` / `skill-evolve` / `ui-evolve` 服务端模块、HTTP/SSE 路由、持久化、工具与命令、脚本、性能预算 | `packages/core/lib/**`、`packages/skill-evolve/lib/**`、`packages/ui-evolve/lib/*.js`（除 `client.js` / `gutter.js`）、`scripts/**`、包 `README.md` | `client.js`、`gutter.js`、`docs/prototypes/**`、冻结历史台账 |
-| **2. 前端工程师** | `hermes` | `wb/minimax-m4`（Minimax M4，配置文件） | [`docs/agents/frontend-engineer.md`](./agents/frontend-engineer.md) | `client.js` 手写 bundle、`gutter.js` 三档几何（+ `npm run sync`）、宿主槽位、`--dsw-*` Token 契约、动效与无障碍、HTML 原型 | `packages/ui-evolve/lib/client.js`、`packages/ui-evolve/lib/gutter.js`、`docs/prototypes/*.html`、`docs/35-*.md` | `packages/core/**`、`packages/skill-evolve/**`、服务端状态持久化、冻结历史台账 |
+| **1. 后端工程师** | `qoder-cn` | `Qwen4-Max`（配置文件） | [`docs/agents/backend-engineer.md`](./agents/backend-engineer.md) | `core` / `skill-evolve` / `ui-evolve` 服务端模块、HTTP/SSE 路由、持久化、工具与命令、脚本、性能预算 | `packages/core/lib/**`、`packages/skill-evolve/lib/**`、`packages/ui-evolve/lib/*.js`（除 `client.js`）、`scripts/**`、包 `README.md` | `client.js`、`docs/prototypes/**`、冻结历史台账 |
+| **2. 前端工程师** | `hermes` | `wb/minimax-m4`（Minimax M4，配置文件） | [`docs/agents/frontend-engineer.md`](./agents/frontend-engineer.md) | `client.js` 手写 bundle、DSH `0.3.0+` 原生 `SessionPanel` 槽位、全分栏一体化聚光灯卡片流、`--dsw-*` Token 契约、动效与无障碍、HTML 原型 | `packages/ui-evolve/lib/client.js`、`docs/prototypes/*.html`、`docs/35-*.md` | `packages/core/**`、`packages/skill-evolve/**`、服务端状态持久化、冻结历史台账 |
 | **3. 测试与审查工程师** | `claude` | `auto/deepseek-v4.1-flash[1m]`（显式 `--model`） | [`docs/agents/qa-review-engineer.md`](./agents/qa-review-engineer.md) | **模态 A（常驻 QA）**：开发启动时按需求与原型先写真机测试用例；负责复现、单测/契约、变异与 `gate:fast` / `perf-budget`；开发完重启宿主后通过 **Remote Web UI 配对链接**逐条执行真机测试用例；<br>**模态 B（一次性 Codex 审查者）**：每轮每单元新开干净 `claude` 实例，按 Codex rubric 独立审查 | 模态 A：`test/*.test.mjs`、`scripts/mutate-*.mjs`、任务单测试用例与验证矩阵、`R-` 条目；<br>模态 B：**严格只读** | 产品代码 `packages/*/lib/**`（只报缺陷不越权代改）、冻结历史台账 |
 
 ### 当前活跃编排 Run 注册快照（2026-12-11 创建并全部就绪）
@@ -82,7 +82,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | **项目经理（主会话）** | [`msitarzewski/agency-agents`](https://github.com/msitarzewski/agency-agents) | `project-management/project-manager-senior.md` + `specialized/agents-orchestrator.md` | `dca2ec4dfad654e7e0b355786aa79566ecdeb7d1` | MIT | `70fb27cab174` / `3f900ee286eb` | 吸收忠实拆解、拒绝镀金蔓延、端到端管线调度、质量闭环与结构化进度汇报，强化「只讨论/派发/验收/汇报，绝不亲自参与开发与测试」铁律 → [`project-manager.md`](./agents/project-manager.md) |
 | **后端工程师** | [`msitarzewski/agency-agents`](https://github.com/msitarzewski/agency-agents) | `engineering/engineering-backend-architect.md` | `dca2ec4dfad654e7e0b355786aa79566ecdeb7d1` | MIT | `ac717bde4848` | 去除 K8s/PostgreSQL 噪音，保留安全纵深、API 契约治理、数据演进安全与超时/冷却可靠性，叠加四包边界与 `docs/28` 预算 → [`backend-engineer.md`](./agents/backend-engineer.md) |
-| **前端工程师** | [`msitarzewski/agency-agents`](https://github.com/msitarzewski/agency-agents) | `engineering/engineering-frontend-developer.md` | `dca2ec4dfad654e7e0b355786aa79566ecdeb7d1` | MIT | `1ae4cc10b2e0` | 保留编辑器集成工程、性能优先与 WCAG 2.1 AA 可达性，叠加零构建 `client.js`、`gutter.js` 单源、`--dsw-*` 与 `docs/35` 动效分级 → [`frontend-engineer.md`](./agents/frontend-engineer.md) |
+| **前端工程师** | [`msitarzewski/agency-agents`](https://github.com/msitarzewski/agency-agents) | `engineering/engineering-frontend-developer.md` | `dca2ec4dfad654e7e0b355786aa79566ecdeb7d1` | MIT | `1ae4cc10b2e0` | 保留编辑器集成工程、性能优先与 WCAG 2.1 AA 可达性，叠加零构建 `client.js`、DSH `0.3.0+` 原生 `SessionPanel` 槽位、`--dsw-*` 与 `docs/35` 动效分级 → [`frontend-engineer.md`](./agents/frontend-engineer.md) |
 | **测试工程师（模态 A）** | [`msitarzewski/agency-agents`](https://github.com/msitarzewski/agency-agents) | `testing/testing-reality-checker.md` + `testing/testing-test-automation-engineer.md` | `dca2ec4dfad654e7e0b355786aa79566ecdeb7d1` | MIT | `6d32fcdb1142` / `4299d038e883` | 吸收“默认 `NEEDS WORK`、反对幻想放行、零容忍 `sleep()`、确定性隔离”，叠加 4s/8s 套件预算、四类变异准入与 Remote Web UI 用例先行实机闭环 → [`qa-review-engineer.md`](./agents/qa-review-engineer.md) |
 | **全员验证铁律** | [`obra/superpowers`](https://github.com/obra/superpowers) | `skills/verification-before-completion/SKILL.md` + `skills/test-driven-development/SKILL.md` | `22f0b463e7a5e579904dd6211a520321035526f7` | MIT | `2befe7fc55bc` / `64b03fce4aee` | 注入全员：无新鲜命令退出码与实测证据不得宣称完成；Bug 修复强制 Red-Green 反向验证 |
 | **代码审查（模态 B，硬性）** | [`openai/codex`](https://github.com/openai/codex) | `codex-rs/prompts/templates/review/rubric.md` | `a592c38c16cdd7623dacc9168926ebccedfb67d3` | Apache-2.0 | `ec60e7f36a1d` | **逐字节原样冻结**于 [`docs/31-代码审查提示词模板.md`](./31-代码审查提示词模板.md) 与 `~/.dsh/skills/bounded-diff-code-review/SKILL.md`（由 `npm run check:review-skill` 守门），**严禁摘要或篡改** |
@@ -113,7 +113,7 @@ flowchart TD
     SPLIT -->|"纯后端 / 纯前端"| SINGLE["单侧直通: PM 派发对应工程师实现"]
     SPLIT -->|"Bug 修复"| BUG["QA 先建最小失败复现 B2 -> 对应开发定因横扫 B3 -> QA 反向验证 B4"]
 
-    TC --> INT["PM 核对契约、用例表与注册点齐备(改 gutter.js 须前端执行 npm run sync)"]
+    TC --> INT["PM 核对契约、用例表与注册点齐备(改槽位/路由须同步 SLOT_MANIFEST 与 docs/27 §7)"]
     PAR --> INT
     SINGLE --> INT
     BUG --> INT
@@ -147,13 +147,13 @@ flowchart TD
 
 1. **阶段 1 · 开发启动即先写用例（Test-Case-First）**：
    - 项目经理在建立 `docs/tasks/<task>.md` 并冻结需求/原型后，**立即派发测试工程师（`claude`）根据需求与原型编写《真机测试用例表》**（与前后端开发同步进行，零串行等待损耗）。
-   - 每条用例必须写清：`用例 ID`、`前置条件`、`操作步骤`、`预期 DOM / 接口 / 视觉 / 数值结果`（如三档宽度 220/300/460 px、浅/深双主题、`reducedMotion`、网络静默与交互回执）；必要时配套编写可复跑的 `probe:live` JSON 步骤脚本。
+   - 每条用例必须写清：`用例 ID`、`前置条件`、`操作步骤`、`预期 DOM / 接口 / 视觉 / 数值结果`（如停靠宽态 300–360px 与窄浮层 280px、浅/深双主题、`reducedMotion`、网络静默与交互回执）；必要时配套编写可复跑的 `probe:live` JSON 步骤脚本。
 2. **阶段 2 · 重启宿主 + Remote Web UI 配对实机执行**：
    - 代码通过 `gate:fast`、`gate:mutate` 与 Codex 审查收敛后，先重启 `DeepSeek Harness` 宿主（加载最新 `lib/*.js` 与 `client.js`）。
    - 测试工程师通过 **Remote Web UI 配对链接**连入真实运行的 DSH 宿主（可由 `npm run probe:live -- --steps <cases.json> --shot <out.png>` 自动签发配对链接并驱动无头 Chrome，或由 `POST /api/pair/issue` 获取配对链接后通过 Orca 内置浏览器 `orca-cli` 打开交互并截图），**严格逐条执行任务单里的全部 `TC-*` 用例**，记录实际结果与截图/DOM/接口证据。
    - **安全上下文例外显式标注**：若某用例依赖 HTTPS/安全上下文（例如非 HTTPS 局域网源下不可用的 `navigator.clipboard`），测试工程师必须明确标记为 `MANUAL_ELECTRON_CHECK`，由项目经理提示用户在 Electron 桌面窗口补做该项确认，严禁静默跳过或伪造 PASS。
 3. **阶段 3 · 视觉美学与真指针交互硬门槛（2026-12-13 升级，缺一不可）**：
-   - **严禁「纯 DOM 数字假放行」**：涉及 UI 变更的真机验收必须同时满足三条刚性标准，缺任一条即判定不通过：
+   - **严禁「纯 DOM 数字假放行」**：涉及 UI 变更的真机验收必须同时满足四条刚性标准，缺任一条即判定不通过：
      1. **真机高清截图强制目视审查（PM Eye-Check）**：QA 必须在真实宿主中截取关键状态的高清 PNG 截图（至少涵盖：浅色常态全览、深色常态全览、真实鼠标 hover 标题/工具栏状态、工作台三段切换与核心交互态、窄浮层态），存入 scratch 目录；**PM 必须用 `read_file` 亲眼逐张审视真实截图**，凡出现肉眼可见的错位、双框套娃、扫光溢出、文字截断、层次杂乱或按钮被遮挡，一律打回重修。
      2. **真指针 Hover + 命中硬校验**：对每一个可交互按钮（不得仅测 DOM 存在！），必须用真实指针事件（CDP `Input.dispatchMouseEvent` `mouseMoved`）悬停至按钮中心坐标，强验 `getComputedStyle(btn).visibility === 'visible'`、`parseFloat(opacity) >= 0.9`、`document.elementFromPoint(cx, cy)` 命中该按钮（或其子图标），绝不被官方 `.grip` / `.headToggle` 或兄弟浮层遮挡，且真实点击生效。
      3. **视觉洁净度与信息层级硬门槛**：核验所有扫光/波纹伪元素祖先必须 `overflow: hidden`（零溢出串色）、无冗余环境/上下文卡片霸占首屏压低核心代理与任务、所有按钮与行高对齐误差 ≤ 1px、窄浮层（280px）与停靠态（300–360px）均零横向溢出（`scrollWidth <= clientWidth`）。
@@ -173,7 +173,7 @@ flowchart TD
 
 1. **项目经理绝不下场写代码或跑测试**：PM 只负责与用户沟通、维护任务单、派发队友、审阅证据验收与汇报进度；所有编码、测试、变异与配对真机执行一律派发对应专业队友。
 2. **契约与真机用例先行**：后端改 API 或配置键前先在 `docs/tasks/<task>.md` 冻结字段、类型、默认值与错误码；QA 同步基于需求与原型固化 `TC-*` 真机用例。
-3. **文件所有权与 `sync` 唯一入口**：同一时间同一文件只允许一个写入者；`gutter.js` 与 `npm run sync` 只由前端工程师执行，后端严禁触碰。
+3. **文件所有权唯一入口**：同一时间同一文件只允许一个写入者；`packages/ui-evolve/lib/client.js` 与 `docs/35` 由前端工程师主责，后端严禁触碰（`gutter.js` 与 `npm run sync` 已随 `docs/47` 退役）。
 4. **变异锁期间全队静默**：QA 启动 `npm run gate:mutate` 前，PM 确认后端与前端无在途写任务且所有浏览器探针已退出；变异期间 `.mutate.lock` 生效，全队禁止写文件、跑外部 `test/run.mjs` 或派审查读源码。
 5. **事件驱动等待，严禁空转轮询**：派发后台命令或队友任务后，若无完全独立工作，立即结束当前回合等待 Orca 唤醒；严禁 `sleep` / `tail` / `until` / `echo` 空转。
 6. **只增不改与显式暂存**：多 Agent 沉淀结论时各自在 `docs/handover/entries/` 新建不同 `<short-slug>` 的分片文件，最后统一运行 `npm run handover:build` 与显式 `git add <文件列表>` 提交（严禁 `git add -A`），Windows 推送带 `-c http.proxy=http://127.0.0.1:7890 -c http.sslBackend=openssl`。

@@ -98,11 +98,11 @@ flagged it never overwrites what the reader dragged. Third-party context section
 (`dsh-context`, `claude-style-*`) get a compact `max-height: 180px` scroll guard —
 never hidden.
 
-Pure helpers and constants exported for unit tests: `SLOT_MANIFEST`,
+Helpers and constants exported for unit tests: pure helpers & constants `SLOT_MANIFEST`,
 `RECOMMENDED_SECTION_ORDER`, `seedDefaultSectionOrder`, `parseJobProgress`,
 `jobCommandPreview`, `progressWords`, `progressRate`, `subagentRows`,
-`subagentElapsed`, `activityDuration`, `jobLogTail`, `attachPanelSpotlight`,
-`fileBucket`, `FILE_MARKS`.
+`subagentElapsed`, `activityDuration`, `jobLogTail`, `fileBucket`, `FILE_MARKS`;
+and DOM lifecycle helper `attachPanelSpotlight`.
 
 ## Configuration
 
@@ -476,8 +476,8 @@ not where a requested shortcut lands.
 **Two more files live in the same directory, and neither is per-conversation.**
 `quick-actions.json` holds the shortcut card's entries; `panel-prefs.json` holds
 the keys with no row in the plugin settings dialog: `topCard`, `showSpeedBadge`,
-`showActivityCard`, `suggestSurface` and `reducedMotion` (`PANEL_PREFS_VERSION = 1`; the document
-shape is still `{ version, prefs }`). They exist here because the panel is their
+`suggestSurface` and `reducedMotion` (`PANEL_PREFS_VERSION = 1`; the document
+shape is still `{ version, prefs }`; legacy `showActivityCard` was retired in `docs/47`). They exist here because the panel is their
 only control: kept in memory alone they reverted on every restart, which read as
 a broken setting rather than a temporary one. The file is written atomically
 (`mkdir`, then `.tmp`, then `rename`) and its `set()` chains onto the previous
