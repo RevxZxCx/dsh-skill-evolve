@@ -2,14 +2,14 @@
 /**
  * Mutation suite router & serial runner.
  *
- * Single source of truth mapping changed source files to the 15 mutation suites.
+ * Single source of truth mapping changed source files to all registered mutation suites.
  *
  * Usage:
- *   node scripts/gate-mutate.mjs --list              # print all 15 suites & triggers
+ *   node scripts/gate-mutate.mjs --list              # print all registered suites & triggers
  *   node scripts/gate-mutate.mjs --changed           # run suites matching current git diff
  *   node scripts/gate-mutate.mjs --changed --dry-run # print matched suites without running
- *   node scripts/gate-mutate.mjs --all               # run all 15 suites serially
- *   node scripts/gate-mutate.mjs suggest guards      # run specific suites by substring
+ *   node scripts/gate-mutate.mjs --all               # run all registered suites serially
+ *   node scripts/gate-mutate.mjs suggest native-panel # run specific suites by substring
  */
 
 import { spawnSync } from 'node:child_process'
@@ -155,7 +155,7 @@ function main() {
       console.log(`  - ${route.script}`)
     }
     if (args.length === 0) {
-      console.log('\nUse `--changed`, `--all`, or pass suite substrings (e.g. `suggest guards`).')
+      console.log('\nUse `--changed`, `--all`, or pass suite substrings (e.g. `suggest native-panel`).')
     }
     process.exit(0)
   }

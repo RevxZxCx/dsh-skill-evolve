@@ -104,6 +104,28 @@ Helpers and constants exported for unit tests: pure helpers & constants `SLOT_MA
 `subagentElapsed`, `activityDuration`, `jobLogTail`, `fileBucket`, `FILE_MARKS`;
 and DOM lifecycle helper `attachPanelSpotlight`.
 
+### `lib/client.js` structural map
+
+`packages/ui-evolve/lib/client.js` is a zero-build hand-written bundle (~12,100 lines). Use
+this map to jump directly to the owning region before editing:
+
+| Region (approx.) | Responsibility |
+| --- | --- |
+| L1–105 | Header notes, plugin bundle id (`@revxz/dsh-ui-evolve`), shared constants |
+| L106–750 | Config store, actions, spotlight/ripple/spark primitives, URL/format helpers |
+| L751–2025 | Inlined CSS (~1,275 lines; unified native section cards + dual reduced-motion) |
+| L2026–2187 | Font observer, style injection, panel subscriptions |
+| L2188–2444 | `Recap`, `Clip`, shared icons |
+| L2445–3445 | `QuickIcon`, `QuickDialog`, `QuickCard`, drag reorder |
+| L3456–4190 | `Modal`, `SettingsDialog`, `ModelCombobox`, safe `renderMarkdownNodes` (zero links/`innerHTML`) |
+| L4105–5303 | `GitDialog`, `GitTopCard` (branches, commit/push, AI self-review) |
+| L5304–5587 | `SpeedBadge` |
+| L5588–7591 | Candidate review `Checklist`, `SkillPopover`, `ArchiveDialog` |
+| L7592–8537 | Next-turn suggestion store, `SuggestChips`, `SuggestGhost`, `turnTail` |
+| L8538–9820 | `SLOT_MANIFEST`, ref-counted session store (`SESSION_STORES`), job progress parser |
+| L9821–11795 | Native section bodies (`Workbench`, `Subagents`, `BackgroundJobs`, `Files`, `Skills`) & `ActivityPopover` |
+| L11796–12122 | `apply(ctx)` slot registrations, optional service injections & teardowns |
+
 ## Configuration
 
 Ten keys, all optional. They are the panel's own; the detection settings

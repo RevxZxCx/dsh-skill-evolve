@@ -63,7 +63,7 @@ UI 改动虽然多数只落在一个文件（`packages/ui-evolve/lib/client.js`�
 
 1. **先原后码（较大改动适用）**：视觉与动效变化较大时，先在 [`docs/prototypes/`](./prototypes/34-ui-evolve-compact-ux.html) 用零依赖单文件 HTML 原型固定交互与双主题效果，避免在 `client.js` 7600+ 行上下文里盲调。
 2. **遵守源码边界**：
-   - `packages/ui-evolve/lib/client.js` 是**无构建手写 bundle**，禁止使用 `import`/构建语法；`require()` 只允许 `react` 与 `react/jsx-runtime`，所有宿主服务一律走 `ctx.slots.inject` / `ctx.inject` 的可选注入。
+   - `packages/ui-evolve/lib/client.js` 是**无构建手写 bundle**，禁止使用 `import`/构建语法；`require()` 只允许 `react` 与 `react/jsx-runtime`，所有宿主服务一律走 `ctx.slots.inject` / `ctx.inject` 的可选注入。分段导航见 [`packages/ui-evolve/README.md`](../packages/ui-evolve/README.md) 的 `lib/client.js` 结构地图；**触发式拆分门槛（`docs/49` OPT-05）**：当单次需求需同时改动 ≥3 个分栏区块、或 `client.js` 超过 `15,000` 行时，再立项引入零依赖拼接脚本（首刀先拆内联 CSS）与漂移单测，当前保持单文件零构建。
    - **几何归宿主所有**：`docs/47` 之后不再有 `gutter.js`、内联几何同步块、拖拽调宽手柄、`applyMonitorReserve` / `--dsse-monitor-reserve` / `forceTurnRail` 与宿主 `ResizeObserver`。分栏宽度、停靠、折叠与拖拽排序全部由官方 `SessionPanel` 负责，本插件不得再测量或改写宿主的滚动容器。
 3. **补齐测试与变异锚点**：`npm run gate:fast` 全绿只是底线，涉及 CSS 规则字面量（如 `.dsse-row`、`.dsse-row-open`、`.dsse-fileicon`）时，必须检查 `scripts/mutate-*.mjs` 中对应的精确替换锚点是否失配。
 4. **串行运行受影响变异**：运行 `npm run gate:mutate -- --changed`（或按 [`docs/27`](./27-开发与集成手册.md) §7 的注册表串行直跑对应套件，例如 `node scripts/mutate-language-and-files.mjs`、`node scripts/mutate-native-panel.mjs`、`node test/mutate-panel.mjs`），逃逸数必须为 0。几何已归宿主所有，**不再有「改 `gutter.js` 再跑同步」这一步**，`scripts/mutate-checklist-panel.mjs` 也已随瘦身删除。

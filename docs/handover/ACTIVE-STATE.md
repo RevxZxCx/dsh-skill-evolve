@@ -5,9 +5,9 @@
 
 ## 1. 最新基线
 
-- **最近状态条目**：[`2026-12-14-status-unified-native-section-cards.md`](./entries/2026-12-14-status-unified-native-section-cards.md)（2026-12-14）
-- **摘要**：去嵌套卡片与全分栏一体化原生聚光灯卡片流结项（docs/47 第四轮）：5089/0、变异 245/0、纯干净冷启动 200、6/6 真机截图终审通过
-- **记录基线**：gate:fast 58 套件 5089 passed / 0 failed；gate:mutate 245 killed / 0 survived；纯干净冷启动五路由 200 + 6/6 真机 DPI=2 截图终审通过
+- **最近状态条目**：[`2026-12-16-status-audit-reconcile.md`](./entries/2026-12-16-status-audit-reconcile.md)（2026-12-16）
+- **摘要**：全面检查与高 ROI 优化落地（docs/48–49）：文档符号/链接守门、LICENSE+prepack、client.js 结构地图与过期待验收核销
+- **记录基线**：gate:fast 59 套件 5176 passed / 0 failed（含新增 test/doc-links.test.mjs 87/0），perf-budget 6/6 ok，Orca 一次性 Codex 审查（原审 + Delta D1）0 P0/P1/P2 收敛
 
 ## 2. 进行中任务（`docs/tasks/`）
 
@@ -17,8 +17,6 @@
 
 ## 3. 待闭环真机验收 / 阻塞项
 
-- **2026-12-09** [`2026-12-09-status-git-review-selfreview.md`](./entries/2026-12-09-status-git-review-selfreview.md)：真机已实测确认框/派发提示/不跳转与子代理完成；结算消息由宿主注入父会话（父会话在结算后继续产生轮次，宿主按空闲 queue / 忙碌 steer 处理）
-- **2026-12-09** [`2026-12-09-status-git-actions.md`](./entries/2026-12-09-status-git-actions.md)：真机已复验（2026-12-09 晚：监控列稳定、分支浮层与提交弹窗几何/内容正确）；未执行正式 checkout、`✨ AI 生成` 与「审查变更」的真实模型调用
 - **2026-12-05** [`2026-12-05-status-speed-capsule-v2.md`](./entries/2026-12-05-status-speed-capsule-v2.md)：宿主已于 2026-12-06 00:27:55 重启（监听 19387 的 PID 39688），服务端与客户端新代码均已实证加载；剩四项**目视**验收需在真实对话里看：流式平滑、30s+ 工具执行期不出现 —、切回/重启后直接显示最近一步速度、后台标签页 Network 无 /speed 请求
 - **2026-12-02** [`2026-12-02-status-band-live-verify.md`](./entries/2026-12-02-status-band-live-verify.md)：用户在新一轮发「把 npm run gate:fast 存成快捷方式」后，用户段应 +1 且灰带不动
 
@@ -26,6 +24,7 @@
 
 | 日期 | 类型 | 编号/状态 | 标题 | 文件 |
 | --- | --- | --- | --- | --- |
+| 2026-12-16 | status | S-20261216-audit-reconcile / done | 全面检查与高 ROI 优化落地（docs/48–49）：文档符号/链接守门、LICENSE+prepack、client.js 结构地图与过期待验收核销 | [`2026-12-16-status-audit-reconcile.md`](./entries/2026-12-16-status-audit-reconcile.md) |
 | 2026-12-14 | status | S-20261214-unified-native-section-cards / done | 去嵌套卡片与全分栏一体化原生聚光灯卡片流结项（docs/47 第四轮）：5089/0、变异 245/0、纯干净冷启动 200、6/6 真机截图终审通过 | [`2026-12-14-status-unified-native-section-cards.md`](./entries/2026-12-14-status-unified-native-section-cards.md) |
 | 2026-12-14 | status | S-20261214-native-panel-original-ui-restoration / done | 自有高级前端 UI 全面复原与原生数据源融合结项（docs/47 第三轮）：5070/0、变异 243/0、纯干净冷启动五路由 200、6/6 真机 DPI=2 截图终审通过 | [`2026-12-14-status-native-panel-original-ui-restoration.md`](./entries/2026-12-14-status-native-panel-original-ui-restoration.md) |
 | 2026-12-14 | review | R-20261214-unified-native-section-cards / closed | docs/47 第四轮独立 Codex 审查（U1/U2/D1 共 3 个一次性实例）+ PM 6 图目视审图：0 P0/P1/P2 收敛 | [`2026-12-14-review-unified-native-section-cards.md`](./entries/2026-12-14-review-unified-native-section-cards.md) |
@@ -40,7 +39,6 @@
 | 2026-12-13 | decision | D-20261213-native-session-panel-upgrade / active | ui-evolve 路线 A 升级至 DSH 0.3.0+ 官方 SessionPanel 原生槽位与彻底瘦身（含环境栏去重、connection.admit 兼容与裸 UUID 预览） | [`2026-12-13-decision-native-session-panel-upgrade.md`](./entries/2026-12-13-decision-native-session-panel-upgrade.md) |
 | 2026-12-13 | decision | D-20261213-native-panel-ux-craftsmanship / active | 原生会话监控栏视觉美学、黄金层级、零按钮标题槽与 PM 6 图目视门禁决策（docs/47 第二轮） | [`2026-12-13-decision-native-panel-ux-craftsmanship.md`](./entries/2026-12-13-decision-native-panel-ux-craftsmanship.md) |
 | 2026-12-12 | status | S-20261212-skill-evolve-v2-phase2 / done | skill-evolve v2 Phase 2 完工验收：全门禁 6854/0、eval:skills 31/31、11 套变异 0 survived、10/10 真机 PASS（v2 重构全两阶段闭环） | [`2026-12-12-status-skill-evolve-v2-phase2.md`](./entries/2026-12-12-status-skill-evolve-v2-phase2.md) |
-| 2026-12-12 | status | S-20261212-skill-evolve-v2-phase1 / done | skill-evolve v2 Phase 1 完工验收：全门禁全绿、eval:skills 17/17、16 次一次性 Codex 审查收敛、13/13 Remote Web UI 真机 PASS | [`2026-12-12-status-skill-evolve-v2-phase1.md`](./entries/2026-12-12-status-skill-evolve-v2-phase1.md) |
 
 ## 5. 历史台账（已冻结，只读）
 

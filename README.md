@@ -95,7 +95,7 @@ test/                     every suite, across packages
 scripts/                  generators and mutation harnesses
 docs/                     research, design, reviews — start at docs/00-文档索引.md
 docs/handover/            state, decisions, defects, review log — append only
-prototypes/               static HTML prototypes used to settle the panel's layout
+docs/prototypes/          zero-dependency HTML prototypes used to settle the panel's layout
 ```
 
 Each package carries its own `README.md`: what it owns, how to configure it, and
